@@ -1,0 +1,313 @@
+import { useState } from 'react';
+import type { CardDefinition, FinishId } from '../types/cards';
+import { getProxiedImageSrc } from '../utils/cardCanvasTexture';
+
+interface CardArtProps {
+  card: CardDefinition;
+  finishId: FinishId;
+  tiltY?: number;
+  lightsOff?: boolean;
+}
+
+export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardArtProps) {
+  const [imgError, setImgError] = useState(false);
+
+  if (card.imageUrl && !imgError) {
+    const pos = card.imagePosition ?? '50% 50%';
+    const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
+    return (
+      <div className="relative w-full h-full overflow-hidden bg-[#141416]">
+        <img
+          key={card.id}
+          src={getProxiedImageSrc(card.imageUrl)}
+          alt={card.title}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover select-none pointer-events-none"
+          style={{
+            objectPosition: pos,
+            transformOrigin: pos,
+            transform: scale ? `scale(${scale})` : undefined,
+          }}
+          draggable={false}
+        />
+      </div>
+    );
+  }
+
+  // Lenticular phase calculation (-1, 0, 1)
+  const phase = tiltY < -6 ? -1 : tiltY > 6 ? 1 : 0;
+  const strokeColor = lightsOff && finishId === 'glow-in-dark' ? '#34D399' : card.inkHex;
+  const accent = lightsOff && finishId === 'glow-in-dark' ? '#6EE7B7' : card.accentHex;
+
+  return (
+    <div
+      className="relative w-full h-full flex items-center justify-center overflow-hidden"
+      style={{ backgroundColor: card.paperHex }}
+    >
+      <svg
+        viewBox="0 0 240 300"
+        className="w-full h-full select-none pointer-events-none"
+        aria-hidden="true"
+      >
+        {/* Subtle structural hairline framing */}
+        <rect
+          x="14"
+          y="14"
+          width="212"
+          height="272"
+          fill="none"
+          stroke={strokeColor}
+          strokeOpacity="0.2"
+          strokeWidth="1"
+        />
+        <line x1="14" y1="42" x2="226" y2="42" stroke={strokeColor} strokeOpacity="0.14" strokeWidth="1" />
+        <line x1="14" y1="258" x2="226" y2="258" stroke={strokeColor} strokeOpacity="0.14" strokeWidth="1" />
+
+        {renderMotif(card.svgMotif || 'wildcard', strokeColor, accent, phase, finishId)}
+      </svg>
+    </div>
+  );
+}
+
+function renderMotif(
+  motif: string,
+  ink: string,
+  accent: string,
+  phase: number,
+  finishId: FinishId
+) {
+  switch (motif) {
+    case 'monolith':
+      return (
+        <g>
+          <polygon points="120,56 164,96 154,234 86,234 76,96" fill={accent} fillOpacity="0.14" stroke={ink} strokeWidth="2" />
+          <line x1="120" y1="56" x2="120" y2="234" stroke={ink} strokeWidth="1.5" strokeOpacity="0.65" />
+          <line x1="76" y1="96" x2="164" y2="96" stroke={ink} strokeWidth="1.2" strokeOpacity="0.4" />
+        </g>
+      );
+    case 'compass':
+      return (
+        <g>
+          <circle cx="120" cy="150" r="64" fill="none" stroke={ink} strokeWidth="1.5" strokeOpacity="0.5" />
+          <circle cx="120" cy="150" r="46" fill="none" stroke={accent} strokeWidth="1" strokeDasharray="3 4" />
+          <polygon points="120,76 134,150 120,224 106,150" fill={accent} fillOpacity="0.22" stroke={ink} strokeWidth="1.6" />
+          <polygon points="56,150 120,138 184,150 120,162" fill="none" stroke={ink} strokeWidth="1.4" />
+          <circle cx="120" cy="150" r="6" fill={accent} />
+        </g>
+      );
+    case 'lens':
+      return (
+        <g>
+          <circle cx="120" cy="150" r="62" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="2.5" />
+          <circle cx="120" cy="150" r="44" fill={accent} fillOpacity="0.24" stroke={ink} strokeWidth="1.5" />
+          <circle cx="120" cy="150" r="22" fill={accent} fillOpacity="0.55" />
+          <path d="M92,122 A38,38 0 0,1 142,116" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeOpacity="0.85" />
+        </g>
+      );
+    case 'weave':
+      return (
+        <g>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <g key={i}>
+              <line x1={65 + i * 22} y1="74" x2={65 + i * 22} y2="226" stroke={ink} strokeWidth="2" strokeOpacity="0.35" />
+              <line x1="54" y1={84 + i * 26} x2="186" y2={84 + i * 26} stroke={accent} strokeWidth="2" strokeOpacity="0.55" />
+            </g>
+          ))}
+          <rect x="86" y="116" width="68" height="68" fill="none" stroke={ink} strokeWidth="2" />
+        </g>
+      );
+    case 'seal':
+      return (
+        <g>
+          <circle cx="120" cy="150" r="58" fill={ink} fillOpacity="0.08" stroke={ink} strokeWidth="2" />
+          <polygon points="120,102 162,126 162,174 120,198 78,174 78,126" fill="none" stroke={ink} strokeWidth="2" />
+          <circle cx="120" cy="150" r="18" fill={ink} fillOpacity="0.18" stroke={ink} strokeWidth="1.5" />
+        </g>
+      );
+    case 'sun-relief':
+      return (
+        <g>
+          <circle cx="120" cy="150" r="40" fill={accent} fillOpacity="0.24" stroke={accent} strokeWidth="2.5" />
+          {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
+            <line
+              key={deg}
+              x1="120"
+              y1="82"
+              x2="120"
+              y2="100"
+              stroke={ink}
+              strokeWidth="2"
+              transform={`rotate(${deg} 120 150)`}
+            />
+          ))}
+        </g>
+      );
+    case 'droplets':
+      return (
+        <g>
+          <path d="M120,76 C144,116 158,142 158,168 A38,38 0 1,1 82,168 C82,142 96,116 120,76 Z" fill={accent} fillOpacity="0.28" stroke={accent} strokeWidth="2" />
+          <circle cx="72" cy="108" r="10" fill={accent} fillOpacity="0.5" />
+          <circle cx="170" cy="196" r="14" fill={accent} fillOpacity="0.4" />
+        </g>
+      );
+    case 'crown':
+      return (
+        <g>
+          <polygon points="62,188 72,110 100,142 120,92 140,142 168,110 178,188" fill={accent} fillOpacity="0.22" stroke={accent} strokeWidth="2.4" />
+          <rect x="62" y="196" width="116" height="12" fill={accent} fillOpacity="0.5" />
+          <circle cx="120" cy="84" r="5" fill={accent} />
+        </g>
+      );
+    case 'mirror':
+      return (
+        <g>
+          <rect x="68" y="84" width="104" height="132" fill="none" stroke={ink} strokeWidth="2" />
+          <polygon points="120,104 152,150 120,196 88,150" fill={accent} fillOpacity="0.22" stroke={accent} strokeWidth="2" />
+          <line x1="68" y1="84" x2="172" y2="216" stroke={ink} strokeWidth="1" strokeOpacity="0.35" />
+        </g>
+      );
+    case 'prism':
+      return (
+        <g>
+          <polygon points="120,76 174,186 66,186" fill={accent} fillOpacity="0.2" stroke={ink} strokeWidth="2.2" />
+          <line x1="40" y1="154" x2="98" y2="138" stroke="#FFFFFF" strokeWidth="2" strokeOpacity="0.8" />
+          <line x1="142" y1="138" x2="206" y2="116" stroke="#EF4444" strokeWidth="2.5" />
+          <line x1="145" y1="145" x2="206" y2="146" stroke="#EAB308" strokeWidth="2.5" />
+          <line x1="148" y1="152" x2="206" y2="176" stroke="#3B82F6" strokeWidth="2.5" />
+        </g>
+      );
+    case 'wave-prizm':
+      return (
+        <g>
+          {[0, 1, 2, 3].map((i) => (
+            <path
+              key={i}
+              d={`M46,${110 + i * 24} Q120,${80 + i * 24} 194,${110 + i * 24}`}
+              fill="none"
+              stroke={i % 2 === 0 ? accent : '#FFFFFF'}
+              strokeWidth="2.5"
+              strokeOpacity="0.85"
+            />
+          ))}
+        </g>
+      );
+    case 'cosmos':
+      return (
+        <g>
+          <ellipse cx="120" cy="150" rx="74" ry="28" fill="none" stroke={accent} strokeWidth="1.6" transform="rotate(-24 120 150)" />
+          <ellipse cx="120" cy="150" rx="74" ry="28" fill="none" stroke="#FFFFFF" strokeOpacity="0.5" strokeWidth="1.2" transform="rotate(34 120 150)" />
+          <circle cx="120" cy="150" r="20" fill={accent} fillOpacity="0.4" stroke="#FFFFFF" strokeWidth="1.5" />
+          <circle cx="64" cy="96" r="3" fill="#FFFFFF" />
+          <circle cx="176" cy="112" r="2.5" fill="#FFFFFF" />
+          <circle cx="80" cy="208" r="2.5" fill="#FFFFFF" />
+        </g>
+      );
+    case 'shatter':
+      return (
+        <g>
+          <polygon points="120,72 162,124 148,214 82,196 72,118" fill={accent} fillOpacity="0.2" stroke="#ECFEFF" strokeWidth="1.8" />
+          <polyline points="72,118 120,148 162,124" fill="none" stroke="#ECFEFF" strokeWidth="1.5" />
+          <polyline points="82,196 120,148 148,214" fill="none" stroke="#ECFEFF" strokeWidth="1.5" />
+          <line x1="120" y1="72" x2="120" y2="148" stroke="#ECFEFF" strokeWidth="1.5" />
+        </g>
+      );
+    case 'uv-eye':
+      return (
+        <g>
+          <path d="M52,150 Q120,92 188,150 Q120,208 52,150 Z" fill="none" stroke={ink} strokeWidth="2" />
+          <circle cx="120" cy="150" r="24" fill={accent} fillOpacity="0.3" stroke={accent} strokeWidth="2" />
+          <circle cx="120" cy="150" r="7" fill="#FFFFFF" />
+        </g>
+      );
+    case 'thermal':
+      return (
+        <g>
+          <circle cx="120" cy="150" r="56" fill={accent} fillOpacity="0.16" stroke={accent} strokeWidth="2" />
+          <circle cx="120" cy="150" r="36" fill={accent} fillOpacity="0.28" stroke="#FDBA74" strokeWidth="1.5" />
+          <circle cx="120" cy="150" r="14" fill="#FB923C" />
+        </g>
+      );
+    case 'lantern':
+      return (
+        <g>
+          <polygon points="120,74 156,118 148,210 92,210 84,118" fill="none" stroke={accent} strokeWidth="2.2" />
+          <circle cx="120" cy="152" r="22" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="2" />
+          <line x1="120" y1="74" x2="120" y2="210" stroke={accent} strokeWidth="1.2" strokeOpacity="0.7" />
+        </g>
+      );
+    case 'etched-arch':
+      return (
+        <g>
+          {[18, 30, 42, 54, 66].map((r) => (
+            <circle key={r} cx="120" cy="150" r={r} fill="none" stroke={accent} strokeWidth="1.1" strokeOpacity="0.8" />
+          ))}
+          <rect x="76" y="106" width="88" height="88" fill="none" stroke="#FFFFFF" strokeWidth="1.2" strokeOpacity="0.6" transform="rotate(45 120 150)" />
+        </g>
+      );
+    case 'starlight-crest':
+      return (
+        <g>
+          <polygon
+            points="120,66 132,134 194,150 132,166 120,234 108,166 46,150 108,134"
+            fill={accent}
+            fillOpacity="0.32"
+            stroke="#FEF08A"
+            strokeWidth="2"
+          />
+          <circle cx="120" cy="150" r="38" fill="none" stroke="#FEF08A" strokeWidth="1.2" strokeDasharray="4 4" />
+        </g>
+      );
+    case 'diecut-frame':
+      return (
+        <g>
+          <polygon points="74,80 166,80 184,150 166,220 74,220 56,150" fill="none" stroke={ink} strokeWidth="2.5" />
+          <line x1="56" y1="150" x2="184" y2="150" stroke={ink} strokeWidth="1.2" strokeOpacity="0.4" />
+          <line x1="120" y1="80" x2="120" y2="220" stroke={ink} strokeWidth="1.2" strokeOpacity="0.4" />
+        </g>
+      );
+    case 'ghost':
+      return (
+        <g>
+          <polygon points="120,76 168,150 120,224 72,150" fill="none" stroke="#64748B" strokeWidth="1.6" />
+          <polygon
+            points="120,94 152,150 120,206 88,150"
+            fill="#FFFFFF"
+            fillOpacity="0.55"
+            stroke="#475569"
+            strokeWidth="1.5"
+            transform={`translate(${phase * 4}, 0)`}
+          />
+        </g>
+      );
+    case 'lenticular-pendulum': {
+      const swing = phase * 32;
+      return (
+        <g>
+          <line x1="120" y1="70" x2={120 + swing} y2="186" stroke="#FAFAFA" strokeWidth="2.5" />
+          <circle cx={120 + swing} cy="196" r="20" fill={accent} stroke="#FAFAFA" strokeWidth="2" />
+          <circle cx="88" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === -1 ? 0.7 : 0.18} strokeWidth="1.2" />
+          <circle cx="120" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 0 ? 0.7 : 0.18} strokeWidth="1.2" />
+          <circle cx="152" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 1 ? 0.7 : 0.18} strokeWidth="1.2" />
+        </g>
+      );
+    }
+    case 'wildcard':
+    default: {
+      const offset = phase * 18;
+      return (
+        <g>
+          <rect x="66" y="96" width="108" height="108" fill="none" stroke="#FAFAFA" strokeWidth="1.4" strokeOpacity="0.45" />
+          <polygon
+            points={`120,72 ${170 + offset},150 120,228 ${70 + offset},150`}
+            fill={accent}
+            fillOpacity={finishId === 'matte' ? 0.15 : 0.35}
+            stroke="#FAFAFA"
+            strokeWidth="2"
+          />
+          <circle cx={120 + offset * 0.5} cy="150" r="16" fill="#FAFAFA" fillOpacity="0.9" />
+        </g>
+      );
+    }
+  }
+}

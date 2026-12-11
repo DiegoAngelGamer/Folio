@@ -1,0 +1,492 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Archivo', sans-serif;
+    --font-sans: 'Plus Jakarta Sans', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --tactical-canvas: #EBEEF1;
+    --tactical-surface: #F7F8FA;
+    --tactical-elevated: #FFFFFF;
+    --tactical-graphite: #1D2026;
+    --tactical-obsidian: #111316;
+    --tactical-border: #CBD2D9;
+    --tactical-yellow: #FFE600;
+    --ease-tactical: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--tactical-canvas);
+    color: var(--tactical-obsidian);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   INDUSTRIAL TACTICAL GEOMETRY, GRIDS & MOTION PRIMITIVES
+   ============================================================================ */
+
+.tactical-blueprint-bg {
+  background-color: #EBEEF1;
+  background-image:
+    linear-gradient(to right, rgba(17, 19, 22, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 19, 22, 0.045) 1px, transparent 1px),
+    linear-gradient(to right, rgba(17, 19, 22, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 19, 22, 0.085) 1px, transparent 1px);
+  background-size: 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.tactical-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 19, 22, 0.09) 0px,
+    rgba(17, 19, 22, 0.09) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+}
+
+.tactical-hatch-hazard {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 19, 22, 0.85) 0px,
+    rgba(17, 19, 22, 0.85) 5px,
+    #FFE600 5px,
+    #FFE600 10px
+  );
+}
+
+.tactical-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(17, 19, 22, 0.34) 0px,
+      rgba(17, 19, 22, 0.34) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(17, 19, 22, 0.65) 0px,
+      rgba(17, 19, 22, 0.65) 1px,
+      transparent 1px,
+      transparent 40px
+    );
+  background-size: 100% 45%, 100% 100%;
+  background-position: bottom left, bottom left;
+  background-repeat: no-repeat;
+}
+
+.tactical-ruler-light {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 230, 0, 0.6) 0px,
+      rgba(255, 230, 0, 0.6) 1px,
+      transparent 1px,
+      transparent 40px
+    );
+  background-size: 100% 45%, 100% 100%;
+  background-position: bottom left, bottom left;
+  background-repeat: no-repeat;
+}
+
+/* Precision 45° Chamfered Corners */
+.chamfer-sm {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% 100%,
+    8px 100%,
+    0 calc(100% - 8px)
+  );
+}
+
+.chamfer-md {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+.chamfer-lg {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 20px,
+    100% 100%,
+    20px 100%,
+    0 calc(100% - 20px)
+  );
+}
+
+.chamfer-btn {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+.chamfer-wedge-right {
+  clip-path: polygon(28% 0, 100% 0, 100% 100%, 0% 100%);
+}
+
+/* Staggered Tactical Entrance (60fps compositor-only) */
+@keyframes tactical-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tactical-enter {
+  animation: tactical-enter 0.28s var(--ease-tactical) both;
+  animation-delay: calc(var(--stagger-i, 0) * 42ms);
+}
+
+@keyframes tactical-panel-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tactical-panel {
+  animation: tactical-panel-in 0.24s var(--ease-tactical) both;
+}
+
+/* Tactical Button Specular Flash Sweep */
+.tactical-sweep {
+  position: relative;
+  overflow: hidden;
+  transition:
+    background-color 0.14s var(--ease-tactical),
+    color 0.14s var(--ease-tactical),
+    border-color 0.14s var(--ease-tactical),
+    transform 0.12s var(--ease-tactical);
+}
+
+.tactical-sweep::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-150%, 0, 0) skewX(-22deg);
+  transition: transform 0.34s var(--ease-tactical);
+}
+
+.tactical-sweep:not(:disabled):hover::after {
+  transform: translate3d(290%, 0, 0) skewX(-22deg);
+}
+
+.tactical-sweep:not(:disabled):active {
+  transform: scale3d(0.985, 0.985, 1);
+}
+
+@keyframes pack-tremor {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-2px, 1px, 0); }
+  40% { transform: translate3d(2px, -1px, 0); }
+  60% { transform: translate3d(-1.5px, -1px, 0); }
+  80% { transform: translate3d(1.5px, 1px, 0); }
+}
+
+.animate-pack-tremor {
+  animation: pack-tremor 0.14s linear infinite;
+}
+
+@keyframes card-snap-enter {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(0, 22px, 0) scale3d(0.93, 0.93, 1);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale3d(1.022, 1.022, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-card-snap-enter {
+  animation: card-snap-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes card-shockwave {
+  0% {
+    opacity: 0.78;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.62, 0.62, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.48, 1.48, 1);
+  }
+}
+
+.animate-card-shockwave {
+  animation: card-shockwave 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bench-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.94, 0.94, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-bench-card-in {
+  animation: bench-card-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.card-perspective {
+  perspective: 820px;
+}
+
+.card-3d-inner {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-face-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+/* Die-cut chamfered architectural frame */
+.card-die-cut-shape {
+  clip-path: polygon(
+    14px 0%,
+    calc(100% - 14px) 0%,
+    100% 14px,
+    100% calc(50% - 16px),
+    calc(100% - 7px) 50%,
+    100% calc(50% + 16px),
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0% calc(100% - 14px),
+    0% calc(50% + 16px),
+    7px 50%,
+    0% calc(50% - 16px),
+    0% 14px
+  );
+}
+
+/* ============================================================================
+   OPTICAL SHADER PIPELINE (pokemon-cards-css multi-pass blend + SVG filters)
+   Uses CSS custom properties --px, --py, --bgx, --bgy, --from-center, --ang
+   ============================================================================ */
+
+.folio-glare {
+  background-image: radial-gradient(
+    farthest-corner circle at var(--px, 50%) var(--py, 50%),
+    hsla(0, 0%, 100%, 0.78) 6%,
+    hsla(0, 0%, 100%, 0.34) 24%,
+    hsla(0, 0%, 0%, 0.35) 92%
+  );
+  mix-blend-mode: overlay;
+  opacity: calc(0.28 + var(--active, 0) * 0.48);
+}
+
+.folio-sunpillar {
+  --sp1: hsl(2, 100%, 73%);
+  --sp2: hsl(53, 100%, 69%);
+  --sp3: hsl(93, 100%, 69%);
+  --sp4: hsl(176, 100%, 76%);
+  --sp5: hsl(228, 100%, 74%);
+  --sp6: hsl(283, 100%, 73%);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      var(--sp1) 5%,
+      var(--sp2) 10%,
+      var(--sp3) 15%,
+      var(--sp4) 20%,
+      var(--sp5) 25%,
+      var(--sp6) 30%,
+      var(--sp1) 35%
+    ),
+    repeating-linear-gradient(
+      133deg,
+      #0e152e 0%,
+      hsl(180, 12%, 62%) 3.8%,
+      hsl(180, 32%, 68%) 4.5%,
+      hsl(180, 12%, 62%) 5.2%,
+      #0e152e 10%,
+      #0e152e 12%
+    );
+  background-size: 200% 700%, 300% 100%;
+  background-position:
+    0% calc(var(--bgy, 50%) * 1.1),
+    var(--bgx, 50%) var(--bgy, 50%);
+  background-blend-mode: hue, hard-light;
+  filter: brightness(calc((var(--from-center, 0.25) * 0.32) + 0.54)) contrast(2.2) saturate(1.35);
+  mix-blend-mode: color-dodge;
+}
+
+.folio-sunpillar-exclusion {
+  background-image:
+    repeating-linear-gradient(
+      calc(var(--ang, 120deg)),
+      rgba(12, 16, 28, 0.85) 0%,
+      rgba(148, 163, 184, 0.72) 4%,
+      rgba(255, 255, 255, 0.88) 5%,
+      rgba(148, 163, 184, 0.72) 6%,
+      rgba(12, 16, 28, 0.85) 11%
+    );
+  background-size: 260% 260%;
+  background-position: calc(100% - var(--bgx, 50%)) calc(100% - var(--bgy, 50%));
+  mix-blend-mode: exclusion;
+  opacity: 0.48;
+}
+
+.folio-cosmos-orbs {
+  background-image:
+    radial-gradient(circle at calc(20% + (var(--px, 50%) - 50%) * 0.14) calc(24% + (var(--py, 50%) - 50%) * 0.14), rgba(165, 180, 252, 0.92) 0%, rgba(99, 102, 241, 0.45) 8%, transparent 19%),
+    radial-gradient(circle at calc(78% - (var(--px, 50%) - 50%) * 0.18) calc(34% + (var(--py, 50%) - 50%) * 0.12), rgba(103, 232, 249, 0.9) 0%, rgba(14, 165, 233, 0.4) 7%, transparent 16%),
+    radial-gradient(circle at calc(34% - (var(--px, 50%) - 50%) * 0.12) calc(74% - (var(--py, 50%) - 50%) * 0.18), rgba(216, 180, 254, 0.88) 0%, rgba(168, 85, 247, 0.35) 9%, transparent 21%),
+    radial-gradient(circle at calc(70% + (var(--px, 50%) - 50%) * 0.16) calc(78% - (var(--py, 50%) - 50%) * 0.14), rgba(253, 224, 71, 0.78) 0%, rgba(236, 72, 153, 0.32) 6%, transparent 16%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.95) 0.9px, transparent 1.2px),
+    radial-gradient(circle at 50% 50%, rgba(129, 140, 248, 0.9) 1.3px, transparent 1.7px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 22px 22px, 34px 34px;
+  background-position:
+    0 0, 0 0, 0 0, 0 0,
+    calc(var(--px, 50%) * 0.24px) calc(var(--py, 50%) * 0.24px),
+    calc(var(--px, 50%) * -0.18px) calc(var(--py, 50%) * 0.28px);
+  mix-blend-mode: color-dodge;
+}
+
+.folio-refractor-prizm {
+  background-image:
+    conic-gradient(
+      from calc(var(--ang, 45deg) * 0.4) at var(--px, 50%) var(--py, 50%),
+      rgba(224, 242, 254, 0.92) 0deg,
+      rgba(56, 189, 248, 0.55) 45deg,
+      rgba(244, 244, 245, 0.85) 95deg,
+      rgba(167, 139, 250, 0.48) 145deg,
+      rgba(255, 255, 255, 0.95) 195deg,
+      rgba(34, 211, 238, 0.58) 260deg,
+      rgba(224, 242, 254, 0.92) 360deg
+    ),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, transparent 1px, transparent 14px),
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1px, transparent 1px, transparent 14px);
+  background-blend-mode: overlay, normal, normal;
+  mix-blend-mode: color-dodge;
+}
+
+.folio-starlight-matrix {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(254, 240, 138, 0.36) 0px, rgba(254, 240, 138, 0.36) 1px, transparent 1px, transparent 14px),
+    repeating-linear-gradient(90deg, rgba(254, 240, 138, 0.36) 0px, rgba(254, 240, 138, 0.36) 1px, transparent 1px, transparent 14px),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.25) 0px, rgba(255, 255, 255, 0.25) 1px, transparent 1px, transparent 10px),
+    repeating-linear-gradient(-45deg, rgba(253, 224, 71, 0.28) 0px, rgba(253, 224, 71, 0.28) 1px, transparent 1px, transparent 10px),
+    radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, 0.92) 0%, rgba(250, 204, 21, 0.45) 26%, transparent 62%);
+  background-position:
+    calc(var(--px, 50%) * 0.25px) calc(var(--py, 50%) * 0.25px),
+    calc(var(--px, 50%) * 0.25px) calc(var(--py, 50%) * 0.25px),
+    calc(var(--px, 50%) * -0.18px) calc(var(--py, 50%) * 0.18px),
+    calc(var(--px, 50%) * 0.18px) calc(var(--py, 50%) * -0.18px),
+    0 0;
+  mix-blend-mode: color-dodge;
+}
+
+.folio-reverse-mask {
+  padding: 22px 18px 56px 18px;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask-composite: xor;
+}
+
+@keyframes sleeve-insert-drop {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(0, -108%, 24px) scale3d(1.05, 1.05, 1);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 7px, 0) scale3d(0.955, 0.955, 1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale3d(0.962, 0.962, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale3d(0.96, 0.96, 1);
+  }
+}
+
+.animate-sleeve-insert {
+  animation: sleeve-insert-drop 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pack-tremor,
+  .animate-card-snap-enter,
+  .animate-card-shockwave,
+  .animate-bench-card-in,
+  .animate-sleeve-insert,
+  .animate-tactical-enter,
+  .animate-tactical-panel {
+    animation: none !important;
+  }
+  .tactical-sweep::after {
+    transition: none !important;
+  }
+}

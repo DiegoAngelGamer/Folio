@@ -1,0 +1,233 @@
+import { CARD_MAP } from '../data/catalog';
+import { FINISH_MAP } from '../data/finishes';
+import type { BookSeriesSpec, CardDefinition, OwnedCardInstance } from '../types/cards';
+
+export type BookSlotStatus = 'missing' | 'ready' | 'placed';
+
+export interface BookSlotView {
+  card: CardDefinition;
+  status: BookSlotStatus;
+  isMaxRarity: boolean;
+  displayLabel: string;
+  placedInstance: OwnedCardInstance | null;
+  availableCopies: OwnedCardInstance[];
+}
+
+export interface BookSeriesSummary {
+  total: number;
+  placed: number;
+  ready: number;
+  ownedUnique: number;
+}
+
+export function isMaxRarityCard(card: CardDefinition): boolean {
+  const finish = FINISH_MAP[card.defaultFinishId];
+  return finish?.tier === 'Mítica';
+}
+
+/**
+ * Normalizes both legacy numeric slot keys ("0".."44" -> instanceId) and
+ * catalog-keyed book slots (cardId -> instanceId) into clean cardId -> instanceId mappings.
+ */
+export function migrateAlbumSlots(
+  rawSlots: Record<string, string> | undefined | null,
+  cards: OwnedCardInstance[]
+): Record<string, string> {
+  if (!rawSlots || typeof rawSlots !== 'object') return {};
+  const byInstanceId = new Map<string, OwnedCardInstance>();
+  cards.forEach((c) => byInstanceId.set(c.instanceId, c));
+
+  const next: Record<string, string> = {};
+  for (const [key, instanceId] of Object.entries(rawSlots)) {
+    if (!instanceId) continue;
+    const owned = byInstanceId.get(instanceId);
+    if (!owned) continue;
+    if (CARD_MAP[key]) {
+      if (owned.cardId === key) {
+        next[key] = owned.instanceId;
+      }
+    } else if (/^\d+$/.test(key)) {
+      if (!next[owned.cardId]) {
+        next[owned.cardId] = owned.instanceId;
+      }
+    }
+  }
+  return next;
+}
+
+export function getOwnedCopiesForCard(
+  cardId: string,
+  cards: OwnedCardInstance[]
+): OwnedCardInstance[] {
+  return cards
+    .filter((c) => c.cardId === cardId)
+    .sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order);
+}
+
+export function getBookSlotView(
+  card: CardDefinition,
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): BookSlotView {
+  const maxRarity = isMaxRarityCard(card);
+  const copies = getOwnedCopiesForCard(card.id, cards);
+  const placedId = albumSlots[card.id];
+  const placedInstance = placedId
+    ? copies.find((c) => c.instanceId === placedId) ?? null
+    : null;
+
+  if (placedInstance) {
+    return {
+      card,
+      status: 'placed',
+      isMaxRarity: maxRarity,
+      displayLabel: card.title,
+      placedInstance,
+      availableCopies: copies,
+    };
+  }
+
+  if (copies.length > 0) {
+    return {
+      card,
+      status: 'ready',
+      isMaxRarity: maxRarity,
+      displayLabel: maxRarity ? '???' : card.title,
+      placedInstance: null,
+      availableCopies: copies,
+    };
+  }
+
+  return {
+    card,
+    status: 'missing',
+    isMaxRarity: maxRarity,
+    displayLabel: maxRarity ? '???' : card.title,
+    placedInstance: null,
+    availableCopies: [],
+  };
+}
+
+export function getBookSeriesSummary(
+  series: BookSeriesSpec,
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): BookSeriesSummary {
+  let total = 0;
+  let placed = 0;
+  let ready = 0;
+  let ownedUnique = 0;
+
+  for (const cat of series.categories) {
+    for (const cardId of cat.cardIds) {
+      const def = CARD_MAP[cardId];
+      if (!def) continue;
+      total += 1;
+      const view = getBookSlotView(def, cards, albumSlots);
+      if (view.status === 'placed') {
+        placed += 1;
+        ownedUnique += 1;
+      } else if (view.status === 'ready') {
+        ready += 1;
+        ownedUnique += 1;
+      }
+    }
+  }
+
+  return { total, placed, ready, ownedUnique };
+}
+
+export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
+  'xb2-aegis': 250,
+  'xb2-rex-party': 300,
+  'xb2-torna': 200,
+  'xc3-ouroboros': 350,
+  'xc3-aionios': 220,
+  'xc3-redeemed': 220,
+  'ab-tactile': 320,
+  'ab-refraction': 400,
+  'ab-mythic': 550,
+};
+
+export const BOOK_SERIES_REWARDS: Record<string, number> = {
+  'xenoblade-2': 800,
+  'xenoblade-3': 900,
+  'archivo-base': 1200,
+};
+
+export function getCategoryRewardKey(categoryId: string): string {
+  return `cat:${categoryId}`;
+}
+
+export function getSeriesRewardKey(seriesId: string): string {
+  return `series:${seriesId}`;
+}
+
+export interface BookRewardEvaluation {
+  newlyClaimedKeys: string[];
+  totalCoins: number;
+  completedCategoryTitles: string[];
+  completedSeriesTitles: string[];
+}
+
+export function evaluateBookCompletionRewards(
+  seriesList: BookSeriesSpec[],
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>,
+  claimedBookRewards: string[]
+): BookRewardEvaluation {
+  const claimedSet = new Set(claimedBookRewards);
+  const newlyClaimedKeys: string[] = [];
+  const completedCategoryTitles: string[] = [];
+  const completedSeriesTitles: string[] = [];
+  let totalCoins = 0;
+
+  for (const series of seriesList) {
+    let seriesTotal = 0;
+    let seriesPlaced = 0;
+
+    for (const cat of series.categories) {
+      let catTotal = 0;
+      let catPlaced = 0;
+
+      for (const cardId of cat.cardIds) {
+        const def = CARD_MAP[cardId];
+        if (!def) continue;
+        catTotal += 1;
+        seriesTotal += 1;
+        const view = getBookSlotView(def, cards, albumSlots);
+        if (view.status === 'placed') {
+          catPlaced += 1;
+          seriesPlaced += 1;
+        }
+      }
+
+      if (catTotal > 0 && catPlaced === catTotal) {
+        const key = getCategoryRewardKey(cat.id);
+        if (!claimedSet.has(key)) {
+          claimedSet.add(key);
+          newlyClaimedKeys.push(key);
+          completedCategoryTitles.push(cat.title);
+          totalCoins += BOOK_CATEGORY_REWARDS[cat.id] ?? 200;
+        }
+      }
+    }
+
+    if (seriesTotal > 0 && seriesPlaced === seriesTotal) {
+      const key = getSeriesRewardKey(series.id);
+      if (!claimedSet.has(key)) {
+        claimedSet.add(key);
+        newlyClaimedKeys.push(key);
+        completedSeriesTitles.push(series.title);
+        totalCoins += BOOK_SERIES_REWARDS[series.id] ?? 600;
+      }
+    }
+  }
+
+  return {
+    newlyClaimedKeys,
+    totalCoins,
+    completedCategoryTitles,
+    completedSeriesTitles,
+  };
+}

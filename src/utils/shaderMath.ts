@@ -1,0 +1,258 @@
+import type { CustomShaderTheme, FinishId } from '../types/cards';
+
+export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
+  matte: 0,
+  satin: 1,
+  glossy: 2,
+  linen: 3,
+  debossed: 4,
+  embossed: 5,
+  'spot-uv': 6,
+  'metallic-foil': 7,
+  'reverse-holo': 8,
+  holo: 9,
+  refractor: 10,
+  'cosmos-holo': 11,
+  'cracked-ice': 12,
+  'blacklight-uv': 13,
+  thermochromic: 14,
+  'glow-in-dark': 15,
+  etched: 16,
+  starlight: 17,
+  'die-cut': 18,
+  'ghost-rare': 19,
+  lenticular: 20,
+};
+
+export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {
+  default: 0,
+  'ruby-fire': 1,
+  'solar-light': 2,
+  'aether-aqua': 3,
+  'void-violet': 4,
+};
+
+export interface PointerOptics {
+  px: number; // 0..100
+  py: number; // 0..100
+  rotX: number; // deg
+  rotY: number; // deg
+  fromCenter: number; // 0..1
+  fromLeft: number; // 0..1
+  fromTop: number; // 0..1
+  bgX: number; // 0..100 (parallax background pos)
+  bgY: number; // 0..100
+  angleDeg: number; // 0..360 light angle
+}
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function dampValue(current: number, target: number, lambda: number, dt: number): number {
+  if (dt <= 0) return current;
+  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+}
+
+/**
+ * Computes physically grounded pointer optical variables inspired by pokemon-cards-css
+ * with bounded rotational tilt and parallax gradient coordinates.
+ */
+export function computePointerOptics(normX: number, normY: number, maxTiltDeg = 26): PointerOptics {
+  const x = clamp(normX, 0, 1);
+  const y = clamp(normY, 0, 1);
+  const dx = (x - 0.5) * 2; // -1..1
+  const dy = (y - 0.5) * 2; // -1..1
+
+  const fromCenter = clamp(Math.hypot(dx, dy) / Math.SQRT2, 0, 1);
+  const rotY = dx * maxTiltDeg || 0;
+  const rotX = -dy * maxTiltDeg || 0;
+
+  // Background shift amplifies slightly slower around center like real diffraction foil
+  const bgX = 50 + dx * 36;
+  const bgY = 50 + dy * 36;
+  const angleDeg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+
+  return {
+    px: x * 100,
+    py: y * 100,
+    rotX,
+    rotY,
+    fromCenter,
+    fromLeft: x,
+    fromTop: y,
+    bgX,
+    bgY,
+    angleDeg,
+  };
+}
+
+/**
+ * Inigo Quilez cosine thin-film iridescence palette matching the WebGL fragment shader.
+ */
+export function sampleCosineIridescence(
+  t: number,
+  theme?: CustomShaderTheme
+): [number, number, number] {
+  const tau = Math.PI * 2;
+  let a: [number, number, number] = [0.52, 0.52, 0.56];
+  let b: [number, number, number] = [0.48, 0.48, 0.44];
+  let c: [number, number, number] = [1.0, 1.0, 1.0];
+  let d: [number, number, number] = [0.0, 0.33, 0.67];
+
+  if (theme === 'ruby-fire') {
+    a = [0.68, 0.28, 0.16];
+    b = [0.32, 0.34, 0.18];
+    c = [1.0, 1.0, 0.8];
+    d = [0.0, 0.12, 0.25];
+  } else if (theme === 'solar-light') {
+    a = [0.76, 0.68, 0.36];
+    b = [0.24, 0.28, 0.32];
+    c = [1.0, 1.0, 1.0];
+    d = [0.05, 0.12, 0.28];
+  } else if (theme === 'aether-aqua') {
+    a = [0.34, 0.62, 0.78];
+    b = [0.34, 0.32, 0.22];
+    c = [1.0, 1.0, 0.9];
+    d = [0.48, 0.14, 0.05];
+  } else if (theme === 'void-violet') {
+    a = [0.38, 0.22, 0.56];
+    b = [0.36, 0.26, 0.42];
+    c = [1.0, 0.9, 1.0];
+    d = [0.68, 0.45, 0.15];
+  }
+
+  return [0, 1, 2].map((i) => {
+    const v = a[i] + b[i] * Math.cos(tau * (c[i] * t + d[i]));
+    return Math.round(clamp(v, 0, 1) * 255);
+  }) as [number, number, number];
+}
+
+export function computeLenticularPhaseWeights(tiltY: number): [number, number, number] {
+  // Maps -24..+24 deg smoothly across 3 phases: Left (-1), Center (0), Right (+1)
+  const norm = clamp(tiltY / 18, -1, 1);
+  const left = clamp(-norm, 0, 1);
+  const right = clamp(norm, 0, 1);
+  const center = clamp(1 - Math.abs(norm), 0, 1);
+  return [left, center, right];
+}
+
+export function isHighEnergyFinish(finishId: FinishId): boolean {
+  const idx = FINISH_SHADER_INDEX[finishId];
+  return idx >= 7 && idx !== 18;
+}
+
+export const THERMAL_NODE_COUNT = 4;
+
+export interface ThermalNode {
+  x: number; // 0..1
+  y: number; // 0..1
+  heat: number; // 0..1
+  age: number; // seconds since last boost
+}
+
+export interface ThermalFieldState {
+  nodes: ThermalNode[];
+  lastX: number;
+  lastY: number;
+  hasMoved: boolean;
+}
+
+export function createThermalFieldState(): ThermalFieldState {
+  return {
+    nodes: Array.from({ length: THERMAL_NODE_COUNT }, () => ({
+      x: 0.5,
+      y: 0.5,
+      heat: 0,
+      age: 0,
+    })),
+    lastX: 0.5,
+    lastY: 0.5,
+    hasMoved: false,
+  };
+}
+
+export function injectThermalSample(
+  state: ThermalFieldState,
+  normX: number,
+  normY: number,
+  dt: number
+): ThermalFieldState {
+  const x = clamp(normX, 0, 1);
+  const y = clamp(normY, 0, 1);
+  const safeDt = Math.max(0.001, Math.min(0.08, dt));
+  const nodes = state.nodes.map((n) => ({ ...n }));
+
+  if (!state.hasMoved) {
+    nodes[0] = {
+      x,
+      y,
+      heat: clamp(nodes[0].heat + 0.38, 0.42, 0.96),
+      age: 0,
+    };
+    return { nodes, lastX: x, lastY: y, hasMoved: true };
+  }
+
+  const dist = Math.hypot(x - state.lastX, y - state.lastY);
+  if (dist > 0.055) {
+    // Emit trailing thermal node into buffer so heat ribbons trail smoothly behind finger/cursor
+    for (let i = nodes.length - 1; i > 0; i--) {
+      nodes[i] = { ...nodes[i - 1] };
+    }
+    nodes[0] = {
+      x,
+      y,
+      heat: clamp(Math.max(nodes[1].heat * 0.92, 0.58) + safeDt * 2.2, 0, 1),
+      age: 0,
+    };
+    return { nodes, lastX: x, lastY: y, hasMoved: true };
+  }
+
+  // Smoothly conduct heat into current tip node without teleporting
+  nodes[0] = {
+    x: dampValue(nodes[0].x, x, 24, safeDt),
+    y: dampValue(nodes[0].y, y, 24, safeDt),
+    heat: clamp(nodes[0].heat + safeDt * 2.8, 0, 1),
+    age: Math.max(0, nodes[0].age - safeDt * 2.0),
+  };
+
+  return { nodes, lastX: state.lastX, lastY: state.lastY, hasMoved: true };
+}
+
+export function stepThermalField(
+  state: ThermalFieldState,
+  dt: number,
+  isTouching: boolean
+): { state: ThermalFieldState; maxHeat: number; hasActiveHeat: boolean } {
+  const safeDt = Math.max(0, Math.min(0.08, dt));
+  let maxHeat = 0;
+
+  const nodes = state.nodes.map((node, index) => {
+    if (node.heat <= 0.004) {
+      return { ...node, heat: 0, age: 0 };
+    }
+    // Lead node cools gently while hovering, trails cool progressively for organic thermal fade
+    const coolRate = isTouching && index === 0 ? 0.35 : 0.72 + index * 0.14;
+    const nextHeat = node.heat * Math.exp(-coolRate * safeDt);
+    const cleanedHeat = nextHeat < 0.008 ? 0 : clamp(nextHeat, 0, 1);
+    const nextAge = cleanedHeat > 0 ? Math.min(2.5, node.age + safeDt) : 0;
+    if (cleanedHeat > maxHeat) maxHeat = cleanedHeat;
+    return {
+      x: node.x,
+      y: node.y,
+      heat: cleanedHeat,
+      age: nextAge,
+    };
+  });
+
+  return {
+    state: {
+      nodes,
+      lastX: state.lastX,
+      lastY: state.lastY,
+      hasMoved: isTouching ? state.hasMoved : false,
+    },
+    maxHeat,
+    hasActiveHeat: maxHeat > 0.008,
+  };
+}

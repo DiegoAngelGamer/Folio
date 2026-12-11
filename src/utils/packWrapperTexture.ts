@@ -1,0 +1,279 @@
+import type { PackSpec } from '../types/cards';
+
+const FRONT_CACHE = new Map<string, HTMLCanvasElement>();
+const BACK_CACHE = new Map<string, HTMLCanvasElement>();
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixRgb(a: [number, number, number], b: [number, number, number], t: number): string {
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+/**
+ * Generates a crisp 768x1152 procedural foil artwork canvas for the 3D booster pack front.
+ * UV coordinate y=0.80 from bottom corresponds to y=230px from top (tear perforation line).
+ */
+export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
+  const cached = FRONT_CACHE.get(pack.id);
+  if (cached) return cached;
+
+  const w = 768;
+  const h = 1152;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const baseRgb = hexToRgb(pack.foilColor);
+  const darkRgb: [number, number, number] = [10, 11, 14];
+  const silverHex = pack.id === 'aegis' ? '#FDE68A' : pack.id === 'collector' ? '#BAE6FD' : '#E4E4E7';
+  const accentLine = pack.id === 'aegis' ? '#F59E0B' : pack.id === 'collector' ? '#38BDF8' : '#A1A1AA';
+
+  // Rich metallic foil linear base gradient
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, mixRgb(baseRgb, darkRgb, 0.25));
+  bg.addColorStop(0.32, mixRgb(baseRgb, [255, 255, 255], 0.08));
+  bg.addColorStop(0.62, mixRgb(baseRgb, darkRgb, 0.14));
+  bg.addColorStop(1, mixRgb(baseRgb, darkRgb, 0.42));
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle vertical brushed-foil lines
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  for (let x = 0; x < w; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? '#FFFFFF' : '#000000';
+    ctx.fillRect(x, 0, 1.5, h);
+  }
+  ctx.restore();
+
+  // Architectural geometric guilloche grid in center
+  ctx.save();
+  ctx.strokeStyle = silverHex;
+  ctx.globalAlpha = 0.14;
+  ctx.lineWidth = 1.5;
+  const cx = w / 2;
+  const cy = h * 0.56;
+  for (let r = 80; r <= 270; r += 38) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 1.28);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx, cy + r * 1.28);
+    ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Inner metallic bezel frame (below tear seam y = 230)
+  ctx.save();
+  ctx.strokeStyle = accentLine;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 268, w - 84, h - 384);
+  ctx.globalAlpha = 0.22;
+  ctx.strokeRect(54, 280, w - 108, h - 408);
+  ctx.restore();
+
+  // Center foil emblem crest
+  ctx.save();
+  ctx.strokeStyle = silverHex;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 138);
+  ctx.lineTo(cx + 96, cy - 28);
+  ctx.lineTo(cx, cy + 82);
+  ctx.lineTo(cx - 96, cy - 28);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.fillStyle = accentLine;
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 28, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Top & Bottom serrated crimp foil bands
+  const drawCrimpBand = (yStart: number, bandH: number) => {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fillRect(0, yStart, w, bandH);
+    for (let x = 0; x < w; x += 10) {
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(x, yStart, 4, bandH);
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.fillRect(x + 4, yStart, 3, bandH);
+    }
+    ctx.restore();
+  };
+  drawCrimpBand(0, 96);
+  drawCrimpBand(h - 92, 92);
+
+  // Tear perforation zone (y = 230px -> matches UV y = 0.80)
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(0, 96, w, 134);
+
+  // Micro perforation notches on left & right edges
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(0, 222);
+  ctx.lineTo(22, 230);
+  ctx.lineTo(0, 238);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w, 222);
+  ctx.lineTo(w - 22, 230);
+  ctx.lineTo(w, 238);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dashed cut line
+  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(28, 230);
+  ctx.lineTo(w - 28, 230);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = '600 22px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('RASGAR POR LA LÍNEA SUPERIOR', cx, 174);
+  ctx.restore();
+
+  // Pack Typography
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,0.68)';
+  ctx.font = '600 20px "IBM Plex Mono", monospace';
+  ctx.fillText('FOLIO · ARCHIVO SERIE 01', cx, cy + 148);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 54px "Archivo", sans-serif';
+  ctx.fillText(pack.name, cx, cy + 216);
+
+  ctx.fillStyle = silverHex;
+  ctx.font = '500 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${pack.cardCount} cartas selladas`, cx, cy + 266);
+
+  // Bottom foil spec strip
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.font = '500 18px "IBM Plex Mono", monospace';
+  ctx.fillText(
+    pack.guaranteedMinOrder >= 13
+      ? 'GARANTÍA ULTRA RARA+'
+      : pack.guaranteedMinOrder >= 9
+      ? 'GARANTÍA RARA (REVERSE HOLO+)'
+      : '21 ACABADOS DE COLECCIÓN',
+    cx,
+    h - 142
+  );
+  ctx.restore();
+
+  FRONT_CACHE.set(pack.id, canvas);
+  return canvas;
+}
+
+/**
+ * Generates crisp metallic back wrapper artwork with spine fin seam and rarity ledger.
+ */
+export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
+  const cached = BACK_CACHE.get(pack.id);
+  if (cached) return cached;
+
+  const w = 768;
+  const h = 1152;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const baseRgb = hexToRgb(pack.foilColor);
+  const darkRgb: [number, number, number] = [14, 15, 19];
+
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, mixRgb(baseRgb, darkRgb, 0.58));
+  bg.addColorStop(0.5, mixRgb(baseRgb, darkRgb, 0.78));
+  bg.addColorStop(1, mixRgb(baseRgb, darkRgb, 0.55));
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Top & Bottom crimp bands
+  for (const yStart of [0, h - 92]) {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(0, yStart, w, 92);
+    for (let x = 0; x < w; x += 10) {
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x, yStart, 4, 92);
+    }
+  }
+
+  // Central vertical heat-seal spine fin shadow
+  const spineGrad = ctx.createLinearGradient(w / 2 - 46, 0, w / 2 + 46, 0);
+  spineGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  spineGrad.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+  spineGrad.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+  spineGrad.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+  spineGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = spineGrad;
+  ctx.fillRect(w / 2 - 46, 92, 92, h - 184);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(52, 136, w - 104, h - 272);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = '600 20px "IBM Plex Mono", monospace';
+  ctx.fillText('REVERSO DE SOBRE', 84, 198);
+  ctx.textAlign = 'right';
+  ctx.fillText('LOTE 2026', w - 84, 198);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 32px "Archivo", sans-serif';
+  ctx.fillText('Distribución física de acabados', 84, 300);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
+  const lines = [
+    'Contenido sellado de 5 cartas numeradas',
+    'sobre cartulina laminada de alta densidad.',
+    'Incluye acabados táctiles, holográficos,',
+    'ultravioletas, termocrómicos, troquelados,',
+    'Ghost Rare 3D y óptica lenticular.',
+  ];
+  lines.forEach((line, i) => {
+    ctx.fillText(line, 84, 366 + i * 40);
+  });
+
+  // Architectural calibration barcode
+  const barY = h - 290;
+  let bx = 84;
+  const barWidths = [6, 2, 10, 4, 3, 12, 2, 6, 8, 3, 4, 10, 2, 6, 4, 8, 3, 12, 2, 6, 4, 8];
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  barWidths.forEach((bw, idx) => {
+    if (idx % 2 === 0) ctx.fillRect(bx, barY, bw * 2.2, 64);
+    bx += bw * 3.1;
+  });
+
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.font = '500 20px "IBM Plex Mono", monospace';
+  ctx.fillText(`NIVEL MÍNIMO GARANTIZADO · ${pack.guaranteedMinOrder}/21`, 84, h - 180);
+  ctx.restore();
+
+  BACK_CACHE.set(pack.id, canvas);
+  return canvas;
+}

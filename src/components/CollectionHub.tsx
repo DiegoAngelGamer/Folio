@@ -1,0 +1,368 @@
+import { useMemo, useState } from 'react';
+import { Award, Check, Compass, Grid } from 'lucide-react';
+import { ACHIEVEMENTS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
+import { FINISHES, FINISH_MAP } from '../data/finishes';
+import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
+import { computeCollectionStats, getAchievementProgress } from '../utils/gameLogic';
+import { CollectibleCard } from './CollectibleCard';
+import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
+
+interface CollectionHubProps {
+  state: CollectorState;
+  initialTab?: 'cards' | 'wildcard' | 'stats';
+  onInspectCard: (card: OwnedCardInstance) => void;
+  onInspectWildcard: (finishId: FinishId) => void;
+  onClaimAchievement: (achievementId: string) => void;
+}
+
+const TIER_FILTERS: Array<'Todas' | RarityTier | 'Xenoblade'> = [
+  'Todas',
+  'Xenoblade',
+  'Estándar',
+  'Especial',
+  'Rara',
+  'Ultra Rara',
+  'Mítica',
+];
+
+export function CollectionHub({
+  state,
+  initialTab = 'cards',
+  onInspectCard,
+  onInspectWildcard,
+  onClaimAchievement,
+}: CollectionHubProps) {
+  const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
+  const [filter, setFilter] = useState<'Todas' | RarityTier | 'Xenoblade'>('Todas');
+
+  const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
+
+  const filteredCards = useMemo(() => {
+    const sorted = [...state.cards].sort(
+      (a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order
+    );
+    if (filter === 'Todas') return sorted;
+    if (filter === 'Xenoblade') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Xenoblade');
+    }
+    return sorted.filter((c) => FINISH_MAP[c.finishId].tier === filter);
+  }, [state.cards, filter]);
+
+  const ownedFinishSet = useMemo(() => new Set(state.cards.map((c) => c.finishId)), [state.cards]);
+
+  return (
+    <section className="space-y-6">
+      <TacticalSectionHeader
+        title="Colección y Archivo"
+        rightSlot={
+          <ChamferPanel variant="slate" cut="sm" innerClassName="p-1 inline-flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => setTab('cards')}
+              data-testid="subtab-cards"
+              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                tab === 'cards'
+                  ? 'bg-[#111316] text-[#FFE600]'
+                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Mis cartas ({state.cards.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('wildcard')}
+              data-testid="subtab-wildcard"
+              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                tab === 'wildcard'
+                  ? 'bg-[#111316] text-[#FFE600]'
+                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Comodín (21 rarezas)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('stats')}
+              data-testid="subtab-stats"
+              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                tab === 'stats'
+                  ? 'bg-[#111316] text-[#FFE600]'
+                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Estadísticas y Logros</span>
+            </button>
+          </ChamferPanel>
+        }
+      />
+
+      {/* TAB 1: OWNED CARDS */}
+      {tab === 'cards' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TIER_FILTERS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setFilter(item)}
+                className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  filter === item
+                    ? 'bg-[#111316] text-[#FFE600]'
+                    : 'bg-[#E5E9EE] text-[#4B5262] hover:bg-[#111316] hover:text-white'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {filteredCards.length === 0 ? (
+            <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center text-sm text-[#525866]">
+              No tienes cartas en esta categoría todavía. Abre más sobres para completar el archivo.
+            </ChamferPanel>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+              {filteredCards.map((card, idx) => {
+                const def = CARD_MAP[card.cardId];
+                if (!def) return null;
+                return (
+                  <div
+                    key={card.instanceId}
+                    style={{ '--stagger-i': Math.min(idx, 10) } as React.CSSProperties}
+                    className="animate-tactical-enter flex flex-col items-center gap-2"
+                  >
+                    <CollectibleCard
+                      card={def}
+                      finishId={card.finishId}
+                      serial={card.serial}
+                      pulledAt={card.pulledAt}
+                      size="md"
+                      onClick={() => onInspectCard(card)}
+                    />
+                    <div className="text-center">
+                      <p className="text-xs font-medium text-[#111316]">{def.title}</p>
+                      <p className="text-[11px] text-[#525866]">
+                        {FINISH_MAP[card.finishId].name}
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-mono-num">#{String(card.serial).padStart(4, '0')}</span>
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: WILDCARD INSPECTOR OF ALL 21 FINISHES */}
+      {tab === 'wildcard' && (
+        <div className="space-y-6" data-testid="wildcard-gallery">
+          <ChamferPanel
+            variant="light"
+            cut="md"
+            staggerIndex={0}
+            innerClassName="px-5 py-3.5 flex items-center justify-between gap-4"
+          >
+            <TacticalOrnamentStrip tone="dark" pips={5} totalPips={5} className="flex-1" />
+            <TacticalButton
+              type="button"
+              variant="hazard"
+              size="sm"
+              onClick={() => onInspectWildcard('lenticular')}
+              data-testid="open-wildcard-360"
+              className="shrink-0"
+            >
+              Abrir inspector universal
+            </TacticalButton>
+          </ChamferPanel>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {FINISHES.map((finish, idx) => {
+              const discovered = ownedFinishSet.has(finish.id);
+              const pips = Math.max(1, Math.ceil((finish.order / 21) * 5));
+              return (
+                <ChamferPanel
+                  key={finish.id}
+                  variant="light"
+                  cut="md"
+                  showMarks
+                  staggerIndex={Math.min(idx, 10)}
+                  innerClassName="p-5 flex gap-4 items-center"
+                >
+                  <CollectibleCard
+                    card={WILDCARD_CARD}
+                    finishId={finish.id}
+                    serial={finish.order}
+                    size="sm"
+                    onClick={() => onInspectWildcard(finish.id)}
+                  />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
+                      <div>
+                        <span className="font-mono-num text-[#111316] font-semibold">
+                          {String(finish.order).padStart(2, '0')}/21
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{finish.tier}</span>
+                      </div>
+                      <DiamondPips filled={pips} total={5} tone="dark" />
+                    </div>
+                    <h4 className="font-display text-base font-semibold text-[#111316] truncate">
+                      {finish.name}
+                    </h4>
+                    <p className="text-xs text-[#525866] leading-relaxed line-clamp-3">
+                      {finish.description}
+                    </p>
+                    <div className="flex items-center justify-between pt-1">
+                      <span
+                        className={`text-[10.5px] font-mono-num px-1.5 py-0.5 ${
+                          discovered
+                            ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                            : 'bg-[#F4F6F8] text-[#525866]'
+                        }`}
+                      >
+                        {discovered ? 'OBTENIDO' : 'SIN DESCUBRIR'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onInspectWildcard(finish.id)}
+                        className="text-xs font-medium text-[#111316] underline underline-offset-4 hover:text-[#525866] cursor-pointer"
+                      >
+                        Inspeccionar
+                      </button>
+                    </div>
+                  </div>
+                </ChamferPanel>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: COLLECTION STATS & ACHIEVEMENTS (NO GLOBAL RANKING) */}
+      {tab === 'stats' && (
+        <div className="space-y-8" data-testid="stats-and-achievements">
+          {/* Dark Graphite Tabular KPI Strip */}
+          <ChamferPanel variant="dark" cut="md" showMarks staggerIndex={0}>
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#3B414D]">
+              <div className="p-5 space-y-1.5">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  Cartas únicas
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-[#FFE600]">
+                  {stats.uniqueCards} / {stats.totalCatalogCards}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  Acabados descubiertos
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-white">
+                  {stats.uniqueFinishes} / {stats.totalFinishes}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  Sobres abiertos
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-white">{state.packsOpened}</p>
+              </div>
+              <div className="p-5 space-y-1.5">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  Valor de archivo
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-[#FFE600]">{stats.estimatedValue} m.</p>
+              </div>
+            </div>
+          </ChamferPanel>
+
+          {/* Rarity Distribution */}
+          <ChamferPanel variant="light" cut="md" showMarks staggerIndex={1} innerClassName="p-6 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="font-display text-lg font-semibold text-[#111316]">
+                Desglose por categoría de rareza
+              </h3>
+              <DiamondPips filled={5} total={5} tone="dark" />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+              {Object.entries(stats.tierCounts).map(([tier, count]) => (
+                <ChamferPanel key={tier} variant="slate" cut="sm" innerClassName="p-4 space-y-1">
+                  <p className="text-xs text-[#525866]">{tier}</p>
+                  <p className="font-mono-num text-xl font-semibold text-[#111316]">{count}</p>
+                </ChamferPanel>
+              ))}
+            </div>
+          </ChamferPanel>
+
+          {/* Unlockable Achievements */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <h3 className="font-display text-lg font-semibold text-[#111316]">
+                Logros desbloqueables
+              </h3>
+              <div className="flex-1 h-1.5 tactical-hatch" aria-hidden="true" />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {ACHIEVEMENTS.map((ach, idx) => {
+                const progress = Math.min(ach.target, getAchievementProgress(state, ach.metric));
+                const isUnlocked = state.unlockedAchievements.includes(ach.id) || progress >= ach.target;
+                const isClaimed = state.claimedAchievements.includes(ach.id);
+                const pct = Math.round((progress / ach.target) * 100);
+
+                return (
+                  <ChamferPanel
+                    key={ach.id}
+                    variant="light"
+                    cut="sm"
+                    staggerIndex={Math.min(idx + 2, 10)}
+                    innerClassName="p-5 flex items-center justify-between gap-4"
+                  >
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-display text-sm font-semibold text-[#111316]">{ach.title}</h4>
+                        <span className="font-mono-num text-xs text-[#525866]">
+                          {progress}/{ach.target}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#525866]">{ach.description}</p>
+                      <div className="w-full h-2 bg-[#E2E6EC] tactical-hatch border border-[#CBD2D9]">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            isUnlocked ? 'bg-[#FFE600]' : 'bg-[#111316]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {isClaimed ? (
+                      <span className="text-xs font-mono-num text-[#111316] bg-[#F4F6F8] border border-[#CBD2D9] px-2.5 py-1.5 flex items-center gap-1 whitespace-nowrap shrink-0">
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reclamado</span>
+                      </span>
+                    ) : (
+                      <TacticalButton
+                        type="button"
+                        variant={isUnlocked ? 'hazard' : 'outline'}
+                        size="sm"
+                        disabled={!isUnlocked}
+                        onClick={() => onClaimAchievement(ach.id)}
+                        className="shrink-0"
+                      >
+                        +{ach.rewardCoins} monedas
+                      </TacticalButton>
+                    )}
+                  </ChamferPanel>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

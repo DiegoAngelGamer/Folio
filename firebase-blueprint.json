@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Collector progression, economy, daily streak, album slot placements, and 3D showcase placements.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "coins": { "type": "number" },
+        "packsOpened": { "type": "number" },
+        "tradesCompleted": { "type": "number" },
+        "duplicatesSold": { "type": "number" },
+        "dailyStreak": { "type": "number" },
+        "lastDailyClaim": { "type": "string", "maxLength": 20 },
+        "unlockedAchievements": { "type": "array" },
+        "claimedAchievements": { "type": "array" },
+        "claimedBookRewards": { "type": "array" },
+        "albumSlots": { "type": "object" },
+        "showcaseSlots": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "coins", "packsOpened", "dailyStreak", "updatedAt"]
+    },
+    "UserCard": {
+      "title": "UserCard",
+      "description": "An individual collectible card instance owned by a collector with serial number and pull timestamp.",
+      "type": "object",
+      "properties": {
+        "instanceId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardId": { "type": "string", "minLength": 2, "maxLength": 48, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "finishId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serial": { "type": "number" },
+        "pulledAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instanceId", "ownerId", "cardId", "finishId", "serial", "pulledAt", "createdAt"]
+    },
+    "TradeOffer": {
+      "title": "TradeOffer",
+      "description": "Private-code card trade room between two collectors.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "offeredCard": { "type": "object" },
+        "desiredNote": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["open", "completed", "cancelled", "claimed"] },
+        "responderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "responderName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "responderCard": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "creatorId", "creatorName", "offeredCard", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Collector profile, coins, album slots, showcase slots, and achievement state."
+    },
+    "/users/{userId}/cards/{instanceId}": {
+      "schema": { "$ref": "#/entities/UserCard" },
+      "description": "Owned card instances with unique serial numbers and pull dates."
+    },
+    "/trades/{tradeCode}": {
+      "schema": { "$ref": "#/entities/TradeOffer" },
+      "description": "Private-code player-to-player card exchange records."
+    }
+  }
+}

@@ -1,0 +1,710 @@
+import type { CardDefinition, FinishId } from '../types/cards';
+
+const CANVAS_W = 512;
+const CANVAS_H = 716;
+
+const CARD_ASPECT = 63 / 88;
+const imageCache = new Map<string, HTMLImageElement>();
+const downsampledTextureCache = new Map<string, HTMLCanvasElement>();
+
+export function getProxiedImageSrc(url: string): string {
+  if (/^https?:\/\//i.test(url)) {
+    return `/api/image-proxy?url=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
+/**
+ * Progressively downsamples oversized external artwork (e.g. 3830x6881) in 2x steps
+ * down to maxDim using high-quality bicubic filtering so WebGL textures never exceed
+ * GPU limits or suffer 20:1 minification aliasing on faces and fine linework.
+ */
+export function prepareCardTextureSource(
+  img: HTMLImageElement,
+  maxDim = 1280
+): HTMLCanvasElement | HTMLImageElement {
+  const natW = img.naturalWidth;
+  const natH = img.naturalHeight;
+  if (!natW || !natH) return img;
+  if (Math.max(natW, natH) <= maxDim) return img;
+
+  const cacheKey = `${img.src}@${maxDim}`;
+  const cached = downsampledTextureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const scale = maxDim / Math.max(natW, natH);
+  const targetW = Math.max(2, Math.round(natW * scale));
+  const targetH = Math.max(2, Math.round(natH * scale));
+
+  let curSource: CanvasImageSource = img;
+  let curW = natW;
+  let curH = natH;
+
+  while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+    const stepW = Math.max(targetW, Math.round(curW * 0.5));
+    const stepH = Math.max(targetH, Math.round(curH * 0.5));
+    const stepCanvas = document.createElement('canvas');
+    stepCanvas.width = stepW;
+    stepCanvas.height = stepH;
+    const stepCtx = stepCanvas.getContext('2d');
+    if (!stepCtx) return img;
+    stepCtx.imageSmoothingEnabled = true;
+    stepCtx.imageSmoothingQuality = 'high';
+    stepCtx.drawImage(curSource, 0, 0, curW, curH, 0, 0, stepW, stepH);
+    curSource = stepCanvas;
+    curW = stepW;
+    curH = stepH;
+  }
+
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = targetW;
+  finalCanvas.height = targetH;
+  const finalCtx = finalCanvas.getContext('2d');
+  if (!finalCtx) return img;
+  finalCtx.imageSmoothingEnabled = true;
+  finalCtx.imageSmoothingQuality = 'high';
+  finalCtx.drawImage(curSource, 0, 0, curW, curH, 0, 0, targetW, targetH);
+
+  downsampledTextureCache.set(cacheKey, finalCanvas);
+  if (downsampledTextureCache.size > 32) {
+    const oldest = downsampledTextureCache.keys().next().value;
+    if (oldest) downsampledTextureCache.delete(oldest);
+  }
+  return finalCanvas;
+}
+
+function parsePositionPercent(pos?: string): [number, number] {
+  if (!pos) return [0.5, 0.5];
+  const parts = pos.trim().split(/\s+/);
+  const parsePart = (v: string | undefined, fallback: number) => {
+    if (!v) return fallback;
+    if (v === 'center') return 0.5;
+    if (v === 'left' || v === 'top') return 0;
+    if (v === 'right' || v === 'bottom') return 1;
+    const num = parseFloat(v);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(0, Math.min(1, v.endsWith('%') ? num / 100 : num));
+  };
+  const x = parsePart(parts[0], 0.5);
+  const y = parsePart(parts[1] ?? parts[0], 0.5);
+  return [x, y];
+}
+
+/**
+ * Computes GLSL texture UV transform (scaleX, scaleY, offsetX, offsetY) matching
+ * CSS `object-fit: cover`, `object-position`, and `transform: scale(...)` anchored at focal point.
+ */
+export function computeCoverUvRect(
+  imgW: number,
+  imgH: number,
+  imagePosition?: string,
+  imageScale = 1
+): [number, number, number, number] {
+  if (!imgW || !imgH) return [1, 1, 0, 0];
+  const imgAspect = imgW / imgH;
+  const visW = imgAspect > CARD_ASPECT ? CARD_ASPECT / imgAspect : 1;
+  const visH = imgAspect < CARD_ASPECT ? imgAspect / CARD_ASPECT : 1;
+  const safeScale = Math.max(1, imageScale);
+  const spanU = visW / safeScale;
+  const spanV = visH / safeScale;
+  const [fx, fy] = parsePositionPercent(imagePosition);
+  const offsetX = fx * (1 - spanU);
+  const offsetY = (1 - fy) * (1 - spanV);
+  return [spanU, spanV, offsetX, offsetY];
+}
+
+export function loadCardImage(
+  url: string,
+  onReady: (img: HTMLImageElement) => void
+): () => void {
+  const resolvedSrc = getProxiedImageSrc(url);
+  const existing = imageCache.get(resolvedSrc);
+  if (existing && existing.complete && existing.naturalWidth > 0) {
+    onReady(existing);
+    return () => {};
+  }
+  let cancelled = false;
+  const img = existing ?? new Image();
+  if (!existing) {
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.src = resolvedSrc;
+    imageCache.set(resolvedSrc, img);
+  }
+  const handleLoad = () => {
+    if (!cancelled && img.naturalWidth > 0) {
+      onReady(img);
+    }
+  };
+  img.addEventListener('load', handleLoad, { once: true });
+  return () => {
+    cancelled = true;
+    img.removeEventListener('load', handleLoad);
+  };
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Renders any non-image CardDefinition (Archivo Base or Carta Comodín) to an offscreen
+ * 512x716 HTMLCanvasElement for sharp WebGL CanvasTexture sampling & luminance normal mapping.
+ * Supports lenticular phase (-1, 0, +1) for genuine multi-frame GLSL lenticular shifting.
+ */
+export function renderCardBaseCanvas(
+  card: CardDefinition,
+  finishId: FinishId,
+  phase: -1 | 0 | 1 = 0,
+  lightsOff = false
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = CANVAS_W;
+  canvas.height = CANVAS_H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const isGlow = lightsOff && finishId === 'glow-in-dark';
+  const strokeColor = isGlow ? '#34D399' : card.inkHex;
+  const accent = isGlow ? '#6EE7B7' : card.accentHex;
+
+  // Base cardstock background
+  ctx.fillStyle = card.paperHex;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Subtle architectural radial vignette for depth & normal-map richness
+  const bgGrad = ctx.createRadialGradient(
+    CANVAS_W * 0.5,
+    CANVAS_H * 0.44,
+    24,
+    CANVAS_W * 0.5,
+    CANVAS_H * 0.48,
+    CANVAS_W * 0.78
+  );
+  bgGrad.addColorStop(0, hexToRgba(accent, 0.1));
+  bgGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  // Scale from SVG 240x300 viewBox to 512x716 (leaving breathing room for footer)
+  ctx.save();
+  const sx = CANVAS_W / 240;
+  const sy = (CANVAS_H - 64) / 300;
+  ctx.scale(sx, sy);
+
+  // Hairline architectural framing
+  ctx.strokeStyle = hexToRgba(strokeColor, 0.22);
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(14, 14, 212, 272);
+
+  ctx.strokeStyle = hexToRgba(strokeColor, 0.14);
+  ctx.beginPath();
+  ctx.moveTo(14, 42);
+  ctx.lineTo(226, 42);
+  ctx.moveTo(14, 258);
+  ctx.lineTo(226, 258);
+  ctx.stroke();
+
+  drawMotifOnCanvas(ctx, card.svgMotif || 'wildcard', strokeColor, accent, phase, finishId);
+  ctx.restore();
+
+  return canvas;
+}
+
+function drawMotifOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  motif: string,
+  ink: string,
+  accent: string,
+  phase: -1 | 0 | 1,
+  finishId: FinishId
+) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  switch (motif) {
+    case 'monolith': {
+      ctx.beginPath();
+      ctx.moveTo(120, 56);
+      ctx.lineTo(164, 96);
+      ctx.lineTo(154, 234);
+      ctx.lineTo(86, 234);
+      ctx.lineTo(76, 96);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.18);
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(120, 56);
+      ctx.lineTo(120, 234);
+      ctx.moveTo(76, 96);
+      ctx.lineTo(164, 96);
+      ctx.strokeStyle = hexToRgba(ink, 0.55);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      break;
+    }
+    case 'compass': {
+      ctx.strokeStyle = hexToRgba(ink, 0.5);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(120, 150, 64, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(120, 150, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.moveTo(120, 76);
+      ctx.lineTo(134, 150);
+      ctx.lineTo(120, 224);
+      ctx.lineTo(106, 150);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.28);
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(56, 150);
+      ctx.lineTo(120, 138);
+      ctx.lineTo(184, 150);
+      ctx.lineTo(120, 162);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(120, 150, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'lens': {
+      [
+        { r: 62, a: 0.14, sw: 2.5, s: accent },
+        { r: 44, a: 0.28, sw: 1.5, s: ink },
+        { r: 22, a: 0.62, sw: 0, s: accent },
+      ].forEach((c) => {
+        ctx.beginPath();
+        ctx.arc(120, 150, c.r, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(accent, c.a);
+        ctx.fill();
+        if (c.sw > 0) {
+          ctx.strokeStyle = c.s;
+          ctx.lineWidth = c.sw;
+          ctx.stroke();
+        }
+      });
+      ctx.beginPath();
+      ctx.arc(120, 150, 38, -Math.PI * 0.78, -Math.PI * 0.28);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      break;
+    }
+    case 'weave': {
+      for (let i = 0; i < 6; i++) {
+        ctx.strokeStyle = hexToRgba(ink, 0.38);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(65 + i * 22, 74);
+        ctx.lineTo(65 + i * 22, 226);
+        ctx.stroke();
+
+        ctx.strokeStyle = hexToRgba(accent, 0.6);
+        ctx.beginPath();
+        ctx.moveTo(54, 84 + i * 26);
+        ctx.lineTo(186, 84 + i * 26);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(86, 116, 68, 68);
+      break;
+    }
+    case 'seal': {
+      ctx.beginPath();
+      ctx.arc(120, 150, 58, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(ink, 0.12);
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(120, 102);
+      ctx.lineTo(162, 126);
+      ctx.lineTo(162, 174);
+      ctx.lineTo(120, 198);
+      ctx.lineTo(78, 174);
+      ctx.lineTo(78, 126);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(120, 150, 18, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(ink, 0.22);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'sun-relief': {
+      ctx.beginPath();
+      ctx.arc(120, 150, 40, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.28);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      for (let deg = 0; deg < 360; deg += 30) {
+        const rad = (deg * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.moveTo(120 + Math.sin(rad) * 50, 150 - Math.cos(rad) * 50);
+        ctx.lineTo(120 + Math.sin(rad) * 68, 150 - Math.cos(rad) * 68);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'droplets': {
+      ctx.beginPath();
+      ctx.moveTo(120, 76);
+      ctx.bezierCurveTo(144, 116, 158, 142, 158, 168);
+      ctx.arc(120, 168, 38, 0, Math.PI, false);
+      ctx.bezierCurveTo(82, 142, 96, 116, 120, 76);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.34);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(72, 108, 10, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.55);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(170, 196, 14, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.45);
+      ctx.fill();
+      break;
+    }
+    case 'crown': {
+      ctx.beginPath();
+      ctx.moveTo(62, 188);
+      ctx.lineTo(72, 110);
+      ctx.lineTo(100, 142);
+      ctx.lineTo(120, 92);
+      ctx.lineTo(140, 142);
+      ctx.lineTo(168, 110);
+      ctx.lineTo(178, 188);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.28);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.fillStyle = hexToRgba(accent, 0.55);
+      ctx.fillRect(62, 196, 116, 12);
+      ctx.beginPath();
+      ctx.arc(120, 84, 5, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+      break;
+    }
+    case 'mirror': {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(68, 84, 104, 132);
+      ctx.beginPath();
+      ctx.moveTo(120, 104);
+      ctx.lineTo(152, 150);
+      ctx.lineTo(120, 196);
+      ctx.lineTo(88, 150);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.26);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+      break;
+    }
+    case 'prism': {
+      ctx.beginPath();
+      ctx.moveTo(120, 76);
+      ctx.lineTo(174, 186);
+      ctx.lineTo(66, 186);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.24);
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      const beams: [number, number, number, number, string][] = [
+        [40, 154, 98, 138, 'rgba(255,255,255,0.85)'],
+        [142, 138, 206, 116, '#EF4444'],
+        [145, 145, 206, 146, '#EAB308'],
+        [148, 152, 206, 176, '#3B82F6'],
+      ];
+      beams.forEach(([x1, y1, x2, y2, col]) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      });
+      break;
+    }
+    case 'wave-prizm': {
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(46, 110 + i * 24);
+        ctx.quadraticCurveTo(120, 80 + i * 24, 194, 110 + i * 24);
+        ctx.strokeStyle = i % 2 === 0 ? accent : '#FFFFFF';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'cosmos': {
+      [
+        { rot: -24, color: accent, lw: 1.8 },
+        { rot: 34, color: 'rgba(255,255,255,0.65)', lw: 1.3 },
+      ].forEach((orb) => {
+        ctx.save();
+        ctx.translate(120, 150);
+        ctx.rotate((orb.rot * Math.PI) / 180);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 74, 28, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = orb.color;
+        ctx.lineWidth = orb.lw;
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.beginPath();
+      ctx.arc(120, 150, 20, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.45);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      break;
+    }
+    case 'shatter': {
+      ctx.beginPath();
+      ctx.moveTo(120, 72);
+      ctx.lineTo(162, 124);
+      ctx.lineTo(148, 214);
+      ctx.lineTo(82, 196);
+      ctx.lineTo(72, 118);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.24);
+      ctx.fill();
+      ctx.strokeStyle = '#ECFEFF';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(72, 118);
+      ctx.lineTo(120, 148);
+      ctx.lineTo(162, 124);
+      ctx.moveTo(82, 196);
+      ctx.lineTo(120, 148);
+      ctx.lineTo(148, 214);
+      ctx.moveTo(120, 72);
+      ctx.lineTo(120, 148);
+      ctx.stroke();
+      break;
+    }
+    case 'uv-eye': {
+      ctx.beginPath();
+      ctx.moveTo(52, 150);
+      ctx.quadraticCurveTo(120, 92, 188, 150);
+      ctx.quadraticCurveTo(120, 208, 52, 150);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(120, 150, 24, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.35);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(120, 150, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      break;
+    }
+    case 'thermal': {
+      [56, 36, 14].forEach((r, idx) => {
+        ctx.beginPath();
+        ctx.arc(120, 150, r, 0, Math.PI * 2);
+        ctx.fillStyle = idx === 2 ? '#FB923C' : hexToRgba(accent, 0.18 + idx * 0.14);
+        ctx.fill();
+        if (idx < 2) {
+          ctx.strokeStyle = idx === 0 ? accent : '#FDBA74';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+      });
+      break;
+    }
+    case 'lantern': {
+      ctx.beginPath();
+      ctx.moveTo(120, 74);
+      ctx.lineTo(156, 118);
+      ctx.lineTo(148, 210);
+      ctx.lineTo(92, 210);
+      ctx.lineTo(84, 118);
+      ctx.closePath();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(120, 152, 22, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(accent, 0.4);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'etched-arch': {
+      [18, 30, 42, 54, 66].forEach((r) => {
+        ctx.beginPath();
+        ctx.arc(120, 150, r, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(accent, 0.85);
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      });
+      ctx.save();
+      ctx.translate(120, 150);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-44, -44, 88, 88);
+      ctx.restore();
+      break;
+    }
+    case 'starlight-crest': {
+      ctx.beginPath();
+      const pts: [number, number][] = [
+        [120, 66],
+        [132, 134],
+        [194, 150],
+        [132, 166],
+        [120, 234],
+        [108, 166],
+        [46, 150],
+        [108, 134],
+      ];
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, 0.36);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      break;
+    }
+    case 'diecut-frame': {
+      ctx.beginPath();
+      const hexPts: [number, number][] = [
+        [74, 80],
+        [166, 80],
+        [184, 150],
+        [166, 220],
+        [74, 220],
+        [56, 150],
+      ];
+      hexPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      break;
+    }
+    case 'ghost': {
+      ctx.beginPath();
+      ctx.moveTo(120, 76);
+      ctx.lineTo(168, 150);
+      ctx.lineTo(120, 224);
+      ctx.lineTo(72, 150);
+      ctx.closePath();
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      const dx = phase * 10;
+      ctx.beginPath();
+      ctx.moveTo(120 + dx, 94);
+      ctx.lineTo(152 + dx, 150);
+      ctx.lineTo(120 + dx, 206);
+      ctx.lineTo(88 + dx, 150);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.fill();
+      ctx.strokeStyle = '#475569';
+      ctx.stroke();
+      break;
+    }
+    case 'lenticular-pendulum': {
+      const swing = phase * 32;
+      ctx.strokeStyle = '#FAFAFA';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(120, 70);
+      ctx.lineTo(120 + swing, 186);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(120 + swing, 196, 20, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'wildcard':
+    default: {
+      const offset = phase * 22;
+      ctx.strokeStyle = 'rgba(250,250,250,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(66, 96, 108, 108);
+
+      ctx.beginPath();
+      ctx.moveTo(120, 72);
+      ctx.lineTo(170 + offset, 150);
+      ctx.lineTo(120, 228);
+      ctx.lineTo(70 + offset, 150);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(accent, finishId === 'matte' ? 0.18 : 0.42);
+      ctx.fill();
+      ctx.strokeStyle = '#FAFAFA';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(120 + offset * 0.55, 150, 16, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250,250,250,0.92)';
+      ctx.fill();
+      break;
+    }
+  }
+}

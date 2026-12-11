@@ -1,0 +1,216 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCardPayload(card) {
+      return card is map
+        && card.keys().hasAll(['instanceId', 'cardId', 'finishId', 'serial', 'pulledAt'])
+        && card.keys().hasOnly(['instanceId', 'cardId', 'finishId', 'serial', 'pulledAt'])
+        && isValidId(card.instanceId)
+        && isValidId(card.cardId)
+        && isValidId(card.finishId)
+        && card.serial is number
+        && card.serial >= 1
+        && card.serial <= 999999
+        && card.pulledAt is string
+        && card.pulledAt.size() >= 8
+        && card.pulledAt.size() <= 40;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'coins', 'packsOpened', 'dailyStreak', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'coins', 'packsOpened', 'tradesCompleted',
+          'duplicatesSold', 'dailyStreak', 'lastDailyClaim', 'unlockedAchievements',
+          'claimedAchievements', 'claimedBookRewards', 'albumSlots', 'showcaseSlots', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 48
+        && data.coins is number
+        && data.coins >= 0
+        && data.coins <= 10000000
+        && data.packsOpened is number
+        && data.packsOpened >= 0
+        && data.packsOpened <= 1000000
+        && (!('tradesCompleted' in data) || (data.tradesCompleted is number && data.tradesCompleted >= 0))
+        && (!('duplicatesSold' in data) || (data.duplicatesSold is number && data.duplicatesSold >= 0))
+        && data.dailyStreak is number
+        && data.dailyStreak >= 0
+        && data.dailyStreak <= 3650
+        && (!('lastDailyClaim' in data) || (data.lastDailyClaim is string && data.lastDailyClaim.size() <= 20))
+        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 32))
+        && (!('claimedAchievements' in data) || isValidStringList(data.claimedAchievements, 32))
+        && (!('claimedBookRewards' in data) || isValidStringList(data.claimedBookRewards, 32))
+        && (!('albumSlots' in data) || (data.albumSlots is map && data.albumSlots.keys().size() <= 45))
+        && (!('showcaseSlots' in data) || isValidStringList(data.showcaseSlots, 6))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserCard(data, userId, instanceId) {
+      return data.keys().hasAll(['instanceId', 'ownerId', 'cardId', 'finishId', 'serial', 'pulledAt', 'createdAt'])
+        && data.keys().hasOnly(['instanceId', 'ownerId', 'cardId', 'finishId', 'serial', 'pulledAt', 'createdAt'])
+        && data.instanceId == instanceId
+        && isValidId(data.instanceId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.cardId)
+        && isValidId(data.finishId)
+        && data.serial is number
+        && data.serial >= 1
+        && data.serial <= 999999
+        && data.pulledAt is string
+        && data.pulledAt.size() >= 8
+        && data.pulledAt.size() <= 40
+        && data.createdAt == request.time;
+    }
+
+    function isValidTradeOffer(data, tradeCode) {
+      return data.keys().hasAll(['code', 'creatorId', 'creatorName', 'offeredCard', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'code', 'creatorId', 'creatorName', 'offeredCard', 'desiredNote',
+          'status', 'responderId', 'responderName', 'responderCard', 'createdAt', 'updatedAt'
+        ])
+        && data.code == tradeCode
+        && data.code is string
+        && data.code.size() >= 6
+        && data.code.size() <= 8
+        && data.code.matches('^[A-Z0-9]+$')
+        && isValidId(data.creatorId)
+        && data.creatorName is string
+        && data.creatorName.size() >= 1
+        && data.creatorName.size() <= 48
+        && isValidCardPayload(data.offeredCard)
+        && (!('desiredNote' in data) || (data.desiredNote is string && data.desiredNote.size() <= 80))
+        && data.status in ['open', 'completed', 'cancelled', 'claimed']
+        && (!('responderId' in data) || isValidId(data.responderId))
+        && (!('responderName' in data) || (data.responderName is string && data.responderName.size() >= 1 && data.responderName.size() <= 48))
+        && (!('responderCard' in data) || isValidCardPayload(data.responderCard))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Collector profile
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'coins', 'packsOpened', 'tradesCompleted',
+          'duplicatesSold', 'dailyStreak', 'lastDailyClaim', 'unlockedAchievements',
+          'claimedAchievements', 'claimedBookRewards', 'albumSlots', 'showcaseSlots', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Owned card instances subcollection
+      match /cards/{instanceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(instanceId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(instanceId)
+          && isValidUserCard(incoming(), userId, instanceId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isVerified() && isValidId(userId) && isValidId(instanceId);
+      }
+    }
+
+    // Private-code player trades
+    match /trades/{tradeCode} {
+      allow get: if isSignedIn() && isValidId(tradeCode) && tradeCode.matches('^[A-Z0-9]{6,8}$');
+      allow list: if isSignedIn() && (
+        existing().creatorId == request.auth.uid || existing().responderId == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(tradeCode)
+        && isValidTradeOffer(incoming(), tradeCode)
+        && incoming().creatorId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && !('responderId' in incoming())
+        && !('responderName' in incoming())
+        && !('responderCard' in incoming());
+      allow update: if isVerified() && isValidId(tradeCode)
+        && isValidTradeOffer(incoming(), tradeCode)
+        && existing().status in ['open', 'completed']
+        && incoming().code == existing().code
+        && incoming().creatorId == existing().creatorId
+        && incoming().creatorName == existing().creatorName
+        && incoming().offeredCard == existing().offeredCard
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Creator cancels an open trade
+          (
+            existing().status == 'open'
+            && existing().creatorId == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action 2: Another verified collector accepts & completes the open trade
+          (
+            existing().status == 'open'
+            && existing().creatorId != request.auth.uid
+            && incoming().status == 'completed'
+            && incoming().responderId == request.auth.uid
+            && ('responderName' in incoming())
+            && ('responderCard' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'responderId', 'responderName', 'responderCard', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Creator claims responder's card after completion
+          (
+            existing().status == 'completed'
+            && existing().creatorId == request.auth.uid
+            && incoming().status == 'claimed'
+            && incoming().responderId == existing().responderId
+            && incoming().responderName == existing().responderName
+            && incoming().responderCard == existing().responderCard
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}
