@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
-import { isCardImageReady } from '../utils/cardCanvasTexture';
+import { type CardImageQuality, isCardImageReady } from '../utils/cardCanvasTexture';
 import { BLEED_FACTOR } from '../utils/card3dGeometry';
 import { formatSerialLabel } from '../utils/cardOverlayCanvas';
 import {
@@ -34,6 +34,10 @@ interface CollectibleCardProps {
   externalPointer?: { x: number; y: number };
   enableWebGL?: boolean;
   resolutionScale?: number;
+  zoom?: number;
+  inspectorStageSize?: { width: number; height: number } | null;
+  baseCardHeight?: number;
+  highResArtwork?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -63,6 +67,10 @@ export function CollectibleCard({
   externalPointer,
   enableWebGL = false,
   resolutionScale = 1,
+  zoom = 1,
+  inspectorStageSize = null,
+  baseCardHeight = 363,
+  highResArtwork = false,
   onClick,
   className = '',
 }: CollectibleCardProps) {
@@ -105,6 +113,8 @@ export function CollectibleCard({
     holoRequestRenderRef.current = fn;
   }, []);
 
+  const imageQuality: CardImageQuality = highResArtwork ? 'hd' : 'preview';
+
   const propsRef = useRef({
     card,
     finishId,
@@ -115,6 +125,7 @@ export function CollectibleCard({
     thermalActive,
     enableWebGL,
     resolutionScale,
+    imageQuality,
     flipped,
   });
   propsRef.current = {
@@ -127,6 +138,7 @@ export function CollectibleCard({
     thermalActive,
     enableWebGL,
     resolutionScale,
+    imageQuality,
     flipped,
   };
 
@@ -169,13 +181,15 @@ export function CollectibleCard({
       const shX = (-ry * 0.65).toFixed(1);
       const shY = (rx * 0.65 + 6 + activeVal * 12).toFixed(1);
       const blur = (14 + activeVal * 24).toFixed(0);
-      const faceCos = Math.max(0.18, Math.abs(Math.cos(((ry + (propsRef.current.flipped ? 180 : 0)) * Math.PI) / 180)));
+      const faceCos = Math.max(
+        0.18,
+        Math.abs(Math.cos(((ry + (propsRef.current.flipped ? 180 : 0)) * Math.PI) / 180))
+      );
       const alpha = ((0.16 + activeVal * 0.22) * faceCos).toFixed(2);
       shadow.style.boxShadow = `${shX}px ${shY}px ${blur}px -6px rgba(0, 0, 0, ${alpha})`;
     }
   };
 
-  // Reset thermal field when card or finish changes
   useEffect(() => {
     liveOpticsRef.current.thermal = createThermalFieldState();
     isTouchingThermalRef.current = false;
@@ -229,6 +243,7 @@ export function CollectibleCard({
         thermalActive,
         timeSec: 0.4,
         resolutionScale,
+        imageQuality,
       },
       isResting,
       () => {
@@ -251,6 +266,7 @@ export function CollectibleCard({
     lightsOffActive,
     thermalActive,
     resolutionScale,
+    imageQuality,
     externalTilt?.x,
     externalTilt?.y,
     externalPointer?.x,
@@ -291,7 +307,7 @@ export function CollectibleCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTilt?.x, externalTilt?.y, externalPointer?.x, externalPointer?.y, flipped]);
 
-  // Smooth 60fps spring loop driving 3D WebGL rotation, thermochromic cooling, and shared-shader blits
+  // Snappy 60fps spring loop driving 3D WebGL rotation, thermochromic cooling, and shared-shader blits
   const ensureSpringLoop = () => {
     const sp = springRef.current;
     if (sp.rafId) return;
@@ -306,9 +322,9 @@ export function CollectibleCard({
       const extPtr = externalRef.current.pointer;
 
       if (!extTilt) {
-        sp.curNx = dampValue(sp.curNx, sp.tgtNx, 13, dt);
-        sp.curNy = dampValue(sp.curNy, sp.tgtNy, 13, dt);
-        sp.curActive = dampValue(sp.curActive, sp.tgtActive, 11, dt);
+        sp.curNx = dampValue(sp.curNx, sp.tgtNx, 24, dt);
+        sp.curNy = dampValue(sp.curNy, sp.tgtNy, 24, dt);
+        sp.curActive = dampValue(sp.curActive, sp.tgtActive, 18, dt);
         applyShadowAndCssVars(sp.curNx, sp.curNy, sp.curActive);
       }
 
@@ -369,6 +385,7 @@ export function CollectibleCard({
             thermalActive: p.thermalActive,
             timeSec: isRest ? 0.4 : (now - startMsRef.current) * 0.001,
             resolutionScale: p.resolutionScale,
+            imageQuality: p.imageQuality,
           },
           isRest
         );
@@ -413,6 +430,7 @@ export function CollectibleCard({
               thermalActive: p.thermalActive,
               timeSec: 0.4,
               resolutionScale: p.resolutionScale,
+              imageQuality: p.imageQuality,
             },
             isRest
           );
@@ -509,27 +527,28 @@ export function CollectibleCard({
       data-finish-id={finishId}
       data-art-ready={artReady ? 'true' : 'false'}
     >
-      {/* Screen-reader semantic identity */}
       <span className="sr-only">
         {card.title} · {finish.name} {formattedSerial}
       </span>
 
-      {/* Dynamic Soft Ambient Elevation Halo (no CSS 3D flatteners on card canvas) */}
-      <div
-        ref={shadowRef}
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-[2px] z-0 ${
-          isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
-        }`}
-        style={{
-          boxShadow:
-            lightsOffActive && isGlowDark
-              ? '0 0 28px rgba(16, 185, 129, 0.55)'
-              : '0 6px 14px -6px rgba(0, 0, 0, 0.22)',
-        }}
-      />
+      {/* Dynamic Soft Ambient Elevation Halo (hidden when fixed-stage camera handles zoom) */}
+      {!inspectorStageSize && (
+        <div
+          ref={shadowRef}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-[2px] z-0 ${
+            isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
+          }`}
+          style={{
+            boxShadow:
+              lightsOffActive && isGlowDark
+                ? '0 0 28px rgba(16, 185, 129, 0.55)'
+                : '0 6px 14px -6px rgba(0, 0, 0, 0.22)',
+          }}
+        />
+      )}
 
-      {/* Unified True-3D Beveled WebGL Card Surface (Zero CSS 3D Rasterization) */}
+      {/* Unified True-3D Beveled WebGL Card Surface */}
       {enableWebGL ? (
         <HoloShaderCanvas
           card={card}
@@ -544,7 +563,10 @@ export function CollectibleCard({
           uvLightActive={uvLightActive}
           lightsOffActive={lightsOffActive}
           thermalActive={thermalActive}
-          resolutionScale={resolutionScale}
+          zoom={zoom}
+          inspectorStageSize={inspectorStageSize}
+          baseCardHeight={baseCardHeight}
+          imageQuality={imageQuality}
           liveOpticsRef={liveOpticsRef}
           onRequestRenderReady={handleRequestRenderReady}
           onReadyStateChange={setArtReady}
@@ -564,7 +586,7 @@ export function CollectibleCard({
         />
       )}
 
-      {/* Fallback only if browser has zero WebGL capability */}
+      {/* Fallback only if browser lacks WebGL */}
       {webglFailed && (
         <div
           className={`absolute inset-0 z-10 overflow-hidden bg-[#141416] border ${
@@ -588,7 +610,7 @@ export function CollectibleCard({
         </div>
       )}
 
-      {/* Crisp Architectural HD Loading Veil while full-resolution Safebooru artwork loads */}
+      {/* Architectural Loading Veil while preview artwork loads */}
       {card.imageUrl && !artReady && (
         <div
           data-testid="card-hd-loading"
@@ -604,7 +626,7 @@ export function CollectibleCard({
             <Loader2 className="w-4 h-4 text-[#FFE600] animate-spin" />
           </div>
           <span className="font-mono-num text-[10px] tracking-[0.14em] uppercase text-[#E2E8F0]">
-            Cargando HD
+            Cargando
           </span>
         </div>
       )}

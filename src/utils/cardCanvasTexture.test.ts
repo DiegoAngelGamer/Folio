@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getCardImageCandidates,
+  getCardPreviewCandidates,
   getCardSilhouetteCandidates,
   getProxiedImageSrc,
 } from './cardCanvasTexture';
@@ -23,13 +24,27 @@ test('getCardImageCandidates routes Safebooru URLs through full-resolution CORS 
   assert.equal(
     staticCandidates.some((c) => c.includes('fit=') || c.includes('&w=')),
     false,
-    'Safebooru CDN proxy URLs must never downscale artwork resolution'
+    'Safebooru HD CDN proxy URLs must never downscale artwork resolution'
   );
   assert.equal(
     staticCandidates.some((c) => c.startsWith('/api/image-proxy')),
     false,
     'Static hosts like GitHub Pages must never request missing /api/image-proxy'
   );
+});
+
+test('getCardPreviewCandidates serves fast w=680 previews outside 360 inspector with full HD fallback', () => {
+  const safebooruUrl = 'https://safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?4019040';
+  const previewCandidates = getCardPreviewCandidates(safebooruUrl, {
+    customProxy: '',
+    isExpressHost: false,
+  });
+
+  assert.equal(
+    previewCandidates[0],
+    'https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1&w=680'
+  );
+  assert.ok(previewCandidates.includes('https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1'));
 });
 
 test('getCardSilhouetteCandidates prioritizes lightweight w=480 previews before full artwork', () => {

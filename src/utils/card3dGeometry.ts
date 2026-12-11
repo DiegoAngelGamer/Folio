@@ -6,7 +6,7 @@ export const CARD_WORLD_W = CARD_WORLD_H * CARD_ASPECT;
 export const CARD_WORLD_D = 0.024;
 export const CARD_BEVEL_SIZE = 0.007;
 export const CARD_BEVEL_THICKNESS = 0.0055;
-export const BLEED_FACTOR = 1.65;
+export const BLEED_FACTOR = 1.42;
 export const CAMERA_FOV_DEG = 34;
 
 export function computeCardCameraDistance(
@@ -17,6 +17,21 @@ export function computeCardCameraDistance(
   const frustumH = cardWorldH * bleedFactor;
   const halfFovRad = (fovDeg * Math.PI) / 360;
   return (frustumH * 0.5) / Math.tan(halfFovRad);
+}
+
+/**
+ * Computes PerspectiveCamera Z distance when filling a fixed-size stage container
+ * so at zoom=1 the card height equals baseCardPixelH inside stagePixelH.
+ */
+export function computeStageCameraDistance(
+  stagePixelH: number,
+  baseCardPixelH: number,
+  fovDeg = CAMERA_FOV_DEG,
+  cardWorldH = CARD_WORLD_H
+): number {
+  const safeStageH = Math.max(1, stagePixelH);
+  const safeCardH = Math.max(1, baseCardPixelH);
+  return computeCardCameraDistance(fovDeg, cardWorldH, safeStageH / safeCardH);
 }
 
 export const CARD_CAMERA_Z = computeCardCameraDistance();
@@ -93,11 +108,11 @@ export function buildCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
   const extruded = new THREE.ExtrudeGeometry(shape, {
     depth: coreDepth,
     bevelEnabled: true,
-    bevelSegments: 2,
+    bevelSegments: 1,
     steps: 1,
     bevelSize: CARD_BEVEL_SIZE,
     bevelThickness: CARD_BEVEL_THICKNESS,
-    curveSegments: 6,
+    curveSegments: 4,
   });
 
   // Center slab symmetrically along Z around 0

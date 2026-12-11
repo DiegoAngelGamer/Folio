@@ -4,6 +4,8 @@ const CANVAS_W = 512;
 const CANVAS_H = 716;
 
 const CARD_ASPECT = 63 / 88;
+export type CardImageQuality = 'preview' | 'hd';
+
 const imageCache = new Map<string, HTMLImageElement>();
 const resolvedSrcCache = new Map<string, string>();
 const decodedImageUrls = new Set<string>();
@@ -92,6 +94,37 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
 }
 
 /**
+ * Lightweight, ultra-fast CORS-safe preview candidates (w=680, ~80 KB) used everywhere
+ * outside the 360° Inspector so grids, album, and hover interactions stay instantaneous.
+ */
+export function getCardPreviewCandidates(url: string, options?: ProxyOptions): string[] {
+  if (!/^https?:\/\//i.test(url)) {
+    return [url];
+  }
+  try {
+    const parsed = new URL(url);
+    const hostAndPath = `${parsed.host}${parsed.pathname}`;
+    const isSafebooru =
+      parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
+
+    const previewList: string[] = [];
+    if (isSafebooru) {
+      previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
+      previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
+    } else {
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
+      const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
+      previewList.push(`https://i0.wp.com/${hostAndPath}?${extraQuery}ssl=1&w=680`);
+    }
+
+    return Array.from(new Set([...previewList, ...getCardImageCandidates(url, options)]));
+  } catch {
+    return getCardImageCandidates(url, options);
+  }
+}
+
+/**
  * Lightweight CORS-safe candidate list strictly for blurred/greyed empty-pocket album silhouettes
  * so empty album slots load ~60 KB previews instead of full multi-megabyte originals.
  */
@@ -130,14 +163,21 @@ export function getProxiedImageSrc(url: string, options?: ProxyOptions): string 
 
 export function isCardImageReady(url?: string): boolean {
   if (!url) return true;
-  if (decodedImageUrls.has(url)) return true;
-  const existing = imageCache.get(url);
-  return Boolean(existing && existing.complete && existing.naturalWidth > 0);
+  const hdKey = `hd:${url}`;
+  const prevKey = `preview:${url}`;
+  if (decodedImageUrls.has(hdKey) || decodedImageUrls.has(prevKey)) return true;
+  const hdImg = imageCache.get(hdKey);
+  if (hdImg && hdImg.complete && hdImg.naturalWidth > 0) return true;
+  const prevImg = imageCache.get(prevKey);
+  return Boolean(prevImg && prevImg.complete && prevImg.naturalWidth > 0);
 }
 
 export function getLoadedCardImageSrc(url?: string): string | null {
   if (!url) return null;
-  if (resolvedSrcCache.has(url)) return resolvedSrcCache.get(url) ?? null;
+  const hdSrc = resolvedSrcCache.get(`hd:${url}`);
+  if (hdSrc) return hdSrc;
+  const prevSrc = resolvedSrcCache.get(`preview:${url}`);
+  if (prevSrc) return prevSrc;
   if (!/^https?:\/\//i.test(url)) return url;
   return null;
 }
@@ -298,26 +338,151 @@ async function fetchExternalImageAsBlobUrl(candidate: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
+function startTieredFetch(url: string, quality: CardImageQuality) {
+  const cacheKey = `${quality}:${url}`;
+  const subscribers = pendingImageLoads.get(cacheKey);
+  if (!subscribers) return;
+
+  const startLoad = async () => {
+    const candidates =
+      quality === 'preview' ? getCardPreviewCandidates(url) : getCardImageCandidates(url);
+    const isExternal = /^https?:\/\//i.test(url);
+
+    for (const candidate of candidates) {
+      let blobUrl: string | null = null;
+      try {
+        if (isExternal && typeof fetch === 'function' && typeof URL.createObjectURL === 'function') {
+          blobUrl = await fetchExternalImageAsBlobUrl(candidate);
+          const img = await decodeImageFromSrc(blobUrl);
+          imageCache.set(cacheKey, img);
+          resolvedSrcCache.set(cacheKey, blobUrl);
+          decodedImageUrls.add(cacheKey);
+          const pending = pendingImageLoads.get(cacheKey);
+          pendingImageLoads.delete(cacheKey);
+          pending?.onReady.forEach((cb) => cb(img));
+          return;
+        }
+      } catch {
+        if (blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          blobUrl = null;
+        }
+      }
+
+      // Direct <img> fallback for local assets or non-fetch paths
+      if (!isExternal || candidate.startsWith('/')) {
+        try {
+          const img = await decodeImageFromSrc(candidate, isExternal ? 'anonymous' : undefined);
+          imageCache.set(cacheKey, img);
+          resolvedSrcCache.set(cacheKey, img.src);
+          decodedImageUrls.add(cacheKey);
+          const pending = pendingImageLoads.get(cacheKey);
+          pendingImageLoads.delete(cacheKey);
+          pending?.onReady.forEach((cb) => cb(img));
+          return;
+        } catch {
+          // Try next candidate
+        }
+      }
+    }
+
+    failedImageUrls.add(cacheKey);
+    const pending = pendingImageLoads.get(cacheKey);
+    pendingImageLoads.delete(cacheKey);
+    pending?.onError.forEach((cb) => cb());
+  };
+
+  void startLoad();
+}
+
 export function loadCardImage(
   url: string,
   onReady: (img: HTMLImageElement) => void,
-  onError?: () => void
+  onError?: () => void,
+  quality: CardImageQuality = 'preview'
 ): () => void {
-  const existing = imageCache.get(url);
-  if (existing && decodedImageUrls.has(url) && existing.naturalWidth > 0) {
-    onReady(existing);
-    return () => {};
-  }
-  if (failedImageUrls.has(url)) {
-    onError?.();
+  const hdKey = `hd:${url}`;
+  const prevKey = `preview:${url}`;
+
+  const existingHd = imageCache.get(hdKey);
+  if (existingHd && decodedImageUrls.has(hdKey) && existingHd.naturalWidth > 0) {
+    onReady(existingHd);
     return () => {};
   }
 
-  let subscribers = pendingImageLoads.get(url);
+  const existingPreview = imageCache.get(prevKey);
+  const hasPreview = Boolean(
+    existingPreview && decodedImageUrls.has(prevKey) && existingPreview.naturalWidth > 0
+  );
+
+  if (quality === 'preview' && hasPreview && existingPreview) {
+    onReady(existingPreview);
+    return () => {};
+  }
+
+  let cancelled = false;
+  let hdSettled = false;
+
+  // In HD mode (360° Inspector), show cached preview immediately so the card is crisp right away,
+  // while streaming and hot-swapping the native HD original in the background.
+  let cancelPreviewSub = () => {};
+  if (quality === 'hd') {
+    if (hasPreview && existingPreview) {
+      onReady(existingPreview);
+    } else if (!failedImageUrls.has(prevKey)) {
+      cancelPreviewSub = subscribeQualityLoad(
+        url,
+        'preview',
+        (prevImg) => {
+          if (!cancelled && !hdSettled) {
+            onReady(prevImg);
+          }
+        },
+        undefined
+      );
+    }
+  }
+
+  const cacheKey = `${quality}:${url}`;
+  if (failedImageUrls.has(cacheKey)) {
+    if (!hasPreview) onError?.();
+    return () => {
+      cancelled = true;
+      cancelPreviewSub();
+    };
+  }
+
+  const cancelMainSub = subscribeQualityLoad(
+    url,
+    quality,
+    (img) => {
+      hdSettled = true;
+      if (!cancelled) onReady(img);
+    },
+    () => {
+      if (!cancelled && !hasPreview) onError?.();
+    }
+  );
+
+  return () => {
+    cancelled = true;
+    cancelPreviewSub();
+    cancelMainSub();
+  };
+}
+
+function subscribeQualityLoad(
+  url: string,
+  quality: CardImageQuality,
+  onReady: (img: HTMLImageElement) => void,
+  onError?: () => void
+): () => void {
+  const cacheKey = `${quality}:${url}`;
+  let subscribers = pendingImageLoads.get(cacheKey);
   const alreadyLoading = Boolean(subscribers);
   if (!subscribers) {
     subscribers = { onReady: new Set(), onError: new Set() };
-    pendingImageLoads.set(url, subscribers);
+    pendingImageLoads.set(cacheKey, subscribers);
   }
 
   let cancelled = false;
@@ -331,55 +496,7 @@ export function loadCardImage(
   if (onError) subscribers.onError.add(errorHandler);
 
   if (!alreadyLoading) {
-    const startLoad = async () => {
-      const candidates = getCardImageCandidates(url);
-      const isExternal = /^https?:\/\//i.test(url);
-
-      for (const candidate of candidates) {
-        let blobUrl: string | null = null;
-        try {
-          if (isExternal && typeof fetch === 'function' && typeof URL.createObjectURL === 'function') {
-            blobUrl = await fetchExternalImageAsBlobUrl(candidate);
-            const img = await decodeImageFromSrc(blobUrl);
-            imageCache.set(url, img);
-            resolvedSrcCache.set(url, blobUrl);
-            decodedImageUrls.add(url);
-            const pending = pendingImageLoads.get(url);
-            pendingImageLoads.delete(url);
-            pending?.onReady.forEach((cb) => cb(img));
-            return;
-          }
-        } catch {
-          if (blobUrl) {
-            URL.revokeObjectURL(blobUrl);
-            blobUrl = null;
-          }
-        }
-
-        // Direct <img> fallback for local assets or non-fetch paths
-        if (!isExternal || candidate.startsWith('/')) {
-          try {
-            const img = await decodeImageFromSrc(candidate, isExternal ? 'anonymous' : undefined);
-            imageCache.set(url, img);
-            resolvedSrcCache.set(url, img.src);
-            decodedImageUrls.add(url);
-            const pending = pendingImageLoads.get(url);
-            pendingImageLoads.delete(url);
-            pending?.onReady.forEach((cb) => cb(img));
-            return;
-          } catch {
-            // Try next candidate
-          }
-        }
-      }
-
-      failedImageUrls.add(url);
-      const pending = pendingImageLoads.get(url);
-      pendingImageLoads.delete(url);
-      pending?.onError.forEach((cb) => cb());
-    };
-
-    void startLoad();
+    startTieredFetch(url, quality);
   }
 
   return () => {

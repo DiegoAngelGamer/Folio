@@ -17,6 +17,7 @@ import {
   loadCardImage,
   prepareCardTextureSource,
   renderCardBaseCanvas,
+  type CardImageQuality,
 } from './cardCanvasTexture';
 import {
   getCardBackCanvas,
@@ -48,13 +49,14 @@ export interface PreviewRenderParams {
   thermalActive?: boolean;
   timeSec?: number;
   resolutionScale?: number;
+  imageQuality?: CardImageQuality;
 }
 
-// Bleed-scaled offscreen dimensions (165% bleed frustum -> 412x576 and 679x948 card pixels)
-const BASE_PREVIEW_W = 680;
-const BASE_PREVIEW_H = 950;
-const HIGHRES_PREVIEW_W = 1120;
-const HIGHRES_PREVIEW_H = 1564;
+// Fast bleed-scaled offscreen dimensions (1.42x bleed frustum -> ~338x472 and ~676x944 card pixels)
+const BASE_PREVIEW_W = 480;
+const BASE_PREVIEW_H = 670;
+const HIGHRES_PREVIEW_W = 960;
+const HIGHRES_PREVIEW_H = 1340;
 const MAX_TEX_CACHE = 40;
 const MAX_CHROME_TEX_CACHE = 64;
 const MAX_SNAPSHOT_CACHE = 80;
@@ -112,7 +114,7 @@ class SharedCardShaderEngine {
       this.isSoftwareGl = isSw;
       const renderer = new THREE.WebGLRenderer({
         alpha: true,
-        antialias: !isSw,
+        antialias: false,
         powerPreference: 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -241,7 +243,7 @@ class SharedCardShaderEngine {
 
   private configureTexture(tex: THREE.Texture) {
     const maxAniso = this.renderer
-      ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy() || 1)
+      ? Math.min(4, this.renderer.capabilities.getMaxAnisotropy() || 1)
       : 1;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -337,7 +339,7 @@ class SharedCardShaderEngine {
     const rotY = params.tiltY + (params.flipped ? 180 : 0);
     const activeLift = params.activeLift ?? 0;
     this.mesh.rotation.set(
-      THREE.MathUtils.degToRad(params.tiltX),
+      THREE.MathUtils.degToRad(-params.tiltX),
       THREE.MathUtils.degToRad(rotY),
       0
     );
@@ -505,24 +507,44 @@ class SharedCardShaderEngine {
     };
 
     if (params.card.imageUrl) {
-      const imgKey = `img:${params.card.imageUrl}`;
-      const existing = this.textureCache.get(imgKey);
+      const quality: CardImageQuality = params.imageQuality ?? 'preview';
+      const hdImgKey = `img:hd:${params.card.imageUrl}`;
+      const prevImgKey = `img:preview:${params.card.imageUrl}`;
+      const existing =
+        this.textureCache.get(hdImgKey) ??
+        (quality === 'preview' ? this.textureCache.get(prevImgKey) : undefined);
+
       if (existing) {
         this.drawWithBundle(target, existing, params, renderW, renderH);
         saveSnapshot();
         onReady?.();
         return () => {};
       }
-      const clearCtx = target.getContext('2d');
-      clearCtx?.clearRect(0, 0, target.width, target.height);
 
-      const maxTexDim = this.isSoftwareGl
-        ? 2048
-        : Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560);
+      if (quality === 'hd') {
+        const existingPreview = this.textureCache.get(prevImgKey);
+        if (existingPreview) {
+          this.drawWithBundle(target, existingPreview, params, renderW, renderH);
+          onReady?.();
+        }
+      } else {
+        const clearCtx = target.getContext('2d');
+        clearCtx?.clearRect(0, 0, target.width, target.height);
+      }
+
+      const maxTexDim =
+        quality === 'hd'
+          ? this.isSoftwareGl
+            ? 2048
+            : Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560)
+          : 1024;
 
       return loadCardImage(
         params.card.imageUrl,
         (img) => {
+          const isHdLoaded = img.naturalWidth > 1024 || img.naturalHeight > 1024;
+          const cacheSlotKey =
+            quality === 'hd' && isHdLoaded ? hdImgKey : `img:${quality}:${params.card.imageUrl}`;
           const texSource = prepareCardTextureSource(img, maxTexDim);
           const texW =
             texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
@@ -536,7 +558,7 @@ class SharedCardShaderEngine {
             texelH: texH,
             hasPhases: false,
           };
-          this.textureCache.set(imgKey, bundle);
+          this.textureCache.set(cacheSlotKey, bundle);
           this.evictTextureIfNeeded();
           this.drawWithBundle(target, bundle, params, renderW, renderH);
           saveSnapshot();
@@ -544,7 +566,8 @@ class SharedCardShaderEngine {
         },
         () => {
           onError?.();
-        }
+        },
+        quality
       );
     }
 

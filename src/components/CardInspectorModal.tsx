@@ -34,7 +34,8 @@ export function CardInspectorModal({
   const [activeFinishId, setActiveFinishId] = useState<FinishId>('lenticular');
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const cardSlotRef = useRef<HTMLDivElement>(null);
+  const orbitAreaRef = useRef<HTMLDivElement>(null);
+  const [orbitStageSize, setOrbitStageSize] = useState<{ width: number; height: number } | null>(null);
   const draggingRef = useRef<{ active: boolean; startX: number; startY: number; baseRotY: number; baseRotX: number }>({
     active: false,
     startX: 0,
@@ -101,6 +102,23 @@ export function CardInspectorModal({
     return () => el.removeEventListener('wheel', handleWheel);
   }, [sessionKey]);
 
+  useEffect(() => {
+    if (!sessionKey) return;
+    const el = orbitAreaRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 2 && h > 2) {
+        setOrbitStageSize((prev) => (prev && prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sessionKey, isFullscreen]);
+
   if (!instance && !isWildcardMode) return null;
 
   const cardDef: CardDefinition = CARD_MAP[previewCardId] ?? WILDCARD_CARD;
@@ -125,13 +143,12 @@ export function CardInspectorModal({
     const stagePx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
     const stagePy = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
 
-    const cardRect = cardSlotRef.current?.getBoundingClientRect();
-    const cardPx = cardRect?.width
-      ? Math.max(0, Math.min(100, ((e.clientX - cardRect.left) / cardRect.width) * 100))
-      : stagePx;
-    const cardPy = cardRect?.height
-      ? Math.max(0, Math.min(100, ((e.clientY - cardRect.top) / cardRect.height) * 100))
-      : stagePy;
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const zoomedW = 260 * zoom;
+    const zoomedH = 363 * zoom;
+    const cardPx = Math.max(0, Math.min(100, 50 + ((e.clientX - cx) / zoomedW) * 100));
+    const cardPy = Math.max(0, Math.min(100, 50 + ((e.clientY - cy) / zoomedH) * 100));
 
     setStagePointer({ x: cardPx, y: cardPy });
     if (loupeActive) {
@@ -263,6 +280,7 @@ export function CardInspectorModal({
 
           {/* 360° Interactive Orbit Area */}
           <div
+            ref={orbitAreaRef}
             onPointerDown={handleStagePointerDown}
             onPointerMove={handleStagePointerMove}
             onPointerUp={handleStagePointerUp}
@@ -285,33 +303,28 @@ export function CardInspectorModal({
 
               return (
                 <>
-                  <div
-                    ref={cardSlotRef}
-                    className="relative shrink-0"
-                    style={{
-                      width: `${zoomedW}px`,
-                      height: `${zoomedH}px`,
-                    }}
-                  >
+                  <div className="relative w-[260px] h-[363px] shrink-0">
                     <CollectibleCard
                       card={cardDef}
                       finishId={activeFinishId}
                       serial={serial || 1}
                       pulledAt={pulledAt}
                       size="lg"
-                      fluidSize
                       interactiveTilt={false}
                       externalTilt={{ x: rotX, y: rotY }}
                       externalPointer={stagePointer}
                       enableWebGL={true}
-                      resolutionScale={Math.max(1, zoom)}
+                      zoom={zoom}
+                      inspectorStageSize={orbitStageSize}
+                      baseCardHeight={363}
+                      highResArtwork={true}
                       uvLightActive={uvLight}
                       lightsOffActive={lightsOff}
                       thermalActive={thermalActive}
                     />
                   </div>
 
-                  {/* Virtual Loupe Overlay (Crisp Native-Pixel Magnified WebGL Readout) */}
+                  {/* Virtual Loupe Overlay (Crisp Native-Pixel Magnified HD Readout) */}
                   {loupeActive && loupePos.visible && (
                     <div
                       aria-hidden="true"
@@ -342,7 +355,8 @@ export function CardInspectorModal({
                           externalTilt={{ x: rotX, y: rotY }}
                           externalPointer={stagePointer}
                           enableWebGL={false}
-                          resolutionScale={2.4 * Math.max(1, zoom)}
+                          resolutionScale={2.0}
+                          highResArtwork={true}
                           uvLightActive={uvLight}
                           lightsOffActive={lightsOff}
                           thermalActive={thermalActive}

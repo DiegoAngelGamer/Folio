@@ -9,6 +9,7 @@ import {
   CARD_WORLD_W,
   buildCardSlabGeometry,
   computeCardCameraDistance,
+  computeStageCameraDistance,
 } from './card3dGeometry.ts';
 
 describe('card3dGeometry', () => {
@@ -19,6 +20,10 @@ describe('card3dGeometry', () => {
     const visibleHeightAtOrigin = 2 * dist * Math.tan(halfFov);
     assert.ok(Math.abs(visibleHeightAtOrigin - CARD_WORLD_H * BLEED_FACTOR) < 1e-5);
     assert.ok(Math.abs(CARD_WORLD_W / CARD_WORLD_H - CARD_ASPECT) < 1e-6);
+
+    const stageDist = computeStageCameraDistance(440, 363);
+    const stageVisibleH = 2 * stageDist * Math.tan(halfFov);
+    assert.ok(Math.abs(CARD_WORLD_H / stageVisibleH - 363 / 440) < 1e-5);
   });
 
   it('keeps standard card slab centered with 3 distinct material groups (front, back, rim)', () => {
@@ -53,6 +58,6 @@ describe('card3dGeometry', () => {
     assert.ok(geom.boundingSphere);
     // Card corner radius is ~1.23, well inside frustum height 3.30
     assert.ok(geom.boundingSphere.radius < 1.35);
-    assert.ok(CARD_CAMERA_Z - geom.boundingSphere.radius > 3.5);
+    assert.ok(CARD_CAMERA_Z - geom.boundingSphere.radius > 3.2);
   });
 });

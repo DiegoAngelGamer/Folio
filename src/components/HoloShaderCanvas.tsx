@@ -11,6 +11,7 @@ import {
   CARD_CAMERA_Z,
   CARD_EDGE_FRAGMENT_SHADER,
   CARD_EDGE_VERTEX_SHADER,
+  computeStageCameraDistance,
   getCardSlabGeometry,
   parseHexToSrgbTuple,
 } from '../utils/card3dGeometry';
@@ -19,6 +20,7 @@ import {
   loadCardImage,
   prepareCardTextureSource,
   renderCardBaseCanvas,
+  type CardImageQuality,
 } from '../utils/cardCanvasTexture';
 import {
   getCardBackCanvas,
@@ -61,7 +63,10 @@ interface HoloShaderCanvasProps {
   lightsOffActive?: boolean;
   thermalPoint?: { x: number; y: number; heat: number };
   thermalActive?: boolean;
-  resolutionScale?: number;
+  zoom?: number;
+  inspectorStageSize?: { width: number; height: number } | null;
+  baseCardHeight?: number;
+  imageQuality?: CardImageQuality;
   liveOpticsRef?: MutableRefObject<LiveCardOptics | null>;
   onRequestRenderReady?: (fn: (() => void) | null) => void;
   onReadyStateChange?: (ready: boolean) => void;
@@ -99,7 +104,10 @@ export function HoloShaderCanvas({
   lightsOffActive = false,
   thermalPoint = { x: 50, y: 50, heat: 0 },
   thermalActive = false,
-  resolutionScale = 1,
+  zoom = 1,
+  inspectorStageSize = null,
+  baseCardHeight = 363,
+  imageQuality = 'preview',
   liveOpticsRef,
   onRequestRenderReady,
   onReadyStateChange,
@@ -112,6 +120,9 @@ export function HoloShaderCanvas({
     tiltX,
     tiltY,
     flipped,
+    zoom,
+    inspectorStageSize,
+    baseCardHeight,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
@@ -127,6 +138,9 @@ export function HoloShaderCanvas({
     tiltX,
     tiltY,
     flipped,
+    zoom,
+    inspectorStageSize,
+    baseCardHeight,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
@@ -142,8 +156,6 @@ export function HoloShaderCanvas({
   readyCallbackRef.current = onRequestRenderReady;
   const readyStateCallbackRef = useRef(onReadyStateChange);
   readyStateCallbackRef.current = onReadyStateChange;
-  const resolutionScaleRef = useRef(resolutionScale);
-  resolutionScaleRef.current = resolutionScale;
 
   const requestRenderRef = useRef<() => void>(() => {});
   const updateSizeRef = useRef<() => void>(() => {});
@@ -192,7 +204,7 @@ export function HoloShaderCanvas({
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 30);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 40);
     camera.position.set(0, 0, CARD_CAMERA_Z);
     camera.lookAt(0, 0, 0);
 
@@ -272,22 +284,6 @@ export function HoloShaderCanvas({
     cardMeshRef.current = mesh;
     scene.add(mesh);
 
-    const updateSize = () => {
-      const baseDpr = isSoftwareGl ? 1 : Math.min(2.75, Math.max(window.devicePixelRatio || 1, 1.75));
-      renderer.setPixelRatio(baseDpr);
-      const w = Math.max(2, container.clientWidth);
-      const h = Math.max(2, container.clientHeight);
-      renderer.setSize(w, h, false);
-    };
-    updateSizeRef.current = updateSize;
-    updateSize();
-
-    const ro = new ResizeObserver(() => {
-      updateSize();
-      requestRender();
-    });
-    ro.observe(container);
-
     let disposed = false;
     let rafId = 0;
     let timerId = 0;
@@ -297,6 +293,24 @@ export function HoloShaderCanvas({
     let lastFrameMs = startMs;
     let curRotX = stateRef.current.tiltX;
     let curRotY = stateRef.current.tiltY + (stateRef.current.flipped ? 180 : 0);
+    let lastAppliedZoom = -1;
+    let curW = 0;
+    let curH = 0;
+
+    function syncCameraProjection(w: number, h: number) {
+      const s = stateRef.current;
+      if (s.inspectorStageSize && w > 2 && h > 2) {
+        camera.aspect = w / h;
+        camera.position.z = computeStageCameraDistance(h, s.baseCardHeight);
+        camera.zoom = s.zoom;
+      } else {
+        camera.aspect = CARD_ASPECT;
+        camera.position.z = CARD_CAMERA_Z;
+        camera.zoom = s.zoom;
+      }
+      camera.updateProjectionMatrix();
+      lastAppliedZoom = s.zoom;
+    }
 
     function syncUniformsAndPose(nowMs: number): boolean {
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) * 0.001));
@@ -310,14 +324,17 @@ export function HoloShaderCanvas({
       const ty = live ? live.tiltY : s.tiltY;
       const activeLift = live?.active ?? 0;
 
+      if (Math.abs(lastAppliedZoom - s.zoom) > 0.0005 && curW > 0 && curH > 0) {
+        syncCameraProjection(curW, curH);
+      }
+
       const targetRotX = tx;
       const targetRotY = ty + (s.flipped ? 180 : 0);
       const jumpDist = Math.abs(targetRotY - curRotY) + Math.abs(targetRotX - curRotX);
 
       if (jumpDist > 16) {
-        // Smooth 3D flip/center sweep (~0.32s)
-        curRotX = dampValue(curRotX, targetRotX, 13, dt);
-        curRotY = dampValue(curRotY, targetRotY, 13, dt);
+        curRotX = dampValue(curRotX, targetRotX, 16, dt);
+        curRotY = dampValue(curRotY, targetRotY, 16, dt);
       } else {
         curRotX = targetRotX;
         curRotY = targetRotY;
@@ -326,8 +343,9 @@ export function HoloShaderCanvas({
       const poseTransitioning =
         Math.abs(targetRotX - curRotX) > 0.08 || Math.abs(targetRotY - curRotY) > 0.08;
 
+      // Negate X so Three.js right-handed +X aligns cleanly with natural downward cursor drag & hover tilt
       mesh.rotation.set(
-        THREE.MathUtils.degToRad(curRotX),
+        THREE.MathUtils.degToRad(-curRotX),
         THREE.MathUtils.degToRad(curRotY),
         0
       );
@@ -372,6 +390,32 @@ export function HoloShaderCanvas({
 
       return poseTransitioning;
     }
+
+    const updateSize = () => {
+      const stageSize = stateRef.current.inspectorStageSize;
+      const w = Math.max(2, stageSize ? stageSize.width : container.clientWidth);
+      const h = Math.max(2, stageSize ? stageSize.height : container.clientHeight);
+      if (w === curW && h === curH) return;
+      curW = w;
+      curH = h;
+      const nativeDpr = isSoftwareGl
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, 2.0);
+      renderer.setPixelRatio(nativeDpr);
+      renderer.setSize(w, h, false);
+      syncCameraProjection(w, h);
+      // Draw immediately in the same frame so resize never shows a blank backbuffer flash
+      syncUniformsAndPose(performance.now());
+      renderer.render(scene, camera);
+    };
+    updateSizeRef.current = updateSize;
+    updateSize();
+
+    const ro = new ResizeObserver(() => {
+      updateSize();
+      requestRender();
+    });
+    ro.observe(container);
 
     function afterDraw(cb: () => void) {
       if (disposed) return;
@@ -491,7 +535,7 @@ export function HoloShaderCanvas({
     };
   }, []);
 
-  // Sync beveled geometry (standard vs die-cut) & HiDPI overlay/back textures
+  // Sync beveled geometry & HiDPI overlay/back textures
   useEffect(() => {
     const frontMat = frontMatRef.current;
     const backMat = backMatRef.current;
@@ -501,7 +545,7 @@ export function HoloShaderCanvas({
 
     mesh.geometry = getCardSlabGeometry(finishId === 'die-cut');
 
-    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
     const configureUiTex = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -547,7 +591,9 @@ export function HoloShaderCanvas({
     requestRenderRef.current();
   }, [card, finishId, serial, pulledAt, uvLightActive, lightsOffActive]);
 
-  // Sync card artwork source (external HD image or multi-phase procedural Canvas2D art)
+  const loadedArtSpecRef = useRef<string>('');
+
+  // Sync card artwork with two-tier loading (fast w=680 preview default; instant preview + live HD upgrade in 360° Inspector)
   useEffect(() => {
     const frontMat = frontMatRef.current;
     const renderer = rendererRef.current;
@@ -559,10 +605,13 @@ export function HoloShaderCanvas({
       ownedArtTexturesRef.current = [];
     };
 
-    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
-    const maxTexDim = isSoftwareGlRef.current
-      ? 2048
-      : Math.min(2560, renderer.capabilities.maxTextureSize || 2560);
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxTexDim =
+      imageQuality === 'hd'
+        ? isSoftwareGlRef.current
+          ? 2048
+          : Math.min(2560, renderer.capabilities.maxTextureSize || 2560)
+        : 1024;
 
     const configureTexture = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -576,17 +625,25 @@ export function HoloShaderCanvas({
     };
 
     if (card.imageUrl) {
-      readyCardIdRef.current = '';
-      notifiedReadyCardRef.current = '';
-      readyStateCallbackRef.current?.(false);
-      if (canvasRef.current) {
-        canvasRef.current.style.opacity = '0';
-        canvasRef.current.dataset.renderedCard = '';
+      const artSpec = `${card.id}|${card.imageUrl}|${imageQuality}`;
+      if (loadedArtSpecRef.current === artSpec && ownedArtTexturesRef.current.length > 0) {
+        return;
       }
-      if (placeholderTexRef.current) {
-        frontMat.uniforms.uMap.value = placeholderTexRef.current;
-        frontMat.uniforms.uMapLeft.value = placeholderTexRef.current;
-        frontMat.uniforms.uMapRight.value = placeholderTexRef.current;
+
+      const cardChanged = readyCardIdRef.current !== card.id;
+      if (cardChanged) {
+        readyCardIdRef.current = '';
+        notifiedReadyCardRef.current = '';
+        readyStateCallbackRef.current?.(false);
+        if (canvasRef.current) {
+          canvasRef.current.style.opacity = '0';
+          canvasRef.current.dataset.renderedCard = '';
+        }
+        if (placeholderTexRef.current) {
+          frontMat.uniforms.uMap.value = placeholderTexRef.current;
+          frontMat.uniforms.uMapLeft.value = placeholderTexRef.current;
+          frontMat.uniforms.uMapRight.value = placeholderTexRef.current;
+        }
       }
 
       return loadCardImage(
@@ -604,6 +661,7 @@ export function HoloShaderCanvas({
 
           releaseArt();
           ownedArtTexturesRef.current = [tex];
+          loadedArtSpecRef.current = artSpec;
           frontMat.uniforms.uMap.value = tex;
           frontMat.uniforms.uMapLeft.value = tex;
           frontMat.uniforms.uMapRight.value = tex;
@@ -628,9 +686,11 @@ export function HoloShaderCanvas({
           if (!cancelled) {
             readyStateCallbackRef.current?.(true);
           }
-        }
+        },
+        imageQuality
       );
     } else {
+      loadedArtSpecRef.current = '';
       releaseArt();
       const centerCanvas = renderCardBaseCanvas(card, finishId, 0, lightsOffActive);
       const centerTex = new THREE.CanvasTexture(centerCanvas);
@@ -668,12 +728,12 @@ export function HoloShaderCanvas({
     return () => {
       cancelled = true;
     };
-  }, [card, finishId, lightsOffActive]);
+  }, [card, finishId, lightsOffActive, imageQuality]);
 
   useEffect(() => {
     updateSizeRef.current();
     requestRenderRef.current();
-  }, [resolutionScale]);
+  }, [inspectorStageSize?.width, inspectorStageSize?.height, baseCardHeight]);
 
   useEffect(() => {
     requestRenderRef.current();
@@ -684,6 +744,7 @@ export function HoloShaderCanvas({
     tiltX,
     tiltY,
     flipped,
+    zoom,
     uvLightActive,
     lightsOffActive,
     thermalPoint.x,
@@ -692,15 +753,22 @@ export function HoloShaderCanvas({
     thermalActive,
   ]);
 
+  const wrapperStyle = inspectorStageSize
+    ? {
+        width: `${inspectorStageSize.width}px`,
+        height: `${inspectorStageSize.height}px`,
+      }
+    : {
+        width: `${BLEED_FACTOR * 100}%`,
+        height: `${BLEED_FACTOR * 100}%`,
+      };
+
   return (
     <div
       ref={mountRef}
       aria-hidden="true"
       className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-20"
-      style={{
-        width: `${BLEED_FACTOR * 100}%`,
-        height: `${BLEED_FACTOR * 100}%`,
-      }}
+      style={wrapperStyle}
     />
   );
 }
