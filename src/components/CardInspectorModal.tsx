@@ -289,6 +289,7 @@ export function CardInspectorModal({
                 externalTilt={{ x: rotX, y: rotY }}
                 externalPointer={stagePointer}
                 enableWebGL={true}
+                resolutionScale={Math.max(1, zoom)}
                 uvLightActive={uvLight}
                 lightsOffActive={lightsOff}
                 thermalActive={thermalActive}
@@ -322,6 +323,7 @@ export function CardInspectorModal({
                     externalTilt={{ x: rotX, y: rotY }}
                     externalPointer={stagePointer}
                     enableWebGL={false}
+                    resolutionScale={2.4 * Math.max(1, zoom)}
                     uvLightActive={uvLight}
                     lightsOffActive={lightsOff}
                     thermalActive={thermalActive}

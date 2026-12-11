@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
+import { isCardImageReady } from '../utils/cardCanvasTexture';
 import {
   computePointerOptics,
   createThermalFieldState,
@@ -28,6 +30,7 @@ interface CollectibleCardProps {
   externalTilt?: { x: number; y: number };
   externalPointer?: { x: number; y: number };
   enableWebGL?: boolean;
+  resolutionScale?: number;
   onClick?: () => void;
   className?: string;
 }
@@ -55,9 +58,13 @@ export function CollectibleCard({
   externalTilt,
   externalPointer,
   enableWebGL = false,
+  resolutionScale = 1,
   onClick,
   className = '',
 }: CollectibleCardProps) {
+  const [artReady, setArtReady] = useState(
+    () => !card.imageUrl || isCardImageReady(card.imageUrl)
+  );
   const cardRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const faceRef = useRef<HTMLDivElement>(null);
@@ -100,6 +107,7 @@ export function CollectibleCard({
     lightsOffActive,
     thermalActive,
     enableWebGL,
+    resolutionScale,
     flipped,
   });
   propsRef.current = {
@@ -109,6 +117,7 @@ export function CollectibleCard({
     lightsOffActive,
     thermalActive,
     enableWebGL,
+    resolutionScale,
     flipped,
   };
 
@@ -179,6 +188,10 @@ export function CollectibleCard({
     holoRequestRenderRef.current?.();
   }, [card.id, finishId, thermalActive]);
 
+  useEffect(() => {
+    setArtReady(!card.imageUrl || isCardImageReady(card.imageUrl));
+  }, [card.id, card.imageUrl]);
+
   // Initial / static & prop-change render for shared WebGL archive previews (exact parity with 360° Inspector)
   useEffect(() => {
     if (enableWebGL) return;
@@ -216,8 +229,11 @@ export function CollectibleCard({
         thermalNodes: liveOpticsRef.current.thermal.nodes,
         thermalActive,
         timeSec: 0.4,
+        resolutionScale,
       },
-      isResting
+      isResting,
+      () => setArtReady(true),
+      () => setArtReady(true)
     );
   }, [
     enableWebGL,
@@ -226,6 +242,7 @@ export function CollectibleCard({
     uvLightActive,
     lightsOffActive,
     thermalActive,
+    resolutionScale,
     externalTilt?.x,
     externalTilt?.y,
     externalPointer?.x,
@@ -350,6 +367,7 @@ export function CollectibleCard({
             thermalNodes: liveOpticsRef.current.thermal.nodes,
             thermalActive: p.thermalActive,
             timeSec: isRest ? 0.4 : (now - startMsRef.current) * 0.001,
+            resolutionScale: p.resolutionScale,
           },
           isRest
         );
@@ -388,6 +406,7 @@ export function CollectibleCard({
               thermalNodes: liveOpticsRef.current.thermal.nodes,
               thermalActive: p.thermalActive,
               timeSec: 0.4,
+              resolutionScale: p.resolutionScale,
             },
             isRest
           );
@@ -496,6 +515,7 @@ export function CollectibleCard({
       } ${className}`}
       data-card-id={card.id}
       data-finish-id={finishId}
+      data-art-ready={artReady ? 'true' : 'false'}
     >
       <div
         ref={innerRef}
@@ -525,8 +545,8 @@ export function CollectibleCard({
                 : '0 4px 12px -4px rgba(0, 0, 0, 0.18)',
           }}
         >
-          {/* Base Art Fallback Layer (Instant Paint before WebGL blit) */}
-          <div className="absolute inset-0">
+          {/* Base Art Fallback Layer (hidden until full-res decode completes) */}
+          <div className={`absolute inset-0 transition-opacity duration-200 ${artReady ? 'opacity-100' : 'opacity-0'}`}>
             <CardArt
               card={card}
               finishId={finishId}
@@ -547,16 +567,39 @@ export function CollectibleCard({
               uvLightActive={uvLightActive}
               lightsOffActive={lightsOffActive}
               thermalActive={thermalActive}
+              resolutionScale={resolutionScale}
               liveOpticsRef={liveOpticsRef}
               onRequestRenderReady={handleRequestRenderReady}
+              onReadyStateChange={setArtReady}
             />
           ) : (
             <canvas
               ref={previewCanvasRef}
               aria-hidden="true"
               data-testid="holo-preview-canvas"
-              className="absolute inset-0 w-full h-full pointer-events-none z-10 block"
+              className={`absolute inset-0 w-full h-full pointer-events-none z-10 block transition-opacity duration-200 ${
+                artReady ? 'opacity-100' : 'opacity-0'
+              }`}
             />
+          )}
+
+          {/* Crisp Architectural HD Loading Veil while full-resolution Safebooru artwork loads */}
+          {card.imageUrl && !artReady && (
+            <div
+              data-testid="card-hd-loading"
+              className="absolute inset-0 z-15 bg-[#121419] flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none"
+            >
+              <div className="absolute inset-3 border border-white/12" aria-hidden="true" />
+              <div
+                aria-hidden="true"
+                className="w-8 h-8 chamfer-sm border border-[#FFE600]/45 bg-[#1B1F27] flex items-center justify-center mb-2.5"
+              >
+                <Loader2 className="w-4 h-4 text-[#FFE600] animate-spin" />
+              </div>
+              <span className="font-mono-num text-[10px] tracking-[0.14em] uppercase text-[#E2E8F0]">
+                Cargando HD
+              </span>
+            </div>
           )}
 
           {/* Bespoke Sculpted Xenoblade 3 Relief Frame */}

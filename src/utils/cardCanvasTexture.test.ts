@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCardImageCandidates, getProxiedImageSrc } from './cardCanvasTexture';
+import {
+  getCardImageCandidates,
+  getCardSilhouetteCandidates,
+  getProxiedImageSrc,
+} from './cardCanvasTexture';
 
-test('getCardImageCandidates routes Safebooru URLs through CORS-enabled proxies on static hosts', () => {
+test('getCardImageCandidates routes Safebooru URLs through full-resolution CORS proxies on static hosts', () => {
   const safebooruUrl = 'https://safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?4019040';
   const staticCandidates = getCardImageCandidates(safebooruUrl, {
     customProxy: '',
@@ -11,15 +15,35 @@ test('getCardImageCandidates routes Safebooru URLs through CORS-enabled proxies 
 
   assert.equal(
     staticCandidates[0],
-    'https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1&fit=1400,2000'
+    'https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1'
   );
-  assert.ok(staticCandidates.some((c) => c.startsWith('https://i1.wp.com/')));
-  assert.ok(staticCandidates.some((c) => c.startsWith('https://wsrv.nl/?url=')));
+  assert.ok(staticCandidates.some((c) => c.startsWith('https://i1.wp.com/') && !c.includes('fit=')));
+  assert.ok(staticCandidates.some((c) => c.startsWith('https://i2.wp.com/') && !c.includes('fit=')));
+  assert.ok(staticCandidates.some((c) => c.startsWith('https://wsrv.nl/?url=') && c.includes('&q=100')));
+  assert.equal(
+    staticCandidates.some((c) => c.includes('fit=') || c.includes('&w=')),
+    false,
+    'Safebooru CDN proxy URLs must never downscale artwork resolution'
+  );
   assert.equal(
     staticCandidates.some((c) => c.startsWith('/api/image-proxy')),
     false,
     'Static hosts like GitHub Pages must never request missing /api/image-proxy'
   );
+});
+
+test('getCardSilhouetteCandidates prioritizes lightweight w=480 previews before full artwork', () => {
+  const safebooruUrl = 'https://safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?4019040';
+  const silCandidates = getCardSilhouetteCandidates(safebooruUrl, {
+    customProxy: '',
+    isExpressHost: false,
+  });
+
+  assert.equal(
+    silCandidates[0],
+    'https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1&w=480'
+  );
+  assert.ok(silCandidates.includes('https://i0.wp.com/safebooru.org/images/3847/c0f19d8c6459c027025f1815c968afa6c7ace654.jpg?ssl=1'));
 });
 
 test('getCardImageCandidates prioritizes custom CORS worker and appends local proxy only on Express hosts', () => {
@@ -36,10 +60,10 @@ test('getCardImageCandidates prioritizes custom CORS worker and appends local pr
   assert.equal(candidates[candidates.length - 1], `/api/image-proxy?url=${encodeURIComponent(url)}`);
 });
 
-test('getProxiedImageSrc leaves bundled local paths untouched and uses wsrv.nl for generic external hosts', () => {
+test('getProxiedImageSrc leaves bundled local paths untouched and uses full-quality wsrv.nl for generic external hosts', () => {
   assert.equal(getProxiedImageSrc('/assets/cards/rex.png'), '/assets/cards/rex.png');
 
   const external = 'https://example.com/art/card.png';
   const src = getProxiedImageSrc(external, { customProxy: '', isExpressHost: false });
-  assert.equal(src, `https://wsrv.nl/?url=${encodeURIComponent(external)}&w=1400&we`);
+  assert.equal(src, `https://wsrv.nl/?url=${encodeURIComponent(external)}&q=100`);
 });

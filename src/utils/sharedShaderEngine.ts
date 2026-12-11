@@ -26,10 +26,13 @@ export interface PreviewRenderParams {
   thermalNodes?: ThermalNode[];
   thermalActive?: boolean;
   timeSec?: number;
+  resolutionScale?: number;
 }
 
-const PREVIEW_W = 252;
-const PREVIEW_H = 352;
+const BASE_PREVIEW_W = 560;
+const BASE_PREVIEW_H = 782;
+const HIGHRES_PREVIEW_W = 896;
+const HIGHRES_PREVIEW_H = 1252;
 const MAX_TEX_CACHE = 40;
 const MAX_SNAPSHOT_CACHE = 80;
 
@@ -50,6 +53,9 @@ class SharedCardShaderEngine {
   private placeholderTex: THREE.DataTexture | null = null;
   private textureCache = new Map<string, TextureBundle>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
+  private isSoftwareGl = false;
+  private curW = BASE_PREVIEW_W;
+  private curH = BASE_PREVIEW_H;
   private failed = false;
 
   private ensureInitialized(): boolean {
@@ -58,6 +64,7 @@ class SharedCardShaderEngine {
 
     try {
       const isSw = detectSoftwareGl();
+      this.isSoftwareGl = isSw;
       const renderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: !isSw,
@@ -66,7 +73,9 @@ class SharedCardShaderEngine {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setPixelRatio(1);
-      renderer.setSize(PREVIEW_W, PREVIEW_H, false);
+      renderer.setSize(BASE_PREVIEW_W, BASE_PREVIEW_H, false);
+      this.curW = BASE_PREVIEW_W;
+      this.curH = BASE_PREVIEW_H;
 
       const placeholderTex = new THREE.DataTexture(new Uint8Array([20, 20, 22, 255]), 1, 1);
       placeholderTex.needsUpdate = true;
@@ -116,6 +125,13 @@ class SharedCardShaderEngine {
     }
   }
 
+  private getTargetDimensions(resolutionScale?: number): [number, number] {
+    if (resolutionScale && resolutionScale > 1.35) {
+      return [HIGHRES_PREVIEW_W, HIGHRES_PREVIEW_H];
+    }
+    return [BASE_PREVIEW_W, BASE_PREVIEW_H];
+  }
+
   private evictTextureIfNeeded() {
     if (this.textureCache.size <= MAX_TEX_CACHE) return;
     const firstKey = this.textureCache.keys().next().value;
@@ -129,6 +145,20 @@ class SharedCardShaderEngine {
     }
   }
 
+  private configureTexture(tex: THREE.Texture) {
+    const maxAniso = this.renderer
+      ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 1)
+      : 1;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = maxAniso;
+    tex.needsUpdate = true;
+  }
+
   private getOrBuildSvgBundle(card: CardDefinition, finishId: FinishId, lightsOff: boolean): TextureBundle {
     const isLent = finishId === 'lenticular';
     const isGlow = finishId === 'glow-in-dark' && lightsOff;
@@ -138,9 +168,7 @@ class SharedCardShaderEngine {
 
     const cCenter = renderCardBaseCanvas(card, finishId, 0, lightsOff);
     const tCenter = new THREE.CanvasTexture(cCenter);
-    tCenter.colorSpace = THREE.SRGBColorSpace;
-    tCenter.minFilter = THREE.LinearFilter;
-    tCenter.magFilter = THREE.LinearFilter;
+    this.configureTexture(tCenter);
 
     let bundle: TextureBundle = {
       map: tCenter,
@@ -154,8 +182,8 @@ class SharedCardShaderEngine {
       const cR = renderCardBaseCanvas(card, finishId, 1, lightsOff);
       const tL = new THREE.CanvasTexture(cL);
       const tR = new THREE.CanvasTexture(cR);
-      tL.colorSpace = THREE.SRGBColorSpace;
-      tR.colorSpace = THREE.SRGBColorSpace;
+      this.configureTexture(tL);
+      this.configureTexture(tR);
       bundle = {
         ...bundle,
         left: tL,
@@ -169,10 +197,21 @@ class SharedCardShaderEngine {
     return bundle;
   }
 
-  private drawWithBundle(target: HTMLCanvasElement, bundle: TextureBundle, params: PreviewRenderParams) {
+  private drawWithBundle(
+    target: HTMLCanvasElement,
+    bundle: TextureBundle,
+    params: PreviewRenderParams,
+    renderW: number,
+    renderH: number
+  ) {
     if (!this.renderer || !this.scene || !this.camera || !this.material) return;
-    const m = this.material;
+    if (this.curW !== renderW || this.curH !== renderH) {
+      this.renderer.setSize(renderW, renderH, false);
+      this.curW = renderW;
+      this.curH = renderH;
+    }
 
+    const m = this.material;
     m.uniforms.uMap.value = bundle.map;
     m.uniforms.uMapLeft.value = bundle.left ?? bundle.map;
     m.uniforms.uMapRight.value = bundle.right ?? bundle.map;
@@ -213,46 +252,58 @@ class SharedCardShaderEngine {
 
     this.renderer.render(this.scene, this.camera);
 
-    if (target.width !== PREVIEW_W || target.height !== PREVIEW_H) {
-      target.width = PREVIEW_W;
-      target.height = PREVIEW_H;
+    if (target.width !== renderW || target.height !== renderH) {
+      target.width = renderW;
+      target.height = renderH;
     }
     const ctx = target.getContext('2d');
     if (ctx) {
-      ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
-      ctx.drawImage(this.renderer.domElement, 0, 0, PREVIEW_W, PREVIEW_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, renderW, renderH);
+      ctx.drawImage(this.renderer.domElement, 0, 0, renderW, renderH);
     }
   }
 
   /**
    * Renders a resting or live-tilted frame of any card + finish onto a 2D canvas
-   * using the single shared offscreen WebGL context (100% pixel-faithful to 360° Inspector).
+   * using the single shared offscreen WebGL context (high-definition & faithful to 360° Inspector).
    */
   public renderToCanvas(
     target: HTMLCanvasElement,
     params: PreviewRenderParams,
-    isRestingSnapshot: boolean
+    isRestingSnapshot: boolean,
+    onReady?: () => void,
+    onError?: () => void
   ): () => void {
-    if (!this.ensureInitialized()) return () => {};
+    if (!this.ensureInitialized() || !this.renderer) {
+      onError?.();
+      return () => {};
+    }
+
+    const [renderW, renderH] = this.getTargetDimensions(params.resolutionScale);
 
     const snapKey = isRestingSnapshot
       ? `${params.card.id}|${params.finishId}|${Boolean(params.uvLightActive)}|${Boolean(
           params.lightsOffActive
-        )}|${Boolean(params.thermalActive)}`
+        )}|${Boolean(params.thermalActive)}|${renderW}`
       : '';
 
     if (isRestingSnapshot && snapKey) {
       const cachedSnap = this.snapshotCache.get(snapKey);
       if (cachedSnap) {
-        if (target.width !== PREVIEW_W || target.height !== PREVIEW_H) {
-          target.width = PREVIEW_W;
-          target.height = PREVIEW_H;
+        if (target.width !== renderW || target.height !== renderH) {
+          target.width = renderW;
+          target.height = renderH;
         }
         const ctx = target.getContext('2d');
         if (ctx) {
-          ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
-          ctx.drawImage(cachedSnap, 0, 0, PREVIEW_W, PREVIEW_H);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.clearRect(0, 0, renderW, renderH);
+          ctx.drawImage(cachedSnap, 0, 0, renderW, renderH);
         }
+        onReady?.();
         return () => {};
       }
     }
@@ -260,11 +311,13 @@ class SharedCardShaderEngine {
     const saveSnapshot = () => {
       if (!isRestingSnapshot || !snapKey) return;
       const snap = document.createElement('canvas');
-      snap.width = PREVIEW_W;
-      snap.height = PREVIEW_H;
+      snap.width = renderW;
+      snap.height = renderH;
       const sctx = snap.getContext('2d');
       if (sctx) {
-        sctx.drawImage(target, 0, 0, PREVIEW_W, PREVIEW_H);
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(target, 0, 0, renderW, renderH);
         this.snapshotCache.set(snapKey, snap);
         if (this.snapshotCache.size > MAX_SNAPSHOT_CACHE) {
           const oldest = this.snapshotCache.keys().next().value;
@@ -277,37 +330,44 @@ class SharedCardShaderEngine {
       const imgKey = `img:${params.card.imageUrl}`;
       const existing = this.textureCache.get(imgKey);
       if (existing) {
-        this.drawWithBundle(target, existing, params);
+        this.drawWithBundle(target, existing, params, renderW, renderH);
         saveSnapshot();
+        onReady?.();
         return () => {};
       }
       const clearCtx = target.getContext('2d');
       clearCtx?.clearRect(0, 0, target.width, target.height);
-      return loadCardImage(params.card.imageUrl, (img) => {
-        const texSource = prepareCardTextureSource(img, 1280);
-        const texW =
-          texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 432;
-        const texH =
-          texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 576;
-        const tex = new THREE.Texture(texSource);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.needsUpdate = true;
-        const bundle: TextureBundle = {
-          map: tex,
-          texelW: texW,
-          texelH: texH,
-          hasPhases: false,
-        };
-        this.textureCache.set(imgKey, bundle);
-        this.evictTextureIfNeeded();
-        this.drawWithBundle(target, bundle, params);
-        saveSnapshot();
-      });
+
+      const maxTexDim = this.isSoftwareGl
+        ? 2048
+        : Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560);
+
+      return loadCardImage(
+        params.card.imageUrl,
+        (img) => {
+          const texSource = prepareCardTextureSource(img, maxTexDim);
+          const texW =
+            texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
+          const texH =
+            texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
+          const tex = new THREE.Texture(texSource);
+          this.configureTexture(tex);
+          const bundle: TextureBundle = {
+            map: tex,
+            texelW: texW,
+            texelH: texH,
+            hasPhases: false,
+          };
+          this.textureCache.set(imgKey, bundle);
+          this.evictTextureIfNeeded();
+          this.drawWithBundle(target, bundle, params, renderW, renderH);
+          saveSnapshot();
+          onReady?.();
+        },
+        () => {
+          onError?.();
+        }
+      );
     }
 
     const bundle = this.getOrBuildSvgBundle(
@@ -315,8 +375,9 @@ class SharedCardShaderEngine {
       params.finishId,
       Boolean(params.lightsOffActive)
     );
-    this.drawWithBundle(target, bundle, params);
+    this.drawWithBundle(target, bundle, params, renderW, renderH);
     saveSnapshot();
+    onReady?.();
     return () => {};
   }
 }

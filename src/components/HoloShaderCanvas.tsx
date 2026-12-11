@@ -38,8 +38,10 @@ interface HoloShaderCanvasProps {
   lightsOffActive?: boolean;
   thermalPoint?: { x: number; y: number; heat: number };
   thermalActive?: boolean;
+  resolutionScale?: number;
   liveOpticsRef?: MutableRefObject<LiveCardOptics | null>;
   onRequestRenderReady?: (fn: (() => void) | null) => void;
+  onReadyStateChange?: (ready: boolean) => void;
 }
 
 function needsContinuousAnimation(
@@ -64,8 +66,10 @@ export function HoloShaderCanvas({
   lightsOffActive = false,
   thermalPoint = { x: 50, y: 50, heat: 0 },
   thermalActive = false,
+  resolutionScale = 1,
   liveOpticsRef,
   onRequestRenderReady,
+  onReadyStateChange,
 }: HoloShaderCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -99,12 +103,20 @@ export function HoloShaderCanvas({
   liveRefHolder.current = liveOpticsRef;
   const readyCallbackRef = useRef(onRequestRenderReady);
   readyCallbackRef.current = onRequestRenderReady;
+  const readyStateCallbackRef = useRef(onReadyStateChange);
+  readyStateCallbackRef.current = onReadyStateChange;
+  const resolutionScaleRef = useRef(resolutionScale);
+  resolutionScaleRef.current = resolutionScale;
 
   const requestRenderRef = useRef<() => void>(() => {});
+  const updateSizeRef = useRef<() => void>(() => {});
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const isSoftwareGlRef = useRef(false);
   const materialRef = useRef<THREE.ShaderMaterial | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownedTexturesRef = useRef<THREE.Texture[]>([]);
   const readyCardIdRef = useRef<string>('');
+  const notifiedReadyCardRef = useRef<string>('');
   const placeholderTexRef = useRef<THREE.DataTexture | null>(null);
 
   useEffect(() => {
@@ -112,6 +124,7 @@ export function HoloShaderCanvas({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    isSoftwareGlRef.current = isSoftwareGl;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -120,13 +133,14 @@ export function HoloShaderCanvas({
         powerPreference: 'high-performance',
       });
     } catch {
+      readyStateCallbackRef.current?.(true);
       return;
     }
 
+    rendererRef.current = renderer;
     // Fragment shader handles sRGB artwork fidelity + soft highlight compression before colorspace_fragment
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
     const canvas = renderer.domElement;
     canvas.style.width = '100%';
@@ -178,10 +192,17 @@ export function HoloShaderCanvas({
     scene.add(quad);
 
     const updateSize = () => {
+      const baseDpr = isSoftwareGl ? 1 : Math.max(window.devicePixelRatio || 1, 1.5);
+      const effectiveDpr = Math.min(
+        isSoftwareGl ? 2 : 3.25,
+        baseDpr * Math.max(1, resolutionScaleRef.current)
+      );
+      renderer.setPixelRatio(effectiveDpr);
       const w = Math.max(2, container.clientWidth);
       const h = Math.max(2, container.clientHeight);
       renderer.setSize(w, h, false);
     };
+    updateSizeRef.current = updateSize;
     updateSize();
 
     const ro = new ResizeObserver(() => {
@@ -266,6 +287,10 @@ export function HoloShaderCanvas({
       if (readyCardIdRef.current) {
         canvas.style.opacity = '1';
         canvas.dataset.renderedCard = readyCardIdRef.current;
+        if (notifiedReadyCardRef.current !== readyCardIdRef.current) {
+          notifiedReadyCardRef.current = readyCardIdRef.current;
+          readyStateCallbackRef.current?.(true);
+        }
       }
 
       const s = stateRef.current;
@@ -317,6 +342,7 @@ export function HoloShaderCanvas({
     return () => {
       disposed = true;
       readyCallbackRef.current?.(null);
+      updateSizeRef.current = () => {};
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
       ro.disconnect();
@@ -329,6 +355,7 @@ export function HoloShaderCanvas({
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
       }
+      rendererRef.current = null;
       canvasRef.current = null;
       placeholderTexRef.current = null;
       materialRef.current = null;
@@ -337,13 +364,19 @@ export function HoloShaderCanvas({
 
   useEffect(() => {
     const material = materialRef.current;
-    if (!material) return;
+    const renderer = rendererRef.current;
+    if (!material || !renderer) return;
     let cancelled = false;
 
     const releaseOwned = () => {
       ownedTexturesRef.current.forEach((t) => t.dispose());
       ownedTexturesRef.current = [];
     };
+
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxTexDim = isSoftwareGlRef.current
+      ? 2048
+      : Math.min(2560, renderer.capabilities.maxTextureSize || 2560);
 
     const configureTexture = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -352,11 +385,14 @@ export function HoloShaderCanvas({
       tex.generateMipmaps = true;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
       tex.needsUpdate = true;
     };
 
     if (card.imageUrl) {
       readyCardIdRef.current = '';
+      notifiedReadyCardRef.current = '';
+      readyStateCallbackRef.current?.(false);
       if (canvasRef.current) {
         canvasRef.current.style.opacity = '0';
         canvasRef.current.dataset.renderedCard = '';
@@ -367,39 +403,47 @@ export function HoloShaderCanvas({
         material.uniforms.uMapRight.value = placeholderTexRef.current;
       }
 
-      return loadCardImage(card.imageUrl, (img) => {
-        if (cancelled) return;
-        const texSource = prepareCardTextureSource(img, 1280);
-        const texW =
-          texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
-        const texH =
-          texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
+      return loadCardImage(
+        card.imageUrl,
+        (img) => {
+          if (cancelled) return;
+          const texSource = prepareCardTextureSource(img, maxTexDim);
+          const texW =
+            texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
+          const texH =
+            texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
 
-        const tex = new THREE.Texture(texSource);
-        configureTexture(tex);
+          const tex = new THREE.Texture(texSource);
+          configureTexture(tex);
 
-        releaseOwned();
-        ownedTexturesRef.current = [tex];
-        material.uniforms.uMap.value = tex;
-        material.uniforms.uMapLeft.value = tex;
-        material.uniforms.uMapRight.value = tex;
-        material.uniforms.uHasPhaseMaps.value = 0.0;
-        material.uniforms.uTexelSize.value.set(1 / texW, 1 / texH);
+          releaseOwned();
+          ownedTexturesRef.current = [tex];
+          material.uniforms.uMap.value = tex;
+          material.uniforms.uMapLeft.value = tex;
+          material.uniforms.uMapRight.value = tex;
+          material.uniforms.uHasPhaseMaps.value = 0.0;
+          material.uniforms.uTexelSize.value.set(1 / texW, 1 / texH);
 
-        if (img.naturalWidth && img.naturalHeight) {
-          const [sx, sy, ox, oy] = computeCoverUvRect(
-            img.naturalWidth,
-            img.naturalHeight,
-            card.imagePosition,
-            card.imageScale ?? 1
-          );
-          material.uniforms.uArtUv.value.set(sx, sy, ox, oy);
-        } else {
-          material.uniforms.uArtUv.value.set(1, 1, 0, 0);
+          if (img.naturalWidth && img.naturalHeight) {
+            const [sx, sy, ox, oy] = computeCoverUvRect(
+              img.naturalWidth,
+              img.naturalHeight,
+              card.imagePosition,
+              card.imageScale ?? 1
+            );
+            material.uniforms.uArtUv.value.set(sx, sy, ox, oy);
+          } else {
+            material.uniforms.uArtUv.value.set(1, 1, 0, 0);
+          }
+          readyCardIdRef.current = card.id;
+          requestRenderRef.current();
+        },
+        () => {
+          if (!cancelled) {
+            readyStateCallbackRef.current?.(true);
+          }
         }
-        readyCardIdRef.current = card.id;
-        requestRenderRef.current();
-      });
+      );
     } else {
       releaseOwned();
       const centerCanvas = renderCardBaseCanvas(card, finishId, 0, lightsOffActive);
@@ -435,6 +479,11 @@ export function HoloShaderCanvas({
       cancelled = true;
     };
   }, [card, finishId, lightsOffActive]);
+
+  useEffect(() => {
+    updateSizeRef.current();
+    requestRenderRef.current();
+  }, [resolutionScale]);
 
   useEffect(() => {
     requestRenderRef.current();

@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { CardDefinition, FinishId } from '../types/cards';
-import { getCardImageCandidates } from '../utils/cardCanvasTexture';
+import {
+  getLoadedCardImageSrc,
+  isCardImageReady,
+  loadCardImage,
+} from '../utils/cardCanvasTexture';
 
 interface CardArtProps {
   card: CardDefinition;
@@ -10,35 +14,51 @@ interface CardArtProps {
 }
 
 export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardArtProps) {
-  const [attempt, setAttempt] = useState(0);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    card.imageUrl ? getLoadedCardImageSrc(card.imageUrl) : null
+  );
+  const [imgLoaded, setImgLoaded] = useState(() => !card.imageUrl || isCardImageReady(card.imageUrl));
 
   useEffect(() => {
-    setAttempt(0);
+    const url = card.imageUrl;
+    if (!url) {
+      setResolvedSrc(null);
+      setImgLoaded(true);
+      return;
+    }
+
+    const cachedSrc = getLoadedCardImageSrc(url);
+    setResolvedSrc(cachedSrc);
+    setImgLoaded(isCardImageReady(url));
+
+    return loadCardImage(url, (img) => {
+      setResolvedSrc(img.src);
+      setImgLoaded(true);
+    });
   }, [card.id, card.imageUrl]);
 
-  const candidates = card.imageUrl ? getCardImageCandidates(card.imageUrl) : [];
-  const activeSrc = candidates[attempt];
-
-  if (card.imageUrl && activeSrc) {
+  if (card.imageUrl) {
     const pos = card.imagePosition ?? '50% 50%';
     const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
     return (
       <div className="relative w-full h-full overflow-hidden bg-[#141416]">
-        <img
-          key={`${card.id}-${attempt}`}
-          crossOrigin="anonymous"
-          referrerPolicy="no-referrer"
-          src={activeSrc}
-          alt={card.title}
-          onError={() => setAttempt((prev) => prev + 1)}
-          className="w-full h-full object-cover select-none pointer-events-none"
-          style={{
-            objectPosition: pos,
-            transformOrigin: pos,
-            transform: scale ? `scale(${scale})` : undefined,
-          }}
-          draggable={false}
-        />
+        {resolvedSrc && (
+          <img
+            key={`${card.id}-${resolvedSrc}`}
+            src={resolvedSrc}
+            alt={card.title}
+            onLoad={() => setImgLoaded(true)}
+            className={`w-full h-full object-cover select-none pointer-events-none transition-opacity duration-200 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{
+              objectPosition: pos,
+              transformOrigin: pos,
+              transform: scale ? `scale(${scale})` : undefined,
+            }}
+            draggable={false}
+          />
+        )}
       </div>
     );
   }

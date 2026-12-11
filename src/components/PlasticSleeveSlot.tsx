@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { FINISH_MAP } from '../data/finishes';
 import type { OwnedCardInstance } from '../types/cards';
 import type { BookSlotView } from '../utils/bookLogic';
-import { getCardImageCandidates } from '../utils/cardCanvasTexture';
+import {
+  getCardSilhouetteCandidates,
+  getLoadedCardImageSrc,
+  loadCardImage,
+} from '../utils/cardCanvasTexture';
 import { soundEngine } from '../utils/soundEngine';
 import { CardArt } from './CardArt';
 import { CollectibleCard } from './CollectibleCard';
@@ -28,11 +32,30 @@ export function PlasticSleeveSlot({
   const [justInserted, setJustInserted] = useState(false);
   const [pickingFinish, setPickingFinish] = useState(false);
   const [silhouetteAttempt, setSilhouetteAttempt] = useState(0);
+  const [readySilSrc, setReadySilSrc] = useState<string | null>(() =>
+    card.imageUrl ? getLoadedCardImageSrc(card.imageUrl) : null
+  );
   const insertTimerRef = useRef<number>(0);
   const articleRef = useRef<HTMLElement>(null);
 
-  const silhouetteCandidates = card.imageUrl ? getCardImageCandidates(card.imageUrl) : [];
-  const silhouetteSrc = silhouetteCandidates[silhouetteAttempt];
+  useEffect(() => {
+    if (!card.imageUrl || status === 'placed') return;
+    const cached = getLoadedCardImageSrc(card.imageUrl);
+    if (cached) {
+      setReadySilSrc(cached);
+      return;
+    }
+    if (status === 'ready') {
+      return loadCardImage(card.imageUrl, (img) => setReadySilSrc(img.src));
+    }
+    setReadySilSrc(null);
+  }, [card.imageUrl, status]);
+
+  const silhouetteCandidates =
+    card.imageUrl && !(isMaxRarity && status === 'missing')
+      ? getCardSilhouetteCandidates(card.imageUrl)
+      : [];
+  const silhouetteSrc = readySilSrc ?? silhouetteCandidates[silhouetteAttempt];
 
   useEffect(() => {
     return () => {
@@ -218,7 +241,6 @@ export function PlasticSleeveSlot({
               >
                 {card.imageUrl && silhouetteSrc ? (
                   <img
-                    crossOrigin="anonymous"
                     referrerPolicy="no-referrer"
                     src={silhouetteSrc}
                     alt=""
@@ -234,6 +256,14 @@ export function PlasticSleeveSlot({
                         ? 'brightness-[0.22] contrast-[0.6] blur-[2.5px] opacity-[0.22]'
                         : 'brightness-[0.42] contrast-[0.8] blur-[1.4px] opacity-[0.34]'
                     }`}
+                  />
+                ) : card.imageUrl ? (
+                  <div
+                    className="w-full h-full opacity-25"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 38%, rgba(255,255,255,0.22) 0%, rgba(161,161,170,0.08) 45%, rgba(24,24,27,0.2) 100%)',
+                    }}
                   />
                 ) : (
                   <div
