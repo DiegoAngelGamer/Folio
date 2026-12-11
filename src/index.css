@@ -293,7 +293,6 @@
 
 .card-3d-inner {
   transform-style: preserve-3d;
-  will-change: transform;
 }
 
 .card-face {

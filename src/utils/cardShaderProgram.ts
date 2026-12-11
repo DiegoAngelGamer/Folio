@@ -24,7 +24,7 @@ export const CARD_VERTEX_SHADER = `
 varying vec2 vUv;
 void main() {
   vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
@@ -36,6 +36,10 @@ varying vec2 vUv;
 uniform sampler2D uMap;
 uniform sampler2D uMapLeft;
 uniform sampler2D uMapRight;
+uniform sampler2D uOverlayMap;
+uniform sampler2D uSecretMap;
+uniform float uHasOverlay;
+uniform float uHasSecret;
 uniform vec2 uTexelSize;
 uniform vec2 uPointer;      // 0..1 DOM X, DOM Y
 uniform vec2 uTilt;         // deg (rotX, rotY)
@@ -67,7 +71,7 @@ vec3 srgbToLinear(vec3 c) {
 }
 
 vec3 sampleBaseSrgb(sampler2D tex, vec2 uv) {
-  return linearToSrgb(texture2D(tex, uv).rgb);
+  return linearToSrgb(texture2D(tex, uv, -0.4).rgb);
 }
 
 float luma(vec3 c) {
@@ -272,43 +276,42 @@ void main() {
 
   vec3 base = sampleBaseSrgb(uMap, artUv(vUv));
 
+  float thermalReveal = 0.0;
+
   if (uFinishMode == 20) {
-    // 20: Lenticular 75-LPI micro-lenslet refraction + 3-phase kinetic blend
-    float lensRib = sin(vUv.x * 260.0);
-    vec2 lensUv = vec2(clamp(vUv.x + lensRib * 0.0028 * (1.0 + abs(tiltNorm.x)), 0.0, 1.0), vUv.y);
+    // 20: Lenticular 75-LPI optical micro-lenslet prism + razor-sharp kinetic artwork
     float phaseNorm = clamp(tiltNorm.x, -1.0, 1.0);
     float wLeft = clamp(-phaseNorm, 0.0, 1.0);
     float wRight = clamp(phaseNorm, 0.0, 1.0);
     float wCenter = clamp(1.0 - abs(phaseNorm), 0.0, 1.0);
 
     if (uHasPhaseMaps > 0.5) {
-      vec3 cL = sampleBaseSrgb(uMapLeft, artUv(lensUv));
-      vec3 cC = sampleBaseSrgb(uMap, artUv(lensUv));
-      vec3 cR = sampleBaseSrgb(uMapRight, artUv(lensUv));
+      vec3 cL = sampleBaseSrgb(uMapLeft, artUv(vUv));
+      vec3 cC = base;
+      vec3 cR = sampleBaseSrgb(uMapRight, artUv(vUv));
       base = cL * wLeft + cC * wCenter + cR * wRight;
-    } else {
-      float baseLum = luma(sampleBaseSrgb(uMap, artUv(lensUv)));
-      vec2 depthShift = vec2(tiltNorm.x * 0.022 * smoothstep(0.3, 0.85, baseLum), tiltNorm.y * 0.008);
-      vec3 nearLayer = sampleBaseSrgb(uMap, artUv(clamp(lensUv - depthShift, 0.0, 1.0)));
-      vec3 farLayer = sampleBaseSrgb(uMap, artUv(clamp(lensUv + depthShift * 0.65, 0.0, 1.0)));
-      base = mix(farLayer, nearLayer, smoothstep(0.28, 0.72, baseLum));
     }
-    float ribSpec = pow(max(0.0, 0.5 + 0.5 * sin(vUv.x * 260.0 + tiltNorm.x * 7.5)), 6.0);
-    base += vec3(0.11, 0.12, 0.14) * ribSpec;
+
+    // Crisp vertical optical ribs & iridescent dispersion shift on tilt (zero UV blur)
+    float ribPhase = vUv.x * 235.0 + tiltNorm.x * 8.5;
+    float ribSpec = pow(max(0.0, 0.5 + 0.5 * sin(ribPhase)), 10.0);
+    float ribSweep = exp(-pow((vUv.x - (0.5 + tiltNorm.x * 0.42)) * 2.8, 2.0));
+    vec3 lensDispersion = cosineIridescence(vUv.x * 0.65 + tiltNorm.x * 0.85 + sin(ribPhase) * 0.06, uThemeMode);
+    base += lensDispersion * (0.06 + 0.16 * abs(phaseNorm)) * (0.28 + 0.72 * ribSpec) * (0.55 + 0.45 * ribSweep);
+    base += vec3(0.95, 0.97, 1.0) * ribSpec * (0.05 + 0.08 * abs(phaseNorm));
   }
 
   if (uFinishMode == 19) {
-    // 19: Ghost Rare / 3D multi-plane silver-pearl parallax
-    vec2 off1 = tiltNorm * vec2(-0.015, 0.015);
-    vec2 off2 = tiltNorm * vec2(-0.032, 0.032);
-    float lum0 = luma(sampleBaseSrgb(uMap, artUv(vUv)));
+    // 19: Ghost Rare / 3D silver-pearl engraving with razor-sharp detail + subtle depth aura on tilt
+    vec2 off1 = tiltNorm * vec2(-0.014, 0.014);
+    vec2 off2 = tiltNorm * vec2(-0.026, 0.026);
+    float lum0 = luma(base);
     float lum1 = luma(sampleBaseSrgb(uMap, artUv(clamp(vUv + off1, 0.0, 1.0))));
     float lum2 = luma(sampleBaseSrgb(uMap, artUv(clamp(vUv + off2, 0.0, 1.0))));
-    float ghostRelief = lum0 * 0.30 + lum1 * 0.36 + lum2 * 0.44;
-    float edgeDiff = clamp(abs(lum2 - lum0) * 2.8, 0.0, 1.0);
-    vec3 pearl = cosineIridescence(ghostRelief * 0.65 + (vUv.x + vUv.y) * 0.35 + tiltNorm.x * 0.3, 0);
-    vec3 silverPlate = mix(vec3(0.68, 0.72, 0.78) * (0.62 + ghostRelief * 0.58), vec3(0.96, 0.98, 1.0), edgeDiff);
-    base = mix(silverPlate, silverPlate * 0.55 + pearl * 0.52, 0.34);
+    float aura = clamp(abs(lum2 - lum0) * 1.9 + abs(lum1 - lum0) * 0.9, 0.0, 1.0);
+    vec3 pearl = cosineIridescence(lum0 * 0.65 + (vUv.x + vUv.y) * 0.38 + tiltNorm.x * 0.35, 0);
+    vec3 silverPlate = mix(vec3(0.66, 0.70, 0.77) * (0.58 + lum0 * 0.64), vec3(0.97, 0.98, 1.0), aura * 0.85);
+    base = mix(silverPlate, silverPlate * 0.56 + pearl * 0.52, 0.34);
   }
 
   vec2 centerArtUv = artUv(vUv);
@@ -550,6 +553,8 @@ void main() {
     col = mix(coldCoat, revealedArt, clearMask);
     col += tlcColor * tlcBand * tlcShimmer * 0.86;
     col += mix(tlcColor, vec3(1.0, 0.85, 0.55), 0.4) * emberMotes * 0.85;
+    float peakNodeHeat = max(max(uThermal0.z, uThermal1.z), max(uThermal2.z, uThermal3.z));
+    thermalReveal = uThermalActive > 0.5 ? 1.0 : clamp((max(peakNodeHeat, uHeat) - 0.16) / 0.36, 0.0, 1.0);
   } else if (uFinishMode == 15) {
     float charge = smoothstep(0.38, 0.9, baseL) + artEdge * 0.55 + borderMask * 0.5;
     if (uLightsOff > 0.5) {
@@ -595,6 +600,22 @@ void main() {
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
     float rimGlint = fresnel * (0.07 + 0.12 * max(0.0, dot(vec2(tiltNorm.x, tiltNorm.y), normalize(cardPos + 0.001))));
     col += vec3(0.95, 0.97, 1.0) * max(0.0, rimGlint);
+  }
+
+  // Composite HiDPI thermal secret badge & sculpted frame / typography overlays directly inside 3D geometry
+  if (uFinishMode == 14 && uHasSecret > 0.5 && thermalReveal > 0.01) {
+    vec4 secSample = texture2D(uSecretMap, vUv, -0.4);
+    vec3 secSrgb = linearToSrgb(secSample.rgb);
+    col = mix(col, secSrgb, clamp(secSample.a * thermalReveal, 0.0, 1.0));
+  }
+
+  if (uHasOverlay > 0.5) {
+    vec4 overSample = texture2D(uOverlayMap, vUv, -0.4);
+    vec3 overSrgb = linearToSrgb(overSample.rgb);
+    if (uLightsOff > 0.5 && uFinishMode != 15 && !(uFinishMode == 13 && uUvActive > 0.5)) {
+      overSrgb *= 0.48;
+    }
+    col = mix(col, overSrgb, clamp(overSample.a, 0.0, 1.0));
   }
 
   // Soft highlight compression above 0.88 to keep bright faces & solar bursts crisp without hard clipping

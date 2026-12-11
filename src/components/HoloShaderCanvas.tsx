@@ -1,12 +1,30 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
+import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
+import {
+  BLEED_FACTOR,
+  CAMERA_FOV_DEG,
+  CARD_ASPECT,
+  CARD_BACK_FRAGMENT_SHADER,
+  CARD_BACK_VERTEX_SHADER,
+  CARD_CAMERA_Z,
+  CARD_EDGE_FRAGMENT_SHADER,
+  CARD_EDGE_VERTEX_SHADER,
+  getCardSlabGeometry,
+  parseHexToSrgbTuple,
+} from '../utils/card3dGeometry';
 import {
   computeCoverUvRect,
   loadCardImage,
   prepareCardTextureSource,
   renderCardBaseCanvas,
 } from '../utils/cardCanvasTexture';
+import {
+  getCardBackCanvas,
+  getCardOverlayCanvas,
+  getThermalSecretCanvas,
+} from '../utils/cardOverlayCanvas';
 import {
   CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
@@ -15,6 +33,7 @@ import {
 import {
   FINISH_SHADER_INDEX,
   THEME_SHADER_INDEX,
+  dampValue,
   type ThermalFieldState,
 } from '../utils/shaderMath';
 
@@ -23,6 +42,7 @@ export interface LiveCardOptics {
   pointerY: number; // 0..100
   tiltX: number; // deg
   tiltY: number; // deg
+  active?: number; // 0..1 hover lift
   thermal: ThermalFieldState;
   isHoveringThermal?: boolean;
 }
@@ -30,6 +50,9 @@ export interface LiveCardOptics {
 interface HoloShaderCanvasProps {
   card: CardDefinition;
   finishId: FinishId;
+  serial?: number;
+  pulledAt?: string;
+  flipped?: boolean;
   pointerX: number; // 0..100
   pointerY: number; // 0..100
   tiltX: number; // deg
@@ -55,9 +78,19 @@ function needsContinuousAnimation(
   return finishMode >= 9 && finishMode !== 18 ? true : themeMode > 0 && finishMode >= 7;
 }
 
+function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
+  if (finishId === 'metallic-foil') return '#D97706';
+  if (finishId === 'starlight') return '#EAB308';
+  if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
+  return FINISH_MAP[finishId].edgeColor;
+}
+
 export function HoloShaderCanvas({
   card,
   finishId,
+  serial = 1,
+  pulledAt,
+  flipped = false,
   pointerX,
   pointerY,
   tiltX,
@@ -78,10 +111,12 @@ export function HoloShaderCanvas({
     pointerY,
     tiltX,
     tiltY,
+    flipped,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
     thermalActive,
+    finishId,
     finishMode: FINISH_SHADER_INDEX[finishId],
     themeMode: THEME_SHADER_INDEX[card.customShaderTheme ?? 'default'],
   });
@@ -91,10 +126,12 @@ export function HoloShaderCanvas({
     pointerY,
     tiltX,
     tiltY,
+    flipped,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
     thermalActive,
+    finishId,
     finishMode: FINISH_SHADER_INDEX[finishId],
     themeMode: THEME_SHADER_INDEX[card.customShaderTheme ?? 'default'],
   };
@@ -112,12 +149,17 @@ export function HoloShaderCanvas({
   const updateSizeRef = useRef<() => void>(() => {});
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const isSoftwareGlRef = useRef(false);
-  const materialRef = useRef<THREE.ShaderMaterial | null>(null);
+  const frontMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const backMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const edgeMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const cardMeshRef = useRef<THREE.Mesh | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const ownedTexturesRef = useRef<THREE.Texture[]>([]);
+  const ownedArtTexturesRef = useRef<THREE.Texture[]>([]);
+  const ownedChromeTexturesRef = useRef<THREE.Texture[]>([]);
   const readyCardIdRef = useRef<string>('');
   const notifiedReadyCardRef = useRef<string>('');
   const placeholderTexRef = useRef<THREE.DataTexture | null>(null);
+  const transparentTexRef = useRef<THREE.DataTexture | null>(null);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -138,7 +180,6 @@ export function HoloShaderCanvas({
     }
 
     rendererRef.current = renderer;
-    // Fragment shader handles sRGB artwork fidelity + soft highlight compression before colorspace_fragment
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
 
@@ -151,17 +192,27 @@ export function HoloShaderCanvas({
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 30);
+    camera.position.set(0, 0, CARD_CAMERA_Z);
+    camera.lookAt(0, 0, 0);
 
     const placeholderTex = new THREE.DataTexture(new Uint8Array([20, 20, 22, 255]), 1, 1);
     placeholderTex.needsUpdate = true;
     placeholderTexRef.current = placeholderTex;
 
-    const material = new THREE.ShaderMaterial({
+    const transparentTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+    transparentTex.needsUpdate = true;
+    transparentTexRef.current = transparentTex;
+
+    const frontMat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: placeholderTex },
         uMapLeft: { value: placeholderTex },
         uMapRight: { value: placeholderTex },
+        uOverlayMap: { value: transparentTex },
+        uSecretMap: { value: transparentTex },
+        uHasOverlay: { value: 0 },
+        uHasSecret: { value: 0 },
         uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
         uPointer: { value: new THREE.Vector2(0.5, 0.5) },
         uTilt: { value: new THREE.Vector2(0, 0) },
@@ -182,22 +233,48 @@ export function HoloShaderCanvas({
       },
       vertexShader: CARD_VERTEX_SHADER,
       fragmentShader: CARD_FRAGMENT_SHADER,
-      depthTest: false,
-      depthWrite: false,
+      side: THREE.FrontSide,
     });
-    materialRef.current = material;
+    frontMatRef.current = frontMat;
 
-    const geometry = new THREE.PlaneGeometry(2, 2);
-    const quad = new THREE.Mesh(geometry, material);
-    scene.add(quad);
+    const backMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBackMap: { value: placeholderTex },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uLightsOff: { value: 0 },
+      },
+      vertexShader: CARD_BACK_VERTEX_SHADER,
+      fragmentShader: CARD_BACK_FRAGMENT_SHADER,
+      side: THREE.FrontSide,
+    });
+    backMatRef.current = backMat;
+
+    const [er, eg, eb] = parseHexToSrgbTuple(
+      resolveRimHex(stateRef.current.finishId, stateRef.current.lightsOffActive)
+    );
+    const edgeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uEdgeColor: { value: new THREE.Vector3(er, eg, eb) },
+        uLightsOff: { value: 0 },
+        uGlowRim: { value: 0 },
+      },
+      vertexShader: CARD_EDGE_VERTEX_SHADER,
+      fragmentShader: CARD_EDGE_FRAGMENT_SHADER,
+      side: THREE.DoubleSide,
+    });
+    edgeMatRef.current = edgeMat;
+
+    const mesh = new THREE.Mesh(
+      getCardSlabGeometry(stateRef.current.finishId === 'die-cut'),
+      [frontMat, backMat, edgeMat]
+    );
+    mesh.rotation.order = 'XYZ';
+    cardMeshRef.current = mesh;
+    scene.add(mesh);
 
     const updateSize = () => {
-      const baseDpr = isSoftwareGl ? 1 : Math.max(window.devicePixelRatio || 1, 1.5);
-      const effectiveDpr = Math.min(
-        isSoftwareGl ? 2 : 3.25,
-        baseDpr * Math.max(1, resolutionScaleRef.current)
-      );
-      renderer.setPixelRatio(effectiveDpr);
+      const baseDpr = isSoftwareGl ? 1 : Math.min(2.75, Math.max(window.devicePixelRatio || 1, 1.75));
+      renderer.setPixelRatio(baseDpr);
       const w = Math.max(2, container.clientWidth);
       const h = Math.max(2, container.clientHeight);
       renderer.setSize(w, h, false);
@@ -217,17 +294,49 @@ export function HoloShaderCanvas({
     let renderBusy = false;
     let renderDirty = false;
     const startMs = performance.now();
+    let lastFrameMs = startMs;
+    let curRotX = stateRef.current.tiltX;
+    let curRotY = stateRef.current.tiltY + (stateRef.current.flipped ? 180 : 0);
 
-    function syncUniforms(nowMs: number) {
+    function syncUniformsAndPose(nowMs: number): boolean {
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) * 0.001));
+      lastFrameMs = nowMs;
+
       const s = stateRef.current;
       const live = liveRefHolder.current?.current ?? null;
       const px = live ? live.pointerX : s.pointerX;
       const py = live ? live.pointerY : s.pointerY;
       const tx = live ? live.tiltX : s.tiltX;
       const ty = live ? live.tiltY : s.tiltY;
+      const activeLift = live?.active ?? 0;
 
-      material.uniforms.uPointer.value.set(px / 100, py / 100);
-      material.uniforms.uTilt.value.set(tx, ty);
+      const targetRotX = tx;
+      const targetRotY = ty + (s.flipped ? 180 : 0);
+      const jumpDist = Math.abs(targetRotY - curRotY) + Math.abs(targetRotX - curRotX);
+
+      if (jumpDist > 16) {
+        // Smooth 3D flip/center sweep (~0.32s)
+        curRotX = dampValue(curRotX, targetRotX, 13, dt);
+        curRotY = dampValue(curRotY, targetRotY, 13, dt);
+      } else {
+        curRotX = targetRotX;
+        curRotY = targetRotY;
+      }
+
+      const poseTransitioning =
+        Math.abs(targetRotX - curRotX) > 0.08 || Math.abs(targetRotY - curRotY) > 0.08;
+
+      mesh.rotation.set(
+        THREE.MathUtils.degToRad(curRotX),
+        THREE.MathUtils.degToRad(curRotY),
+        0
+      );
+      const hoverScale = 1 + activeLift * 0.048;
+      mesh.scale.set(hoverScale, hoverScale, hoverScale);
+      mesh.position.z = activeLift * 0.08;
+
+      frontMat.uniforms.uPointer.value.set(px / 100, py / 100);
+      frontMat.uniforms.uTilt.value.set(curRotX, curRotY);
 
       const n0 = live?.thermal.nodes[0] ?? {
         x: s.thermalPoint.x / 100,
@@ -239,19 +348,29 @@ export function HoloShaderCanvas({
       const n2 = live?.thermal.nodes[2] ?? { x: 0.5, y: 0.5, heat: 0, age: 0 };
       const n3 = live?.thermal.nodes[3] ?? { x: 0.5, y: 0.5, heat: 0, age: 0 };
 
-      material.uniforms.uThermal0.value.set(n0.x, n0.y, n0.heat, n0.age);
-      material.uniforms.uThermal1.value.set(n1.x, n1.y, n1.heat, n1.age);
-      material.uniforms.uThermal2.value.set(n2.x, n2.y, n2.heat, n2.age);
-      material.uniforms.uThermal3.value.set(n3.x, n3.y, n3.heat, n3.age);
-      material.uniforms.uThermalPos.value.set(n0.x, n0.y);
-      material.uniforms.uHeat.value = s.thermalActive ? 1.0 : n0.heat;
-      material.uniforms.uThermalActive.value = s.thermalActive ? 1.0 : 0.0;
+      frontMat.uniforms.uThermal0.value.set(n0.x, n0.y, n0.heat, n0.age);
+      frontMat.uniforms.uThermal1.value.set(n1.x, n1.y, n1.heat, n1.age);
+      frontMat.uniforms.uThermal2.value.set(n2.x, n2.y, n2.heat, n2.age);
+      frontMat.uniforms.uThermal3.value.set(n3.x, n3.y, n3.heat, n3.age);
+      frontMat.uniforms.uThermalPos.value.set(n0.x, n0.y);
+      frontMat.uniforms.uHeat.value = s.thermalActive ? 1.0 : n0.heat;
+      frontMat.uniforms.uThermalActive.value = s.thermalActive ? 1.0 : 0.0;
 
-      material.uniforms.uTime.value = (nowMs - startMs) * 0.001;
-      material.uniforms.uFinishMode.value = s.finishMode;
-      material.uniforms.uThemeMode.value = s.themeMode;
-      material.uniforms.uUvActive.value = s.uvLightActive ? 1.0 : 0.0;
-      material.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+      frontMat.uniforms.uTime.value = (nowMs - startMs) * 0.001;
+      frontMat.uniforms.uFinishMode.value = s.finishMode;
+      frontMat.uniforms.uThemeMode.value = s.themeMode;
+      frontMat.uniforms.uUvActive.value = s.uvLightActive ? 1.0 : 0.0;
+      frontMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+
+      backMat.uniforms.uTilt.value.set(curRotX, curRotY);
+      backMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+
+      const [r, g, b] = parseHexToSrgbTuple(resolveRimHex(s.finishId, s.lightsOffActive));
+      edgeMat.uniforms.uEdgeColor.value.set(r, g, b);
+      edgeMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+      edgeMat.uniforms.uGlowRim.value = s.finishMode === 15 ? 1.0 : 0.0;
+
+      return poseTransitioning;
     }
 
     function afterDraw(cb: () => void) {
@@ -282,7 +401,7 @@ export function HoloShaderCanvas({
     function drawFrame() {
       if (disposed) return;
       const now = performance.now();
-      syncUniforms(now);
+      const poseTransitioning = syncUniformsAndPose(now);
       renderer.render(scene, camera);
       if (readyCardIdRef.current) {
         canvas.style.opacity = '1';
@@ -299,13 +418,15 @@ export function HoloShaderCanvas({
         Boolean(live?.thermal.nodes.some((n) => n.heat > 0.008)) ||
         s.thermalPoint.heat > 0.008;
 
-      const animActive = needsContinuousAnimation(
-        s.finishMode,
-        s.themeMode,
-        s.uvLightActive,
-        s.thermalActive || hasNodeHeat,
-        s.lightsOffActive
-      );
+      const animActive =
+        poseTransitioning ||
+        needsContinuousAnimation(
+          s.finishMode,
+          s.themeMode,
+          s.uvLightActive,
+          s.thermalActive || hasNodeHeat,
+          s.lightsOffActive
+        );
 
       const done = () => {
         renderBusy = false;
@@ -346,11 +467,15 @@ export function HoloShaderCanvas({
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
       ro.disconnect();
-      ownedTexturesRef.current.forEach((t) => t.dispose());
-      ownedTexturesRef.current = [];
+      ownedArtTexturesRef.current.forEach((t) => t.dispose());
+      ownedArtTexturesRef.current = [];
+      ownedChromeTexturesRef.current.forEach((t) => t.dispose());
+      ownedChromeTexturesRef.current = [];
       placeholderTex.dispose();
-      geometry.dispose();
-      material.dispose();
+      transparentTex.dispose();
+      frontMat.dispose();
+      backMat.dispose();
+      edgeMat.dispose();
       renderer.dispose();
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
@@ -358,22 +483,83 @@ export function HoloShaderCanvas({
       rendererRef.current = null;
       canvasRef.current = null;
       placeholderTexRef.current = null;
-      materialRef.current = null;
+      transparentTexRef.current = null;
+      frontMatRef.current = null;
+      backMatRef.current = null;
+      edgeMatRef.current = null;
+      cardMeshRef.current = null;
     };
   }, []);
 
+  // Sync beveled geometry (standard vs die-cut) & HiDPI overlay/back textures
   useEffect(() => {
-    const material = materialRef.current;
+    const frontMat = frontMatRef.current;
+    const backMat = backMatRef.current;
     const renderer = rendererRef.current;
-    if (!material || !renderer) return;
-    let cancelled = false;
+    const mesh = cardMeshRef.current;
+    if (!frontMat || !backMat || !renderer || !mesh) return;
 
-    const releaseOwned = () => {
-      ownedTexturesRef.current.forEach((t) => t.dispose());
-      ownedTexturesRef.current = [];
+    mesh.geometry = getCardSlabGeometry(finishId === 'die-cut');
+
+    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
+    const configureUiTex = (tex: THREE.Texture) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
     };
 
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const overlayCanvas = getCardOverlayCanvas(card, finishId, serial, {
+      uvLightActive,
+      lightsOffActive,
+    });
+    const overlayTex = new THREE.CanvasTexture(overlayCanvas);
+    configureUiTex(overlayTex);
+
+    const backCanvas = getCardBackCanvas(card, finishId, serial, pulledAt);
+    const backTex = new THREE.CanvasTexture(backCanvas);
+    configureUiTex(backTex);
+
+    const createdChrome: THREE.Texture[] = [overlayTex, backTex];
+    frontMat.uniforms.uOverlayMap.value = overlayTex;
+    frontMat.uniforms.uHasOverlay.value = 1.0;
+    backMat.uniforms.uBackMap.value = backTex;
+
+    if (finishId === 'thermochromic' && !card.visualOnly && card.thermalSecret) {
+      const secretTex = new THREE.CanvasTexture(getThermalSecretCanvas(card));
+      configureUiTex(secretTex);
+      createdChrome.push(secretTex);
+      frontMat.uniforms.uSecretMap.value = secretTex;
+      frontMat.uniforms.uHasSecret.value = 1.0;
+    } else if (transparentTexRef.current) {
+      frontMat.uniforms.uSecretMap.value = transparentTexRef.current;
+      frontMat.uniforms.uHasSecret.value = 0.0;
+    }
+
+    const prevChrome = ownedChromeTexturesRef.current;
+    ownedChromeTexturesRef.current = createdChrome;
+    prevChrome.forEach((t) => t.dispose());
+
+    requestRenderRef.current();
+  }, [card, finishId, serial, pulledAt, uvLightActive, lightsOffActive]);
+
+  // Sync card artwork source (external HD image or multi-phase procedural Canvas2D art)
+  useEffect(() => {
+    const frontMat = frontMatRef.current;
+    const renderer = rendererRef.current;
+    if (!frontMat || !renderer) return;
+    let cancelled = false;
+
+    const releaseArt = () => {
+      ownedArtTexturesRef.current.forEach((t) => t.dispose());
+      ownedArtTexturesRef.current = [];
+    };
+
+    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
     const maxTexDim = isSoftwareGlRef.current
       ? 2048
       : Math.min(2560, renderer.capabilities.maxTextureSize || 2560);
@@ -398,9 +584,9 @@ export function HoloShaderCanvas({
         canvasRef.current.dataset.renderedCard = '';
       }
       if (placeholderTexRef.current) {
-        material.uniforms.uMap.value = placeholderTexRef.current;
-        material.uniforms.uMapLeft.value = placeholderTexRef.current;
-        material.uniforms.uMapRight.value = placeholderTexRef.current;
+        frontMat.uniforms.uMap.value = placeholderTexRef.current;
+        frontMat.uniforms.uMapLeft.value = placeholderTexRef.current;
+        frontMat.uniforms.uMapRight.value = placeholderTexRef.current;
       }
 
       return loadCardImage(
@@ -416,13 +602,13 @@ export function HoloShaderCanvas({
           const tex = new THREE.Texture(texSource);
           configureTexture(tex);
 
-          releaseOwned();
-          ownedTexturesRef.current = [tex];
-          material.uniforms.uMap.value = tex;
-          material.uniforms.uMapLeft.value = tex;
-          material.uniforms.uMapRight.value = tex;
-          material.uniforms.uHasPhaseMaps.value = 0.0;
-          material.uniforms.uTexelSize.value.set(1 / texW, 1 / texH);
+          releaseArt();
+          ownedArtTexturesRef.current = [tex];
+          frontMat.uniforms.uMap.value = tex;
+          frontMat.uniforms.uMapLeft.value = tex;
+          frontMat.uniforms.uMapRight.value = tex;
+          frontMat.uniforms.uHasPhaseMaps.value = 0.0;
+          frontMat.uniforms.uTexelSize.value.set(1 / texW, 1 / texH);
 
           if (img.naturalWidth && img.naturalHeight) {
             const [sx, sy, ox, oy] = computeCoverUvRect(
@@ -431,9 +617,9 @@ export function HoloShaderCanvas({
               card.imagePosition,
               card.imageScale ?? 1
             );
-            material.uniforms.uArtUv.value.set(sx, sy, ox, oy);
+            frontMat.uniforms.uArtUv.value.set(sx, sy, ox, oy);
           } else {
-            material.uniforms.uArtUv.value.set(1, 1, 0, 0);
+            frontMat.uniforms.uArtUv.value.set(1, 1, 0, 0);
           }
           readyCardIdRef.current = card.id;
           requestRenderRef.current();
@@ -445,32 +631,36 @@ export function HoloShaderCanvas({
         }
       );
     } else {
-      releaseOwned();
+      releaseArt();
       const centerCanvas = renderCardBaseCanvas(card, finishId, 0, lightsOffActive);
       const centerTex = new THREE.CanvasTexture(centerCanvas);
       configureTexture(centerTex);
 
       const created: THREE.Texture[] = [centerTex];
-      material.uniforms.uMap.value = centerTex;
-      material.uniforms.uTexelSize.value.set(1 / centerCanvas.width, 1 / centerCanvas.height);
-      material.uniforms.uArtUv.value.set(1, 1, 0, 0);
+      frontMat.uniforms.uMap.value = centerTex;
+      frontMat.uniforms.uTexelSize.value.set(1 / centerCanvas.width, 1 / centerCanvas.height);
+      frontMat.uniforms.uArtUv.value.set(1, 1, 0, 0);
 
       if (finishId === 'lenticular') {
-        const leftTex = new THREE.CanvasTexture(renderCardBaseCanvas(card, finishId, -1, lightsOffActive));
-        const rightTex = new THREE.CanvasTexture(renderCardBaseCanvas(card, finishId, 1, lightsOffActive));
+        const leftTex = new THREE.CanvasTexture(
+          renderCardBaseCanvas(card, finishId, -1, lightsOffActive)
+        );
+        const rightTex = new THREE.CanvasTexture(
+          renderCardBaseCanvas(card, finishId, 1, lightsOffActive)
+        );
         configureTexture(leftTex);
         configureTexture(rightTex);
         created.push(leftTex, rightTex);
-        material.uniforms.uMapLeft.value = leftTex;
-        material.uniforms.uMapRight.value = rightTex;
-        material.uniforms.uHasPhaseMaps.value = 1.0;
+        frontMat.uniforms.uMapLeft.value = leftTex;
+        frontMat.uniforms.uMapRight.value = rightTex;
+        frontMat.uniforms.uHasPhaseMaps.value = 1.0;
       } else {
-        material.uniforms.uMapLeft.value = centerTex;
-        material.uniforms.uMapRight.value = centerTex;
-        material.uniforms.uHasPhaseMaps.value = 0.0;
+        frontMat.uniforms.uMapLeft.value = centerTex;
+        frontMat.uniforms.uMapRight.value = centerTex;
+        frontMat.uniforms.uHasPhaseMaps.value = 0.0;
       }
 
-      ownedTexturesRef.current = created;
+      ownedArtTexturesRef.current = created;
       readyCardIdRef.current = card.id;
       requestRenderRef.current();
     }
@@ -493,6 +683,7 @@ export function HoloShaderCanvas({
     pointerY,
     tiltX,
     tiltY,
+    flipped,
     uvLightActive,
     lightsOffActive,
     thermalPoint.x,
@@ -505,7 +696,11 @@ export function HoloShaderCanvas({
     <div
       ref={mountRef}
       aria-hidden="true"
-      className="absolute inset-0 pointer-events-none z-10 overflow-hidden"
+      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-20"
+      style={{
+        width: `${BLEED_FACTOR * 100}%`,
+        height: `${BLEED_FACTOR * 100}%`,
+      }}
     />
   );
 }

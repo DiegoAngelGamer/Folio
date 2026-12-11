@@ -1,11 +1,28 @@
 import * as THREE from 'three';
+import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
+import {
+  CAMERA_FOV_DEG,
+  CARD_ASPECT,
+  CARD_BACK_FRAGMENT_SHADER,
+  CARD_BACK_VERTEX_SHADER,
+  CARD_CAMERA_Z,
+  CARD_EDGE_FRAGMENT_SHADER,
+  CARD_EDGE_VERTEX_SHADER,
+  getCardSlabGeometry,
+  parseHexToSrgbTuple,
+} from './card3dGeometry';
 import {
   computeCoverUvRect,
   loadCardImage,
   prepareCardTextureSource,
   renderCardBaseCanvas,
 } from './cardCanvasTexture';
+import {
+  getCardBackCanvas,
+  getCardOverlayCanvas,
+  getThermalSecretCanvas,
+} from './cardOverlayCanvas';
 import {
   CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
@@ -16,6 +33,10 @@ import { FINISH_SHADER_INDEX, THEME_SHADER_INDEX, type ThermalNode } from './sha
 export interface PreviewRenderParams {
   card: CardDefinition;
   finishId: FinishId;
+  serial?: number;
+  pulledAt?: string;
+  flipped?: boolean;
+  activeLift?: number;
   pointerX: number; // 0..100
   pointerY: number; // 0..100
   tiltX: number;
@@ -29,11 +50,13 @@ export interface PreviewRenderParams {
   resolutionScale?: number;
 }
 
-const BASE_PREVIEW_W = 560;
-const BASE_PREVIEW_H = 782;
-const HIGHRES_PREVIEW_W = 896;
-const HIGHRES_PREVIEW_H = 1252;
+// Bleed-scaled offscreen dimensions (165% bleed frustum -> 412x576 and 679x948 card pixels)
+const BASE_PREVIEW_W = 680;
+const BASE_PREVIEW_H = 950;
+const HIGHRES_PREVIEW_W = 1120;
+const HIGHRES_PREVIEW_H = 1564;
 const MAX_TEX_CACHE = 40;
+const MAX_CHROME_TEX_CACHE = 64;
 const MAX_SNAPSHOT_CACHE = 80;
 
 interface TextureBundle {
@@ -45,13 +68,25 @@ interface TextureBundle {
   hasPhases: boolean;
 }
 
+function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
+  if (finishId === 'metallic-foil') return '#D97706';
+  if (finishId === 'starlight') return '#EAB308';
+  if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
+  return FINISH_MAP[finishId].edgeColor;
+}
+
 class SharedCardShaderEngine {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
-  private camera: THREE.OrthographicCamera | null = null;
-  private material: THREE.ShaderMaterial | null = null;
+  private camera: THREE.PerspectiveCamera | null = null;
+  private frontMat: THREE.ShaderMaterial | null = null;
+  private backMat: THREE.ShaderMaterial | null = null;
+  private edgeMat: THREE.ShaderMaterial | null = null;
+  private mesh: THREE.Mesh | null = null;
   private placeholderTex: THREE.DataTexture | null = null;
+  private transparentTex: THREE.DataTexture | null = null;
   private textureCache = new Map<string, TextureBundle>();
+  private chromeTexCache = new Map<string, THREE.Texture>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
   private isSoftwareGl = false;
   private curW = BASE_PREVIEW_W;
@@ -60,7 +95,17 @@ class SharedCardShaderEngine {
 
   private ensureInitialized(): boolean {
     if (this.failed) return false;
-    if (this.renderer && this.scene && this.camera && this.material) return true;
+    if (
+      this.renderer &&
+      this.scene &&
+      this.camera &&
+      this.frontMat &&
+      this.backMat &&
+      this.edgeMat &&
+      this.mesh
+    ) {
+      return true;
+    }
 
     try {
       const isSw = detectSoftwareGl();
@@ -72,6 +117,7 @@ class SharedCardShaderEngine {
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(1);
       renderer.setSize(BASE_PREVIEW_W, BASE_PREVIEW_H, false);
       this.curW = BASE_PREVIEW_W;
@@ -80,11 +126,18 @@ class SharedCardShaderEngine {
       const placeholderTex = new THREE.DataTexture(new Uint8Array([20, 20, 22, 255]), 1, 1);
       placeholderTex.needsUpdate = true;
 
-      const material = new THREE.ShaderMaterial({
+      const transparentTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+      transparentTex.needsUpdate = true;
+
+      const frontMat = new THREE.ShaderMaterial({
         uniforms: {
           uMap: { value: placeholderTex },
           uMapLeft: { value: placeholderTex },
           uMapRight: { value: placeholderTex },
+          uOverlayMap: { value: transparentTex },
+          uSecretMap: { value: transparentTex },
+          uHasOverlay: { value: 0 },
+          uHasSecret: { value: 0 },
           uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
           uPointer: { value: new THREE.Vector2(0.5, 0.5) },
           uTilt: { value: new THREE.Vector2(0, 0) },
@@ -105,19 +158,49 @@ class SharedCardShaderEngine {
         },
         vertexShader: CARD_VERTEX_SHADER,
         fragmentShader: CARD_FRAGMENT_SHADER,
-        depthTest: false,
-        depthWrite: false,
+        side: THREE.FrontSide,
+      });
+
+      const backMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uBackMap: { value: placeholderTex },
+          uTilt: { value: new THREE.Vector2(0, 0) },
+          uLightsOff: { value: 0 },
+        },
+        vertexShader: CARD_BACK_VERTEX_SHADER,
+        fragmentShader: CARD_BACK_FRAGMENT_SHADER,
+        side: THREE.FrontSide,
+      });
+
+      const edgeMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uEdgeColor: { value: new THREE.Vector3(0.8, 0.82, 0.85) },
+          uLightsOff: { value: 0 },
+          uGlowRim: { value: 0 },
+        },
+        vertexShader: CARD_EDGE_VERTEX_SHADER,
+        fragmentShader: CARD_EDGE_FRAGMENT_SHADER,
+        side: THREE.DoubleSide,
       });
 
       const scene = new THREE.Scene();
-      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+      const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 30);
+      camera.position.set(0, 0, CARD_CAMERA_Z);
+      camera.lookAt(0, 0, 0);
+
+      const mesh = new THREE.Mesh(getCardSlabGeometry(false), [frontMat, backMat, edgeMat]);
+      mesh.rotation.order = 'XYZ';
+      scene.add(mesh);
 
       this.renderer = renderer;
       this.scene = scene;
       this.camera = camera;
-      this.material = material;
+      this.frontMat = frontMat;
+      this.backMat = backMat;
+      this.edgeMat = edgeMat;
+      this.mesh = mesh;
       this.placeholderTex = placeholderTex;
+      this.transparentTex = transparentTex;
       return true;
     } catch {
       this.failed = true;
@@ -145,9 +228,20 @@ class SharedCardShaderEngine {
     }
   }
 
+  private evictChromeIfNeeded() {
+    if (this.chromeTexCache.size <= MAX_CHROME_TEX_CACHE) return;
+    const firstKey = this.chromeTexCache.keys().next().value;
+    if (!firstKey) return;
+    const tex = this.chromeTexCache.get(firstKey);
+    if (tex) {
+      tex.dispose();
+      this.chromeTexCache.delete(firstKey);
+    }
+  }
+
   private configureTexture(tex: THREE.Texture) {
     const maxAniso = this.renderer
-      ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 1)
+      ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy() || 1)
       : 1;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -159,7 +253,21 @@ class SharedCardShaderEngine {
     tex.needsUpdate = true;
   }
 
-  private getOrBuildSvgBundle(card: CardDefinition, finishId: FinishId, lightsOff: boolean): TextureBundle {
+  private getOrBuildChromeTexture(key: string, buildCanvas: () => HTMLCanvasElement): THREE.Texture {
+    const existing = this.chromeTexCache.get(key);
+    if (existing) return existing;
+    const tex = new THREE.CanvasTexture(buildCanvas());
+    this.configureTexture(tex);
+    this.chromeTexCache.set(key, tex);
+    this.evictChromeIfNeeded();
+    return tex;
+  }
+
+  private getOrBuildSvgBundle(
+    card: CardDefinition,
+    finishId: FinishId,
+    lightsOff: boolean
+  ): TextureBundle {
     const isLent = finishId === 'lenticular';
     const isGlow = finishId === 'glow-in-dark' && lightsOff;
     const key = `${card.id}|${isLent ? 'lent' : 'std'}|${isGlow ? 'glow' : 'lit'}`;
@@ -204,19 +312,82 @@ class SharedCardShaderEngine {
     renderW: number,
     renderH: number
   ) {
-    if (!this.renderer || !this.scene || !this.camera || !this.material) return;
+    if (
+      !this.renderer ||
+      !this.scene ||
+      !this.camera ||
+      !this.frontMat ||
+      !this.backMat ||
+      !this.edgeMat ||
+      !this.mesh
+    ) {
+      return;
+    }
     if (this.curW !== renderW || this.curH !== renderH) {
       this.renderer.setSize(renderW, renderH, false);
       this.curW = renderW;
       this.curH = renderH;
     }
 
-    const m = this.material;
+    const serial = params.serial ?? 1;
+    const uv = Boolean(params.uvLightActive);
+    const dark = Boolean(params.lightsOffActive);
+
+    this.mesh.geometry = getCardSlabGeometry(params.finishId === 'die-cut');
+    const rotY = params.tiltY + (params.flipped ? 180 : 0);
+    const activeLift = params.activeLift ?? 0;
+    this.mesh.rotation.set(
+      THREE.MathUtils.degToRad(params.tiltX),
+      THREE.MathUtils.degToRad(rotY),
+      0
+    );
+    const hoverScale = 1 + activeLift * 0.048;
+    this.mesh.scale.set(hoverScale, hoverScale, hoverScale);
+    this.mesh.position.z = activeLift * 0.08;
+
+    const m = this.frontMat;
     m.uniforms.uMap.value = bundle.map;
     m.uniforms.uMapLeft.value = bundle.left ?? bundle.map;
     m.uniforms.uMapRight.value = bundle.right ?? bundle.map;
     m.uniforms.uTexelSize.value.set(1 / bundle.texelW, 1 / bundle.texelH);
     m.uniforms.uHasPhaseMaps.value = bundle.hasPhases ? 1.0 : 0.0;
+
+    const overlayKey = `ov:${params.card.id}|${params.finishId}|${serial}|${uv ? 1 : 0}|${dark ? 1 : 0}`;
+    m.uniforms.uOverlayMap.value = this.getOrBuildChromeTexture(overlayKey, () =>
+      getCardOverlayCanvas(params.card, params.finishId, serial, {
+        uvLightActive: uv,
+        lightsOffActive: dark,
+      })
+    );
+    m.uniforms.uHasOverlay.value = 1.0;
+
+    if (
+      params.finishId === 'thermochromic' &&
+      !params.card.visualOnly &&
+      params.card.thermalSecret
+    ) {
+      const secKey = `sec:${params.card.id}|${params.card.thermalSecret}`;
+      m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(secKey, () =>
+        getThermalSecretCanvas(params.card)
+      );
+      m.uniforms.uHasSecret.value = 1.0;
+    } else if (this.transparentTex) {
+      m.uniforms.uSecretMap.value = this.transparentTex;
+      m.uniforms.uHasSecret.value = 0.0;
+    }
+
+    const backKey = `bk:${params.card.id}|${params.finishId}|${serial}|${params.pulledAt ?? ''}`;
+    this.backMat.uniforms.uBackMap.value = this.getOrBuildChromeTexture(backKey, () =>
+      getCardBackCanvas(params.card, params.finishId, serial, params.pulledAt)
+    );
+    this.backMat.uniforms.uTilt.value.set(params.tiltX, rotY);
+    this.backMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+
+    const [er, eg, eb] = parseHexToSrgbTuple(resolveRimHex(params.finishId, dark));
+    this.edgeMat.uniforms.uEdgeColor.value.set(er, eg, eb);
+    this.edgeMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+    this.edgeMat.uniforms.uGlowRim.value = params.finishId === 'glow-in-dark' ? 1.0 : 0.0;
+
     if (params.card.imageUrl) {
       const [sx, sy, ox, oy] = computeCoverUvRect(
         bundle.texelW,
@@ -230,7 +401,7 @@ class SharedCardShaderEngine {
     }
 
     m.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
-    m.uniforms.uTilt.value.set(params.tiltX, params.tiltY);
+    m.uniforms.uTilt.value.set(params.tiltX, rotY);
     const tp = params.thermalPoint ?? { x: 50, y: 50, heat: 0 };
     const nodes = params.thermalNodes;
     const n0 = nodes?.[0] ?? { x: tp.x / 100, y: tp.y / 100, heat: tp.heat, age: 0 };
@@ -247,9 +418,10 @@ class SharedCardShaderEngine {
     m.uniforms.uTime.value = params.timeSec ?? 0.35;
     m.uniforms.uFinishMode.value = FINISH_SHADER_INDEX[params.finishId];
     m.uniforms.uThemeMode.value = THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
-    m.uniforms.uUvActive.value = params.uvLightActive ? 1.0 : 0.0;
-    m.uniforms.uLightsOff.value = params.lightsOffActive ? 1.0 : 0.0;
+    m.uniforms.uUvActive.value = uv ? 1.0 : 0.0;
+    m.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
 
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
 
     if (target.width !== renderW || target.height !== renderH) {
@@ -266,8 +438,8 @@ class SharedCardShaderEngine {
   }
 
   /**
-   * Renders a resting or live-tilted frame of any card + finish onto a 2D canvas
-   * using the single shared offscreen WebGL context (high-definition & faithful to 360° Inspector).
+   * Renders a resting or live-tilted 3D beveled frame of any card + finish onto a 2D bleed canvas
+   * using the single shared offscreen WebGL context with true 3D perspective & anisotropy.
    */
   public renderToCanvas(
     target: HTMLCanvasElement,
@@ -282,14 +454,20 @@ class SharedCardShaderEngine {
     }
 
     const [renderW, renderH] = this.getTargetDimensions(params.resolutionScale);
+    const serial = params.serial ?? 1;
+    const canCacheRest =
+      isRestingSnapshot &&
+      !params.flipped &&
+      Math.abs(params.tiltX) < 0.01 &&
+      Math.abs(params.tiltY) < 0.01;
 
-    const snapKey = isRestingSnapshot
-      ? `${params.card.id}|${params.finishId}|${Boolean(params.uvLightActive)}|${Boolean(
+    const snapKey = canCacheRest
+      ? `${params.card.id}|${params.finishId}|${serial}|${Boolean(params.uvLightActive)}|${Boolean(
           params.lightsOffActive
         )}|${Boolean(params.thermalActive)}|${renderW}`
       : '';
 
-    if (isRestingSnapshot && snapKey) {
+    if (canCacheRest && snapKey) {
       const cachedSnap = this.snapshotCache.get(snapKey);
       if (cachedSnap) {
         if (target.width !== renderW || target.height !== renderH) {
@@ -309,7 +487,7 @@ class SharedCardShaderEngine {
     }
 
     const saveSnapshot = () => {
-      if (!isRestingSnapshot || !snapKey) return;
+      if (!canCacheRest || !snapKey) return;
       const snap = document.createElement('canvas');
       snap.width = renderW;
       snap.height = renderH;

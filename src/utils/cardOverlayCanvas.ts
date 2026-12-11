@@ -1,0 +1,1023 @@
+import { FINISH_MAP } from '../data/finishes';
+import type { CardDefinition, FinishId, XC3FrameTheme } from '../types/cards';
+
+export const OVERLAY_W = 1024;
+export const OVERLAY_H = 1430;
+const MAX_OVERLAY_CACHE = 72;
+
+interface PaletteSpec {
+  bezelDark: string;
+  bezelMid: string;
+  bezelLight: string;
+  trimPrimary: string;
+  trimSecondary: string;
+  etherGlow: string;
+  etherCore: string;
+  innerShadow: string;
+  isAsymmetricOuroboros?: boolean;
+  isMoebius?: boolean;
+  isRedeemed?: boolean;
+  isAgnus?: boolean;
+}
+
+const XC3_THEME_PALETTES: Record<XC3FrameTheme, PaletteSpec> = {
+  'xc3-keves': {
+    bezelDark: '#0B1220',
+    bezelMid: '#24344D',
+    bezelLight: '#94A3B8',
+    trimPrimary: '#E2E8F0',
+    trimSecondary: '#38BDF8',
+    etherGlow: '#0EA5E9',
+    etherCore: '#BAE6FD',
+    innerShadow: 'rgba(6, 18, 36, 0.82)',
+  },
+  'xc3-agnus': {
+    bezelDark: '#1C1613',
+    bezelMid: '#4A3728',
+    bezelLight: '#E7D3B0',
+    trimPrimary: '#FEF3C7',
+    trimSecondary: '#D97706',
+    etherGlow: '#10B981',
+    etherCore: '#FDE68A',
+    innerShadow: 'rgba(28, 16, 10, 0.8)',
+    isAgnus: true,
+  },
+  'xc3-ouroboros': {
+    bezelDark: '#0F172A',
+    bezelMid: '#334155',
+    bezelLight: '#E2E8F0',
+    trimPrimary: '#38BDF8',
+    trimSecondary: '#F59E0B',
+    etherGlow: '#10B981',
+    etherCore: '#FDE68A',
+    innerShadow: 'rgba(10, 14, 24, 0.84)',
+    isAsymmetricOuroboros: true,
+  },
+  'xc3-consul': {
+    bezelDark: '#09090B',
+    bezelMid: '#27272A',
+    bezelLight: '#A1A1AA',
+    trimPrimary: '#D97706',
+    trimSecondary: '#DC2626',
+    etherGlow: '#9333EA',
+    etherCore: '#FCA5A5',
+    innerShadow: 'rgba(9, 4, 12, 0.88)',
+    isMoebius: true,
+  },
+  'xc3-redeemed': {
+    bezelDark: '#111827',
+    bezelMid: '#374151',
+    bezelLight: '#F1F5F9',
+    trimPrimary: '#FBBF24',
+    trimSecondary: '#EF4444',
+    etherGlow: '#10B981',
+    etherCore: '#FDE047',
+    innerShadow: 'rgba(12, 16, 28, 0.82)',
+    isRedeemed: true,
+  },
+};
+
+const overlayCache = new Map<string, HTMLCanvasElement>();
+const secretCache = new Map<string, HTMLCanvasElement>();
+const backCache = new Map<string, HTMLCanvasElement>();
+
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
+  if (map.has(key)) {
+    map.delete(key);
+  }
+  map.set(key, val);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+export function formatSerialLabel(serial: number): string {
+  return `#${String(serial).padStart(4, '0')}`;
+}
+
+export function formatPulledDateLabel(pulledAt?: string): string {
+  if (!pulledAt) return 'Archivo';
+  try {
+    return new Date(pulledAt).toLocaleDateString('es-ES', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return pulledAt.slice(0, 10);
+  }
+}
+
+function createCanvas(w = OVERLAY_W, h = OVERLAY_H): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function traceAperturePath(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath();
+  ctx.moveTo(20, 12);
+  ctx.lineTo(96, 12);
+  ctx.lineTo(106, 18);
+  ctx.lineTo(146, 18);
+  ctx.lineTo(156, 12);
+  ctx.lineTo(232, 12);
+  ctx.lineTo(240, 20);
+  ctx.lineTo(240, 144);
+  ctx.lineTo(235, 154);
+  ctx.lineTo(235, 198);
+  ctx.lineTo(240, 208);
+  ctx.lineTo(240, 332);
+  ctx.lineTo(232, 340);
+  ctx.lineTo(156, 340);
+  ctx.lineTo(146, 334);
+  ctx.lineTo(106, 334);
+  ctx.lineTo(96, 340);
+  ctx.lineTo(20, 340);
+  ctx.lineTo(12, 332);
+  ctx.lineTo(12, 208);
+  ctx.lineTo(17, 198);
+  ctx.lineTo(17, 154);
+  ctx.lineTo(12, 144);
+  ctx.lineTo(12, 20);
+  ctx.closePath();
+}
+
+function drawPolygon(ctx: CanvasRenderingContext2D, pts: Array<[number, number]>) {
+  ctx.beginPath();
+  pts.forEach(([x, y], idx) => {
+    if (idx === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+}
+
+function drawXenoblade3FrameOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  theme: XC3FrameTheme,
+  finishId: FinishId
+) {
+  const p = XC3_THEME_PALETTES[theme];
+  const isFoilHighlight =
+    finishId === 'metallic-foil' ||
+    finishId === 'starlight' ||
+    finishId === 'refractor' ||
+    finishId === 'etched' ||
+    finishId === 'holo' ||
+    finishId === 'cosmos-holo';
+
+  ctx.save();
+  ctx.scale(OVERLAY_W / 252, OVERLAY_H / 352);
+
+  // Gradients matching Xenoblade3Frame SVG coordinate space (252x352)
+  const outerBezelGrad = ctx.createLinearGradient(0, 0, 252, 352);
+  outerBezelGrad.addColorStop(0, p.isAsymmetricOuroboros ? '#38BDF8' : p.bezelLight);
+  outerBezelGrad.addColorStop(0.28, p.bezelMid);
+  outerBezelGrad.addColorStop(0.68, p.bezelDark);
+  outerBezelGrad.addColorStop(1, p.isAsymmetricOuroboros ? '#F59E0B' : p.bezelMid);
+
+  const innerChamferGrad = ctx.createLinearGradient(0, 352, 252, 0);
+  innerChamferGrad.addColorStop(0, p.bezelDark);
+  innerChamferGrad.addColorStop(0.5, p.bezelMid);
+  innerChamferGrad.addColorStop(1, p.bezelLight);
+
+  const goldTrimGrad = ctx.createLinearGradient(0, 0, 252, 352);
+  goldTrimGrad.addColorStop(0, p.trimPrimary);
+  goldTrimGrad.addColorStop(0.5, p.trimSecondary);
+  goldTrimGrad.addColorStop(1, p.trimPrimary);
+
+  const etherGrad = ctx.createLinearGradient(-92, 0, 92, 0);
+  etherGrad.addColorStop(0, p.trimSecondary);
+  etherGrad.addColorStop(0.5, p.etherCore);
+  etherGrad.addColorStop(1, p.etherGlow);
+
+  // Inner soft vignette inside aperture
+  const vig = ctx.createRadialGradient(126, 176, 86, 126, 176, 212);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(0.75, 'rgba(0,0,0,0.08)');
+  vig.addColorStop(1, p.innerShadow);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, 252, 352);
+
+  // 1. Masked outer bezel body using evenodd path (outer rect minus inner aperture)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 252, 352);
+  ctx.moveTo(20, 12);
+  ctx.lineTo(12, 20);
+  ctx.lineTo(12, 144);
+  ctx.lineTo(17, 154);
+  ctx.lineTo(17, 198);
+  ctx.lineTo(12, 208);
+  ctx.lineTo(12, 332);
+  ctx.lineTo(20, 340);
+  ctx.lineTo(96, 340);
+  ctx.lineTo(106, 334);
+  ctx.lineTo(146, 334);
+  ctx.lineTo(156, 340);
+  ctx.lineTo(232, 340);
+  ctx.lineTo(240, 332);
+  ctx.lineTo(240, 208);
+  ctx.lineTo(235, 198);
+  ctx.lineTo(235, 154);
+  ctx.lineTo(240, 144);
+  ctx.lineTo(240, 20);
+  ctx.lineTo(232, 12);
+  ctx.lineTo(156, 12);
+  ctx.lineTo(146, 18);
+  ctx.lineTo(106, 18);
+  ctx.lineTo(96, 12);
+  ctx.closePath();
+  ctx.clip('evenodd');
+
+  ctx.fillStyle = outerBezelGrad;
+  ctx.fillRect(0, 0, 252, 352);
+
+  // Diagonal brushed alloy facets
+  ctx.fillStyle = `rgba(255,255,255,${isFoilHighlight ? 0.16 : 0.09})`;
+  drawPolygon(ctx, [
+    [0, 0],
+    [252, 0],
+    [252, 38],
+    [0, 88],
+  ]);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  drawPolygon(ctx, [
+    [0, 352],
+    [252, 352],
+    [252, 292],
+    [0, 328],
+  ]);
+  ctx.fill();
+
+  // Side machined conduit ribbing
+  [-1, 1].forEach((side) => {
+    const xBase = side < 0 ? 5.5 : 246.5;
+    const xTick = side < 0 ? 11.5 : 240.5;
+    ctx.save();
+    ctx.strokeStyle = goldTrimGrad;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(xBase, 38);
+    ctx.lineTo(xBase, 314);
+    ctx.stroke();
+
+    ctx.strokeStyle = p.trimPrimary;
+    ctx.globalAlpha = 0.58;
+    ctx.lineWidth = 0.9;
+    [64, 84, 104, 124, 228, 248, 268, 288].forEach((yPos) => {
+      ctx.beginPath();
+      ctx.moveTo(xBase, yPos);
+      ctx.lineTo(xTick, yPos + (side < 0 ? 3 : -3));
+      ctx.stroke();
+    });
+    ctx.restore();
+  });
+
+  ctx.restore();
+
+  // 2. Stepped 3D relief bevel around aperture
+  traceAperturePath(ctx);
+  ctx.strokeStyle = 'rgba(0,0,0,0.72)';
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+
+  traceAperturePath(ctx);
+  ctx.strokeStyle = innerChamferGrad;
+  ctx.lineWidth = 2.1;
+  ctx.stroke();
+
+  traceAperturePath(ctx);
+  ctx.save();
+  ctx.globalAlpha = 0.95;
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+  ctx.restore();
+
+  // Secondary inner technical hairline bracket corners
+  ctx.save();
+  ctx.strokeStyle = p.etherCore;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 0.7;
+  [
+    [
+      [19, 36],
+      [19, 19],
+      [36, 19],
+    ],
+    [
+      [216, 19],
+      [233, 19],
+      [233, 36],
+    ],
+    [
+      [19, 316],
+      [19, 333],
+      [36, 333],
+    ],
+    [
+      [216, 333],
+      [233, 333],
+      [233, 316],
+    ],
+  ].forEach((pts) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    ctx.lineTo(pts[1][0], pts[1][1]);
+    ctx.lineTo(pts[2][0], pts[2][1]);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // 3. Sculpted Corner Armor Plates
+  const corners = [
+    { tx: 0, ty: 0, sx: 1, sy: 1 },
+    { tx: 252, ty: 0, sx: -1, sy: 1 },
+    { tx: 0, ty: 352, sx: 1, sy: -1 },
+    { tx: 252, ty: 352, sx: -1, sy: -1 },
+  ];
+  corners.forEach((c, idx) => {
+    ctx.save();
+    ctx.translate(c.tx, c.ty);
+    ctx.scale(c.sx, c.sy);
+
+    drawPolygon(ctx, [
+      [0, 0],
+      [38, 0],
+      [30, 8],
+      [14, 8],
+      [8, 14],
+      [8, 30],
+      [0, 38],
+    ]);
+    ctx.fillStyle = p.bezelDark;
+    ctx.fill();
+    ctx.strokeStyle = goldTrimGrad;
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    drawPolygon(ctx, [
+      [3, 3],
+      [22, 3],
+      [3, 22],
+    ]);
+    ctx.fillStyle = goldTrimGrad;
+    ctx.fill();
+    ctx.restore();
+
+    drawPolygon(ctx, [
+      [6, 6],
+      [15, 6],
+      [6, 15],
+    ]);
+    ctx.fillStyle = p.bezelDark;
+    ctx.fill();
+
+    const jewelColor = p.isAsymmetricOuroboros
+      ? idx % 2 === 0
+        ? '#38BDF8'
+        : '#F59E0B'
+      : p.etherGlow;
+
+    ctx.save();
+    ctx.shadowColor = jewelColor;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(8.5, 8.5, 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = jewelColor;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = p.trimPrimary;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(14, 14);
+    ctx.lineTo(22, 14);
+    ctx.lineTo(26, 10);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  });
+
+  // 4. Top Crown Emblem
+  ctx.save();
+  ctx.translate(126, 15);
+  drawPolygon(ctx, [
+    [-42, -2],
+    [-20, -6],
+    [-12, 0],
+    [-24, 5],
+  ]);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  drawPolygon(ctx, [
+    [42, -2],
+    [20, -6],
+    [12, 0],
+    [24, 5],
+  ]);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(-12, 0, 10.5, 0, Math.PI * 2);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = p.trimPrimary;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(12, 0, 10.5, 0, Math.PI * 2);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = p.trimSecondary;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (p.isMoebius) {
+    ctx.save();
+    ctx.shadowColor = p.trimSecondary;
+    ctx.shadowBlur = 6;
+    ctx.strokeStyle = p.trimSecondary;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.moveTo(-16, 0);
+    ctx.bezierCurveTo(-16, -7, -4, -7, 0, 0);
+    ctx.bezierCurveTo(4, 7, 16, 7, 16, 0);
+    ctx.bezierCurveTo(16, -7, 4, -7, 0, 0);
+    ctx.bezierCurveTo(-4, 7, -16, 7, -16, 0);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.beginPath();
+    ctx.arc(-6.5, 0, 7.2, 0, Math.PI * 2);
+    ctx.strokeStyle = p.isAsymmetricOuroboros ? '#38BDF8' : p.trimPrimary;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(6.5, 0, 7.2, 0, Math.PI * 2);
+    ctx.strokeStyle = p.isAsymmetricOuroboros ? '#F59E0B' : p.trimSecondary;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.shadowColor = p.isRedeemed ? '#EF4444' : p.etherGlow;
+  ctx.shadowBlur = 7;
+  drawPolygon(
+    ctx,
+    p.isRedeemed
+      ? [
+          [0, -9],
+          [6.5, 0],
+          [0, 9],
+          [-6.5, 0],
+        ]
+      : [
+          [0, -7.5],
+          [5.5, 0],
+          [0, 7.5],
+          [-5.5, 0],
+        ]
+  );
+  ctx.fillStyle = p.isRedeemed ? '#EF4444' : p.etherGlow;
+  ctx.fill();
+  ctx.strokeStyle = p.etherCore;
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+  ctx.restore();
+
+  drawPolygon(ctx, [
+    [0, -4],
+    [2.8, 0],
+    [0, 4],
+    [-2.8, 0],
+  ]);
+  ctx.fillStyle = p.isRedeemed ? '#10B981' : 'rgba(255,255,255,0.92)';
+  ctx.fill();
+  ctx.restore();
+
+  // 5. Side midpoint clamps
+  [12, 240].forEach((xCenter, sideIdx) => {
+    const dir = sideIdx === 0 ? 1 : -1;
+    ctx.save();
+    ctx.translate(xCenter, 176);
+    drawPolygon(ctx, [
+      [0, -26],
+      [dir * 6, -18],
+      [dir * 6, 18],
+      [0, 26],
+      [-dir * 5, 20],
+      [-dir * 5, -20],
+    ]);
+    ctx.fillStyle = p.bezelDark;
+    ctx.fill();
+    ctx.strokeStyle = goldTrimGrad;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = p.bezelDark;
+    ctx.fill();
+    ctx.strokeStyle = sideIdx === 0 ? p.trimPrimary : p.trimSecondary;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.shadowColor = p.etherGlow;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = p.etherGlow;
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+  });
+
+  // 6. Bottom Anchor Medallion
+  ctx.save();
+  ctx.translate(126, 338);
+  drawPolygon(ctx, [
+    [-68, 2],
+    [-28, -5],
+    [-16, 0],
+    [-32, 6],
+  ]);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  drawPolygon(ctx, [
+    [68, 2],
+    [28, -5],
+    [16, 0],
+    [32, 6],
+  ]);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.globalAlpha = 0.82;
+  ctx.strokeStyle = etherGrad;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(-92, 0);
+  ctx.lineTo(-24, 0);
+  ctx.moveTo(24, 0);
+  ctx.lineTo(92, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+  ctx.fillStyle = p.bezelDark;
+  ctx.fill();
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.shadowColor = p.etherGlow;
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+  ctx.strokeStyle = p.etherGlow;
+  ctx.lineWidth = 1.15;
+  ctx.setLineDash(p.isAgnus ? [6, 2.5] : [9, 2]);
+  ctx.stroke();
+  ctx.restore();
+
+  drawPolygon(ctx, [
+    [0, -4.5],
+    [4.2, 0],
+    [0, 4.5],
+    [-4.2, 0],
+  ]);
+  ctx.fillStyle = p.etherCore;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawDieCutWindowsOnCanvas(ctx: CanvasRenderingContext2D) {
+  const windows = [
+    { x: OVERLAY_W * 0.67, y: OVERLAY_H * 0.11, w: OVERLAY_W * 0.24, h: OVERLAY_H * 0.12 },
+    { x: OVERLAY_W * 0.09, y: OVERLAY_H * 0.70, w: OVERLAY_W * 0.20, h: OVERLAY_H * 0.10 },
+  ];
+
+  windows.forEach((win, i) => {
+    const grad = ctx.createLinearGradient(win.x, win.y, win.x + win.w, win.y + win.h);
+    grad.addColorStop(0, i === 0 ? 'rgba(255,255,255,0.48)' : 'rgba(255,255,255,0.40)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+    grad.addColorStop(1, i === 0 ? 'rgba(224,242,254,0.34)' : 'rgba(255,255,255,0.06)');
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(win.x, win.y, win.w, win.h);
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(win.x + 2, win.y + 2, win.w - 4, win.h - 4);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(win.x, win.y, win.w, win.h);
+  });
+}
+
+function drawUvOverlayOnCanvas(ctx: CanvasRenderingContext2D, card: CardDefinition) {
+  ctx.save();
+  const padX = OVERLAY_W * 0.062;
+  const topY = OVERLAY_H * 0.068;
+
+  ctx.font = '600 34px "IBM Plex Mono", monospace';
+  ctx.fillStyle = '#DDD6FE';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText('UV-365NM', padX, topY);
+  ctx.textAlign = 'right';
+  ctx.fillText('ACTIVA', OVERLAY_W - padX, topY);
+
+  ctx.strokeStyle = 'rgba(196, 181, 253, 0.65)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(padX, topY + 46);
+  ctx.lineTo(OVERLAY_W - padX, topY + 46);
+  ctx.stroke();
+
+  if (card.hiddenUvRune) {
+    const boxW = OVERLAY_W * 0.78;
+    const boxX = (OVERLAY_W - boxW) * 0.5;
+    const boxY = OVERLAY_H * 0.44;
+    ctx.font = '600 36px "IBM Plex Mono", monospace';
+    const boxH = 128;
+
+    ctx.shadowColor = 'rgba(139, 92, 246, 0.55)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = 'rgba(46, 16, 101, 0.86)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    ctx.fillStyle = '#EDE9FE';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(card.hiddenUvRune, OVERLAY_W * 0.5, boxY + boxH * 0.5, boxW - 44);
+  }
+  ctx.restore();
+}
+
+function drawCardFooterOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  card: CardDefinition,
+  finishId: FinishId,
+  serial: number
+) {
+  const finish = FINISH_MAP[finishId];
+  const footerH = OVERLAY_H * 0.19;
+  const footerTop = OVERLAY_H - footerH;
+
+  const grad = ctx.createLinearGradient(0, footerTop, 0, OVERLAY_H);
+  grad.addColorStop(0, 'rgba(11, 11, 12, 0)');
+  grad.addColorStop(0.35, 'rgba(11, 11, 12, 0.62)');
+  grad.addColorStop(1, 'rgba(11, 11, 12, 0.94)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, footerTop, OVERLAY_W, footerH);
+
+  const padX = OVERLAY_W * 0.042;
+  const bottomY = OVERLAY_H * 0.968;
+
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'right';
+  ctx.font = '500 36px "IBM Plex Mono", monospace';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+  const serialText = formatSerialLabel(serial);
+  const serialW = ctx.measureText(serialText).width;
+  ctx.fillText(serialText, OVERLAY_W - padX, bottomY - 2);
+
+  const maxTitleW = OVERLAY_W - padX * 2 - serialW - 28;
+  ctx.textAlign = 'left';
+
+  ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
+
+  ctx.font = '700 50px "Archivo", sans-serif';
+  if (finishId === 'metallic-foil') {
+    const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
+    goldGrad.addColorStop(0, '#FDE68A');
+    goldGrad.addColorStop(0.45, '#F59E0B');
+    goldGrad.addColorStop(0.75, '#FEF3C7');
+    goldGrad.addColorStop(1, '#B45309');
+    ctx.fillStyle = goldGrad;
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+  }
+  ctx.fillText(card.title, padX, bottomY, maxTitleW);
+}
+
+/**
+ * Generates or retrieves a HiDPI (1024x1430) transparent foreground overlay canvas
+ * containing the sculpted Xenoblade 3 bezel, die-cut acetate windows, UV 365nm HUD,
+ * and museum collection footer so 3D WebGL rotation keeps 100% vector-grade text clarity.
+ */
+export function getCardOverlayCanvas(
+  card: CardDefinition,
+  finishId: FinishId,
+  serial: number,
+  options: { uvLightActive?: boolean; lightsOffActive?: boolean } = {}
+): HTMLCanvasElement {
+  const uv = Boolean(options.uvLightActive) && finishId === 'blacklight-uv' && !card.visualOnly;
+  const dark = Boolean(options.lightsOffActive);
+  const key = `${card.id}|${finishId}|${serial}|${uv ? 'uv' : 'std'}|${dark ? 'dark' : 'lit'}`;
+  const cached = overlayCache.get(key);
+  if (cached) return cached;
+
+  const canvas = createCanvas();
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
+
+  // Subtle metallic perimeter hairline for standard cards (matches DOM border-color framing)
+  const finish = FINISH_MAP[finishId];
+  const borderColor =
+    finishId === 'metallic-foil'
+      ? '#D97706'
+      : finishId === 'starlight'
+      ? '#EAB308'
+      : finishId === 'glow-in-dark' && dark
+      ? '#10B981'
+      : finish.edgeColor;
+
+  if (!card.frameTheme && finishId !== 'die-cut') {
+    ctx.save();
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 7;
+    ctx.strokeRect(3.5, 3.5, OVERLAY_W - 7, OVERLAY_H - 7);
+    ctx.restore();
+  }
+
+  if (card.frameTheme) {
+    drawXenoblade3FrameOnCanvas(ctx, card.frameTheme, finishId);
+  }
+
+  if (finishId === 'die-cut') {
+    drawDieCutWindowsOnCanvas(ctx);
+  }
+
+  if (uv) {
+    drawUvOverlayOnCanvas(ctx, card);
+  }
+
+  if (!card.visualOnly) {
+    drawCardFooterOnCanvas(ctx, card, finishId, serial);
+  }
+
+  setBoundedCache(overlayCache, key, canvas, MAX_OVERLAY_CACHE);
+  return canvas;
+}
+
+/**
+ * Generates or retrieves a HiDPI (1024x1430) transparent thermal secret banner canvas
+ * faded dynamically by `uThermalReveal` inside the fragment shader.
+ */
+export function getThermalSecretCanvas(card: CardDefinition): HTMLCanvasElement {
+  const key = `${card.id}|${card.thermalSecret ?? ''}`;
+  const cached = secretCache.get(key);
+  if (cached) return cached;
+
+  const canvas = createCanvas();
+  const ctx = canvas.getContext('2d');
+  if (!ctx || card.visualOnly || !card.thermalSecret) {
+    setBoundedCache(secretCache, key, canvas, MAX_OVERLAY_CACHE);
+    return canvas;
+  }
+
+  const boxX = OVERLAY_W * 0.062;
+  const boxW = OVERLAY_W - boxX * 2;
+  const boxY = OVERLAY_H * 0.068;
+  const boxH = 112;
+
+  ctx.fillStyle = 'rgba(42, 14, 6, 0.90)';
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+
+  ctx.strokeStyle = 'rgba(251, 146, 60, 0.88)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.font = '500 34px "IBM Plex Mono", monospace';
+  ctx.fillStyle = '#FED7AA';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(card.thermalSecret, OVERLAY_W * 0.5, boxY + boxH * 0.5, boxW - 44);
+
+  setBoundedCache(secretCache, key, canvas, MAX_OVERLAY_CACHE);
+  return canvas;
+}
+
+/**
+ * Generates or retrieves a HiDPI (1024x1430) collector card back texture
+ * faithfully reproducing the engraved reverse face.
+ */
+export function getCardBackCanvas(
+  card: CardDefinition,
+  finishId: FinishId,
+  serial: number,
+  pulledAt?: string
+): HTMLCanvasElement {
+  const dateLabel = formatPulledDateLabel(pulledAt);
+  const key = `${card.id}|${finishId}|${serial}|${dateLabel}`;
+  const cached = backCache.get(key);
+  if (cached) return cached;
+
+  const canvas = createCanvas();
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const finish = FINISH_MAP[finishId];
+
+  // Deep obsidian cardstock base
+  ctx.fillStyle = '#111113';
+  ctx.fillRect(0, 0, OVERLAY_W, OVERLAY_H);
+
+  // Subtle diagonal micro-engraving bands
+  const sheen = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.03)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.0)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0.04)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, OVERLAY_W, OVERLAY_H);
+
+  // Outer perimeter line
+  ctx.strokeStyle = '#27272A';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, OVERLAY_W - 6, OVERLAY_H - 6);
+
+  // Inner engraved margin box (matches p-4 + border border-white/15)
+  const inset = 62;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(inset, inset, OVERLAY_W - inset * 2, OVERLAY_H - inset * 2);
+
+  if (card.visualOnly) {
+    // Visual Ouroboros emblem matching viewBox 0 0 180 240
+    ctx.save();
+    const scaleX = (OVERLAY_W - inset * 2) / 180;
+    const scaleY = (OVERLAY_H - inset * 2) / 240;
+    ctx.translate(inset, inset);
+    ctx.scale(scaleX, scaleY);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(10, 10, 160, 220);
+
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.strokeStyle = card.accentHex;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(90, 120, 56, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(244, 244, 245, 0.28)';
+    ctx.lineWidth = 0.9;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(90, 120, 44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(76, 120, 22, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(104, 120, 22, 0, Math.PI * 2);
+    ctx.stroke();
+
+    drawPolygon(ctx, [
+      [90, 94],
+      [106, 120],
+      [90, 146],
+      [74, 120],
+    ]);
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = card.accentHex;
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(244, 244, 245, 0.6)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(90, 120, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
+    ctx.fill();
+
+    ctx.restore();
+  } else {
+    // Center geometric filigree circles + diamond (opacity 0.20)
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.strokeStyle = '#F4F4F5';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(OVERLAY_W * 0.5, OVERLAY_H * 0.5, 250, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.setLineDash([12, 12]);
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(OVERLAY_W * 0.5, OVERLAY_H * 0.5, 160, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    drawPolygon(ctx, [
+      [OVERLAY_W * 0.5, OVERLAY_H * 0.5 - 290],
+      [OVERLAY_W * 0.5 + 195, OVERLAY_H * 0.5],
+      [OVERLAY_W * 0.5, OVERLAY_H * 0.5 + 290],
+      [OVERLAY_W * 0.5 - 195, OVERLAY_H * 0.5],
+    ]);
+    ctx.stroke();
+    ctx.restore();
+
+    const textPad = inset + 48;
+    // Top bar
+    ctx.font = '500 38px "IBM Plex Mono", monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('FOLIO ARCHIVO', textPad, inset + 44);
+    ctx.textAlign = 'right';
+    ctx.fillText(card.setNumber, OVERLAY_W - textPad, inset + 44);
+
+    // Center title & finish
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 62px "Archivo", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(card.title, OVERLAY_W * 0.5, OVERLAY_H * 0.5 - 24, OVERLAY_W - textPad * 2);
+
+    ctx.font = '500 40px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.fillText(finish.name, OVERLAY_W * 0.5, OVERLAY_H * 0.5 + 48, OVERLAY_W - textPad * 2);
+
+    // Bottom divider + serial / date
+    const divY = OVERLAY_H - inset - 118;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(textPad, divY);
+    ctx.lineTo(OVERLAY_W - textPad, divY);
+    ctx.stroke();
+
+    ctx.font = '500 38px "IBM Plex Mono", monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.70)';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText(formatSerialLabel(serial), textPad, divY + 28);
+    ctx.textAlign = 'right';
+    ctx.fillText(dateLabel, OVERLAY_W - textPad, divY + 28);
+  }
+
+  setBoundedCache(backCache, key, canvas, MAX_OVERLAY_CACHE);
+  return canvas;
+}

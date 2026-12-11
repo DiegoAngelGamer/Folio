@@ -270,67 +270,89 @@ export function CardInspectorModal({
               handleStagePointerUp();
               setLoupePos((p) => ({ ...p, visible: false }));
             }}
-            className={`relative flex items-center justify-center w-full touch-none ${
+            className={`relative flex items-center justify-center w-full touch-none overflow-hidden ${
               isFullscreen ? 'flex-1 min-h-0' : 'h-[380px] md:h-[440px]'
             } ${loupeActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
           >
-            <div
-              ref={cardSlotRef}
-              className="transition-transform duration-75 ease-out will-change-transform"
-              style={{ transform: `scale(${zoom})` }}
-            >
-              <CollectibleCard
-                card={cardDef}
-                finishId={activeFinishId}
-                serial={serial || 1}
-                pulledAt={pulledAt}
-                size="lg"
-                interactiveTilt={false}
-                externalTilt={{ x: rotX, y: rotY }}
-                externalPointer={stagePointer}
-                enableWebGL={true}
-                resolutionScale={Math.max(1, zoom)}
-                uvLightActive={uvLight}
-                lightsOffActive={lightsOff}
-                thermalActive={thermalActive}
-              />
-            </div>
+            {(() => {
+              const zoomedW = Math.round(260 * zoom);
+              const zoomedH = Math.round(363 * zoom);
+              const loupeZoom = 2.2;
+              const loupeCardW = Math.round(zoomedW * loupeZoom);
+              const loupeCardH = Math.round(zoomedH * loupeZoom);
+              const loupeLeft = Math.round(72 - (stagePointer.x / 100) * loupeCardW);
+              const loupeTop = Math.round(72 - (stagePointer.y / 100) * loupeCardH);
 
-            {/* Virtual Loupe Overlay */}
-            {loupeActive && loupePos.visible && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute w-36 h-36 rounded-full border-2 border-white/85 overflow-hidden shadow-2xl z-30"
-                style={{
-                  left: `calc(${loupePos.x}% - 72px)`,
-                  top: `calc(${loupePos.y}% - 72px)`,
-                  backgroundColor: '#09090B',
-                }}
-              >
-                <div
-                  className="w-full h-full flex items-center justify-center"
-                  style={{
-                    transform: `scale(2.4) translate(${(50 - loupePos.x) * 0.6}%, ${(50 - loupePos.y) * 0.6}%)`,
-                  }}
-                >
-                  <CollectibleCard
-                    card={cardDef}
-                    finishId={activeFinishId}
-                    serial={serial || 1}
-                    pulledAt={pulledAt}
-                    size="lg"
-                    interactiveTilt={false}
-                    externalTilt={{ x: rotX, y: rotY }}
-                    externalPointer={stagePointer}
-                    enableWebGL={false}
-                    resolutionScale={2.4 * Math.max(1, zoom)}
-                    uvLightActive={uvLight}
-                    lightsOffActive={lightsOff}
-                    thermalActive={thermalActive}
-                  />
-                </div>
-              </div>
-            )}
+              return (
+                <>
+                  <div
+                    ref={cardSlotRef}
+                    className="relative shrink-0"
+                    style={{
+                      width: `${zoomedW}px`,
+                      height: `${zoomedH}px`,
+                    }}
+                  >
+                    <CollectibleCard
+                      card={cardDef}
+                      finishId={activeFinishId}
+                      serial={serial || 1}
+                      pulledAt={pulledAt}
+                      size="lg"
+                      fluidSize
+                      interactiveTilt={false}
+                      externalTilt={{ x: rotX, y: rotY }}
+                      externalPointer={stagePointer}
+                      enableWebGL={true}
+                      resolutionScale={Math.max(1, zoom)}
+                      uvLightActive={uvLight}
+                      lightsOffActive={lightsOff}
+                      thermalActive={thermalActive}
+                    />
+                  </div>
+
+                  {/* Virtual Loupe Overlay (Crisp Native-Pixel Magnified WebGL Readout) */}
+                  {loupeActive && loupePos.visible && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute w-36 h-36 rounded-full border-2 border-white/85 overflow-hidden shadow-2xl z-30"
+                      style={{
+                        left: `calc(${loupePos.x}% - 72px)`,
+                        top: `calc(${loupePos.y}% - 72px)`,
+                        backgroundColor: '#09090B',
+                      }}
+                    >
+                      <div
+                        className="absolute"
+                        style={{
+                          width: `${loupeCardW}px`,
+                          height: `${loupeCardH}px`,
+                          left: `${loupeLeft}px`,
+                          top: `${loupeTop}px`,
+                        }}
+                      >
+                        <CollectibleCard
+                          card={cardDef}
+                          finishId={activeFinishId}
+                          serial={serial || 1}
+                          pulledAt={pulledAt}
+                          size="lg"
+                          fluidSize
+                          interactiveTilt={false}
+                          externalTilt={{ x: rotX, y: rotY }}
+                          externalPointer={stagePointer}
+                          enableWebGL={false}
+                          resolutionScale={2.4 * Math.max(1, zoom)}
+                          uvLightActive={uvLight}
+                          lightsOffActive={lightsOff}
+                          thermalActive={thermalActive}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* Bottom Environment Tools */}
