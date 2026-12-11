@@ -7,11 +7,81 @@ const CARD_ASPECT = 63 / 88;
 const imageCache = new Map<string, HTMLImageElement>();
 const downsampledTextureCache = new Map<string, HTMLCanvasElement>();
 
-export function getProxiedImageSrc(url: string): string {
-  if (/^https?:\/\//i.test(url)) {
-    return `/api/image-proxy?url=${encodeURIComponent(url)}`;
+export interface ProxyOptions {
+  customProxy?: string;
+  isExpressHost?: boolean;
+}
+
+function detectExpressHost(): boolean {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env ?? {};
+  if (metaEnv.DEV) return true;
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname.endsWith('.run.app');
+}
+
+function getConfiguredCustomProxy(): string {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env ?? {};
+  return typeof metaEnv.VITE_IMAGE_CORS_PROXY === 'string'
+    ? metaEnv.VITE_IMAGE_CORS_PROXY.trim()
+    : '';
+}
+
+function formatCustomProxyUrl(proxyTemplate: string, targetUrl: string): string {
+  const encoded = encodeURIComponent(targetUrl);
+  if (proxyTemplate.includes('{url}')) {
+    return proxyTemplate.replaceAll('{url}', encoded);
   }
-  return url;
+  return `${proxyTemplate}${encoded}`;
+}
+
+/**
+ * Resolves ordered CORS-safe candidate URLs so external images (e.g. Safebooru)
+ * load cleanly into WebGL shaders on static hosts like GitHub Pages without
+ * requiring a Node backend, while preserving optional local/Cloud Run fallback.
+ */
+export function getCardImageCandidates(url: string, options?: ProxyOptions): string[] {
+  if (!/^https?:\/\//i.test(url)) {
+    return [url];
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return [url];
+  }
+
+  const candidates: string[] = [];
+  const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
+  const isExpressHost = options?.isExpressHost ?? detectExpressHost();
+
+  if (customProxy) {
+    candidates.push(formatCustomProxyUrl(customProxy, url));
+  }
+
+  const hostAndPath = `${parsed.host}${parsed.pathname}`;
+  const isSafebooru =
+    parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
+
+  if (isSafebooru) {
+    candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1&fit=1400,2000`);
+    candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1&fit=1400,2000`);
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=1400&we`);
+  } else {
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=1400&we`);
+    const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
+    candidates.push(`https://i0.wp.com/${hostAndPath}?${extraQuery}ssl=1&fit=1400,2000`);
+  }
+
+  if (isExpressHost) {
+    candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+  }
+
+  return Array.from(new Set(candidates));
+}
+
+export function getProxiedImageSrc(url: string, options?: ProxyOptions): string {
+  return getCardImageCandidates(url, options)[0] ?? url;
 }
 
 /**
@@ -117,29 +187,49 @@ export function loadCardImage(
   url: string,
   onReady: (img: HTMLImageElement) => void
 ): () => void {
-  const resolvedSrc = getProxiedImageSrc(url);
-  const existing = imageCache.get(resolvedSrc);
+  const candidates = getCardImageCandidates(url);
+  const existing = imageCache.get(url);
   if (existing && existing.complete && existing.naturalWidth > 0) {
     onReady(existing);
     return () => {};
   }
+
   let cancelled = false;
-  const img = existing ?? new Image();
-  if (!existing) {
+  let img = existing;
+
+  if (!img) {
+    img = new Image();
     img.crossOrigin = 'anonymous';
     img.referrerPolicy = 'no-referrer';
-    img.src = resolvedSrc;
-    imageCache.set(resolvedSrc, img);
+    imageCache.set(url, img);
+
+    let attemptIdx = 0;
+    const handleError = () => {
+      attemptIdx += 1;
+      if (attemptIdx < candidates.length && img) {
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
+        img.src = candidates[attemptIdx];
+      } else {
+        img?.removeEventListener('error', handleError);
+        imageCache.delete(url);
+      }
+    };
+    img.addEventListener('error', handleError);
+    img.src = candidates[0];
   }
+
+  const targetImg = img;
   const handleLoad = () => {
-    if (!cancelled && img.naturalWidth > 0) {
-      onReady(img);
+    if (!cancelled && targetImg.naturalWidth > 0) {
+      onReady(targetImg);
     }
   };
-  img.addEventListener('load', handleLoad, { once: true });
+  targetImg.addEventListener('load', handleLoad, { once: true });
+
   return () => {
     cancelled = true;
-    img.removeEventListener('load', handleLoad);
+    targetImg.removeEventListener('load', handleLoad);
   };
 }
 

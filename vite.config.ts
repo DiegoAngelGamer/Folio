@@ -27,6 +27,8 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
         },
+      },
+      {
         name: 'prefix-github-pages-assets',
         apply: 'build',
         transform(code) {

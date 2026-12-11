@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FINISH_MAP } from '../data/finishes';
 import type { OwnedCardInstance } from '../types/cards';
 import type { BookSlotView } from '../utils/bookLogic';
-import { getProxiedImageSrc } from '../utils/cardCanvasTexture';
+import { getCardImageCandidates } from '../utils/cardCanvasTexture';
 import { soundEngine } from '../utils/soundEngine';
 import { CardArt } from './CardArt';
 import { CollectibleCard } from './CollectibleCard';
@@ -27,8 +27,12 @@ export function PlasticSleeveSlot({
   const [isHovered, setIsHovered] = useState(false);
   const [justInserted, setJustInserted] = useState(false);
   const [pickingFinish, setPickingFinish] = useState(false);
+  const [silhouetteAttempt, setSilhouetteAttempt] = useState(0);
   const insertTimerRef = useRef<number>(0);
   const articleRef = useRef<HTMLElement>(null);
+
+  const silhouetteCandidates = card.imageUrl ? getCardImageCandidates(card.imageUrl) : [];
+  const silhouetteSrc = silhouetteCandidates[silhouetteAttempt];
 
   useEffect(() => {
     return () => {
@@ -212,11 +216,13 @@ export function PlasticSleeveSlot({
                 aria-hidden="true"
                 className="absolute inset-0 pointer-events-none select-none overflow-hidden"
               >
-                {card.imageUrl ? (
+                {card.imageUrl && silhouetteSrc ? (
                   <img
-                    src={getProxiedImageSrc(card.imageUrl)}
-                    alt=""
+                    crossOrigin="anonymous"
                     referrerPolicy="no-referrer"
+                    src={silhouetteSrc}
+                    alt=""
+                    onError={() => setSilhouetteAttempt((prev) => prev + 1)}
                     draggable={false}
                     style={{
                       objectPosition: card.imagePosition ?? '50% 50%',

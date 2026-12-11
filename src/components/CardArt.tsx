@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CardDefinition, FinishId } from '../types/cards';
-import { getProxiedImageSrc } from '../utils/cardCanvasTexture';
+import { getCardImageCandidates } from '../utils/cardCanvasTexture';
 
 interface CardArtProps {
   card: CardDefinition;
@@ -10,19 +10,27 @@ interface CardArtProps {
 }
 
 export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardArtProps) {
-  const [imgError, setImgError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  if (card.imageUrl && !imgError) {
+  useEffect(() => {
+    setAttempt(0);
+  }, [card.id, card.imageUrl]);
+
+  const candidates = card.imageUrl ? getCardImageCandidates(card.imageUrl) : [];
+  const activeSrc = candidates[attempt];
+
+  if (card.imageUrl && activeSrc) {
     const pos = card.imagePosition ?? '50% 50%';
     const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
     return (
       <div className="relative w-full h-full overflow-hidden bg-[#141416]">
         <img
-          key={card.id}
-          src={getProxiedImageSrc(card.imageUrl)}
-          alt={card.title}
+          key={`${card.id}-${attempt}`}
+          crossOrigin="anonymous"
           referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
+          src={activeSrc}
+          alt={card.title}
+          onError={() => setAttempt((prev) => prev + 1)}
           className="w-full h-full object-cover select-none pointer-events-none"
           style={{
             objectPosition: pos,
