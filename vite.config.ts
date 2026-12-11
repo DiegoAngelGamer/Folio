@@ -27,6 +27,15 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
         },
+        name: 'prefix-github-pages-assets',
+        apply: 'build',
+        transform(code) {
+          return code
+            .replaceAll('"/assets/', '"/Folio/assets/')
+            .replaceAll("'/assets/", "'/Folio/assets/")
+            .replaceAll('"/src/assets/', '"/Folio/src/assets/')
+            .replaceAll("'/src/assets/", "'/Folio/src/assets/");
+        },
       },
     ],
     resolve: {
