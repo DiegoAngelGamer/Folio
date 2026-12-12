@@ -10,7 +10,7 @@ import {
   type ScrollRailState,
 } from '../utils/bookScrollRail';
 
-export interface BookRailRow {
+interface BookRailRow {
   id: string;
   elementId: string;
   kind: 'series' | 'category';

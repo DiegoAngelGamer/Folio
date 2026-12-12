@@ -30,7 +30,8 @@ export type CustomShaderTheme =
   | 'void-violet'
   | 'emerald-aether'
   | 'aegis-crimson'
-  | 'dual-aegis';
+  | 'dual-aegis'
+  | 'nihility-crimson';
 
 export interface FinishSpec {
   id: FinishId;
@@ -54,6 +55,7 @@ export type BookSeriesId =
   | 'ace-attorney'
   | 'honkai-star-rail'
   | 'ado'
+  | 'umamusume'
   | 'archivo-base'
   | 'especial';
 
@@ -64,7 +66,7 @@ export type XC3FrameTheme =
   | 'xc3-consul'
   | 'xc3-redeemed';
 
-export interface BookCategorySpec {
+interface BookCategorySpec {
   id: string;
   title: string;
   subtitle: string;
@@ -79,12 +81,18 @@ export interface BookSeriesSpec {
   categories: BookCategorySpec[];
 }
 
+export interface CardArtistCredit {
+  name: string;
+  role?: string;
+  profileUrl?: string;
+}
+
 export interface CardDefinition {
   id: string;
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Archivo Base' | 'Comodín' | 'Especial';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'Archivo Base' | 'Comodín' | 'Especial';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -92,6 +100,17 @@ export interface CardDefinition {
   imageUrl?: string;
   imagePosition?: string;
   imageScale?: number;
+  lenticularPhaseUrls?: {
+    left?: string;
+    right?: string;
+    leftPosition?: string;
+    rightPosition?: string;
+    leftScale?: number;
+    rightScale?: number;
+    leftLabel?: string;
+    centerLabel?: string;
+    rightLabel?: string;
+  };
   frameTheme?: XC3FrameTheme;
   visualOnly?: boolean;
   isSecret?: boolean;
@@ -100,6 +119,7 @@ export interface CardDefinition {
   paperHex: string;
   inkHex: string;
   lore: string;
+  artists: CardArtistCredit[];
   hiddenUvRune: string;
   thermalSecret: string;
   isWildcard?: boolean;
@@ -113,7 +133,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -159,9 +179,12 @@ export interface AchievementDef {
     | 'aceAttorneyCount'
     | 'hsrCount'
     | 'adoCount'
+    | 'umamusumeCount'
+    | 'umaSpeedLegendCount'
     | 'patientACount'
     | 'deepInspectCount'
     | 'fiveFranchiseCount'
+    | 'sixFranchiseCount'
     | 'favoriteFinishes'
     | 'mythicCount'
     | 'albumFilled'
@@ -183,28 +206,7 @@ export interface TradeCardSnapshot {
   serial: number;
   pulledAt: string;
 }
-
-export interface TradeOffer {
-  code: string;
-  creatorId: string;
-  creatorName: string;
-  offeredCard: TradeCardSnapshot;
-  desiredNote?: string;
-  status: 'open' | 'completed' | 'cancelled' | 'claimed';
-  responderId?: string;
-  responderName?: string;
-  responderCard?: TradeCardSnapshot;
-  createdAt?: string;
-  updatedAt?: string;
-  isLocalDemo?: boolean;
-}
-
 export type ShowcaseCaseType = 'toploader' | 'onetouch';
-
-export interface ShowcaseEntry {
-  instanceId: string;
-  caseType: ShowcaseCaseType;
-}
 
 export interface CollectorState {
   coins: number;

@@ -33,6 +33,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'emerald-aether': 5,
   'aegis-crimson': 6,
   'dual-aegis': 7,
+  'nihility-crimson': 8,
 };
 
 export interface PointerOptics {
@@ -138,6 +139,39 @@ export function sampleCosineIridescence(
     b = [0.38, 0.30, 0.28];
     c = [1.0, 1.0, 0.9];
     d = [0.18, 0.05, 0.42];
+  } else if (theme === 'nihility-crimson') {
+    const p = ((t % 1) + 1) % 1;
+    const cBlack: [number, number, number] = [0.015, 0.015, 0.02];
+    const cBlood: [number, number, number] = [0.86, 0.025, 0.065];
+    const cWhite: [number, number, number] = [0.98, 0.98, 1.0];
+    let rgb: [number, number, number];
+    if (p < 0.34) {
+      const k = smoothstep(0.06, 0.3, p);
+      rgb = [
+        cBlack[0] + (cBlood[0] - cBlack[0]) * k,
+        cBlack[1] + (cBlood[1] - cBlack[1]) * k,
+        cBlack[2] + (cBlood[2] - cBlack[2]) * k,
+      ];
+    } else if (p < 0.68) {
+      const k = smoothstep(0.4, 0.64, p);
+      rgb = [
+        cBlood[0] + (cWhite[0] - cBlood[0]) * k,
+        cBlood[1] + (cWhite[1] - cBlood[1]) * k,
+        cBlood[2] + (cWhite[2] - cBlood[2]) * k,
+      ];
+    } else {
+      const k = smoothstep(0.74, 0.96, p);
+      rgb = [
+        cWhite[0] + (cBlack[0] - cWhite[0]) * k,
+        cWhite[1] + (cBlack[1] - cWhite[1]) * k,
+        cWhite[2] + (cBlack[2] - cWhite[2]) * k,
+      ];
+    }
+    return [
+      Math.round(clamp(rgb[0], 0, 1) * 255),
+      Math.round(clamp(rgb[1], 0, 1) * 255),
+      Math.round(clamp(rgb[2], 0, 1) * 255),
+    ];
   }
 
   return [0, 1, 2].map((i) => {
@@ -183,19 +217,19 @@ export function computeLenticularSweep(
 }
 
 /**
- * Returns spectral RGB dispersion intensity (0..1) peaking right along the two phase transition fronts.
+ * Returns spectral RGB dispersion intensity (0..1) peaking right along the brisk lenticular flip curtains.
  */
 export function computeLenticularChromaticDispersion(sweep: number): number {
-  const distFromBoundary = Math.abs(Math.abs(sweep) - 0.46);
-  return clamp(1 - distFromBoundary * 3.2, 0, 1);
+  const distFromBoundary = Math.abs(Math.abs(sweep) - 0.35);
+  return clamp(1 - distFromBoundary * 4.2, 0, 1);
 }
 
 /**
- * Normalized 3-phase optical weights [leftAstral, centerCrystal, rightSolar] summing to 1.
+ * Normalized 3-phase optical weights [leftFlip, centerDepth, rightZoomMorph] summing to 1.
  */
 export function computeLenticularThreePhaseWeights(sweep: number): [number, number, number] {
-  const left = smoothstep(-0.18, -0.78, sweep);
-  const right = smoothstep(0.18, 0.78, sweep);
+  const left = smoothstep(-0.22, -0.48, sweep);
+  const right = smoothstep(0.22, 0.48, sweep);
   const center = clamp(1 - left - right, 0, 1);
   return [left, center, right];
 }
@@ -205,7 +239,7 @@ export function isHighEnergyFinish(finishId: FinishId): boolean {
   return idx >= 7 && idx !== 18;
 }
 
-export const THERMAL_NODE_COUNT = 4;
+const THERMAL_NODE_COUNT = 4;
 
 export interface ThermalNode {
   x: number; // 0..1

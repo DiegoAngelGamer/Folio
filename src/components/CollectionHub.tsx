@@ -16,7 +16,7 @@ interface CollectionHubProps {
 }
 
 const TIER_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume'
 > = [
   'Todas',
   'Xenoblade',
@@ -24,6 +24,7 @@ const TIER_FILTERS: Array<
   'Ace Attorney',
   'Honkai: Star Rail',
   'Ado',
+  'Umamusume',
   'Estándar',
   'Especial',
   'Rara',
@@ -40,7 +41,7 @@ export function CollectionHub({
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
   const [filter, setFilter] = useState<
-    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado'
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume'
   >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
@@ -64,6 +65,9 @@ export function CollectionHub({
     }
     if (filter === 'Ado') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Ado');
+    }
+    if (filter === 'Umamusume') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Umamusume');
     }
     if (filter === 'Especial') {
       return sorted.filter(

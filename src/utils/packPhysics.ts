@@ -49,12 +49,12 @@ export function clamp01(val: number): number {
   return Math.max(0, Math.min(1, val));
 }
 
-export function easeOutCubic(t: number): number {
+function easeOutCubic(t: number): number {
   const u = clamp01(t);
   return 1 - Math.pow(1 - u, 3);
 }
 
-export function easeOutBack(t: number): number {
+function easeOutBack(t: number): number {
   const u = clamp01(t);
   const c1 = 1.70158;
   const c3 = c1 + 1;

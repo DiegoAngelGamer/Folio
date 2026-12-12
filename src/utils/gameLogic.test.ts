@@ -4,7 +4,6 @@ import {
   computeCollectionStats,
   createCardInstance,
   evaluateNewAchievements,
-  generateTradeCode,
   getDailyRewardStatus,
   getDuplicateGroups,
   getUnclaimedAchievements,
@@ -98,11 +97,6 @@ test('getDailyRewardStatus advances streak on consecutive day and locks same day
   const missedDay = getDailyRewardStatus('2026-12-08', 4, '2026-12-10');
   assert.equal(missedDay.canClaim, true);
   assert.equal(missedDay.nextStreak, 1);
-});
-
-test('generateTradeCode creates 6-character alphanumeric code', () => {
-  const code = generateTradeCode();
-  assert.match(code, /^[A-Z0-9]{6}$/);
 });
 
 test('rollPack("ddlc") returns 5 cards with guaranteed minimum rarity order 9 and includes DDLC cards', () => {
@@ -216,7 +210,7 @@ test('rollPackOutcome drops secret Sahur card exclusively in ddlc packs when sec
   assert.equal(ddlcOutcome.cards.length, 5);
   assert.ok(ddlcOutcome.cards.some((c) => c.cardId === SECRET_DDLC_CARD_ID));
 
-  for (const packId of ['standard', 'collector', 'aegis', 'ace-attorney', 'hsr', 'ado'] as const) {
+  for (const packId of ['standard', 'collector', 'aegis', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const) {
     const otherOutcome = rollPackOutcome(packId, {
       rng: () => 0.4,
       secretRoll: 0.001,
@@ -291,7 +285,7 @@ test('Archivo Base drops with substantially higher probability than any franchis
     return seed / 4294967296;
   };
 
-  for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado'] as const) {
+  for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const) {
     const counts: Record<string, number> = {
       'Archivo Base': 0,
       Xenoblade: 0,
@@ -299,6 +293,7 @@ test('Archivo Base drops with substantially higher probability than any franchis
       'Ace Attorney': 0,
       'Honkai: Star Rail': 0,
       Ado: 0,
+      Umamusume: 0,
     };
     const totalPacks = 400;
     for (let i = 0; i < totalPacks; i++) {
@@ -315,7 +310,8 @@ test('Archivo Base drops with substantially higher probability than any franchis
         counts['Archivo Base'] > counts.DDLC &&
         counts['Archivo Base'] > counts['Ace Attorney'] &&
         counts['Archivo Base'] > counts['Honkai: Star Rail'] &&
-        counts['Archivo Base'] > counts.Ado,
+        counts['Archivo Base'] > counts.Ado &&
+        counts['Archivo Base'] > counts.Umamusume,
       `Expected Archivo Base to outnumber every franchise series in ${packType}, got ${JSON.stringify(counts)}`
     );
   }
@@ -356,6 +352,11 @@ test('rollPack("hsr") returns 5 cards with guaranteed minimum order 9, drops Hon
     inspectedWildcard: false,
   });
   assert.ok(unlocked.includes('ach-hsr-5'));
+
+  assert.equal(CARD_MAP['hsr-acheron']?.customShaderTheme, 'void-violet');
+  assert.equal(CARD_MAP['hsr-acheron-nihilidad']?.customShaderTheme, 'nihility-crimson');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-e']?.bookCategory, 'Arte de azuriel');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-nihilidad-e']?.customShaderTheme, 'nihility-crimson');
 });
 
 test('rollPack("ado") returns 5 cards with guaranteed order 9+ and tracks Ado & new curious special achievements', () => {
@@ -413,7 +414,53 @@ test('rollPack("ado") returns 5 cards with guaranteed order 9+ and tracks Ado & 
   assert.ok(unlocked.includes('ach-no-touching-grass'));
 });
 
+test('rollPack("umamusume") returns 5 cards with guaranteed order 9+ and tracks Umamusume & hexa-crossover achievements', () => {
+  const cards = rollPack('umamusume', () => 0.2);
+  assert.equal(cards.length, 5);
+  for (let i = 1; i < cards.length; i++) {
+    assert.ok(FINISH_MAP[cards[i].finishId].order >= FINISH_MAP[cards[i - 1].finishId].order);
+  }
+  assert.ok(FINISH_MAP[cards[4].finishId].order >= 9);
+  assert.ok(cards.some((c) => c.cardId.startsWith('uma-')));
 
+  const allUmaIds = ALL_COLLECTIBLE_CARDS.filter((c) => c.series === 'Umamusume').map((c) => c.id);
+  assert.equal(allUmaIds.length, 38);
 
+  const umaCards = allUmaIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.03 + (idx % 10) * 0.05)
+  );
+  const crossDeck = [
+    ...umaCards,
+    createCardInstance('xb-pyra', 'holo'),
+    createCardInstance('ddlc-monika', 'holo'),
+    createCardInstance('aa-phoenix', 'holo'),
+    createCardInstance('hsr-firefly', 'thermochromic'),
+    createCardInstance('ado-grito-cobalto', 'cracked-ice'),
+  ];
 
+  const stats = computeCollectionStats(crossDeck);
+  assert.equal(stats.umamusumeCount, 38);
+  assert.equal(stats.hasUmaSpeedLegend, true);
+  assert.equal(stats.sixFranchiseCount, 6);
 
+  const unlocked = evaluateNewAchievements({
+    coins: 400,
+    packsOpened: 3,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-12',
+    cards: crossDeck,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  });
+
+  assert.ok(unlocked.includes('ach-uma-5'));
+  assert.ok(unlocked.includes('ach-uma-all'));
+  assert.ok(unlocked.includes('ach-uma-bakushin'));
+  assert.ok(unlocked.includes('ach-hexa-crossover'));
+});

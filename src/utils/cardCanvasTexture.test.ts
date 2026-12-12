@@ -76,9 +76,31 @@ test('getCardImageCandidates prioritizes custom CORS worker and appends local pr
 });
 
 test('getProxiedImageSrc leaves bundled local paths untouched and uses full-quality wsrv.nl for generic external hosts', () => {
-  assert.equal(getProxiedImageSrc('/assets/cards/rex.png'), '/assets/cards/rex.png');
+  assert.equal(getProxiedImageSrc('/assets/aistudio/image_a3919c6e.png'), '/assets/aistudio/image_a3919c6e.png');
 
   const external = 'https://example.com/art/card.png';
   const src = getProxiedImageSrc(external, { customProxy: '', isExpressHost: false });
   assert.equal(src, `https://wsrv.nl/?url=${encodeURIComponent(external)}&q=100`);
+});
+
+test('media.gametora.com prioritizes fast local proxy on Express hosts and compact WebP on static hosts across HD, previews, and silhouettes', () => {
+  const umaUrl = 'https://media.gametora.com/umamusume/supports/full/30122.png';
+
+  const expressHd = getCardImageCandidates(umaUrl, { customProxy: '', isExpressHost: true });
+  assert.equal(expressHd[0], `/api/image-proxy?url=${encodeURIComponent(umaUrl)}`);
+
+  const expressPreviews = getCardPreviewCandidates(umaUrl, { customProxy: '', isExpressHost: true });
+  assert.equal(expressPreviews[0], `/api/image-proxy?url=${encodeURIComponent(umaUrl)}`);
+
+  const expressSilhouettes = getCardSilhouetteCandidates(umaUrl, { customProxy: '', isExpressHost: true });
+  assert.equal(expressSilhouettes[0], `/api/image-proxy?url=${encodeURIComponent(umaUrl)}`);
+
+  const staticHd = getCardImageCandidates(umaUrl, { customProxy: '', isExpressHost: false });
+  assert.equal(staticHd[0], `https://wsrv.nl/?url=${encodeURIComponent(umaUrl)}&output=webp&q=95`);
+
+  const staticPreviews = getCardPreviewCandidates(umaUrl, { customProxy: '', isExpressHost: false });
+  assert.equal(staticPreviews[0], `https://wsrv.nl/?url=${encodeURIComponent(umaUrl)}&w=680&output=webp&q=85`);
+
+  const staticSilhouettes = getCardSilhouetteCandidates(umaUrl, { customProxy: '', isExpressHost: false });
+  assert.equal(staticSilhouettes[0], `https://wsrv.nl/?url=${encodeURIComponent(umaUrl)}&w=480&output=webp&q=75`);
 });

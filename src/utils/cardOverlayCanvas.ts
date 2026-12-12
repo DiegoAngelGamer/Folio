@@ -822,6 +822,11 @@ export function getCardOverlayCanvas(
       ctx.lineWidth = 8;
       ctx.strokeRect(4, 4, OVERLAY_W - 8, OVERLAY_H - 8);
 
+      // Recessed inner acrylic chamber shadow bevel
+      ctx.strokeStyle = 'rgba(4, 8, 18, 0.48)';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(13, 13, OVERLAY_W - 26, OVERLAY_H - 26);
+
       // Precision optical lens alignment calibration ticks at corners
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.lineWidth = 2;

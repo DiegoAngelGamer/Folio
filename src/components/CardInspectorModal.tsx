@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
+  ExternalLink,
   Eye,
   Flame,
   Lightbulb,
@@ -191,7 +192,6 @@ export function CardInspectorModal({
     if (detent !== lastLenticularDetentRef.current) {
       lastLenticularDetentRef.current = detent;
       haptics.lenticularDetent();
-      soundEngine.playLenticularShimmer();
     }
   }, []);
 
@@ -802,6 +802,18 @@ export function CardInspectorModal({
     setStagePointer({ x: 50, y: 50 });
   };
 
+  const handleJumpLenticularPhase = (phase: -1 | 0 | 1) => {
+    setAutoSweep(false);
+    haptics.lenticularDetent();
+    const targetRotY = phase * 22;
+    const targetPointerX = phase < 0 ? 22 : phase > 0 ? 78 : 50;
+    lastLenticularDetentRef.current = phase;
+    orbitPhysicsRef.current = { rotX: 0, rotY: targetRotY, velX: 0, velY: 0 };
+    setRotX(0);
+    setRotY(targetRotY);
+    setStagePointer({ x: targetPointerX, y: 50 });
+  };
+
   const handleSelectFinish = (fid: FinishId) => {
     haptics.tap();
     soundEngine.playCardSnap();
@@ -836,6 +848,7 @@ export function CardInspectorModal({
     'ace-attorney': 'Ace Attorney',
     'honkai-star-rail': 'Honkai: Star Rail',
     ado: 'Ado',
+    umamusume: 'Umamusume',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };
@@ -1602,28 +1615,43 @@ export function CardInspectorModal({
               {activeFinishId === 'lenticular' && (() => {
                 const sweep = computeLenticularSweep(rotY, 0.5, stagePointer.x / 100);
                 const [wL, wC, wR] = computeLenticularThreePhaseWeights(sweep);
+                const leftTitle = cardDef.lenticularPhaseUrls?.leftLabel ?? 'Flip Alternativo (←)';
+                const centerTitle = cardDef.lenticularPhaseUrls?.centerLabel ?? 'Vista Principal 3D';
+                const rightTitle = cardDef.lenticularPhaseUrls?.rightLabel ?? 'Flip Alternativo (→)';
                 const activeLabel =
                   wL >= wC && wL >= wR
-                    ? 'Fase Astral (←)'
+                    ? leftTitle
                     : wR >= wC && wR >= wL
-                    ? 'Prisma Solar (→)'
-                    : 'Cristalina Estéreo';
+                    ? rightTitle
+                    : centerTitle;
                 return (
                   <div className="pt-2 space-y-1.5" data-testid="lenticular-phase-readout">
                     <div className="flex items-center justify-between text-[11px] font-mono-num">
                       <span className="text-[#67E8F9]">Fase óptica activa</span>
-                      <span className="text-white font-semibold">{activeLabel}</span>
+                      <span className="text-white font-semibold truncate max-w-[60%] text-right">{activeLabel}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-center">
-                      <div className={`px-1.5 py-1 border ${wL > 0.35 ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]' : 'border-[#2A2F3A] text-[#6B7280]'}`}>
-                        Astral {Math.round(wL * 100)}%
-                      </div>
-                      <div className={`px-1.5 py-1 border ${wC > 0.35 ? 'border-white/70 bg-white/10 text-white' : 'border-[#2A2F3A] text-[#6B7280]'}`}>
-                        Centro {Math.round(wC * 100)}%
-                      </div>
-                      <div className={`px-1.5 py-1 border ${wR > 0.35 ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FDE047]' : 'border-[#2A2F3A] text-[#6B7280]'}`}>
-                        Solar {Math.round(wR * 100)}%
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleJumpLenticularPhase(-1)}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wL > 0.35 ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'}`}
+                      >
+                        Flip ← {Math.round(wL * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleJumpLenticularPhase(0)}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wC > 0.35 ? 'border-white/80 bg-white/15 text-white' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-white/50 hover:text-white'}`}
+                      >
+                        3D {Math.round(wC * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleJumpLenticularPhase(1)}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wR > 0.35 ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'}`}
+                      >
+                        Flip → {Math.round(wR * 100)}%
+                      </button>
                     </div>
                   </div>
                 );
@@ -1634,6 +1662,48 @@ export function CardInspectorModal({
                 </p>
               )}
             </div>
+
+            {/* Artist / Contribution Metadata */}
+            {cardDef.artists && cardDef.artists.length > 0 && (
+              <div
+                className="border-t border-[#2A2F3A] pt-4 space-y-2"
+                data-testid="inspector-artist-credits"
+              >
+                <div className="text-[11px] font-mono-num uppercase tracking-[0.08em] text-[#9AA3AF]">
+                  {cardDef.artists.length > 1 ? 'Artistas y contribuciones' : 'Artista'}
+                </div>
+                <div className="space-y-1.5">
+                  {cardDef.artists.map((artist, idx) => (
+                    <div
+                      key={`${artist.name}-${idx}`}
+                      className="flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-medium text-white break-words">{artist.name}</span>
+                        {(cardDef.artists.length > 1 || !artist.profileUrl) && artist.role && (
+                          <span className="block text-[11px] text-[#9AA3AF]">{artist.role}</span>
+                        )}
+                      </div>
+                      {artist.profileUrl ? (
+                        <a
+                          href={artist.profileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-mono-num text-[#FFE600] hover:text-white underline underline-offset-4 shrink-0"
+                        >
+                          <span>Perfil</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span className="text-[11px] font-mono-num text-[#9AA3AF] shrink-0">
+                          Autor de Folio
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Wildcard Inspector Controls */}
             {isWildcardMode && (

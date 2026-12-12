@@ -71,6 +71,10 @@ interface TextureBundle {
   right?: THREE.Texture;
   texelW: number;
   texelH: number;
+  leftTexelW?: number;
+  leftTexelH?: number;
+  rightTexelW?: number;
+  rightTexelH?: number;
   hasPhases: boolean;
 }
 
@@ -91,7 +95,6 @@ class SharedCardShaderEngine {
   private acetateMat: THREE.ShaderMaterial | null = null;
   private mesh: THREE.Mesh | null = null;
   private acetateMesh: THREE.Mesh | null = null;
-  private placeholderTex: THREE.DataTexture | null = null;
   private transparentTex: THREE.DataTexture | null = null;
   private textureCache = new Map<string, TextureBundle>();
   private chromeTexCache = new Map<string, THREE.Texture>();
@@ -165,6 +168,8 @@ class SharedCardShaderEngine {
           uLightsOff: { value: 0 },
           uHasPhaseMaps: { value: 0 },
           uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+          uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
+          uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
         },
         vertexShader: CARD_VERTEX_SHADER,
         fragmentShader: CARD_FRAGMENT_SHADER,
@@ -233,7 +238,6 @@ class SharedCardShaderEngine {
       this.acetateMat = acetateMat;
       this.mesh = mesh;
       this.acetateMesh = acetateMesh;
-      this.placeholderTex = placeholderTex;
       this.transparentTex = transparentTex;
       return true;
     } catch {
@@ -439,8 +443,32 @@ class SharedCardShaderEngine {
         params.card.imageScale ?? 1
       );
       m.uniforms.uArtUv.value.set(sx, sy, ox, oy);
+      if (bundle.left && bundle.leftTexelW && bundle.leftTexelH) {
+        const [lsx, lsy, lox, loy] = computeCoverUvRect(
+          bundle.leftTexelW,
+          bundle.leftTexelH,
+          params.card.lenticularPhaseUrls?.leftPosition ?? params.card.imagePosition,
+          params.card.lenticularPhaseUrls?.leftScale ?? params.card.imageScale ?? 1
+        );
+        m.uniforms.uArtUvLeft.value.set(lsx, lsy, lox, loy);
+      } else {
+        m.uniforms.uArtUvLeft.value.set(sx, sy, ox, oy);
+      }
+      if (bundle.right && bundle.rightTexelW && bundle.rightTexelH) {
+        const [rsx, rsy, rox, roy] = computeCoverUvRect(
+          bundle.rightTexelW,
+          bundle.rightTexelH,
+          params.card.lenticularPhaseUrls?.rightPosition ?? params.card.imagePosition,
+          params.card.lenticularPhaseUrls?.rightScale ?? params.card.imageScale ?? 1
+        );
+        m.uniforms.uArtUvRight.value.set(rsx, rsy, rox, roy);
+      } else {
+        m.uniforms.uArtUvRight.value.set(sx, sy, ox, oy);
+      }
     } else {
       m.uniforms.uArtUv.value.set(1, 1, 0, 0);
+      m.uniforms.uArtUvLeft.value.set(1, 1, 0, 0);
+      m.uniforms.uArtUvRight.value.set(1, 1, 0, 0);
     }
 
     m.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
@@ -556,8 +584,12 @@ class SharedCardShaderEngine {
 
     if (params.card.imageUrl) {
       const quality: CardImageQuality = params.imageQuality ?? 'preview';
-      const hdImgKey = `img:hd:${params.card.imageUrl}`;
-      const prevImgKey = `img:preview:${params.card.imageUrl}`;
+      const phaseUrls = params.finishId === 'lenticular' ? params.card.lenticularPhaseUrls : undefined;
+      const leftPhaseUrl = phaseUrls?.left || undefined;
+      const rightPhaseUrl = phaseUrls?.right || undefined;
+      const phaseSuffix = leftPhaseUrl || rightPhaseUrl ? `|L:${leftPhaseUrl ?? ''}|R:${rightPhaseUrl ?? ''}` : '';
+      const hdImgKey = `img:hd:${params.card.imageUrl}${phaseSuffix}`;
+      const prevImgKey = `img:preview:${params.card.imageUrl}${phaseSuffix}`;
       const existing =
         this.textureCache.get(hdImgKey) ??
         (quality === 'preview' ? this.textureCache.get(prevImgKey) : undefined);
@@ -587,36 +619,123 @@ class SharedCardShaderEngine {
             : Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560)
           : 1024;
 
-      return loadCardImage(
-        params.card.imageUrl,
-        (img) => {
-          const isHdLoaded = img.naturalWidth > 1024 || img.naturalHeight > 1024;
+      const cancels: Array<() => void> = [];
+      let mainLoaded = false;
+      let mainTex: THREE.Texture | null = null;
+      let mainW = 512;
+      let mainH = 716;
+      let isHdLoaded = false;
+      let leftTex: THREE.Texture | undefined;
+      let leftW: number | undefined;
+      let leftH: number | undefined;
+      let rightTex: THREE.Texture | undefined;
+      let rightW: number | undefined;
+      let rightH: number | undefined;
+
+      const emitBundle = (shouldCacheSnapshot: boolean) => {
+        if (!mainLoaded || !mainTex) return;
+        const bundle: TextureBundle = {
+          map: mainTex,
+          left: leftTex,
+          right: rightTex,
+          texelW: mainW,
+          texelH: mainH,
+          leftTexelW: leftW,
+          leftTexelH: leftH,
+          rightTexelW: rightW,
+          rightTexelH: rightH,
+          hasPhases: Boolean(leftTex || rightTex),
+        };
+        if (shouldCacheSnapshot) {
           const cacheSlotKey =
-            quality === 'hd' && isHdLoaded ? hdImgKey : `img:${quality}:${params.card.imageUrl}`;
-          const texSource = prepareCardTextureSource(img, maxTexDim);
-          const texW =
-            texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
-          const texH =
-            texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
-          const tex = new THREE.Texture(texSource);
-          this.configureTexture(tex);
-          const bundle: TextureBundle = {
-            map: tex,
-            texelW: texW,
-            texelH: texH,
-            hasPhases: false,
-          };
+            quality === 'hd' && isHdLoaded
+              ? hdImgKey
+              : `img:${quality}:${params.card.imageUrl}${phaseSuffix}`;
           this.textureCache.set(cacheSlotKey, bundle);
           this.evictTextureIfNeeded();
-          this.drawWithBundle(target, bundle, params, renderW, renderH);
-          saveSnapshot();
-          onReady?.();
-        },
-        () => {
-          onError?.();
-        },
-        quality
+        }
+        this.drawWithBundle(target, bundle, params, renderW, renderH);
+        if (shouldCacheSnapshot) saveSnapshot();
+        onReady?.();
+      };
+
+      const checkAllLoaded = () =>
+        mainLoaded &&
+        (!leftPhaseUrl || Boolean(leftTex)) &&
+        (!rightPhaseUrl || rightPhaseUrl === leftPhaseUrl || Boolean(rightTex));
+
+      cancels.push(
+        loadCardImage(
+          params.card.imageUrl,
+          (img) => {
+            isHdLoaded = img.naturalWidth > 1024 || img.naturalHeight > 1024;
+            const texSource = prepareCardTextureSource(img, maxTexDim);
+            mainW = texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
+            mainH = texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
+            const tex = new THREE.Texture(texSource);
+            this.configureTexture(tex);
+            mainTex = tex;
+            mainLoaded = true;
+            emitBundle(checkAllLoaded());
+          },
+          () => {
+            onError?.();
+          },
+          quality
+        )
       );
+
+      if (leftPhaseUrl) {
+        cancels.push(
+          loadCardImage(
+            leftPhaseUrl,
+            (lImg) => {
+              const lSource = prepareCardTextureSource(lImg, maxTexDim);
+              leftW = lSource instanceof HTMLCanvasElement ? lSource.width : lImg.naturalWidth || 512;
+              leftH = lSource instanceof HTMLCanvasElement ? lSource.height : lImg.naturalHeight || 716;
+              const tex = new THREE.Texture(lSource);
+              this.configureTexture(tex);
+              leftTex = tex;
+              if (!rightPhaseUrl || rightPhaseUrl === leftPhaseUrl) {
+                rightTex = tex;
+                rightW = leftW;
+                rightH = leftH;
+              }
+              if (mainLoaded) emitBundle(checkAllLoaded());
+            },
+            undefined,
+            quality
+          )
+        );
+      }
+
+      if (rightPhaseUrl && rightPhaseUrl !== leftPhaseUrl) {
+        cancels.push(
+          loadCardImage(
+            rightPhaseUrl,
+            (rImg) => {
+              const rSource = prepareCardTextureSource(rImg, maxTexDim);
+              rightW = rSource instanceof HTMLCanvasElement ? rSource.width : rImg.naturalWidth || 512;
+              rightH = rSource instanceof HTMLCanvasElement ? rSource.height : rImg.naturalHeight || 716;
+              const tex = new THREE.Texture(rSource);
+              this.configureTexture(tex);
+              rightTex = tex;
+              if (!leftPhaseUrl) {
+                leftTex = tex;
+                leftW = rightW;
+                leftH = rightH;
+              }
+              if (mainLoaded) emitBundle(checkAllLoaded());
+            },
+            undefined,
+            quality
+          )
+        );
+      }
+
+      return () => {
+        cancels.forEach((fn) => fn());
+      };
     }
 
     const bundle = this.getOrBuildSvgBundle(

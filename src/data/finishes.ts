@@ -266,8 +266,8 @@ export const FINISHES: FinishSpec[] = [
     edgeColor: '#EC4899',
     lightLeakColor: '#67E8F9',
     description:
-      'Matriz acrílica de microlentes cilíndricas con paralaje estereoscópico en 3 planos, dispersión cromática y barrido entre fase astral y prisma solar.',
-    interactiveHint: 'Inclina lateralmente para cruzar las fases ópticas',
+      'Lámina acrílica de microlentes cilíndricas con cambio de imagen entrelazado (Flip) al girar a izquierda o derecha, profundidad 3D real por capas sin gafas y órbita luminosa.',
+    interactiveHint: 'Inclina lateralmente para activar el Flip a la imagen alternativa',
     interactiveTool: 'tilt',
   },
 ];
@@ -355,6 +355,17 @@ export const PACKS: PackSpec[] = [
     cardCount: 5,
     foilColor: '#0F2557',
     accentHex: '#2563EB',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
+    id: 'umamusume',
+    name: 'Sobre Umamusume',
+    subtitle: '5 cartas · Soporte oficial Umamusume y 1 Rara+ segura',
+    cost: 400,
+    cardCount: 5,
+    foilColor: '#14532D',
+    accentHex: '#F59E0B',
     guaranteedMinOrder: 9,
     rarityBoost: 2.1,
   },

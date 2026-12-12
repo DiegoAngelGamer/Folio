@@ -3,9 +3,9 @@ import * as THREE from 'three';
 export const CARD_ASPECT = 63 / 88;
 export const CARD_WORLD_H = 2.0;
 export const CARD_WORLD_W = CARD_WORLD_H * CARD_ASPECT;
-export const CARD_WORLD_D = 0.024;
-export const CARD_BEVEL_SIZE = 0.007;
-export const CARD_BEVEL_THICKNESS = 0.0055;
+const CARD_WORLD_D = 0.024;
+const CARD_BEVEL_SIZE = 0.007;
+const CARD_BEVEL_THICKNESS = 0.0055;
 export const BLEED_FACTOR = 1.42;
 export const CAMERA_FOV_DEG = 34;
 
@@ -109,7 +109,7 @@ function appendDieCutOuterPerimeter(
   shape.closePath();
 }
 
-export function createCardOutlineShape(isDieCut: boolean): THREE.Shape {
+function createCardOutlineShape(isDieCut: boolean): THREE.Shape {
   const halfW = CARD_WORLD_W * 0.5 - CARD_BEVEL_SIZE;
   const halfH = CARD_WORLD_H * 0.5 - CARD_BEVEL_SIZE;
   const shape = new THREE.Shape();

@@ -28,7 +28,6 @@ import {
   ChamferPanel,
   DiamondPips,
   TacticalButton,
-  TacticalOrnamentStrip,
 } from './TacticalUI';
 
 interface PackOpeningStageProps {
@@ -456,13 +455,14 @@ function PirateTokenCard({ token, compact = false }: { token: PackTokenDrop; com
 }
 
 const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
-  standard: ['xb-pyra', 'ddlc-monika', 'aa-phoenix', 'gen-espectro', 'xc3-mio', 'aa-maya'],
+  standard: ['xb-pyra', 'ddlc-monika', 'aa-phoenix', 'uma-special-week', 'xc3-mio', 'aa-maya'],
   collector: ['xb-pneuma', 'ddlc-monika-e', 'aa-edgeworth', 'xc3-noah', 'ddlc-yuri-e', 'aa-godot'],
   aegis: ['xb-pyra', 'xb-mythra', 'xc3-rex-fr', 'xb-pneuma', 'xc3-mio', 'xb-jin'],
   ddlc: ['ddlc-club', 'ddlc-sx4-monika', 'ddlc-sx4-sayori', 'ddlc-monika-e', 'ddlc-yuri-e', 'ddlc-sx4-yuri'],
   'ace-attorney': ['aa-phoenix', 'aa-edgeworth', 'aa-ryunosuke', 'aa-godot', 'aa-sholmes', 'aa-maya'],
-  hsr: ['hsr-firefly-e', 'hsr-firefly', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
+  hsr: ['hsr-acheron-nihilidad', 'hsr-firefly-e', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
   ado: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-comandante-rosa', 'ado-lirio-rosa', 'ado-patient-a'],
+  umamusume: ['uma-eishin-flash', 'uma-mihono-bourbon', 'uma-mejiro-ramonu', 'uma-orfevre', 'uma-kitasan-black', 'uma-progenitors-guides'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -639,7 +639,7 @@ export function PackOpeningStage({
     outcome.cards.forEach((inst) => {
       const def = CARD_MAP[inst.cardId];
       if (def?.imageUrl) {
-        loadCardImage(def.imageUrl, () => {});
+        loadCardImage(def.imageUrl, () => {}, undefined, 'preview');
       }
     });
     if (outcome.tokenDrop && typeof Image !== 'undefined') {
@@ -986,7 +986,11 @@ export function PackOpeningStage({
   const selectedPackTierPips =
     selectedPack.id === 'aegis'
       ? 5
-      : selectedPack.id === 'ddlc' || selectedPack.id === 'ace-attorney' || selectedPack.id === 'hsr' || selectedPack.id === 'ado'
+      : selectedPack.id === 'ddlc' ||
+        selectedPack.id === 'ace-attorney' ||
+        selectedPack.id === 'hsr' ||
+        selectedPack.id === 'ado' ||
+        selectedPack.id === 'umamusume'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -996,6 +1000,24 @@ export function PackOpeningStage({
     const ids = PACK_FEATURED_IDS[selectedPack.id] ?? PACK_FEATURED_IDS.standard;
     return ids.map((id) => CARD_MAP[id]).filter((c): c is NonNullable<typeof c> => Boolean(c));
   }, [selectedPack.id]);
+
+  const preloadPackFeaturedPreviews = useCallback((packId: PackTypeId) => {
+    const ids = PACK_FEATURED_IDS[packId] ?? [];
+    ids.forEach((id) => {
+      const url = CARD_MAP[id]?.imageUrl;
+      if (url) {
+        loadCardImage(url, () => {}, undefined, 'preview');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    preloadPackFeaturedPreviews(selectedPack.id);
+  }, [selectedPack.id, preloadPackFeaturedPreviews]);
+
+  useEffect(() => {
+    preloadPackFeaturedPreviews('umamusume');
+  }, [preloadPackFeaturedPreviews]);
 
   const guaranteedMinFinish = useMemo(
     () => FINISHES.find((f) => f.order >= selectedPack.guaranteedMinOrder) ?? FINISHES[0],
@@ -1072,7 +1094,11 @@ export function PackOpeningStage({
                 const tierPips =
                   pack.id === 'aegis'
                     ? 5
-                    : pack.id === 'ddlc' || pack.id === 'ace-attorney' || pack.id === 'hsr' || pack.id === 'ado'
+                    : pack.id === 'ddlc' ||
+                      pack.id === 'ace-attorney' ||
+                      pack.id === 'hsr' ||
+                      pack.id === 'ado' ||
+                      pack.id === 'umamusume'
                     ? 4
                     : pack.id === 'collector'
                     ? 3
@@ -1085,6 +1111,8 @@ export function PackOpeningStage({
                     role="tab"
                     aria-selected={isSelected}
                     data-testid={`select-pack-${pack.id}`}
+                    onMouseEnter={() => preloadPackFeaturedPreviews(pack.id)}
+                    onFocus={() => preloadPackFeaturedPreviews(pack.id)}
                     onClick={() => {
                       soundEngine.playUiSwitch('select');
                       setSelectedPackId(pack.id);
@@ -1354,6 +1382,7 @@ export function PackOpeningStage({
                                   finishId={card.defaultFinishId}
                                   serial={slot.idx + 1}
                                   fluidSize
+                                  eager={true}
                                   enableWebGL={false}
                                   onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
                                 />
@@ -1396,6 +1425,7 @@ export function PackOpeningStage({
                                   finishId={card.defaultFinishId}
                                   serial={idx + 1}
                                   fluidSize
+                                  eager={true}
                                   enableWebGL={false}
                                   onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
                                 />
@@ -1459,6 +1489,7 @@ export function PackOpeningStage({
                                   finishId={card.defaultFinishId}
                                   serial={i + 1}
                                   fluidSize
+                                  eager={true}
                                   enableWebGL={false}
                                 />
                               </div>
@@ -2029,6 +2060,7 @@ export function PackOpeningStage({
                       serial={card.serial}
                       pulledAt={card.pulledAt}
                       size="sm"
+                      eager={true}
                       onClick={() => onInspectCard(card)}
                     />
                     <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC]">{CARD_MAP[card.cardId].title}</p>

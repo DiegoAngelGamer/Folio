@@ -6,7 +6,7 @@ import { clamp01, getPackBurstProfile } from '../utils/packPhysics';
 import { renderPackBackCanvas, renderPackFrontCanvas } from '../utils/packWrapperTexture';
 import { dampValue } from '../utils/shaderMath';
 
-export interface Pack3DWrapperProps {
+interface Pack3DWrapperProps {
   pack: PackSpec;
   lightLeakColor: string;
   topCardEdgeColor: string;

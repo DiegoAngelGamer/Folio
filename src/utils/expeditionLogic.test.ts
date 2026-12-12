@@ -136,3 +136,16 @@ test('validateSquadForMission validates Honkai: Star Rail missions req-hsr and r
   assert.equal(validateSquadForMission('req-hsr-amphoreus', [xb2, aa1, phainon]).valid, true);
 });
 
+test('validateSquadForMission validates Umamusume missions req-uma and req-uma-triple', () => {
+  const xb2 = createCardInstance('xb-pyra', 'holo', () => 0.1);
+  const aa1 = createCardInstance('aa-phoenix', 'linen', () => 0.2);
+  const ddlc1 = createCardInstance('ddlc-monika', 'linen', () => 0.3);
+  const spe = createCardInstance('uma-special-week', 'holo', () => 0.4);
+  const kita = createCardInstance('uma-kitasan-black', 'starlight', () => 0.5);
+
+  assert.equal(validateSquadForMission('req-uma', [xb2, aa1, ddlc1]).valid, false);
+  assert.equal(validateSquadForMission('req-uma', [xb2, aa1, spe]).valid, true);
+
+  assert.equal(validateSquadForMission('req-uma-triple', [xb2, aa1, spe]).valid, false);
+  assert.equal(validateSquadForMission('req-uma-triple', [xb2, aa1, kita]).valid, true);
+});

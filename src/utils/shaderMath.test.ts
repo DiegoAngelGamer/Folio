@@ -30,6 +30,7 @@ test('FINISH_SHADER_INDEX covers all 21 finishes uniquely from 0 to 20', () => {
   assert.equal(THEME_SHADER_INDEX['emerald-aether'], 5);
   assert.equal(THEME_SHADER_INDEX['aegis-crimson'], 6);
   assert.equal(THEME_SHADER_INDEX['dual-aegis'], 7);
+  assert.equal(THEME_SHADER_INDEX['nihility-crimson'], 8);
 });
 
 test('computePointerOptics maps center and corners deterministically', () => {
@@ -56,12 +57,18 @@ test('sampleCosineIridescence returns bounded sRGB channels with thematic warmth
   const pyraRgb = sampleCosineIridescence(0.05, 'ruby-fire');
   const mythraRgb = sampleCosineIridescence(0.05, 'solar-light');
   const malasRgb = sampleCosineIridescence(0.1, 'void-violet');
+  const nihilityBlack = sampleCosineIridescence(0.02, 'nihility-crimson');
+  const nihilityBlood = sampleCosineIridescence(0.32, 'nihility-crimson');
+  const nihilityWhite = sampleCosineIridescence(0.68, 'nihility-crimson');
 
-  for (const ch of [...pyraRgb, ...mythraRgb, ...malasRgb]) {
+  for (const ch of [...pyraRgb, ...mythraRgb, ...malasRgb, ...nihilityBlack, ...nihilityBlood, ...nihilityWhite]) {
     assert.ok(ch >= 0 && ch <= 255);
   }
   assert.ok(pyraRgb[0] > pyraRgb[2], 'Ruby fire should favor red over blue');
   assert.ok(mythraRgb[0] > 170 && mythraRgb[1] > 160, 'Solar light should be bright gold/white');
+  assert.ok(nihilityBlack[0] < 30 && nihilityBlack[1] < 30 && nihilityBlack[2] < 30, 'Nihility dark phase should be near obsidian black');
+  assert.ok(nihilityBlood[0] > 180 && nihilityBlood[1] < 40 && nihilityBlood[2] < 40, 'Nihility crimson phase should be blood-red');
+  assert.ok(nihilityWhite[0] > 235 && nihilityWhite[1] > 235 && nihilityWhite[2] > 235, 'Nihility highlight phase should be stark white');
 });
 
 test('computeLenticularPhaseWeights transitions smoothly between 3 states', () => {
@@ -88,16 +95,19 @@ test('lenticular perspective-sweep optics wrap 360 orbits and peak dispersion on
   const rightEdge = computeLenticularSweep(0, 0.95, 0.5);
   assert.ok(leftEdge < 0 && rightEdge > 0);
 
-  // Chromatic dispersion spikes at transition fronts (~ +-0.46) and drops at center (0)
+  // Chromatic dispersion spikes at brisk flip curtain (~ +-0.35) and drops at center (0)
   const centerDisp = computeLenticularChromaticDispersion(0);
-  const frontDisp = computeLenticularChromaticDispersion(0.46);
+  const frontDisp = computeLenticularChromaticDispersion(0.35);
   assert.ok(frontDisp > 0.95 && centerDisp === 0);
 
-  // 3-phase optical weights sum cleanly to 1.0 across full excursion
-  for (const s of [-1.2, -0.46, 0, 0.46, 1.2]) {
+  // 3-phase optical weights sum cleanly to 1.0 and snap briskly past +-0.48
+  for (const s of [-1.2, -0.48, -0.35, 0, 0.35, 0.48, 1.2]) {
     const [wL, wC, wR] = computeLenticularThreePhaseWeights(s);
     assert.ok(Math.abs(wL + wC + wR - 1) < 1e-6);
   }
+  assert.equal(computeLenticularThreePhaseWeights(-0.5)[0], 1);
+  assert.equal(computeLenticularThreePhaseWeights(0)[1], 1);
+  assert.equal(computeLenticularThreePhaseWeights(0.5)[2], 1);
 });
 
 test('isHighEnergyFinish identifies foil and optical finishes', () => {

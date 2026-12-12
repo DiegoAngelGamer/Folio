@@ -2,7 +2,7 @@ import { computeLenticularSweep, dampValue } from './shaderMath';
 
 export const MIN_INSPECTOR_ZOOM = 0.8;
 export const MAX_INSPECTOR_ZOOM = 6.0;
-export const MAX_TILT_X_DEG = 35;
+const MAX_TILT_X_DEG = 35;
 
 export interface InspectorOrbitState {
   rotX: number;
@@ -143,9 +143,6 @@ export function stepOrbitSpring(
   if (options.gyroTarget) {
     const nextRotX = dampValue(state.rotX, options.gyroTarget.rotX, 11, safeDt);
     const nextRotY = dampValue(state.rotY, options.gyroTarget.rotY, 11, safeDt);
-    const settled =
-      Math.abs(nextRotX - options.gyroTarget.rotX) < 0.04 &&
-      Math.abs(nextRotY - options.gyroTarget.rotY) < 0.04;
     return {
       state: {
         rotX: nextRotX,

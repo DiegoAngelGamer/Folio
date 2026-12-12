@@ -1,28 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, Sun, Volume2, VolumeX } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
-import { auth, googleProvider, testConnection } from './firebase';
 import {
-  cancelCloudTrade,
-  claimCloudTrade,
-  completeCloudTrade,
-  createCloudTrade,
   loadExpeditionState,
   loadLocalState,
-  loadLocalTrades,
+  loadSeenAlerts,
   loadThemeMode,
-  lookupCloudTrade,
-  persistCloudAddedCards,
-  persistCloudDeletedCards,
-  persistCloudProfileUpdate,
   saveExpeditionState,
   saveLocalState,
-  saveLocalTrades,
+  saveSeenAlerts,
   saveThemeMode,
-  subscribeUserTrades,
-  syncOrLoadCloudProfile,
+  type SeenAlertsState,
   type ThemeMode,
 } from './services/storageService';
 import type {
@@ -31,8 +20,14 @@ import type {
   OwnedCardInstance,
   PackSpec,
   PackTokenDrop,
-  TradeOffer,
 } from './types/cards';
+import {
+  acknowledgeAlertIds,
+  getReadyFusionEligibleInstanceIds,
+  getSellableDuplicateInstanceIds,
+  hasUnseenAlertIds,
+  pruneSeenAlertIds,
+} from './utils/alertLogic';
 import {
   BOOK_CATEGORY_REWARDS,
   BOOK_SERIES_REWARDS,
@@ -41,9 +36,9 @@ import {
 import {
   computeCollectionStats,
   evaluateNewAchievements,
-  generateTradeCode,
   getDailyRewardStatus,
   getLocalDateKey,
+  getPinnedInstanceIds,
   getUnclaimedAchievements,
   rollPack,
 } from './utils/gameLogic';
@@ -60,6 +55,7 @@ import { CardInspectorModal } from './components/CardInspectorModal';
 import { CardSvgFilters } from './components/CardSvgFilters';
 import { CollectibleCard } from './components/CollectibleCard';
 import { CollectionHub } from './components/CollectionHub';
+import { CreditsModal } from './components/CreditsModal';
 import { DuplicateMarket } from './components/DuplicateMarket';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpeditionCenter } from './components/ExpeditionCenter';
@@ -84,11 +80,8 @@ export default function App() {
   const [expeditionState, setExpeditionState] = useState<ExpeditionBoardState>(() =>
     sanitizeExpeditionBoardState(loadExpeditionState(() => createInitialExpeditionState()))
   );
-  const [localTrades, setLocalTrades] = useState<TradeOffer[]>(() => loadLocalTrades());
-  const [cloudTrades, setCloudTrades] = useState<TradeOffer[]>([]);
+  const [seenAlerts, setSeenAlerts] = useState<SeenAlertsState>(() => loadSeenAlerts());
 
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>('');
   const [achievementToast, setAchievementToast] = useState<{
     id: string;
@@ -100,6 +93,7 @@ export default function App() {
   const [inspectingCard, setInspectingCard] = useState<OwnedCardInstance | null>(null);
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
+  const [creditsOpen, setCreditsOpen] = useState(false);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
 
   const prevClaimedBookRef = useRef<string[]>(state.claimedBookRewards);
@@ -170,46 +164,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [entered]);
 
-  // Startup Firestore connection check + Auth listener
-  useEffect(() => {
-    void testConnection();
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
-      if (firebaseUser) {
-        try {
-          const synced = await syncOrLoadCloudProfile(
-            firebaseUser.uid,
-            firebaseUser.displayName || 'Coleccionista',
-            loadLocalState()
-          );
-          skipNextBookToastRef.current = true;
-          skipNextAchToastRef.current = true;
-          setState(synced);
-          saveLocalState(synced);
-        } catch {
-          // Handled via ErrorBoundary or structured log
-        }
-      }
-    });
-    return unsub;
-  }, []);
-
-  // Live trade subscription when signed in
-  useEffect(() => {
-    if (!authReady || !user) {
-      setCloudTrades([]);
-      return;
-    }
-    const unsub = subscribeUserTrades(user.uid, (items) => {
-      setCloudTrades(items);
-    });
-    return unsub;
-  }, [authReady, user]);
-
-  // Persist state locally and sync to Firestore when signed in
+  // Persist collector state locally
   const commitState = useCallback(
-    (updater: (prev: CollectorState) => CollectorState, addedCards?: OwnedCardInstance[], removedIds?: string[]) => {
+    (updater: (prev: CollectorState) => CollectorState) => {
       setState((prev) => {
         const draft = updater(prev);
         const bookEval = evaluateBookCompletionRewards(
@@ -238,20 +195,10 @@ export default function App() {
             : withBookRewards;
 
         saveLocalState(next);
-
-        if (user) {
-          void persistCloudProfileUpdate(user.uid, user.displayName || 'Coleccionista', next);
-          if (addedCards && addedCards.length > 0) {
-            void persistCloudAddedCards(user.uid, addedCards);
-          }
-          if (removedIds && removedIds.length > 0) {
-            void persistCloudDeletedCards(user.uid, removedIds);
-          }
-        }
         return next;
       });
     },
-    [user]
+    []
   );
 
   // Trigger audio/toast side effects cleanly outside React state updaters
@@ -352,10 +299,83 @@ export default function App() {
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
   const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
+  const ownedInstanceIds = useMemo(() => new Set(state.cards.map((c) => c.instanceId)), [state.cards]);
   const deployedCardIds = useMemo(
     () => new Set(expeditionState.activeExpedition?.cardInstanceIds ?? []),
     [expeditionState.activeExpedition]
   );
+  const lockedInstanceIds = useMemo(() => {
+    const pinned = getPinnedInstanceIds(state);
+    deployedCardIds.forEach((id) => pinned.add(id));
+    return pinned;
+  }, [state, deployedCardIds]);
+
+  const sellableDuplicateIds = useMemo(
+    () => getSellableDuplicateInstanceIds(state.cards, lockedInstanceIds),
+    [state.cards, lockedInstanceIds]
+  );
+  const readyFusionIds = useMemo(
+    () => getReadyFusionEligibleInstanceIds(state.cards, lockedInstanceIds),
+    [state.cards, lockedInstanceIds]
+  );
+
+  const hasMarketAlert = useMemo(
+    () => activeNav !== 'market' && hasUnseenAlertIds(sellableDuplicateIds, seenAlerts.marketIds),
+    [activeNav, sellableDuplicateIds, seenAlerts.marketIds]
+  );
+  const hasFusionAlert = useMemo(
+    () => activeNav !== 'fusion' && hasUnseenAlertIds(readyFusionIds, seenAlerts.fusionIds),
+    [activeNav, readyFusionIds, seenAlerts.fusionIds]
+  );
+
+  useEffect(() => {
+    setSeenAlerts((prev) => {
+      const nextMarketIds =
+        activeNav === 'market'
+          ? acknowledgeAlertIds(prev.marketIds, sellableDuplicateIds, ownedInstanceIds)
+          : pruneSeenAlertIds(prev.marketIds, ownedInstanceIds);
+      const nextFusionIds =
+        activeNav === 'fusion'
+          ? acknowledgeAlertIds(prev.fusionIds, readyFusionIds, ownedInstanceIds)
+          : pruneSeenAlertIds(prev.fusionIds, ownedInstanceIds);
+
+      if (
+        nextMarketIds.length === prev.marketIds.length &&
+        nextFusionIds.length === prev.fusionIds.length &&
+        nextMarketIds.every((id, idx) => id === prev.marketIds[idx]) &&
+        nextFusionIds.every((id, idx) => id === prev.fusionIds[idx])
+      ) {
+        return prev;
+      }
+      const next: SeenAlertsState = { marketIds: nextMarketIds, fusionIds: nextFusionIds };
+      saveSeenAlerts(next);
+      return next;
+    });
+  }, [activeNav, sellableDuplicateIds, readyFusionIds, ownedInstanceIds]);
+
+  const handleSelectNav = useCallback(
+    (nav: NavSection) => {
+      if (nav === 'market' || nav === 'fusion') {
+        setSeenAlerts((prev) => {
+          const next: SeenAlertsState = {
+            marketIds:
+              nav === 'market'
+                ? acknowledgeAlertIds(prev.marketIds, sellableDuplicateIds, ownedInstanceIds)
+                : prev.marketIds,
+            fusionIds:
+              nav === 'fusion'
+                ? acknowledgeAlertIds(prev.fusionIds, readyFusionIds, ownedInstanceIds)
+                : prev.fusionIds,
+          };
+          saveSeenAlerts(next);
+          return next;
+        });
+      }
+      setActiveNav(nav);
+    },
+    [sellableDuplicateIds, readyFusionIds, ownedInstanceIds]
+  );
+
   const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
 
   const finalizePendingToken = useCallback(() => {
@@ -384,20 +404,6 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const handleSignIn = async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-      showToast('Sesión conectada con Firebase');
-    } catch {
-      showToast('No se pudo completar el inicio de sesión');
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOut(auth);
-    showToast('Sesión cerrada · Modo local activo');
-  };
-
   const handlePackOpened = (
     pack: PackSpec,
     rolledCards: OwnedCardInstance[],
@@ -409,15 +415,12 @@ export default function App() {
       setPendingHiddenRefund(0);
     }
     const netCoinDelta = -pack.cost + (tokenDrop ? tokenDrop.refundCoins : 0);
-    commitState(
-      (prev) => ({
-        ...prev,
-        coins: Math.max(0, prev.coins + netCoinDelta),
-        packsOpened: prev.packsOpened + 1,
-        cards: [...prev.cards, ...rolledCards],
-      }),
-      rolledCards
-    );
+    commitState((prev) => ({
+      ...prev,
+      coins: Math.max(0, prev.coins + netCoinDelta),
+      packsOpened: prev.packsOpened + 1,
+      cards: [...prev.cards, ...rolledCards],
+    }));
   };
 
   const handleTokenRevealed = useCallback(
@@ -467,33 +470,26 @@ export default function App() {
 
     soundEngine.playRarityChime(bonusCards.length > 0 ? 'Ultra Rara' : 'Especial');
     const today = getLocalDateKey();
-    commitState(
-      (prev) => ({
-        ...prev,
-        coins: prev.coins + status.reward.coins,
-        dailyStreak: status.nextStreak,
-        lastDailyClaim: today,
-        packsOpened: prev.packsOpened + (bonusCards.length > 0 ? 1 : 0),
-        cards: [...prev.cards, ...bonusCards],
-      }),
-      bonusCards
-    );
+    commitState((prev) => ({
+      ...prev,
+      coins: prev.coins + status.reward.coins,
+      dailyStreak: status.nextStreak,
+      lastDailyClaim: today,
+      packsOpened: prev.packsOpened + (bonusCards.length > 0 ? 1 : 0),
+      cards: [...prev.cards, ...bonusCards],
+    }));
     showToast(`Recompensa diaria reclamada: ${status.reward.label}`);
   };
 
   const handleSellDuplicates = (instanceIds: string[], totalCoins: number) => {
     const idSet = new Set(instanceIds);
     soundEngine.playCardSnap();
-    commitState(
-      (prev) => ({
-        ...prev,
-        coins: prev.coins + totalCoins,
-        duplicatesSold: prev.duplicatesSold + instanceIds.length,
-        cards: prev.cards.filter((c) => !idSet.has(c.instanceId)),
-      }),
-      undefined,
-      instanceIds
-    );
+    commitState((prev) => ({
+      ...prev,
+      coins: prev.coins + totalCoins,
+      duplicatesSold: prev.duplicatesSold + instanceIds.length,
+      cards: prev.cards.filter((c) => !idSet.has(c.instanceId)),
+    }));
     showToast(`Vendidas ${instanceIds.length} cartas por ${totalCoins} monedas`);
   };
 
@@ -511,14 +507,10 @@ export default function App() {
 
   const handleFuseCards = (consumedIds: string[], forgedCard: OwnedCardInstance) => {
     const consumedSet = new Set(consumedIds);
-    commitState(
-      (prev) => ({
-        ...prev,
-        cards: [...prev.cards.filter((c) => !consumedSet.has(c.instanceId)), forgedCard],
-      }),
-      [forgedCard],
-      consumedIds
-    );
+    commitState((prev) => ({
+      ...prev,
+      cards: [...prev.cards.filter((c) => !consumedSet.has(c.instanceId)), forgedCard],
+    }));
     const def = CARD_MAP[forgedCard.cardId];
     const finishName = FINISH_MAP[forgedCard.finishId]?.name ?? forgedCard.finishId;
     showToast(`Fusión completada: ${def?.title ?? forgedCard.cardId} (${finishName})`);
@@ -576,158 +568,38 @@ export default function App() {
     showToast('Radar actualizado: nuevas rutas de expedición');
   };
 
-  const handleCreateTrade = async (offeredCard: OwnedCardInstance, desiredNote: string): Promise<TradeOffer> => {
-    if (user) {
-      const offer = await createCloudTrade(
-        user.uid,
-        user.displayName || 'Coleccionista',
-        offeredCard,
-        desiredNote
-      );
-      commitState(
-        (prev) => ({
-          ...prev,
-          cards: prev.cards.filter((c) => c.instanceId !== offeredCard.instanceId),
-        }),
-        undefined,
-        [offeredCard.instanceId]
-      );
-      return offer;
-    }
+  const handleCompleteTradeSwap = useCallback(
+    (givenCards: OwnedCardInstance[], receivedCards: OwnedCardInstance[]) => {
+      const removedIds = givenCards.map((c) => c.instanceId);
+      const removedSet = new Set(removedIds);
 
-    const code = generateTradeCode();
-    const offer: TradeOffer = {
-      code,
-      creatorId: 'local_collector',
-      creatorName: 'Tú (Local)',
-      offeredCard,
-      desiredNote,
-      status: 'open',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    const nextTrades = [offer, ...localTrades];
-    setLocalTrades(nextTrades);
-    saveLocalTrades(nextTrades);
-    commitState((prev) => ({
-      ...prev,
-      cards: prev.cards.filter((c) => c.instanceId !== offeredCard.instanceId),
-    }));
-    return offer;
-  };
-
-  const handleLookupTrade = async (code: string): Promise<TradeOffer | null> => {
-    if (user) {
-      return lookupCloudTrade(code);
-    }
-    const clean = code.trim().toUpperCase();
-    return localTrades.find((t) => t.code === clean) ?? null;
-  };
-
-  const handleAcceptTrade = async (trade: TradeOffer, responderCard: OwnedCardInstance) => {
-    const receivedCard: OwnedCardInstance = {
-      instanceId: trade.offeredCard.instanceId,
-      cardId: trade.offeredCard.cardId,
-      finishId: trade.offeredCard.finishId as FinishId,
-      serial: trade.offeredCard.serial,
-      pulledAt: trade.offeredCard.pulledAt,
-    };
-
-    if (user && !trade.isLocalDemo) {
-      await completeCloudTrade(
-        trade.code,
-        user.uid,
-        user.displayName || 'Coleccionista',
-        responderCard
+      const existingAfterRemoval = new Set(
+        state.cards.filter((c) => !removedSet.has(c.instanceId)).map((c) => c.instanceId)
       );
-      commitState(
-        (prev) => ({
-          ...prev,
-          tradesCompleted: prev.tradesCompleted + 1,
-          cards: [...prev.cards.filter((c) => c.instanceId !== responderCard.instanceId), receivedCard],
-        }),
-        [receivedCard],
-        [responderCard.instanceId]
-      );
-    } else {
-      const updated = localTrades.map((t) =>
-        t.code === trade.code
-          ? {
-              ...t,
-              status: 'claimed' as const,
-              responderId: 'local_collector',
-              responderName: 'Tú (Local)',
-              responderCard,
-            }
-          : t
-      );
-      setLocalTrades(updated);
-      saveLocalTrades(updated);
+      const normalizedReceived = receivedCards.map((card, idx) => {
+        let nextId = card.instanceId;
+        if (!nextId || existingAfterRemoval.has(nextId)) {
+          nextId = `tr_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+        existingAfterRemoval.add(nextId);
+        return { ...card, instanceId: nextId };
+      });
+
       commitState((prev) => ({
         ...prev,
         tradesCompleted: prev.tradesCompleted + 1,
-        cards: [...prev.cards.filter((c) => c.instanceId !== responderCard.instanceId), receivedCard],
+        cards: [
+          ...prev.cards.filter((c) => !removedSet.has(c.instanceId)),
+          ...normalizedReceived,
+        ],
       }));
-    }
 
-    soundEngine.playRarityChime('Ultra Rara');
-    showToast(`Intercambio completado: recibiste ${CARD_MAP[receivedCard.cardId]?.title ?? receivedCard.cardId}`);
-  };
-
-  const handleCancelTrade = async (trade: TradeOffer) => {
-    const restoredCard: OwnedCardInstance = {
-      instanceId: trade.offeredCard.instanceId,
-      cardId: trade.offeredCard.cardId,
-      finishId: trade.offeredCard.finishId as FinishId,
-      serial: trade.offeredCard.serial,
-      pulledAt: trade.offeredCard.pulledAt,
-    };
-    if (user && !trade.isLocalDemo) {
-      await cancelCloudTrade(trade.code);
-      commitState(
-        (prev) => ({
-          ...prev,
-          cards: [...prev.cards, restoredCard],
-        }),
-        [restoredCard]
+      showToast(
+        `Intercambio 1 a 1 completado: +${normalizedReceived.length} carta(s) recibidas`
       );
-    } else {
-      const updated = localTrades.map((t) =>
-        t.code === trade.code ? { ...t, status: 'cancelled' as const } : t
-      );
-      setLocalTrades(updated);
-      saveLocalTrades(updated);
-      commitState((prev) => ({
-        ...prev,
-        cards: [...prev.cards, restoredCard],
-      }));
-    }
-    showToast('Intercambio cancelado y carta devuelta a tu colección');
-  };
-
-  const handleClaimTrade = async (trade: TradeOffer) => {
-    if (!trade.responderCard) return;
-    const received: OwnedCardInstance = {
-      instanceId: trade.responderCard.instanceId,
-      cardId: trade.responderCard.cardId,
-      finishId: trade.responderCard.finishId as FinishId,
-      serial: trade.responderCard.serial,
-      pulledAt: trade.responderCard.pulledAt,
-    };
-    if (user && !trade.isLocalDemo) {
-      await claimCloudTrade(trade.code);
-      commitState(
-        (prev) => ({
-          ...prev,
-          tradesCompleted: prev.tradesCompleted + 1,
-          cards: [...prev.cards, received],
-        }),
-        [received]
-      );
-    }
-    soundEngine.playRarityChime('Ultra Rara');
-    showToast(`Carta recibida: ${CARD_MAP[received.cardId]?.title ?? received.cardId}`);
-  };
+    },
+    [commitState, showToast, state.cards]
+  );
 
   const openWildcardInspector = (finishId: FinishId = 'lenticular') => {
     setWildcardFinish(finishId);
@@ -953,7 +825,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       soundEngine.playUiSwitch('tab');
-                      setActiveNav(item.id);
+                      handleSelectNav(item.id);
                     }}
                     data-testid={`nav-${item.id}`}
                     className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -968,6 +840,26 @@ export default function App() {
                         data-testid="nav-collection-alert"
                         title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) de reclamar`}
                         aria-label={`${unclaimedAchievementIds.length} logros disponibles para reclamar`}
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316] shrink-0"
+                      >
+                        !
+                      </span>
+                    )}
+                    {item.id === 'market' && hasMarketAlert && (
+                      <span
+                        data-testid="nav-market-alert"
+                        title="Tienes nuevas cartas repetidas vendibles"
+                        aria-label="Nuevas cartas repetidas disponibles en Mercado"
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316] shrink-0"
+                      >
+                        !
+                      </span>
+                    )}
+                    {item.id === 'fusion' && hasFusionAlert && (
+                      <span
+                        data-testid="nav-fusion-alert"
+                        title="Tienes cartas listas para fusionar"
+                        aria-label="Nuevas cartas listas para fusionar en Fusión"
                         className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316] shrink-0"
                       >
                         !
@@ -996,10 +888,13 @@ export default function App() {
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() => openWildcardInspector('lenticular')}
-                data-testid="header-wildcard-btn"
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  setCreditsOpen(true);
+                }}
+                data-testid="header-credits-btn"
               >
-                Comodín 21 rarezas
+                Créditos
               </TacticalButton>
             </div>
           </div>
@@ -1022,7 +917,7 @@ export default function App() {
                 type="button"
                 onClick={(e) => {
                   soundEngine.playUiSwitch('tab');
-                  setActiveNav(item.id);
+                  handleSelectNav(item.id);
                   e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
                 data-testid={`mobile-nav-${item.id}`}
@@ -1035,6 +930,24 @@ export default function App() {
                 <span>{item.label}</span>
                 {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
                   <span
+                    aria-hidden="true"
+                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
+                  >
+                    !
+                  </span>
+                )}
+                {item.id === 'market' && hasMarketAlert && (
+                  <span
+                    data-testid="mobile-nav-market-alert"
+                    aria-hidden="true"
+                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
+                  >
+                    !
+                  </span>
+                )}
+                {item.id === 'fusion' && hasFusionAlert && (
+                  <span
+                    data-testid="mobile-nav-fusion-alert"
                     aria-hidden="true"
                     className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
                   >
@@ -1110,26 +1023,6 @@ export default function App() {
                 )}
                 <span>{muted ? 'Silenciado' : 'Audio ASMR'}</span>
               </button>
-              <span aria-hidden="true" className="text-[#4B5262]">
-                /
-              </span>
-              {user ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="text-xs text-[#CBD2D9] hover:text-[#FFE600] underline underline-offset-4 whitespace-nowrap cursor-pointer"
-                >
-                  {user.displayName || 'Cuenta'} · Cerrar sesión
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  className="text-xs text-[#FFE600] hover:text-white underline underline-offset-4 whitespace-nowrap cursor-pointer"
-                >
-                  Conectar Google
-                </button>
-              )}
             </div>
           </div>
         </div>
@@ -1237,15 +1130,11 @@ export default function App() {
             <TradeCenter
               state={state}
               deployedCardIds={deployedCardIds}
-              isCloudSignedIn={Boolean(user)}
-              currentUid={user?.uid ?? 'local_collector'}
-              trades={user ? cloudTrades : localTrades}
-              onSignIn={() => void handleSignIn()}
-              onCreateTrade={handleCreateTrade}
-              onLookupTrade={handleLookupTrade}
-              onAcceptTrade={handleAcceptTrade}
-              onCancelTrade={handleCancelTrade}
-              onClaimTrade={handleClaimTrade}
+              onCompleteTradeSwap={handleCompleteTradeSwap}
+              onInspectCard={(card) => {
+                setWildcardOpen(false);
+                setInspectingCard(card);
+              }}
             />
           )}
         </main>
@@ -1331,6 +1220,9 @@ export default function App() {
             setWildcardOpen(false);
           }}
         />
+
+        {/* Credits Modal */}
+        <CreditsModal open={creditsOpen} onClose={() => setCreditsOpen(false)} />
       </div>
     </ErrorBoundary>
   );

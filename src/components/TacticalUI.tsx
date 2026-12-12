@@ -186,9 +186,7 @@ export function TacticalSectionHeader({
   title,
   rightSlot,
 }: {
-  code?: string;
   title: string;
-  description?: string;
   rightSlot?: ReactNode;
 }) {
   return (

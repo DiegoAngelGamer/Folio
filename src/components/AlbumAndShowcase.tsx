@@ -377,6 +377,13 @@ export function AlbumAndShowcase({
               </button>
               <button
                 type="button"
+                onClick={() => scrollToSection('cat-hsr-azuriel-art')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Arte de azuriel
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToSection('series-ado')}
                 className="chamfer-sm px-3 py-1.5 text-xs bg-[#1E3A8A] hover:bg-[#FFE600] text-white hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
@@ -402,6 +409,55 @@ export function AlbumAndShowcase({
                 className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Ecos y Paciente A
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('series-umamusume')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#14532D] hover:bg-[#FFE600] text-white hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Umamusume
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-spica')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Equipo Spica
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-estrellas')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Pista Clásica
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-leyendas')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Leyendas de Tracen
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-rivales')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Rivales
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-corona')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Corona Suprema
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-uma-favoritas')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Favoritas
               </button>
               <button
                 type="button"

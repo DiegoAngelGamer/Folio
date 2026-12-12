@@ -8,6 +8,7 @@ import {
   DDLC_CARDS,
   GENERIC_CARDS,
   HSR_CARDS,
+  UMAMUSUME_CARDS,
   XENOBLADE3_CARDS,
   XENOBLADE_CARDS,
 } from '../data/catalog';
@@ -39,7 +40,7 @@ export function isSpecialLenticularCandidate(card: CardDefinition): boolean {
   return Boolean(card.visualOnly || (sig && sig.order >= 10));
 }
 
-export function pickWeightedFinish(
+function pickWeightedFinish(
   minOrder: number,
   rarityBoost: number,
   rng: () => number = Math.random
@@ -88,6 +89,7 @@ export function pickCardForFinish(
     const specialAa = specialPool.filter((c) => c.series === 'Ace Attorney');
     const specialHsr = specialPool.filter((c) => c.series === 'Honkai: Star Rail');
     const specialAdo = specialPool.filter((c) => c.series === 'Ado');
+    const specialUma = specialPool.filter((c) => c.series === 'Umamusume');
 
     if (packType === 'ddlc' && specialDdlc.length > 0 && rng() < 0.82) {
       const monikaSx4 = specialDdlc.find((c) => c.id === 'ddlc-sx4-monika');
@@ -103,6 +105,9 @@ export function pickCardForFinish(
     if (packType === 'ado' && specialAdo.length > 0 && rng() < 0.82) {
       return specialAdo[Math.floor(rng() * specialAdo.length)];
     }
+    if (packType === 'umamusume' && specialUma.length > 0 && rng() < 0.82) {
+      return specialUma[Math.floor(rng() * specialUma.length)];
+    }
     if (packType === 'aegis' && specialXb.length > 0 && rng() < 0.65) {
       return specialXb[Math.floor(rng() * specialXb.length)];
     }
@@ -115,68 +120,85 @@ export function pickCardForFinish(
   const roll = rng();
 
   // Archivo Base drops with substantially higher probability than any franchise series
-  // so pulling Xenoblade / DDLC / Ace Attorney / Honkai: Star Rail / Ado cards feels special and rewarding.
+  // so pulling Xenoblade / DDLC / Ace Attorney / Honkai: Star Rail / Ado / Umamusume cards feels special and rewarding.
   if (packType === 'ddlc') {
     if (roll < 0.36) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.92) return pickFromPool(GENERIC_CARDS, finishId, rng); // 56% Archivo Base
-    if (roll < 0.94) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.96) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.98) return pickFromPool(HSR_CARDS, finishId, rng);
-    return pickFromPool(ADO_CARDS, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng); // 54% Archivo Base
+    if (roll < 0.92) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.94) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+    if (roll < 0.96) return pickFromPool(HSR_CARDS, finishId, rng);
+    if (roll < 0.98) return pickFromPool(ADO_CARDS, finishId, rng);
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
   }
 
   if (packType === 'ace-attorney') {
     if (roll < 0.36) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.92) return pickFromPool(GENERIC_CARDS, finishId, rng); // 56% Archivo Base
-    if (roll < 0.94) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.96) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.98) return pickFromPool(HSR_CARDS, finishId, rng);
-    return pickFromPool(ADO_CARDS, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
+    if (roll < 0.92) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.94) return pickFromPool(DDLC_CARDS, finishId, rng);
+    if (roll < 0.96) return pickFromPool(HSR_CARDS, finishId, rng);
+    if (roll < 0.98) return pickFromPool(ADO_CARDS, finishId, rng);
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
   }
 
   if (packType === 'hsr') {
     if (roll < 0.36) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.92) return pickFromPool(GENERIC_CARDS, finishId, rng); // 56% Archivo Base
-    if (roll < 0.94) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.96) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.98) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    return pickFromPool(ADO_CARDS, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
+    if (roll < 0.92) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.94) return pickFromPool(DDLC_CARDS, finishId, rng);
+    if (roll < 0.96) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+    if (roll < 0.98) return pickFromPool(ADO_CARDS, finishId, rng);
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
   }
 
   if (packType === 'ado') {
     if (roll < 0.36) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.92) return pickFromPool(GENERIC_CARDS, finishId, rng); // 56% Archivo Base
-    if (roll < 0.94) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.96) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.98) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    return pickFromPool(HSR_CARDS, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
+    if (roll < 0.92) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.94) return pickFromPool(DDLC_CARDS, finishId, rng);
+    if (roll < 0.96) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+    if (roll < 0.98) return pickFromPool(HSR_CARDS, finishId, rng);
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
   }
 
-  if (packType === 'aegis') {
-    if (roll < 0.36) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.92) return pickFromPool(GENERIC_CARDS, finishId, rng); // 56% Archivo Base
+  if (packType === 'umamusume') {
+    if (roll < 0.36) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
+    if (roll < 0.92) return pickFromPool(allXenoblade, finishId, rng);
     if (roll < 0.94) return pickFromPool(DDLC_CARDS, finishId, rng);
     if (roll < 0.96) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
     if (roll < 0.98) return pickFromPool(HSR_CARDS, finishId, rng);
     return pickFromPool(ADO_CARDS, finishId, rng);
   }
 
-  if (packType === 'collector') {
-    if (roll < 0.60) return pickFromPool(GENERIC_CARDS, finishId, rng); // 60% Archivo Base
-    if (roll < 0.68) return pickFromPool(allXenoblade, finishId, rng); // 8% Xenoblade
-    if (roll < 0.76) return pickFromPool(DDLC_CARDS, finishId, rng); // 8% DDLC
-    if (roll < 0.84) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 8% Ace Attorney
-    if (roll < 0.92) return pickFromPool(HSR_CARDS, finishId, rng); // 8% Honkai: Star Rail
-    return pickFromPool(ADO_CARDS, finishId, rng); // 8% Ado
+  if (packType === 'aegis') {
+    if (roll < 0.36) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
+    if (roll < 0.92) return pickFromPool(DDLC_CARDS, finishId, rng);
+    if (roll < 0.94) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+    if (roll < 0.96) return pickFromPool(HSR_CARDS, finishId, rng);
+    if (roll < 0.98) return pickFromPool(ADO_CARDS, finishId, rng);
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
   }
 
-  // Standard pack ('standard'): 70% Archivo Base vs 6% each franchise
+  if (packType === 'collector') {
+    if (roll < 0.58) return pickFromPool(GENERIC_CARDS, finishId, rng); // 58% Archivo Base
+    if (roll < 0.65) return pickFromPool(allXenoblade, finishId, rng); // 7% Xenoblade
+    if (roll < 0.72) return pickFromPool(DDLC_CARDS, finishId, rng); // 7% DDLC
+    if (roll < 0.79) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 7% Ace Attorney
+    if (roll < 0.86) return pickFromPool(HSR_CARDS, finishId, rng); // 7% Honkai: Star Rail
+    if (roll < 0.93) return pickFromPool(ADO_CARDS, finishId, rng); // 7% Ado
+    return pickFromPool(UMAMUSUME_CARDS, finishId, rng); // 7% Umamusume
+  }
+
+  // Standard pack ('standard'): 70% Archivo Base vs 5% each franchise
   if (roll < 0.70) return pickFromPool(GENERIC_CARDS, finishId, rng);
-  if (roll < 0.76) return pickFromPool(allXenoblade, finishId, rng);
-  if (roll < 0.82) return pickFromPool(DDLC_CARDS, finishId, rng);
-  if (roll < 0.88) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-  if (roll < 0.94) return pickFromPool(HSR_CARDS, finishId, rng);
-  return pickFromPool(ADO_CARDS, finishId, rng);
+  if (roll < 0.75) return pickFromPool(allXenoblade, finishId, rng);
+  if (roll < 0.80) return pickFromPool(DDLC_CARDS, finishId, rng);
+  if (roll < 0.85) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+  if (roll < 0.90) return pickFromPool(HSR_CARDS, finishId, rng);
+  if (roll < 0.95) return pickFromPool(ADO_CARDS, finishId, rng);
+  return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
 }
 
 export function createCardInstance(
@@ -350,8 +372,11 @@ export interface CollectionStats {
   aceAttorneyCount: number;
   hsrCount: number;
   adoCount: number;
+  umamusumeCount: number;
+  hasUmaSpeedLegend: boolean;
   hasPatientA: boolean;
   fiveFranchiseCount: number;
+  sixFranchiseCount: number;
   favoriteFinishes: number;
   mythicCount: number;
   maxSameCardCopies: number;
@@ -368,6 +393,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const aceAttorneySet = new Set<string>();
   const hsrSet = new Set<string>();
   const adoSet = new Set<string>();
+  const umamusumeSet = new Set<string>();
   const favoriteSet = new Set<string>();
   const copyCountsByCard = new Map<string, number>();
   const tierCounts: Record<string, number> = {
@@ -400,6 +426,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       hsrSet.add(item.cardId);
     } else if (def?.series === 'Ado') {
       adoSet.add(item.cardId);
+    } else if (def?.series === 'Umamusume') {
+      umamusumeSet.add(item.cardId);
     }
     if (def && item.finishId === def.defaultFinishId) {
       favoriteSet.add(item.cardId);
@@ -413,6 +441,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
 
   const hasSecretSahur = uniqueCardSet.has(SECRET_DDLC_CARD_ID);
   const hasPatientA = uniqueCardSet.has('ado-patient-a');
+  const hasUmaSpeedLegend =
+    uniqueCardSet.has('uma-kitasan-black') || uniqueCardSet.has('uma-sakura-bakushin');
   const fiveFranchiseCount = [
     xenobladeSet.size > 0,
     ddlcSet.size > 0,
@@ -420,6 +450,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     hsrSet.size > 0,
     adoSet.size > 0,
   ].filter(Boolean).length;
+  const sixFranchiseCount = fiveFranchiseCount + (umamusumeSet.size > 0 ? 1 : 0);
   const totalCatalogCards = ALL_COLLECTIBLE_CARDS.filter(
     (c) => !c.isSecret || uniqueCardSet.has(c.id)
   ).length;
@@ -435,8 +466,11 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     aceAttorneyCount: aceAttorneySet.size,
     hsrCount: hsrSet.size,
     adoCount: adoSet.size,
+    umamusumeCount: umamusumeSet.size,
+    hasUmaSpeedLegend,
     hasPatientA,
     fiveFranchiseCount,
+    sixFranchiseCount,
     favoriteFinishes: favoriteSet.size,
     mythicCount: tierCounts['Mítica'] ?? 0,
     maxSameCardCopies,
@@ -465,6 +499,10 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.hsrCount;
     case 'adoCount':
       return stats.adoCount;
+    case 'umamusumeCount':
+      return stats.umamusumeCount;
+    case 'umaSpeedLegendCount':
+      return stats.hasUmaSpeedLegend || state.unlockedAchievements.includes('ach-uma-bakushin') ? 1 : 0;
     case 'patientACount':
       return stats.hasPatientA || state.unlockedAchievements.includes('ach-dr-house') ? 1 : 0;
     case 'deepInspectCount':
@@ -473,6 +511,10 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return state.unlockedAchievements.includes('ach-crossover-ilegal')
         ? 5
         : stats.fiveFranchiseCount;
+    case 'sixFranchiseCount':
+      return state.unlockedAchievements.includes('ach-hexa-crossover')
+        ? 6
+        : stats.sixFranchiseCount;
     case 'favoriteFinishes':
       return stats.favoriteFinishes;
     case 'mythicCount':
@@ -569,15 +611,6 @@ export function getDailyRewardStatus(lastDailyClaim: string, currentStreak: numb
     nextStreak,
     reward,
   };
-}
-
-export function generateTradeCode(rng: () => number = Math.random): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(rng() * chars.length)];
-  }
-  return code;
 }
 
 export function createInitialCollectorState(): CollectorState {

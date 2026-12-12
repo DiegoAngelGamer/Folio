@@ -1,12 +1,14 @@
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { attachTradeWebSocketServer } from './server/tradeRoomHub';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_IMAGE_HOSTS = new Set(['safebooru.org']);
+const ALLOWED_IMAGE_HOSTS = new Set(['safebooru.org', 'media.gametora.com']);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -14,6 +16,46 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'image/webp',
 ]);
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+const MAX_PROXY_CACHE_ENTRIES = 140;
+const MAX_PROXY_CACHE_TOTAL_BYTES = 160 * 1024 * 1024;
+
+interface CachedProxyEntry {
+  contentType: string;
+  body: Buffer;
+}
+
+const proxyImageCache = new Map<string, CachedProxyEntry>();
+let proxyCacheTotalBytes = 0;
+const inFlightProxyFetches = new Map<string, Promise<CachedProxyEntry | { errorStatus: number; errorBody?: string }>>();
+
+function getCachedProxyImage(key: string): CachedProxyEntry | undefined {
+  const hit = proxyImageCache.get(key);
+  if (!hit) return undefined;
+  proxyImageCache.delete(key);
+  proxyImageCache.set(key, hit);
+  return hit;
+}
+
+function setCachedProxyImage(key: string, entry: CachedProxyEntry) {
+  if (entry.body.byteLength > 12 * 1024 * 1024) return;
+  const existing = proxyImageCache.get(key);
+  if (existing) {
+    proxyCacheTotalBytes -= existing.body.byteLength;
+    proxyImageCache.delete(key);
+  }
+  proxyImageCache.set(key, entry);
+  proxyCacheTotalBytes += entry.body.byteLength;
+  while (
+    proxyImageCache.size > MAX_PROXY_CACHE_ENTRIES ||
+    proxyCacheTotalBytes > MAX_PROXY_CACHE_TOTAL_BYTES
+  ) {
+    const oldestKey = proxyImageCache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = proxyImageCache.get(oldestKey);
+    if (evicted) proxyCacheTotalBytes -= evicted.body.byteLength;
+    proxyImageCache.delete(oldestKey);
+  }
+}
 
 function isAllowedImageUrl(raw: string): URL | null {
   try {
@@ -21,7 +63,15 @@ function isAllowedImageUrl(raw: string): URL | null {
     if (parsed.protocol !== 'https:') return null;
     if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) return null;
     const normalizedPathname = parsed.pathname.replace(/^\/+/, '/');
-    if (!normalizedPathname.startsWith('/images/') && !normalizedPathname.startsWith('/samples/')) return null;
+    if (parsed.hostname === 'safebooru.org') {
+      if (!normalizedPathname.startsWith('/images/') && !normalizedPathname.startsWith('/samples/')) {
+        return null;
+      }
+    } else if (parsed.hostname === 'media.gametora.com') {
+      if (!/^\/umamusume\/supports\/full\/\d+\.png$/i.test(normalizedPathname)) {
+        return null;
+      }
+    }
     if (parsed.username || parsed.password) return null;
     parsed.pathname = normalizedPathname;
     return parsed;
@@ -45,44 +95,76 @@ async function startServer() {
       return;
     }
 
-    try {
-      const upstream = await fetch(targetUrl.toString(), {
-        headers: {
-          'User-Agent': 'FolioCardStudio/1.0',
-          Accept: 'image/png,image/jpeg,image/webp,*/*',
-        },
-        redirect: 'error',
-        signal: AbortSignal.timeout(25000),
-      });
-
-      if (!upstream.ok) {
-        res.status(upstream.status).end();
-        return;
-      }
-
-      const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!ALLOWED_CONTENT_TYPES.has(rawType)) {
-        res.status(415).json({ error: 'Unsupported media type' });
-        return;
-      }
-
-      const contentLength = Number(upstream.headers.get('content-length') || 0);
-      if (contentLength > MAX_IMAGE_BYTES) {
-        res.status(413).json({ error: 'Image too large' });
-        return;
-      }
-
-      const arrayBuf = await upstream.arrayBuffer();
-      if (arrayBuf.byteLength > MAX_IMAGE_BYTES) {
-        res.status(413).json({ error: 'Image too large' });
-        return;
-      }
-
-      res.setHeader('Content-Type', rawType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+    const cacheKey = targetUrl.toString();
+    const cached = getCachedProxyImage(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.send(Buffer.from(arrayBuf));
+      res.send(cached.body);
+      return;
+    }
+
+    try {
+      let pending = inFlightProxyFetches.get(cacheKey);
+      if (!pending) {
+        pending = (async (): Promise<CachedProxyEntry | { errorStatus: number; errorBody?: string }> => {
+          const upstream = await fetch(cacheKey, {
+            headers: {
+              'User-Agent': 'FolioCardStudio/1.0',
+              Accept: 'image/png,image/jpeg,image/webp,*/*',
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(25000),
+          });
+
+          if (!upstream.ok) {
+            return { errorStatus: upstream.status };
+          }
+
+          const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (!ALLOWED_CONTENT_TYPES.has(rawType)) {
+            return { errorStatus: 415, errorBody: 'Unsupported media type' };
+          }
+
+          const contentLength = Number(upstream.headers.get('content-length') || 0);
+          if (contentLength > MAX_IMAGE_BYTES) {
+            return { errorStatus: 413, errorBody: 'Image too large' };
+          }
+
+          const arrayBuf = await upstream.arrayBuffer();
+          if (arrayBuf.byteLength > MAX_IMAGE_BYTES) {
+            return { errorStatus: 413, errorBody: 'Image too large' };
+          }
+
+          const entry: CachedProxyEntry = {
+            contentType: rawType,
+            body: Buffer.from(arrayBuf),
+          };
+          setCachedProxyImage(cacheKey, entry);
+          return entry;
+        })().finally(() => {
+          inFlightProxyFetches.delete(cacheKey);
+        });
+        inFlightProxyFetches.set(cacheKey, pending);
+      }
+
+      const result = await pending;
+      if ('errorStatus' in result) {
+        if (result.errorBody) {
+          res.status(result.errorStatus).json({ error: result.errorBody });
+        } else {
+          res.status(result.errorStatus).end();
+        }
+        return;
+      }
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(result.body);
     } catch {
       res.status(502).json({ error: 'Upstream image fetch failed' });
     }
@@ -108,7 +190,12 @@ async function startServer() {
     });
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  attachTradeWebSocketServer((handler) => {
+    httpServer.on('upgrade', handler);
+  });
+
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
   });
 }

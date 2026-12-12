@@ -56,7 +56,7 @@ export function migrateAlbumSlots(
   return next;
 }
 
-export function getOwnedCopiesForCard(
+function getOwnedCopiesForCard(
   cardId: string,
   cards: OwnedCardInstance[]
 ): OwnedCardInstance[] {
@@ -156,9 +156,16 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'hsr-penacony': 360,
   'hsr-amphoreus': 360,
   'hsr-aven-art': 420,
+  'hsr-azuriel-art': 380,
   'ado-escenario': 300,
   'ado-retratos': 320,
   'ado-visiones': 420,
+  'uma-spica': 360,
+  'uma-estrellas': 360,
+  'uma-leyendas': 450,
+  'uma-rivales': 380,
+  'uma-corona': 450,
+  'uma-favoritas': 360,
   'ab-tactile': 320,
   'ab-refraction': 400,
   'ab-mythic': 550,
@@ -172,6 +179,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   'ace-attorney': 1100,
   'honkai-star-rail': 1050,
   ado: 1000,
+  umamusume: 1500,
   'archivo-base': 1200,
   especial: 500,
 };

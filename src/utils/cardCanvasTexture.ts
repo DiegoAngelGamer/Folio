@@ -28,7 +28,8 @@ function detectExpressHost(): boolean {
   const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env ?? {};
   if (metaEnv.DEV) return true;
   if (typeof window === 'undefined') return false;
-  return window.location.hostname.endsWith('.run.app');
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
 }
 
 function getConfiguredCustomProxy(): string {
@@ -75,12 +76,20 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
   const hostAndPath = `${parsed.host}${normalizedPath}`;
   const isSafebooru =
     parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
+  const isGameTora = parsed.hostname === 'media.gametora.com';
 
   if (isSafebooru) {
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i2.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+  } else if (isGameTora) {
+    if (isExpressHost) {
+      candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+    }
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&q=95`);
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+    candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
   } else {
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
     const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
@@ -95,7 +104,7 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
 }
 
 /**
- * Lightweight, ultra-fast CORS-safe preview candidates (w=680, ~80 KB) used everywhere
+ * Lightweight, ultra-fast CORS-safe preview candidates (w=680, ~80-115 KB) used everywhere
  * outside the 360° Inspector so grids, album, and hover interactions stay instantaneous.
  */
 export function getCardPreviewCandidates(url: string, options?: ProxyOptions): string[] {
@@ -108,12 +117,28 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
     const hostAndPath = `${parsed.host}${normalizedPath}`;
     const isSafebooru =
       parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
+    const isGameTora = parsed.hostname === 'media.gametora.com';
+    const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
+    const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
     const previewList: string[] = [];
+    if (customProxy) {
+      previewList.push(formatCustomProxyUrl(customProxy, url));
+    }
+
     if (isSafebooru) {
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
+    } else if (isGameTora) {
+      // GameTora throttles external CDN resizers like wsrv/Photon; on Express hosts
+      // /api/image-proxy matches the 360° Inspector's near-instant cached path first.
+      if (isExpressHost) {
+        previewList.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&output=webp&q=85`);
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&output=jpg&q=88`);
+      previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
     } else {
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
       const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
@@ -128,7 +153,7 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
 
 /**
  * Lightweight CORS-safe candidate list strictly for blurred/greyed empty-pocket album silhouettes
- * so empty album slots load ~60 KB previews instead of full multi-megabyte originals.
+ * so empty album slots load ~40-60 KB previews instead of full multi-megabyte originals.
  */
 export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions): string[] {
   if (!/^https?:\/\//i.test(url)) {
@@ -153,6 +178,25 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
           ...getCardImageCandidates(url, options),
         ])
       );
+    }
+    if (parsed.hostname === 'media.gametora.com') {
+      const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+      const hostAndPath = `${parsed.host}${normalizedPath}`;
+      const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
+      const isExpressHost = options?.isExpressHost ?? detectExpressHost();
+      const gtCandidates: string[] = [];
+      if (customProxy) {
+        gtCandidates.push(formatCustomProxyUrl(customProxy, url));
+      }
+      if (isExpressHost) {
+        gtCandidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      gtCandidates.push(
+        `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=480&output=webp&q=75`,
+        `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=480&output=jpg&q=80`,
+        `https://i0.wp.com/${hostAndPath}?ssl=1&w=480`
+      );
+      return Array.from(new Set([...gtCandidates, ...getCardImageCandidates(url, options)]));
     }
   } catch {
     // Ignore parse errors and fall back
@@ -318,9 +362,16 @@ async function decodeImageFromSrc(src: string, crossOrigin?: string): Promise<HT
 }
 
 async function fetchExternalImageAsBlobUrl(candidate: string): Promise<string> {
+  const isSameOriginProxy = candidate.startsWith('/');
+  const timeoutMs = isSameOriginProxy ? 15000 : 4500;
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
   const res = await fetch(candidate, {
     mode: 'cors',
     referrerPolicy: 'no-referrer',
+    signal,
     headers: {
       // Safe CORS-safelisted Accept header omitting webp/avif so Photon serves crisp native PNG/JPEG
       // without timing out trying to transcode multi-megapixel PNG artwork on the fly.
@@ -1097,22 +1148,40 @@ function drawMotifOnCanvas(
       ctx.lineTo(120 + swing, 184);
       ctx.stroke();
 
-      // Faceted prism bob
+      // Subtle kinetic trail arc showing animated oscillation path
+      ctx.strokeStyle = hexToRgba(phaseHue, 0.34);
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(120, 68, 122, Math.PI * 0.36, Math.PI * 0.64);
+      ctx.stroke();
+
+      // Faceted prism bob (uniform scale across all phases — position flip only, no zoom)
       const bx = 120 + swing;
       const by = 194;
       ctx.beginPath();
       ctx.arc(bx, by, 21, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(phaseHue, 0.28);
+      ctx.fillStyle = hexToRgba(phaseHue, 0.32);
       ctx.fill();
       ctx.strokeStyle = '#FAFAFA';
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(bx, by - 14);
-      ctx.lineTo(bx + 12, by);
-      ctx.lineTo(bx, by + 14);
-      ctx.lineTo(bx - 12, by);
+      if (phase !== 0) {
+        // Phase +-1 Flip: Hexagonal blueprint reticle
+        for (let i = 0; i < 6; i++) {
+          const ang = (i * Math.PI) / 3 - Math.PI / 6;
+          const px = bx + Math.cos(ang) * 14;
+          const py = by + Math.sin(ang) * 14;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+      } else {
+        ctx.moveTo(bx, by - 14);
+        ctx.lineTo(bx + 12, by);
+        ctx.lineTo(bx, by + 14);
+        ctx.lineTo(bx - 12, by);
+      }
       ctx.closePath();
       ctx.fillStyle = phaseHue;
       ctx.fill();
@@ -1440,41 +1509,78 @@ function drawMotifOnCanvas(
     }
     case 'wildcard':
     default: {
-      const offset = phase * 26;
-      const rot = phase * 0.32;
+      const offset = phase * 22;
       const phaseTone = phase < 0 ? '#38BDF8' : phase > 0 ? '#F59E0B' : accent;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(250,250,250,0.34)';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(62, 92, 116, 116);
+      if (finishId === 'lenticular' && phase !== 0) {
+        // Phase +-1 Flip: Distinct Dark Cyber-Hexagon Blueprint Design (symmetric left & right Flip, no zoom)
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.4;
+        for (const r of [38, 66]) {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3 - Math.PI / 6;
+            const px = 120 - offset * 0.2 + Math.cos(ang) * r;
+            const py = 150 + Math.sin(ang) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (i * Math.PI) / 3 - Math.PI / 6;
+          const px = 120 + offset * 0.45 + Math.cos(ang) * 44;
+          const py = 150 + Math.sin(ang) * 44;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#67E8F9';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(120 + offset * 0.6, 150, 14, 0, Math.PI * 2);
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        const rot = phase * 0.32;
+        ctx.strokeStyle = 'rgba(250,250,250,0.34)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(62, 92, 116, 116);
 
-      // Rotating background prism reticle
-      ctx.save();
-      ctx.translate(120 - offset * 0.25, 150);
-      ctx.rotate(rot);
-      ctx.strokeStyle = hexToRgba(phaseTone, 0.72);
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(-42, -42, 84, 84);
-      ctx.restore();
+        // Rotating background prism reticle
+        ctx.save();
+        ctx.translate(120 - offset * 0.25, 150);
+        ctx.rotate(rot);
+        ctx.strokeStyle = hexToRgba(phaseTone, 0.72);
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-42, -42, 84, 84);
+        ctx.restore();
 
-      // Foreground phase-shifted faceted diamond
-      ctx.beginPath();
-      ctx.moveTo(120 + offset * 0.35, 68);
-      ctx.lineTo(174 + offset, 150);
-      ctx.lineTo(120 + offset * 0.35, 232);
-      ctx.lineTo(66 + offset, 150);
-      ctx.closePath();
-      ctx.fillStyle = hexToRgba(phaseTone, finishId === 'matte' ? 0.18 : 0.42);
-      ctx.fill();
-      ctx.strokeStyle = '#FAFAFA';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+        // Foreground phase-shifted faceted diamond
+        ctx.beginPath();
+        ctx.moveTo(120 + offset * 0.35, 68);
+        ctx.lineTo(174 + offset, 150);
+        ctx.lineTo(120 + offset * 0.35, 232);
+        ctx.lineTo(66 + offset, 150);
+        ctx.closePath();
+        ctx.fillStyle = hexToRgba(phaseTone, finishId === 'matte' ? 0.18 : 0.42);
+        ctx.fill();
+        ctx.strokeStyle = '#FAFAFA';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(120 + offset * 0.65, 150, 15, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(250,250,250,0.94)';
-      ctx.fill();
+        ctx.beginPath();
+        ctx.arc(120 + offset * 0.65, 150, 15, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250,250,250,0.94)';
+        ctx.fill();
+      }
       ctx.restore();
       break;
     }

@@ -73,7 +73,7 @@ export interface ExpeditionTelemetryEntry {
   message: string;
 }
 
-export const BOARD_ROTATION_MS = 12 * 60 * 1000; // 12 minutes automatic rotation
+const BOARD_ROTATION_MS = 12 * 60 * 1000; // 12 minutes automatic rotation
 
 export function isExpeditionEligibleDef(def: CardDefinition | undefined): def is CardDefinition {
   return Boolean(def && def.series !== 'Archivo Base');
@@ -599,6 +599,71 @@ export const EXPEDITION_MISSION_POOL: ExpeditionMissionDef[] = [
         id: 'has-ado',
         label: 'Requiere al menos 1 carta de Ado',
         check: (squad) => squad.some((e) => e.def.bookSeries === 'ado'),
+      },
+    ],
+  },
+  {
+    id: 'req-uma',
+    code: 'OP-UM',
+    title: 'Clásico de Hipódromo Fuchu',
+    sector: 'Academia Tracen · Pista Césped',
+    briefing: 'Requiere al menos una carta de soporte oficial Umamusume en el escuadrón.',
+    isFree: false,
+    difficulty: 'Estándar',
+    durationSec: 225,
+    minSquad: 3,
+    maxSquad: 4,
+    baseRewardCoins: 275,
+    bonusPerCardCoins: 50,
+    routeNodes: [
+      { id: 'base', label: 'Puerta de Salida', x: 14, y: 66 },
+      { id: 'n1', label: 'Curva 02', x: 38, y: 30 },
+      { id: 'n2', label: 'Recta Opuesta', x: 66, y: 64 },
+      { id: 'n3', label: 'Meta Fuchu', x: 88, y: 26 },
+    ],
+    rules: [
+      {
+        id: 'has-umamusume',
+        label: 'Requiere al menos 1 carta de Umamusume',
+        check: (squad) => squad.some((e) => e.def.bookSeries === 'umamusume'),
+      },
+    ],
+  },
+  {
+    id: 'req-uma-triple',
+    code: 'OP-TC',
+    title: 'Copa Triple Corona',
+    sector: 'Circuito G1 · Gran Premio de Tracen',
+    briefing: 'Requiere 2 cartas de Umamusume o 1 carta Umamusume en acabado Starlight / Texturizado / Ghost.',
+    isFree: false,
+    difficulty: 'Operación Élite',
+    durationSec: 430,
+    minSquad: 3,
+    maxSquad: 4,
+    baseRewardCoins: 515,
+    bonusPerCardCoins: 72,
+    routeNodes: [
+      { id: 'base', label: 'Paddock Tracen', x: 14, y: 74 },
+      { id: 'n1', label: 'Satsuki Sho', x: 38, y: 34 },
+      { id: 'n2', label: 'Derby Japonés', x: 64, y: 62 },
+      { id: 'n3', label: 'Kikuka Sho', x: 88, y: 22 },
+    ],
+    rules: [
+      {
+        id: 'uma-triple-crown',
+        label: 'Requiere 2 Umamusume o 1 Umamusume en Starlight/Texturizado/Ghost',
+        check: (squad) => {
+          const umaCards = squad.filter((e) => e.def.bookSeries === 'umamusume');
+          return (
+            umaCards.length >= 2 ||
+            umaCards.some(
+              (e) =>
+                e.instance.finishId === 'starlight' ||
+                e.instance.finishId === 'etched' ||
+                e.instance.finishId === 'ghost-rare'
+            )
+          );
+        },
       },
     ],
   },

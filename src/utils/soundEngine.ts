@@ -1,3 +1,5 @@
+import aceptarWavUrl from '../assets/sounds/aceptar.wav';
+import seguroWavUrl from '../assets/sounds/seguro.wav';
 import type { FinishId, RarityTier } from '../types/cards';
 import {
   MODAL_METALLIC_RATIOS,
@@ -31,10 +33,6 @@ class SoundEngine {
 
   setMuted(muted: boolean) {
     this.muted = muted;
-  }
-
-  isMuted() {
-    return this.muted;
   }
 
   private getAudioBus(): MasterAudioBus | null {
@@ -1100,6 +1098,94 @@ class SoundEngine {
       osc.start(t0);
       osc.stop(t0 + 0.38);
     });
+  }
+
+  private wavBufferCache = new Map<string, AudioBuffer>();
+  private wavInFlight = new Map<string, Promise<AudioBuffer | null>>();
+
+  private async loadWavBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    const cached = this.wavBufferCache.get(url);
+    if (cached) return cached;
+    let pending = this.wavInFlight.get(url);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          const raw = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(raw);
+          this.wavBufferCache.set(url, decoded);
+          return decoded;
+        } catch {
+          return null;
+        } finally {
+          this.wavInFlight.delete(url);
+        }
+      })();
+      this.wavInFlight.set(url, pending);
+    }
+    return pending;
+  }
+
+  preloadTradeSounds() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    void this.loadWavBuffer(bus.ctx, seguroWavUrl);
+    void this.loadWavBuffer(bus.ctx, aceptarWavUrl);
+  }
+
+  private playWavUrl(url: string, volume = 0.85) {
+    if (this.muted || typeof window === 'undefined') return;
+    const bus = this.getAudioBus();
+    if (bus) {
+      const cached = this.wavBufferCache.get(url);
+      if (cached) {
+        const src = bus.ctx.createBufferSource();
+        src.buffer = cached;
+        const gain = bus.ctx.createGain();
+        gain.gain.value = volume;
+        src.connect(gain);
+        gain.connect(bus.dryInput);
+        src.start();
+        return;
+      }
+      void this.loadWavBuffer(bus.ctx, url).then((decoded) => {
+        if (this.muted) return;
+        if (decoded && this.ctx && this.bus) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = decoded;
+          const gain = this.ctx.createGain();
+          gain.gain.value = volume;
+          src.connect(gain);
+          gain.connect(this.bus.dryInput);
+          src.start();
+          return;
+        }
+        try {
+          const audio = new Audio(url);
+          audio.volume = volume;
+          void audio.play();
+        } catch {
+          // Ignore browser autoplay restrictions
+        }
+      });
+      return;
+    }
+    try {
+      const audio = new Audio(url);
+      audio.volume = volume;
+      void audio.play();
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  playTradeConfirmPrompt() {
+    this.playWavUrl(seguroWavUrl, 0.9);
+  }
+
+  playTradeCompleted() {
+    this.playWavUrl(aceptarWavUrl, 0.92);
   }
 }
 

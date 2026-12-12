@@ -257,6 +257,8 @@ export function HoloShaderCanvas({
         uLightsOff: { value: 0 },
         uHasPhaseMaps: { value: 0 },
         uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
       },
       vertexShader: CARD_VERTEX_SHADER,
       fragmentShader: CARD_FRAGMENT_SHADER,
@@ -708,7 +710,10 @@ export function HoloShaderCanvas({
     };
 
     if (card.imageUrl) {
-      const artSpec = `${card.id}|${card.imageUrl}|${imageQuality}`;
+      const phaseUrls = finishId === 'lenticular' ? card.lenticularPhaseUrls : undefined;
+      const leftPhaseUrl = phaseUrls?.left || undefined;
+      const rightPhaseUrl = phaseUrls?.right || undefined;
+      const artSpec = `${card.id}|${card.imageUrl}|${leftPhaseUrl ?? ''}|${rightPhaseUrl ?? ''}|${imageQuality}`;
       if (loadedArtSpecRef.current === artSpec && ownedArtTexturesRef.current.length > 0) {
         return;
       }
@@ -729,49 +734,169 @@ export function HoloShaderCanvas({
         }
       }
 
-      return loadCardImage(
-        card.imageUrl,
-        (img) => {
-          if (cancelled) return;
-          const texSource = prepareCardTextureSource(img, maxTexDim);
-          const texW =
-            texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
-          const texH =
-            texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
+      const cancels: Array<() => void> = [];
+      const activeBatchTextures = new Set<THREE.Texture>();
+      let centerRect: [number, number, number, number] = [1, 1, 0, 0];
+      let mainTex: THREE.Texture | null = null;
+      let mainTexW = 512;
+      let mainTexH = 716;
+      let leftTex: THREE.Texture | null = null;
+      let leftRect: [number, number, number, number] = [1, 1, 0, 0];
+      let rightTex: THREE.Texture | null = null;
+      let rightRect: [number, number, number, number] = [1, 1, 0, 0];
 
-          const tex = new THREE.Texture(texSource);
-          configureTexture(tex);
+      const commitBatch = () => {
+        if (cancelled || !mainTex) return;
+        const nextList = [mainTex, leftTex, rightTex].filter((t): t is THREE.Texture => Boolean(t));
+        ownedArtTexturesRef.current.forEach((t) => {
+          if (!activeBatchTextures.has(t)) t.dispose();
+        });
+        ownedArtTexturesRef.current = nextList;
+        loadedArtSpecRef.current = artSpec;
 
-          releaseArt();
-          ownedArtTexturesRef.current = [tex];
-          loadedArtSpecRef.current = artSpec;
-          frontMat.uniforms.uMap.value = tex;
-          frontMat.uniforms.uMapLeft.value = tex;
-          frontMat.uniforms.uMapRight.value = tex;
-          frontMat.uniforms.uHasPhaseMaps.value = 0.0;
-          frontMat.uniforms.uTexelSize.value.set(1 / texW, 1 / texH);
+        frontMat.uniforms.uMap.value = mainTex;
+        frontMat.uniforms.uTexelSize.value.set(1 / mainTexW, 1 / mainTexH);
+        frontMat.uniforms.uArtUv.value.set(...centerRect);
 
-          if (img.naturalWidth && img.naturalHeight) {
-            const [sx, sy, ox, oy] = computeCoverUvRect(
-              img.naturalWidth,
-              img.naturalHeight,
-              card.imagePosition,
-              card.imageScale ?? 1
-            );
-            frontMat.uniforms.uArtUv.value.set(sx, sy, ox, oy);
-          } else {
-            frontMat.uniforms.uArtUv.value.set(1, 1, 0, 0);
-          }
-          readyCardIdRef.current = card.id;
-          requestRenderRef.current();
-        },
-        () => {
-          if (!cancelled) {
-            readyStateCallbackRef.current?.(true);
-          }
-        },
-        imageQuality
+        if (leftTex) {
+          frontMat.uniforms.uMapLeft.value = leftTex;
+          frontMat.uniforms.uArtUvLeft.value.set(...leftRect);
+        } else {
+          frontMat.uniforms.uMapLeft.value = mainTex;
+          frontMat.uniforms.uArtUvLeft.value.set(...centerRect);
+        }
+
+        if (rightTex) {
+          frontMat.uniforms.uMapRight.value = rightTex;
+          frontMat.uniforms.uArtUvRight.value.set(...rightRect);
+        } else {
+          frontMat.uniforms.uMapRight.value = mainTex;
+          frontMat.uniforms.uArtUvRight.value.set(...centerRect);
+        }
+
+        frontMat.uniforms.uHasPhaseMaps.value = leftTex || rightTex ? 1.0 : 0.0;
+        readyCardIdRef.current = card.id;
+        requestRenderRef.current();
+      };
+
+      cancels.push(
+        loadCardImage(
+          card.imageUrl,
+          (img) => {
+            if (cancelled) return;
+            const texSource = prepareCardTextureSource(img, maxTexDim);
+            mainTexW =
+              texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
+            mainTexH =
+              texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
+
+            const tex = new THREE.Texture(texSource);
+            configureTexture(tex);
+            activeBatchTextures.add(tex);
+            mainTex = tex;
+
+            centerRect =
+              img.naturalWidth && img.naturalHeight
+                ? computeCoverUvRect(
+                    img.naturalWidth,
+                    img.naturalHeight,
+                    card.imagePosition,
+                    card.imageScale ?? 1
+                  )
+                : [1, 1, 0, 0];
+
+            commitBatch();
+          },
+          () => {
+            if (!cancelled) {
+              readyStateCallbackRef.current?.(true);
+            }
+          },
+          imageQuality
+        )
       );
+
+      if (leftPhaseUrl) {
+        cancels.push(
+          loadCardImage(
+            leftPhaseUrl,
+            (lImg) => {
+              if (cancelled) return;
+              const lSource = prepareCardTextureSource(lImg, maxTexDim);
+              const lTex = new THREE.Texture(lSource);
+              configureTexture(lTex);
+              activeBatchTextures.add(lTex);
+              leftTex = lTex;
+              leftRect =
+                lImg.naturalWidth && lImg.naturalHeight
+                  ? computeCoverUvRect(
+                      lImg.naturalWidth,
+                      lImg.naturalHeight,
+                      phaseUrls?.leftPosition ?? card.imagePosition,
+                      phaseUrls?.leftScale ?? card.imageScale ?? 1
+                    )
+                  : [1, 1, 0, 0];
+              if (!rightPhaseUrl || rightPhaseUrl === leftPhaseUrl) {
+                rightTex = lTex;
+                rightRect =
+                  lImg.naturalWidth && lImg.naturalHeight
+                    ? computeCoverUvRect(
+                        lImg.naturalWidth,
+                        lImg.naturalHeight,
+                        phaseUrls?.rightPosition ?? phaseUrls?.leftPosition ?? card.imagePosition,
+                        phaseUrls?.rightScale ?? phaseUrls?.leftScale ?? card.imageScale ?? 1
+                      )
+                    : [1, 1, 0, 0];
+              }
+              commitBatch();
+            },
+            undefined,
+            imageQuality
+          )
+        );
+      }
+
+      if (rightPhaseUrl && rightPhaseUrl !== leftPhaseUrl) {
+        cancels.push(
+          loadCardImage(
+            rightPhaseUrl,
+            (rImg) => {
+              if (cancelled) return;
+              const rSource = prepareCardTextureSource(rImg, maxTexDim);
+              const rTex = new THREE.Texture(rSource);
+              configureTexture(rTex);
+              activeBatchTextures.add(rTex);
+              rightTex = rTex;
+              rightRect =
+                rImg.naturalWidth && rImg.naturalHeight
+                  ? computeCoverUvRect(
+                      rImg.naturalWidth,
+                      rImg.naturalHeight,
+                      phaseUrls?.rightPosition ?? card.imagePosition,
+                      phaseUrls?.rightScale ?? card.imageScale ?? 1
+                    )
+                  : [1, 1, 0, 0];
+              if (!leftPhaseUrl) {
+                leftTex = rTex;
+                leftRect = rightRect;
+              }
+              commitBatch();
+            },
+            undefined,
+            imageQuality
+          )
+        );
+      }
+
+      return () => {
+        cancelled = true;
+        cancels.forEach((fn) => fn());
+        activeBatchTextures.forEach((t) => {
+          if (!ownedArtTexturesRef.current.includes(t)) {
+            t.dispose();
+          }
+        });
+      };
     } else {
       loadedArtSpecRef.current = '';
       releaseArt();
@@ -783,6 +908,8 @@ export function HoloShaderCanvas({
       frontMat.uniforms.uMap.value = centerTex;
       frontMat.uniforms.uTexelSize.value.set(1 / centerCanvas.width, 1 / centerCanvas.height);
       frontMat.uniforms.uArtUv.value.set(1, 1, 0, 0);
+      frontMat.uniforms.uArtUvLeft.value.set(1, 1, 0, 0);
+      frontMat.uniforms.uArtUvRight.value.set(1, 1, 0, 0);
 
       if (finishId === 'lenticular') {
         const leftTex = new THREE.CanvasTexture(

@@ -229,6 +229,16 @@ test('DDLC series contains 13 cards across 3 categories with standard normals an
     assert.ok(card.imageUrl?.startsWith('https://safebooru.org/images/'));
   }
 
+  const monikaSx4 = CARD_MAP['ddlc-sx4-monika'];
+  assert.equal(
+    monikaSx4.lenticularPhaseUrls?.left,
+    'https://safebooru.org/images/335/fb80cbe10776d87b59de993e17c3671dcc9ad0f7.png'
+  );
+  assert.equal(
+    monikaSx4.lenticularPhaseUrls?.right,
+    'https://safebooru.org/images/335/fb80cbe10776d87b59de993e17c3671dcc9ad0f7.png'
+  );
+
   const allDdlcIds = [...normalIds, ...specialIds, ...sx4Ids];
   const owned = allDdlcIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.05));
   const fullSlots: Record<string, string> = {};
@@ -349,26 +359,28 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
 });
 
-test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategories including Arte de Aven (도미회)', () => {
+test('Honkai: Star Rail series contains 24 illustrated cards across 5 subcategories including Arte de Aven (도미회) and Arte de azuriel', () => {
   const hsr = BOOK_SERIES.find((s) => s.id === 'honkai-star-rail');
   assert.ok(hsr);
   assert.deepEqual(
     hsr.categories.map((c) => c.id),
-    ['hsr-astral-stellaron', 'hsr-penacony', 'hsr-amphoreus', 'hsr-aven-art']
+    ['hsr-astral-stellaron', 'hsr-penacony', 'hsr-amphoreus', 'hsr-aven-art', 'hsr-azuriel-art']
   );
 
   const astralIds = hsr.categories[0].cardIds;
   const penaconyIds = hsr.categories[1].cardIds;
   const amphoreusIds = hsr.categories[2].cardIds;
   const avenArtIds = hsr.categories[3].cardIds;
+  const azurielArtIds = hsr.categories[4].cardIds;
 
   assert.equal(astralIds.length, 7);
-  assert.equal(penaconyIds.length, 5);
+  assert.equal(penaconyIds.length, 6);
   assert.equal(amphoreusIds.length, 5);
   assert.equal(avenArtIds.length, 4);
+  assert.equal(azurielArtIds.length, 2);
 
-  const allHsrIds = [...astralIds, ...penaconyIds, ...amphoreusIds, ...avenArtIds];
-  assert.equal(allHsrIds.length, 21);
+  const allHsrIds = [...astralIds, ...penaconyIds, ...amphoreusIds, ...avenArtIds, ...azurielArtIds];
+  assert.equal(allHsrIds.length, 24);
 
   for (const id of allHsrIds) {
     const card = CARD_MAP[id];
@@ -381,9 +393,24 @@ test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategor
     assert.equal(card.svgMotif, undefined);
   }
 
-  for (const id of ['hsr-firefly-e', 'hsr-march-evernight', 'hsr-cyrene-e', ...avenArtIds]) {
+  for (const id of [
+    'hsr-firefly-e',
+    'hsr-march-evernight',
+    'hsr-cyrene-e',
+    'hsr-acheron-nihilidad',
+    ...avenArtIds,
+    ...azurielArtIds,
+  ]) {
     assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
   }
+
+  assert.equal(CARD_MAP['hsr-acheron'].customShaderTheme, 'void-violet');
+  assert.equal(CARD_MAP['hsr-acheron-nihilidad'].title, 'Acheron (Nihilidad)');
+  assert.equal(CARD_MAP['hsr-acheron-nihilidad'].customShaderTheme, 'nihility-crimson');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-e'].title, 'Acheron E');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-e'].customShaderTheme, 'void-violet');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-nihilidad-e'].title, 'Acheron (Nihilidad) E');
+  assert.equal(CARD_MAP['hsr-azuriel-acheron-nihilidad-e'].customShaderTheme, 'nihility-crimson');
 
   assert.equal(CARD_MAP['hsr-aven-sunday-gala'].title, 'Sunday · Gala Nocturna');
   assert.equal(CARD_MAP['hsr-aven-robin-gala'].title, 'Robin · Gala Nocturna');
@@ -391,6 +418,8 @@ test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategor
   assert.equal(CARD_MAP['hsr-aven-robin-angel'].title, 'Robin · Plegaria Alada');
 
   assert.equal(isMaxRarityCard(CARD_MAP['hsr-acheron']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-acheron-nihilidad']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-azuriel-acheron-nihilidad-e']), true);
   assert.equal(isMaxRarityCard(CARD_MAP['hsr-march-evernight']), true);
   assert.equal(isMaxRarityCard(CARD_MAP['hsr-phainon']), true);
   assert.equal(isMaxRarityCard(CARD_MAP['hsr-cyrene']), true);
@@ -400,7 +429,7 @@ test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategor
   assert.equal(getBookSlotView(CARD_MAP['hsr-acheron'], [], {}).displayLabel, '???');
   assert.equal(getBookSlotView(CARD_MAP['hsr-firefly'], [], {}).displayLabel, 'Firefly');
 
-  const owned = allHsrIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.04 + idx * 0.04));
+  const owned = allHsrIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.04 + (idx % 20) * 0.04));
   const fullSlots: Record<string, string> = {};
   owned.forEach((inst) => {
     fullSlots[inst.cardId] = inst.instanceId;
@@ -412,6 +441,7 @@ test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategor
     'cat:hsr-penacony',
     'cat:hsr-amphoreus',
     'cat:hsr-aven-art',
+    'cat:hsr-azuriel-art',
     'series:honkai-star-rail',
   ]);
   assert.equal(
@@ -420,6 +450,7 @@ test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategor
       BOOK_CATEGORY_REWARDS['hsr-penacony'] +
       BOOK_CATEGORY_REWARDS['hsr-amphoreus'] +
       BOOK_CATEGORY_REWARDS['hsr-aven-art'] +
+      BOOK_CATEGORY_REWARDS['hsr-azuriel-art'] +
       BOOK_SERIES_REWARDS['honkai-star-rail']
   );
 });
@@ -489,4 +520,111 @@ test('Ado series contains 12 illustrated cards across 3 subcategories including 
   );
 });
 
+test('Umamusume series links 38 full-res GameTora SSR support arts across 6 subcategories', () => {
+  const uma = BOOK_SERIES.find((s) => s.id === 'umamusume');
+  assert.ok(uma);
+  assert.deepEqual(
+    uma.categories.map((c) => c.id),
+    ['uma-spica', 'uma-estrellas', 'uma-leyendas', 'uma-rivales', 'uma-corona', 'uma-favoritas']
+  );
+
+  const allUmaIds = uma.categories.flatMap((c) => c.cardIds);
+  assert.equal(allUmaIds.length, 38);
+  assert.equal(new Set(allUmaIds).size, 38);
+
+  for (const id of allUmaIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'Umamusume');
+    assert.match(
+      card.imageUrl ?? '',
+      /^https:\/\/media\.gametora\.com\/umamusume\/supports\/full\/\d+\.png$/,
+      `expected maximum-quality GameTora full PNG URL for ${id}, got ${card.imageUrl}`
+    );
+    assert.equal(card.imageUrl?.includes('/small/'), false);
+    assert.equal(card.imageUrl?.includes('support_card_s_'), false);
+    assert.equal(card.svgMotif, undefined);
+  }
+
+  for (const id of [
+    'uma-kitasan-black',
+    ...uma.categories[2].cardIds,
+    'uma-orfevre',
+    'uma-gentildonna',
+    'uma-duramente',
+  ]) {
+    assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
+  }
+
+  assert.equal(isMaxRarityCard(CARD_MAP['uma-kitasan-black']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['uma-mejiro-ramonu']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['uma-mejiro-ramonu-ember']), false);
+  assert.equal(isMaxRarityCard(CARD_MAP['uma-orfevre']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['uma-special-week']), false);
+
+  assert.equal(getBookSlotView(CARD_MAP['uma-kitasan-black'], [], {}).displayLabel, '???');
+  assert.equal(getBookSlotView(CARD_MAP['uma-special-week'], [], {}).displayLabel, 'Special Week');
+  assert.equal(getBookSlotView(CARD_MAP['uma-mejiro-ramonu-ember'], [], {}).displayLabel, 'Mejiro Ramonu');
+
+  const owned = allUmaIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.04 + (idx % 10) * 0.05));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const umaEval = evaluateBookCompletionRewards([uma], owned, fullSlots, []);
+  assert.deepEqual(umaEval.newlyClaimedKeys, [
+    'cat:uma-spica',
+    'cat:uma-estrellas',
+    'cat:uma-leyendas',
+    'cat:uma-rivales',
+    'cat:uma-corona',
+    'cat:uma-favoritas',
+    'series:umamusume',
+  ]);
+  assert.equal(
+    umaEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['uma-spica'] +
+      BOOK_CATEGORY_REWARDS['uma-estrellas'] +
+      BOOK_CATEGORY_REWARDS['uma-leyendas'] +
+      BOOK_CATEGORY_REWARDS['uma-rivales'] +
+      BOOK_CATEGORY_REWARDS['uma-corona'] +
+      BOOK_CATEGORY_REWARDS['uma-favoritas'] +
+      BOOK_SERIES_REWARDS.umamusume
+  );
+});
+
+test('Rex uses updated Safebooru artwork and every card has structured artist credits outside lore', () => {
+  const rex = CARD_MAP['xb-rex'];
+  assert.equal(
+    rex.imageUrl,
+    'https://safebooru.org//images/1318/a506617c444a556a337715ff419cc914b0581ebb.jpg?6338723'
+  );
+  assert.equal(rex.artists[0]?.name, 'pito (@pito_san120)');
+  assert.equal(rex.artists[0]?.profileUrl, 'https://x.com/pito_san120');
+
+  const monikaSx4 = CARD_MAP['ddlc-sx4-monika'];
+  assert.equal(monikaSx4.artists.length, 2);
+  assert.ok(monikaSx4.artists.some((a) => a.name.includes('sx4cide') && a.profileUrl === 'https://x.com/sx4cide'));
+  assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
+
+  const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
+  assert.equal(illustratedCards.length, 132);
+  for (const card of illustratedCards) {
+    assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
+    assert.ok(
+      !/ilustraci[oó]n|ilustrad[oa] por|ilustrado por/i.test(card.lore),
+      `${card.id} lore should no longer contain inline artist credit`
+    );
+    for (const artist of card.artists) {
+      assert.ok(
+        artist.profileUrl && artist.profileUrl.startsWith('https://'),
+        `${card.id} artist ${artist.name} must have a valid https profile URL`
+      );
+    }
+    if (card.series === 'Umamusume') {
+      assert.equal(card.artists[0]?.name, 'Cygames', `${card.id} should credit Cygames`);
+    }
+  }
+});
 
