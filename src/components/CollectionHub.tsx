@@ -15,11 +15,15 @@ interface CollectionHubProps {
   onClaimAchievement: (achievementId: string) => void;
 }
 
-const TIER_FILTERS: Array<'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney'> = [
+const TIER_FILTERS: Array<
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado'
+> = [
   'Todas',
   'Xenoblade',
   'DDLC',
   'Ace Attorney',
+  'Honkai: Star Rail',
+  'Ado',
   'Estándar',
   'Especial',
   'Rara',
@@ -35,7 +39,9 @@ export function CollectionHub({
   onClaimAchievement,
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
-  const [filter, setFilter] = useState<'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney'>('Todas');
+  const [filter, setFilter] = useState<
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado'
+  >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
 
@@ -52,6 +58,12 @@ export function CollectionHub({
     }
     if (filter === 'Ace Attorney') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Ace Attorney');
+    }
+    if (filter === 'Honkai: Star Rail') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Honkai: Star Rail');
+    }
+    if (filter === 'Ado') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Ado');
     }
     if (filter === 'Especial') {
       return sorted.filter(
@@ -89,8 +101,8 @@ export function CollectionHub({
               data-testid="subtab-cards"
               className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'cards'
-                  ? 'bg-[#111316] text-[#FFE600]'
-                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
               }`}
             >
               <Grid className="w-3.5 h-3.5" aria-hidden="true" />
@@ -102,8 +114,8 @@ export function CollectionHub({
               data-testid="subtab-wildcard"
               className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'wildcard'
-                  ? 'bg-[#111316] text-[#FFE600]'
-                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
               }`}
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
@@ -115,8 +127,8 @@ export function CollectionHub({
               data-testid="subtab-stats"
               className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 tab === 'stats'
-                  ? 'bg-[#111316] text-[#FFE600]'
-                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
               }`}
             >
               <Award className="w-3.5 h-3.5" aria-hidden="true" />
@@ -147,8 +159,8 @@ export function CollectionHub({
                 onClick={() => setFilter(item)}
                 className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   filter === item
-                    ? 'bg-[#111316] text-[#FFE600]'
-                    : 'bg-[#E5E9EE] text-[#4B5262] hover:bg-[#111316] hover:text-white'
+                    ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                    : 'bg-[#E5E9EE] dark:bg-[#1E242E] text-[#4B5262] dark:text-[#CBD2D9] hover:bg-[#111316] dark:hover:bg-[#2A3241] hover:text-white'
                 }`}
               >
                 {item}
@@ -157,7 +169,7 @@ export function CollectionHub({
           </div>
 
           {filteredCards.length === 0 ? (
-            <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center text-sm text-[#525866]">
+            <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center text-sm text-[#525866] dark:text-[#9AA3AF]">
               No tienes cartas en esta categoría todavía. Abre más sobres para completar el archivo.
             </ChamferPanel>
           ) : (
@@ -180,8 +192,8 @@ export function CollectionHub({
                       onClick={() => onInspectCard(card)}
                     />
                     <div className="text-center">
-                      <p className="text-xs font-medium text-[#111316]">{def.title}</p>
-                      <p className="text-[11px] text-[#525866]">
+                      <p className="text-xs font-medium text-[#111316] dark:text-[#F1F5F9]">{def.title}</p>
+                      <p className="text-[11px] text-[#525866] dark:text-[#9AA3AF]">
                         {FINISH_MAP[card.finishId].name}
                         <span aria-hidden="true"> · </span>
                         <span className="font-mono-num">#{String(card.serial).padStart(4, '0')}</span>
@@ -238,9 +250,9 @@ export function CollectionHub({
                     onClick={() => onInspectWildcard(finish.id)}
                   />
                   <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866] dark:text-[#9AA3AF]">
                       <div>
-                        <span className="font-mono-num text-[#111316] font-semibold">
+                        <span className="font-mono-num text-[#111316] dark:text-[#FFE600] font-semibold">
                           {String(finish.order).padStart(2, '0')}/21
                         </span>
                         <span aria-hidden="true"> · </span>
@@ -248,10 +260,10 @@ export function CollectionHub({
                       </div>
                       <DiamondPips filled={pips} total={5} tone="dark" />
                     </div>
-                    <h4 className="font-display text-base font-semibold text-[#111316] truncate">
+                    <h4 className="font-display text-base font-semibold text-[#111316] dark:text-[#F8FAFC] truncate">
                       {finish.name}
                     </h4>
-                    <p className="text-xs text-[#525866] leading-relaxed line-clamp-3">
+                    <p className="text-xs text-[#525866] dark:text-[#9AA3AF] leading-relaxed line-clamp-3">
                       {finish.description}
                     </p>
                     <div className="flex items-center justify-between pt-1">
@@ -259,7 +271,7 @@ export function CollectionHub({
                         className={`text-[10.5px] font-mono-num px-1.5 py-0.5 ${
                           discovered
                             ? 'bg-[#FFE600] text-[#111316] font-semibold'
-                            : 'bg-[#F4F6F8] text-[#525866]'
+                            : 'bg-[#F4F6F8] dark:bg-[#222834] text-[#525866] dark:text-[#9AA3AF]'
                         }`}
                       >
                         {discovered ? 'OBTENIDO' : 'SIN DESCUBRIR'}
@@ -267,7 +279,7 @@ export function CollectionHub({
                       <button
                         type="button"
                         onClick={() => onInspectWildcard(finish.id)}
-                        className="text-xs font-medium text-[#111316] underline underline-offset-4 hover:text-[#525866] cursor-pointer"
+                        className="text-xs font-medium text-[#111316] dark:text-[#E2E8F0] underline underline-offset-4 hover:text-[#525866] dark:hover:text-[#FFE600] cursor-pointer"
                       >
                         Inspeccionar
                       </button>
@@ -320,7 +332,7 @@ export function CollectionHub({
           {/* Rarity Distribution */}
           <ChamferPanel variant="light" cut="md" showMarks staggerIndex={1} innerClassName="p-6 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <h3 className="font-display text-lg font-semibold text-[#111316]">
+              <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
                 Desglose por categoría de rareza
               </h3>
               <DiamondPips filled={5} total={5} tone="dark" />
@@ -328,8 +340,8 @@ export function CollectionHub({
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               {Object.entries(stats.tierCounts).map(([tier, count]) => (
                 <ChamferPanel key={tier} variant="slate" cut="sm" innerClassName="p-4 space-y-1">
-                  <p className="text-xs text-[#525866]">{tier}</p>
-                  <p className="font-mono-num text-xl font-semibold text-[#111316]">{count}</p>
+                  <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">{tier}</p>
+                  <p className="font-mono-num text-xl font-semibold text-[#111316] dark:text-[#F8FAFC]">{count}</p>
                 </ChamferPanel>
               ))}
             </div>
@@ -338,14 +350,14 @@ export function CollectionHub({
           {/* Unlockable Achievements */}
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h3 className="font-display text-lg font-semibold text-[#111316]">
+              <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
                 Logros desbloqueables
               </h3>
-              <span className="font-mono-num text-xs text-[#525866]">
+              <span className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF]">
                 {state.claimedAchievements.length}/{ACHIEVEMENTS.length} completados
               </span>
               {unclaimedAchievementIds.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111316]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111316] dark:text-[#FFE600]">
                   <span
                     aria-hidden="true"
                     className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none"
@@ -385,23 +397,23 @@ export function CollectionHub({
                               !
                             </span>
                           )}
-                          <h4 className="font-display text-sm font-semibold text-[#111316] truncate">
+                          <h4 className="font-display text-sm font-semibold text-[#111316] dark:text-[#F8FAFC] truncate">
                             {ach.title}
                           </h4>
                         </div>
-                        <span className="font-mono-num text-xs text-[#525866] shrink-0">
+                        <span className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF] shrink-0">
                           {progress}/{ach.target}
                         </span>
                       </div>
-                      <p className="text-xs text-[#525866]">
+                      <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                         {ach.id === 'ach-triple-baka' && isUnlocked
                           ? 'Descubriste la aparición secreta de Tung Tung Tung Sahur Tsundere.'
                           : ach.description}
                       </p>
-                      <div className="w-full h-2 bg-[#E2E6EC] tactical-hatch border border-[#CBD2D9]">
+                      <div className="w-full h-2 bg-[#E2E6EC] dark:bg-[#252B37] tactical-hatch border border-[#CBD2D9] dark:border-[#343D4B]">
                         <div
                           className={`h-full transition-all duration-300 ${
-                            isUnlocked ? 'bg-[#FFE600]' : 'bg-[#111316]'
+                            isUnlocked ? 'bg-[#FFE600]' : 'bg-[#111316] dark:bg-[#94A3B8]'
                           }`}
                           style={{ width: `${pct}%` }}
                         />
@@ -409,7 +421,7 @@ export function CollectionHub({
                     </div>
 
                     {isClaimed ? (
-                      <span className="text-xs font-mono-num text-[#111316] bg-[#F4F6F8] border border-[#CBD2D9] px-2.5 py-1.5 flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <span className="text-xs font-mono-num text-[#111316] dark:text-[#E2E8F0] bg-[#F4F6F8] dark:bg-[#222834] border border-[#CBD2D9] dark:border-[#343D4B] px-2.5 py-1.5 flex items-center gap-1 whitespace-nowrap shrink-0">
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Reclamado</span>
                       </span>

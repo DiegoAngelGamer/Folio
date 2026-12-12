@@ -309,31 +309,126 @@ function renderMotif(
         </g>
       );
     case 'lenticular-pendulum': {
-      const swing = phase * 32;
+      const swing = phase * 42;
+      const counterShift = -phase * 16;
+      const phaseHue = phase < 0 ? '#38BDF8' : phase > 0 ? '#FB7185' : '#F8FAFC';
       return (
         <g>
-          <line x1="120" y1="70" x2={120 + swing} y2="186" stroke="#FAFAFA" strokeWidth="2.5" />
-          <circle cx={120 + swing} cy="196" r="20" fill={accent} stroke="#FAFAFA" strokeWidth="2" />
-          <circle cx="88" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === -1 ? 0.7 : 0.18} strokeWidth="1.2" />
-          <circle cx="120" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 0 ? 0.7 : 0.18} strokeWidth="1.2" />
-          <circle cx="152" cy="196" r="14" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 1 ? 0.7 : 0.18} strokeWidth="1.2" />
+          <path
+            d="M 42 166 A 126 126 0 0 0 198 166"
+            fill="none"
+            stroke="#F8FAFC"
+            strokeOpacity="0.25"
+            strokeWidth="1.2"
+          />
+          <ellipse
+            cx={120 + counterShift}
+            cy="138"
+            rx="48"
+            ry="16"
+            fill="none"
+            stroke={phaseHue}
+            strokeOpacity="0.55"
+            strokeWidth="1.5"
+            strokeDasharray="4 5"
+            transform={`rotate(${phase * 16} ${120 + counterShift} 138)`}
+          />
+          <circle cx="120" cy="68" r="6" fill="#F8FAFC" />
+          <line x1="120" y1="68" x2={120 + swing} y2="184" stroke="#FAFAFA" strokeWidth="2.5" />
+          <circle cx={120 + swing} cy="194" r="21" fill={phaseHue} fillOpacity="0.28" stroke="#FAFAFA" strokeWidth="2.2" />
+          <polygon
+            points={`${120 + swing},180 ${132 + swing},194 ${120 + swing},208 ${108 + swing},194`}
+            fill={phaseHue}
+          />
+          <circle cx="78" cy="194" r="12" fill="none" stroke="#FAFAFA" strokeOpacity={phase === -1 ? 0.75 : 0.2} strokeWidth="1.2" />
+          <circle cx="120" cy="194" r="12" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 0 ? 0.75 : 0.2} strokeWidth="1.2" />
+          <circle cx="162" cy="194" r="12" fill="none" stroke="#FAFAFA" strokeOpacity={phase === 1 ? 0.75 : 0.2} strokeWidth="1.2" />
         </g>
       );
     }
-    case 'wildcard':
-    default: {
-      const offset = phase * 18;
+    case 'hsr-firefly':
+    case 'hsr-kafka':
+    case 'hsr-march':
+    case 'hsr-evernight':
+    case 'hsr-acheron':
+    case 'hsr-aventurine':
+    case 'hsr-sunday':
+    case 'hsr-robin':
+    case 'hsr-sparkle':
+    case 'hsr-phainon':
+    case 'hsr-castorice':
+    case 'hsr-herta':
+    case 'hsr-cyrene':
       return (
         <g>
-          <rect x="66" y="96" width="108" height="108" fill="none" stroke="#FAFAFA" strokeWidth="1.4" strokeOpacity="0.45" />
+          <rect
+            x="66"
+            y="48"
+            width="108"
+            height="14"
+            fill={ink}
+            fillOpacity="0.08"
+            stroke={accent}
+            strokeOpacity="0.45"
+            strokeWidth="0.9"
+          />
+          <text
+            x="120"
+            y="57.5"
+            textAnchor="middle"
+            fontSize="7"
+            fontFamily="monospace"
+            fontWeight="700"
+            fill={ink}
+            fillOpacity="0.72"
+          >
+            PLACEHOLDER · HSR
+          </text>
           <polygon
-            points={`120,72 ${170 + offset},150 120,228 ${70 + offset},150`}
+            points="120,74 186,150 120,226 54,150"
             fill={accent}
-            fillOpacity={finishId === 'matte' ? 0.15 : 0.35}
-            stroke="#FAFAFA"
+            fillOpacity="0.14"
+            stroke={accent}
+            strokeOpacity="0.4"
+            strokeWidth="1.4"
+          />
+          <polygon
+            points="120,94 156,150 120,206 84,150"
+            fill={accent}
+            fillOpacity="0.28"
+            stroke={ink}
             strokeWidth="2"
           />
-          <circle cx={120 + offset * 0.5} cy="150" r="16" fill="#FAFAFA" fillOpacity="0.9" />
+          <circle cx="120" cy="150" r="18" fill="none" stroke={accent} strokeWidth="2" />
+          <circle cx="120" cy="150" r="6" fill={ink} />
+        </g>
+      );
+    case 'wildcard':
+    default: {
+      const offset = phase * 24;
+      const phaseTone = phase < 0 ? '#38BDF8' : phase > 0 ? '#F59E0B' : accent;
+      return (
+        <g>
+          <rect x="62" y="92" width="116" height="116" fill="none" stroke="#FAFAFA" strokeWidth="1.4" strokeOpacity="0.35" />
+          <rect
+            x="78"
+            y="108"
+            width="84"
+            height="84"
+            fill="none"
+            stroke={phaseTone}
+            strokeWidth="1.5"
+            strokeOpacity="0.72"
+            transform={`translate(${-offset * 0.25}, 0) rotate(${phase * 18} 120 150)`}
+          />
+          <polygon
+            points={`${120 + offset * 0.35},68 ${174 + offset},150 ${120 + offset * 0.35},232 ${66 + offset},150`}
+            fill={phaseTone}
+            fillOpacity={finishId === 'matte' ? 0.16 : 0.38}
+            stroke="#FAFAFA"
+            strokeWidth="2.2"
+          />
+          <circle cx={120 + offset * 0.65} cy="150" r="15" fill="#FAFAFA" fillOpacity="0.92" />
         </g>
       );
     }

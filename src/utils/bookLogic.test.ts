@@ -62,7 +62,7 @@ test('getBookSeriesSummary tracks Xenoblade 2 categories and totals accurately',
   const rex = createCardInstance('xb-rex', 'refractor', () => 0.2);
 
   const summary = getBookSeriesSummary(xb2, [pyra, rex], { 'xb-pyra': pyra.instanceId });
-  assert.equal(summary.total, 11);
+  assert.equal(summary.total, 14);
   assert.equal(summary.placed, 1);
   assert.equal(summary.ready, 1);
   assert.equal(summary.ownedUnique, 2);
@@ -140,15 +140,56 @@ test('evaluateBookCompletionRewards grants category reward once and series rewar
   assert.deepEqual(fullEval.newlyClaimedKeys, [
     'cat:xb2-aegis',
     'cat:xb2-rex-party',
+    'cat:xb2-poppi',
     'series:xenoblade-2',
   ]);
   assert.equal(
     fullEval.totalCoins,
     BOOK_CATEGORY_REWARDS['xb2-aegis'] +
       BOOK_CATEGORY_REWARDS['xb2-rex-party'] +
+      BOOK_CATEGORY_REWARDS['xb2-poppi'] +
       BOOK_SERIES_REWARDS['xenoblade-2']
   );
   assert.deepEqual(fullEval.completedSeriesTitles, [xb2.title]);
+});
+
+test('Poppi α, β, γ variants and updated Xenoblade 2 Safebooru artworks are properly configured', () => {
+  assert.equal(
+    CARD_MAP['xb-poppi-alpha']?.imageUrl,
+    'https://safebooru.org/images/3870/923a91bbd9b8ecd352ea67ddfc4e3562d472878c.jpg'
+  );
+  assert.equal(
+    CARD_MAP['xb-poppi-beta']?.imageUrl,
+    'https://safebooru.org/images/4121/fcd3c6bf01cc05c60764df4e9320ca75b288bbf0.jpg?6038390'
+  );
+  assert.equal(
+    CARD_MAP['xb-poppi-gamma']?.imageUrl,
+    'https://safebooru.org/images/3550/0f008093951ca1a3d527a71149ba7bc9b9073329.png'
+  );
+  assert.equal(isMaxRarityCard(CARD_MAP['xb-poppi-alpha']), false);
+  assert.equal(isMaxRarityCard(CARD_MAP['xb-poppi-beta']), false);
+  assert.equal(isMaxRarityCard(CARD_MAP['xb-poppi-gamma']), true);
+
+  assert.equal(
+    CARD_MAP['xb-tora-poppi']?.imageUrl,
+    'https://safebooru.org/images/3860/2f417d24bf6ec0c7b4eff177814c5b3d3a7a981f.jpg'
+  );
+  assert.equal(
+    CARD_MAP['xb-malos']?.imageUrl,
+    'https://safebooru.org/images/2094/365d0304686737076997b993e538ade3b48cc5f4.jpg'
+  );
+  assert.equal(
+    CARD_MAP['xb-nia']?.imageUrl,
+    'https://safebooru.org/images/1100/e6f66ac1b402ffb69c29dd431ee162c1962c50aa.jpg'
+  );
+  assert.equal(
+    CARD_MAP['xb-jin']?.imageUrl,
+    'https://safebooru.org/images/2322/d5126e7bb67332a43abad407a305f5f54adce9d9.jpg'
+  );
+  assert.equal(
+    CARD_MAP['xb-morag']?.imageUrl,
+    'https://safebooru.org/images/4384/079b13b35024f90d980422b0b826fff523a097a4.jpg'
+  );
 });
 
 test('DDLC series contains 13 cards across 3 categories with standard normals and visualOnly specials/sx4cide', () => {
@@ -307,4 +348,145 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(placedView.status, 'placed');
   assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
 });
+
+test('Honkai: Star Rail series contains 21 illustrated cards across 4 subcategories including Arte de Aven (도미회)', () => {
+  const hsr = BOOK_SERIES.find((s) => s.id === 'honkai-star-rail');
+  assert.ok(hsr);
+  assert.deepEqual(
+    hsr.categories.map((c) => c.id),
+    ['hsr-astral-stellaron', 'hsr-penacony', 'hsr-amphoreus', 'hsr-aven-art']
+  );
+
+  const astralIds = hsr.categories[0].cardIds;
+  const penaconyIds = hsr.categories[1].cardIds;
+  const amphoreusIds = hsr.categories[2].cardIds;
+  const avenArtIds = hsr.categories[3].cardIds;
+
+  assert.equal(astralIds.length, 7);
+  assert.equal(penaconyIds.length, 5);
+  assert.equal(amphoreusIds.length, 5);
+  assert.equal(avenArtIds.length, 4);
+
+  const allHsrIds = [...astralIds, ...penaconyIds, ...amphoreusIds, ...avenArtIds];
+  assert.equal(allHsrIds.length, 21);
+
+  for (const id of allHsrIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'Honkai: Star Rail');
+    assert.ok(
+      card.imageUrl?.startsWith('https://safebooru.org/images/'),
+      `expected single-slash safebooru URL for ${id}, got ${card.imageUrl}`
+    );
+    assert.equal(card.svgMotif, undefined);
+  }
+
+  for (const id of ['hsr-firefly-e', 'hsr-march-evernight', 'hsr-cyrene-e', ...avenArtIds]) {
+    assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
+  }
+
+  assert.equal(CARD_MAP['hsr-aven-sunday-gala'].title, 'Sunday · Gala Nocturna');
+  assert.equal(CARD_MAP['hsr-aven-robin-gala'].title, 'Robin · Gala Nocturna');
+  assert.equal(CARD_MAP['hsr-aven-sunday-angel'].title, 'Sunday · Plegaria Alada');
+  assert.equal(CARD_MAP['hsr-aven-robin-angel'].title, 'Robin · Plegaria Alada');
+
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-acheron']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-march-evernight']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-phainon']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-cyrene']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-cyrene-e']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['hsr-march-7th']), false);
+
+  assert.equal(getBookSlotView(CARD_MAP['hsr-acheron'], [], {}).displayLabel, '???');
+  assert.equal(getBookSlotView(CARD_MAP['hsr-firefly'], [], {}).displayLabel, 'Firefly');
+
+  const owned = allHsrIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.04 + idx * 0.04));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const hsrEval = evaluateBookCompletionRewards([hsr], owned, fullSlots, []);
+  assert.deepEqual(hsrEval.newlyClaimedKeys, [
+    'cat:hsr-astral-stellaron',
+    'cat:hsr-penacony',
+    'cat:hsr-amphoreus',
+    'cat:hsr-aven-art',
+    'series:honkai-star-rail',
+  ]);
+  assert.equal(
+    hsrEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['hsr-astral-stellaron'] +
+      BOOK_CATEGORY_REWARDS['hsr-penacony'] +
+      BOOK_CATEGORY_REWARDS['hsr-amphoreus'] +
+      BOOK_CATEGORY_REWARDS['hsr-aven-art'] +
+      BOOK_SERIES_REWARDS['honkai-star-rail']
+  );
+});
+
+test('Ado series contains 12 illustrated cards across 3 subcategories including Ado (Patient A)', () => {
+  const ado = BOOK_SERIES.find((s) => s.id === 'ado');
+  assert.ok(ado);
+  assert.deepEqual(
+    ado.categories.map((c) => c.id),
+    ['ado-escenario', 'ado-retratos', 'ado-visiones']
+  );
+
+  const escenarioIds = ado.categories[0].cardIds;
+  const retratosIds = ado.categories[1].cardIds;
+  const visionesIds = ado.categories[2].cardIds;
+
+  assert.equal(escenarioIds.length, 4);
+  assert.equal(retratosIds.length, 4);
+  assert.equal(visionesIds.length, 4);
+
+  const allAdoIds = [...escenarioIds, ...retratosIds, ...visionesIds];
+  assert.equal(allAdoIds.length, 12);
+
+  for (const id of allAdoIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'Ado');
+    assert.ok(
+      card.imageUrl?.startsWith('https://safebooru.org/images/'),
+      `expected single-slash safebooru URL for ${id}, got ${card.imageUrl}`
+    );
+    assert.equal(card.svgMotif, undefined);
+  }
+
+  for (const id of ['ado-concierto-estelar', ...visionesIds]) {
+    assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
+  }
+
+  assert.equal(CARD_MAP['ado-patient-a'].title, 'Ado (Patient A)');
+  assert.equal(CARD_MAP['ado-patient-a'].defaultFinishId, 'ghost-rare');
+  assert.equal(isMaxRarityCard(CARD_MAP['ado-patient-a']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['ado-concierto-estelar']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['ado-grito-cobalto']), false);
+
+  assert.equal(getBookSlotView(CARD_MAP['ado-patient-a'], [], {}).displayLabel, '???');
+  assert.equal(getBookSlotView(CARD_MAP['ado-grito-cobalto'], [], {}).displayLabel, 'Ado · Grito Cobalto');
+
+  const owned = allAdoIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.05));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const adoEval = evaluateBookCompletionRewards([ado], owned, fullSlots, []);
+  assert.deepEqual(adoEval.newlyClaimedKeys, [
+    'cat:ado-escenario',
+    'cat:ado-retratos',
+    'cat:ado-visiones',
+    'series:ado',
+  ]);
+  assert.equal(
+    adoEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['ado-escenario'] +
+      BOOK_CATEGORY_REWARDS['ado-retratos'] +
+      BOOK_CATEGORY_REWARDS['ado-visiones'] +
+      BOOK_SERIES_REWARDS.ado
+  );
+});
+
 

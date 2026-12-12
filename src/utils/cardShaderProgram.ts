@@ -326,29 +326,57 @@ void main() {
 
   vec3 base = sampleBaseSrgb(uMap, artUv(vUv));
 
-  float thermalReveal = 0.0;
+  // Wrapped lenticular optical sweep so full 360-degree inspector spins remain periodic & seamless
+  float wrappedTiltY = mod(uTilt.y + 180.0, 360.0) - 180.0;
+  float wrappedTiltX = mod(uTilt.x + 180.0, 360.0) - 180.0;
+  vec2 lentTilt = clamp(vec2(sin(radians(wrappedTiltY)) * 2.1, -sin(radians(wrappedTiltX)) * 2.1) + pointerTilt, -1.35, 1.35);
+  float lentSweep = clamp(lentTilt.x + (vUv.x - 0.5) * 0.42 + lentTilt.y * 0.14, -1.35, 1.35);
+  float lentTransFront = clamp(1.0 - abs(abs(lentSweep) - 0.46) * 3.2, 0.0, 1.0);
 
   if (uFinishMode == 20) {
-    // 20: Lenticular 75-LPI optical micro-lenslet prism + razor-sharp kinetic artwork
-    float phaseNorm = clamp(tiltNorm.x, -1.0, 1.0);
-    float wLeft = clamp(-phaseNorm, 0.0, 1.0);
-    float wRight = clamp(phaseNorm, 0.0, 1.0);
-    float wCenter = clamp(1.0 - abs(phaseNorm), 0.0, 1.0);
+    // 20: Lenticular cylindrical microlens array (n = 1.49 PETG) + Snell chromatic dispersion
+    float lensDensity = 56.0;
+    float localLensX = fract(vUv.x * lensDensity) * 2.0 - 1.0;
+    float stripSweep = clamp(lentSweep + localLensX * 0.14, -1.35, 1.35);
+    float wLeft = smoothstep(-0.18, -0.78, stripSweep);
+    float wRight = smoothstep(0.18, 0.78, stripSweep);
+    float wCenter = clamp(1.0 - wLeft - wRight, 0.0, 1.0);
+
+    // Subtle stereoscopic foreground relief & Snell wavelength dispersion right at phase transitions
+    vec2 centerPopD = (vUv - vec2(0.5, 0.50)) * vec2(1.0, 1.28);
+    float subjectPop = 1.0 - smoothstep(0.18, 0.78, length(centerPopD));
+    vec2 stereoUv = clamp(vUv - lentTilt * (0.0042 * subjectPop), 0.002, 0.998);
+    float dispOff = (0.0012 + 0.0032 * lentTransFront) * (0.45 + 0.55 * abs(localLensX));
+    vec2 uvR = artUv(clamp(stereoUv + vec2(dispOff, 0.0), 0.002, 0.998));
+    vec2 uvG = artUv(stereoUv);
+    vec2 uvB = artUv(clamp(stereoUv - vec2(dispOff, 0.0), 0.002, 0.998));
 
     if (uHasPhaseMaps > 0.5) {
-      vec3 cL = sampleBaseSrgb(uMapLeft, artUv(vUv));
-      vec3 cC = base;
-      vec3 cR = sampleBaseSrgb(uMapRight, artUv(vUv));
+      vec3 cL = vec3(
+        sampleBaseSrgb(uMapLeft, uvR).r,
+        sampleBaseSrgb(uMapLeft, uvG).g,
+        sampleBaseSrgb(uMapLeft, uvB).b
+      );
+      vec3 cC = vec3(
+        sampleBaseSrgb(uMap, uvR).r,
+        sampleBaseSrgb(uMap, uvG).g,
+        sampleBaseSrgb(uMap, uvB).b
+      );
+      vec3 cR = vec3(
+        sampleBaseSrgb(uMapRight, uvR).r,
+        sampleBaseSrgb(uMapRight, uvG).g,
+        sampleBaseSrgb(uMapRight, uvB).b
+      );
       base = cL * wLeft + cC * wCenter + cR * wRight;
+    } else {
+      // Micro-Snell chromatic fringe on high-energy transition curtains while keeping faces razor sharp
+      vec3 dispCol = vec3(
+        sampleBaseSrgb(uMap, uvR).r,
+        sampleBaseSrgb(uMap, uvG).g,
+        sampleBaseSrgb(uMap, uvB).b
+      );
+      base = mix(sampleBaseSrgb(uMap, uvG), dispCol, 0.25 + 0.75 * lentTransFront);
     }
-
-    // Crisp vertical optical ribs & iridescent dispersion shift on tilt (zero UV blur)
-    float ribPhase = vUv.x * 235.0 + tiltNorm.x * 8.5;
-    float ribSpec = pow(max(0.0, 0.5 + 0.5 * sin(ribPhase)), 10.0);
-    float ribSweep = exp(-pow((vUv.x - (0.5 + tiltNorm.x * 0.42)) * 2.8, 2.0));
-    vec3 lensDispersion = cosineIridescence(vUv.x * 0.65 + tiltNorm.x * 0.85 + sin(ribPhase) * 0.06, uThemeMode);
-    base += lensDispersion * (0.06 + 0.16 * abs(phaseNorm)) * (0.28 + 0.72 * ribSpec) * (0.55 + 0.45 * ribSweep);
-    base += vec3(0.95, 0.97, 1.0) * ribSpec * (0.05 + 0.08 * abs(phaseNorm));
   }
 
   if (uFinishMode == 19) {
@@ -714,8 +742,24 @@ void main() {
     col = mix(coldCoat, revealedArt, clearMask);
     col += tlcColor * tlcBand * tlcShimmer * 0.86;
     col += mix(tlcColor, vec3(1.0, 0.85, 0.55), 0.4) * emberMotes * 0.85;
-    float peakNodeHeat = max(max(uThermal0.z, uThermal1.z), max(uThermal2.z, uThermal3.z));
-    thermalReveal = uThermalActive > 0.5 ? 1.0 : clamp((max(peakNodeHeat, uHeat) - 0.16) / 0.36, 0.0, 1.0);
+
+    if (uHasSecret > 0.5) {
+      vec4 secSample = texture2D(uSecretMap, vUv, -0.4);
+      float secAlpha = secSample.a;
+      if (secAlpha > 0.004) {
+        vec3 secSrgb = linearToSrgb(secSample.rgb);
+        float secretReveal = smoothstep(0.14, 0.48, T);
+        float inkBrightness = smoothstep(0.20, 0.62, luma(secSrgb));
+        float crestBoost = tlcBand * (0.65 + 0.35 * tlcShimmer);
+        vec3 warmGold = mix(vec3(1.0, 0.90, 0.70), tlcColor, 0.68);
+        vec3 heatedInk = mix(secSrgb, warmGold, crestBoost * 0.76 * inkBrightness);
+        heatedInk += vec3(1.0, 0.88, 0.62) * (hotSheen * 0.24 + emberMotes * 0.42) * secretReveal * inkBrightness;
+        if (uLightsOff > 0.5) {
+          heatedInk *= 0.72;
+        }
+        col = mix(col, clamp(heatedInk, 0.0, 1.0), clamp(secAlpha * secretReveal, 0.0, 1.0));
+      }
+    }
   } else if (uFinishMode == 15) {
     float charge = smoothstep(0.38, 0.9, baseL) + artEdge * 0.55 + borderMask * 0.5;
     if (uLightsOff > 0.5) {
@@ -769,6 +813,109 @@ void main() {
     vec3 rimGlow = mix(vec3(0.84, 0.92, 1.0), rimTheme, uThemeMode > 0 ? 0.68 : 0.28);
     col = base * (1.0 + bevelSpec * 0.14)
         + rimGlow * (glossSweep * 0.22 + borderMask * (0.14 + 0.24 * fresnel) + rimGlitter * 0.85);
+  } else if (uFinishMode == 20) {
+    // 20: EXOTIC LENTICULAR — Cylindrical PETG Microlenses + 3-Depth Parallax Chamber + Dual Spectral Phases
+    float lensDensity = 56.0;
+    float localX = fract(vUv.x * lensDensity) * 2.0 - 1.0;
+    float cylCrown = cos(localX * 1.570796);
+    vec3 N_lens = normalize(vec3(localX * 0.72 + artGrad.x * 0.45, artGrad.y * 0.45, 0.85));
+    float ribSpec = pow(max(dot(halfVec, N_lens), 0.0), 20.0);
+    float grooveLine = smoothstep(0.72, 1.0, abs(localX));
+
+    // Smooth S-curve phase weights synchronized with perspective sweep curtain
+    float wLeft = smoothstep(-0.18, -0.78, lentSweep);
+    float wRight = smoothstep(0.18, 0.78, lentSweep);
+    float wCenter = clamp(1.0 - wLeft - wRight, 0.0, 1.0);
+
+    // Subject pop vs deep stereoscopic parallax background zone
+    vec2 centerPopD = (vUv - vec2(0.5, 0.50)) * vec2(1.0, 1.28);
+    float centerDome = 1.0 - smoothstep(0.18, 0.76, length(centerPopD));
+    float lumaProtect = 1.0 - smoothstep(0.50, 0.88, baseL) * 0.55;
+    float depthZone = clamp((1.0 - centerDome * 0.72) + (1.0 - baseL) * 0.46, 0.0, 1.0);
+
+    // 3-plane floating volumetric prismatic bokeh & diamond motes in deep parallax chamber
+    vec3 depthChamber = vec3(0.0);
+    for (int plane = 0; plane < 3; plane++) {
+      float fp = float(plane);
+      float pDepth = 0.028 + fp * 0.032;
+      vec2 pUvLayer = (vUv + lentTilt * pDepth + vec2(0.0, uTime * (0.008 + fp * 0.004))) * vec2(4.4 + fp * 2.6, 6.2 + fp * 3.5);
+      vec2 cell = floor(pUvLayer);
+      vec2 f = fract(pUvLayer) - 0.5;
+      vec2 rnd = hash22(cell + fp * 31.7);
+      if (rnd.x > 0.42) {
+        vec2 offsetF = f - (rnd - 0.5) * 0.32;
+        float hexD = max(abs(offsetF.x) * 0.866 + abs(offsetF.y) * 0.5, abs(offsetF.y));
+        float rad = 0.14 + rnd.y * 0.16;
+        float facet = smoothstep(rad, rad - 0.035, hexD);
+        float edgeCatch = smoothstep(rad - 0.055, rad - 0.012, hexD) * smoothstep(rad + 0.018, rad - 0.012, hexD);
+        vec3 moteHue = cosineIridescence(rnd.x * 1.4 + rnd.y + lentSweep * 0.55 + fp * 0.25, uThemeMode);
+        depthChamber += moteHue * (facet * 0.28 + edgeCatch * 0.85) * (0.76 - fp * 0.14);
+      }
+    }
+
+    // Center Phase: Crystal-clear stereoscopic glass + sweeping anamorphic highlight
+    float diagSweep = exp(-pow((vUv.x * 0.85 + vUv.y * 0.65 - (pUv.x * 0.85 + pUv.y * 0.65 + lentTilt.x * 0.18)) * 4.2, 2.0));
+    vec3 centerAura = cosineIridescence(vUv.x * 0.6 + vUv.y * 0.4 + cylCrown * 0.15 + uTime * 0.04, uThemeMode);
+    vec3 centerLayer = centerAura * (0.18 + 0.34 * diagSweep) + depthChamber * (0.42 * depthZone);
+
+    // Left Tilt Phase: Cyber-Astral (Cobalt-Cyan-Violet interference + neon lineart + 4-pt star glints)
+    float astralGrid = pow(0.5 + 0.5 * sin((vUv.x * 1.5 - vUv.y * 1.0) * 105.0 + lentTilt.x * 5.0), 6.0);
+    vec3 astralSpec = mix(
+      cosineIridescence(vUv.x * 0.9 - vUv.y * 0.5 + lentSweep * 0.45, 3),
+      cosineIridescence(vUv.y * 0.8 + lentSweep * 0.3, 4),
+      0.42
+    );
+    float astralStars = starGlint(vUv + lentTilt * 0.018, lentTilt, 15.0) * 1.15
+                      + microGlitter(vUv, lentTilt, 68.0, 0.54, 1.1) * 0.72;
+    vec3 astralLayer = astralSpec * (0.42 + astralGrid * 0.48 + artEdge * 0.85 + diagSweep * 0.44)
+                     + depthChamber * (0.85 * depthZone)
+                     + vec3(0.45, 0.94, 1.0) * astralStars * (0.55 + 0.45 * lumaProtect);
+
+    // Right Tilt Phase: Solar Prism Overdrive (Gold-Crimson-Emerald diffraction rays + cascading diamond glitter)
+    vec2 sunOrigin = vec2(0.5 + lentTilt.x * 0.12, 0.72);
+    float rayAng = atan(vUv.y - sunOrigin.y, vUv.x - sunOrigin.x);
+    float sunRays = pow(0.5 + 0.5 * sin(rayAng * 16.0 - lentTilt.x * 4.2 + uTime * 0.8), 3.0);
+    vec3 solarSpec = mix(
+      cosineIridescence(vUv.x * 1.1 + vUv.y * 0.7 + lentSweep * 0.65, 2),
+      cosineIridescence(vUv.x * 0.8 - vUv.y * 1.1 + sunRays * 0.25, 5),
+      0.28
+    );
+    float solarGlitter = microGlitter(vUv - vec2(0.0, uTime * 0.015), lentTilt, 78.0, 0.48, 1.35) * 1.05
+                       + starGlint(vUv - lentTilt * 0.016, lentTilt, 16.0) * 0.85;
+    vec3 solarLayer = solarSpec * (0.46 + sunRays * 0.54 + artEdge * 0.78 + diagSweep * 0.46)
+                    + depthChamber * (0.88 * depthZone)
+                    + vec3(1.0, 0.93, 0.72) * solarGlitter * (0.58 + 0.42 * lumaProtect);
+
+    // Combine optical atmospheres across the curved phase-sweep
+    vec3 combinedOptics = centerLayer * wCenter + astralLayer * wLeft + solarLayer * wRight;
+
+    // Luminous spectral rainbow bar riding the exact lenticular phase transition curtain
+    vec3 prismCurtain = cosineIridescence(vUv.x * 1.65 + lentSweep * 1.35 + cylCrown * 0.12, 0);
+    combinedOptics += prismCurtain * lentTransFront * (0.62 + 0.48 * cylCrown);
+
+    // Subtle tonal polarity shift so Left (cool cyber-indigo) vs Right (warm solar-gold) is unmistakable
+    vec3 tintedBase = mix(
+      base,
+      base * vec3(0.84, 0.94, 1.14),
+      wLeft * (0.34 * (1.0 - centerDome * 0.35))
+    );
+    tintedBase = mix(
+      tintedBase,
+      tintedBase * vec3(1.10, 0.97, 0.86),
+      wRight * (0.32 * (1.0 - centerDome * 0.35))
+    );
+
+    float foilStrength = mix(0.68, 0.36, smoothstep(0.52, 0.90, baseL)) * (0.58 + 0.42 * (wLeft + wRight + lentTransFront * 0.7));
+    col = blendColorDodge(tintedBase, combinedOptics * (0.68 + 0.46 * cylCrown), foilStrength);
+
+    // Anamorphic specular crown + crisp PETG cylindrical lens rib catch + recessed acrylic window bevel
+    float anamorphicFlare = exp(-pow((vUv.y - (0.5 + lentTilt.y * 0.25)) * 11.0, 2.0)) * (0.12 + 0.28 * lentTransFront + 0.14 * diagSweep);
+    float innerBevel = smoothstep(0.044, 0.056, minEdge) * (1.0 - smoothstep(0.068, 0.082, minEdge));
+    vec3 bevelPrism = cosineIridescence(vUv.x * 1.4 - vUv.y * 1.1 + lentSweep * 0.9, 0);
+
+    col *= (1.0 - grooveLine * 0.055);
+    col += mix(vec3(0.96, 0.99, 1.0), prismCurtain, 0.38) * (ribSpec * 0.24 + anamorphicFlare * (0.55 + 0.45 * cylCrown));
+    col += bevelPrism * innerBevel * (0.28 + 0.46 * fresnel + 0.28 * lentTransFront);
   }
 
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
@@ -776,13 +923,7 @@ void main() {
     col += vec3(0.95, 0.97, 1.0) * max(0.0, rimGlint);
   }
 
-  // Composite HiDPI thermal secret badge & sculpted frame / typography overlays directly inside 3D geometry
-  if (uFinishMode == 14 && uHasSecret > 0.5 && thermalReveal > 0.01) {
-    vec4 secSample = texture2D(uSecretMap, vUv, -0.4);
-    vec3 secSrgb = linearToSrgb(secSample.rgb);
-    col = mix(col, secSrgb, clamp(secSample.a * thermalReveal, 0.0, 1.0));
-  }
-
+  // Composite sculpted frame / typography overlays directly inside 3D geometry
   if (uHasOverlay > 0.5) {
     vec4 overSample = texture2D(uOverlayMap, vUv, -0.4);
     vec3 overSrgb = linearToSrgb(overSample.rgb);

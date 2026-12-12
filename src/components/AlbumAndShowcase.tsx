@@ -12,6 +12,7 @@ import {
   getSeriesRewardKey,
 } from '../utils/bookLogic';
 import { soundEngine } from '../utils/soundEngine';
+import { BookScrollRail } from './BookScrollRail';
 import { CollectibleCard } from './CollectibleCard';
 import { PlasticSleeveSlot } from './PlasticSleeveSlot';
 import { ChamferPanel, RegistrationMarks, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
@@ -172,8 +173,8 @@ export function AlbumAndShowcase({
               data-testid="tab-album"
               className={`chamfer-sm px-3.5 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 mode === 'album'
-                  ? 'bg-[#111316] text-[#FFE600]'
-                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
@@ -185,8 +186,8 @@ export function AlbumAndShowcase({
               data-testid="tab-showcase"
               className={`chamfer-sm px-3.5 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                 mode === 'showcase'
-                  ? 'bg-[#111316] text-[#FFE600]'
-                  : 'text-[#525866] hover:text-[#111316] hover:bg-white'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
               }`}
             >
               <Layers className="w-3.5 h-3.5" aria-hidden="true" />
@@ -209,17 +210,17 @@ export function AlbumAndShowcase({
           >
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <div>
-                <span className="text-[#525866]">Colocadas en libro: </span>
-                <strong className="font-mono-num text-[#111316]" data-testid="book-placed-count">
+                <span className="text-[#525866] dark:text-[#9AA3AF]">Colocadas en libro: </span>
+                <strong className="font-mono-num text-[#111316] dark:text-[#F8FAFC]" data-testid="book-placed-count">
                   {totalBookStats.placed} / {totalBookStats.total}
                 </strong>
               </div>
-              <span aria-hidden="true" className="text-[#CBD2D9]">/</span>
+              <span aria-hidden="true" className="text-[#CBD2D9] dark:text-[#343D4B]">/</span>
               <div>
-                <span className="text-[#525866]">Pendientes de colocar (!): </span>
+                <span className="text-[#525866] dark:text-[#9AA3AF]">Pendientes de colocar (!): </span>
                 <strong
                   className={`font-mono-num ${
-                    totalBookStats.ready > 0 ? 'text-[#B91C1C]' : 'text-[#111316]'
+                    totalBookStats.ready > 0 ? 'text-[#B91C1C] dark:text-[#F87171]' : 'text-[#111316] dark:text-[#F8FAFC]'
                   }`}
                   data-testid="book-ready-count"
                 >
@@ -235,8 +236,8 @@ export function AlbumAndShowcase({
                   onClick={() => setBookFilter('all')}
                   className={`chamfer-sm px-3 py-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                     bookFilter === 'all'
-                      ? 'bg-[#111316] text-[#FFE600] font-medium'
-                      : 'bg-[#E5E9EE] text-[#4B5262] hover:bg-[#111316] hover:text-white'
+                      ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] font-medium'
+                      : 'bg-[#E5E9EE] dark:bg-[#1E242E] text-[#4B5262] dark:text-[#CBD2D9] hover:bg-[#111316] dark:hover:bg-[#2A3241] hover:text-white'
                   }`}
                 >
                   Todas
@@ -248,7 +249,7 @@ export function AlbumAndShowcase({
                   className={`chamfer-sm px-3 py-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                     bookFilter === 'ready'
                       ? 'bg-[#B91C1C] text-white font-medium'
-                      : 'bg-[#E5E9EE] text-[#4B5262] hover:bg-[#111316] hover:text-white'
+                      : 'bg-[#E5E9EE] dark:bg-[#1E242E] text-[#4B5262] dark:text-[#CBD2D9] hover:bg-[#111316] dark:hover:bg-[#2A3241] hover:text-white'
                   }`}
                 >
                   Listas ({totalBookStats.ready})
@@ -258,99 +259,170 @@ export function AlbumAndShowcase({
               <button
                 type="button"
                 onClick={() => scrollToSection('series-xenoblade-2')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Xenoblade 2
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-xb2-aegis')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 La Égida
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-xb2-rex-party')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Equipo de Rex
               </button>
               <button
                 type="button"
+                onClick={() => scrollToSection('cat-xb2-poppi')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Versiones de Poppi
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToSection('series-xenoblade-3')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Xenoblade 3
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-xc3-ouroboros')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Ouroboros
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('series-ddlc')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 DDLC
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-ddlc-sx4cide')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Arte de sx4cide
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('series-ace-attorney')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Ace Attorney
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-aa-agency')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Agencia Wright
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-aa-prosecutors')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Fiscalía
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('cat-aa-chronicles')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
               >
                 Grandes Crónicas
               </button>
               <button
                 type="button"
+                onClick={() => scrollToSection('series-honkai-star-rail')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Honkai: Star Rail
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-hsr-astral-stellaron')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Expreso y Cazadores
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-hsr-penacony')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Colonipenal
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-hsr-amphoreus')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Amphoreus
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-hsr-aven-art')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Arte de Aven (도미회)
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('series-ado')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#1E3A8A] hover:bg-[#FFE600] text-white hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Ado
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-ado-escenario')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Escenario y Voz
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-ado-retratos')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Rosas Azules
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-ado-visiones')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] dark:bg-[#1B202A] hover:bg-[#FFE600] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Ecos y Paciente A
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToSection('series-archivo-base')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] dark:bg-[#222834] hover:bg-[#FFE600] text-[#111316] dark:text-[#F1F5F9] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Archivo Base
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection('series-especial')}
-                className="chamfer-sm px-3 py-1.5 text-xs bg-[#111316] hover:bg-[#FFE600] text-[#FFE600] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#111316] dark:bg-[#FFE600] hover:bg-[#FFE600] dark:hover:bg-white text-[#FFE600] dark:text-[#111316] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Especial
               </button>
             </div>
           </ChamferPanel>
 
-          {/* Series Chapters (Ordered Vertical Scroll) */}
-          <div className="space-y-14 relative">
+          {/* Series Chapters (Ordered Vertical Scroll) + Sticky Endfield Right Progress Rail */}
+          <div className="flex items-start gap-6 relative">
+            <div className="flex-1 min-w-0 space-y-14 relative">
             {BOOK_SERIES.map((series) => {
               const summary = getBookSeriesSummary(series, cards, albumSlots);
               const pct = summary.total > 0 ? Math.round((summary.placed / summary.total) * 100) : 0;
@@ -368,20 +440,20 @@ export function AlbumAndShowcase({
                   className={`relative space-y-8 scroll-mt-6 ${isSeriesElevated ? 'z-40' : 'z-10'}`}
                 >
                   {/* Series Title Header */}
-                  <div className="border-t-2 border-[#111316] pt-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div className="border-t-2 border-[#111316] dark:border-[#FFE600]/80 pt-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
                     <div className="space-y-2 flex-1">
                       <div className="flex items-center gap-2.5 max-w-xs" aria-hidden="true">
                         <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316] shrink-0" />
                         <div className="flex-1 h-1.5 tactical-hatch" />
                       </div>
                       <div className="flex flex-wrap items-baseline gap-3">
-                        <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111316]">
+                        <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC]">
                           {series.title}
                         </h3>
                         <span
                           data-testid={`series-reward-${series.id}`}
                           className={`inline-flex items-center gap-1.5 font-mono-num text-xs ${
-                            seriesCompleted ? 'text-[#047857] font-semibold' : 'text-[#525866]'
+                            seriesCompleted ? 'text-[#047857] dark:text-[#34D399] font-semibold' : 'text-[#525866] dark:text-[#9AA3AF]'
                           }`}
                         >
                           {seriesCompleted && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -396,12 +468,12 @@ export function AlbumAndShowcase({
 
                     <div className="w-full md:w-64 space-y-1.5 shrink-0">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#525866]">Progreso de serie</span>
-                        <span className="font-mono-num font-semibold text-[#111316]">
+                        <span className="text-[#525866] dark:text-[#9AA3AF]">Progreso de serie</span>
+                        <span className="font-mono-num font-semibold text-[#111316] dark:text-[#F8FAFC]">
                           {summary.placed} / {summary.total}
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-[#E2E6EC] tactical-hatch border border-[#CBD2D9]">
+                      <div className="w-full h-2 bg-[#E2E6EC] dark:bg-[#222834] tactical-hatch border border-[#CBD2D9] dark:border-[#343D4B]">
                         <div
                           className="h-full bg-[#FFE600] transition-all duration-300"
                           style={{ width: `${pct}%` }}
@@ -445,23 +517,23 @@ export function AlbumAndShowcase({
                           className={`relative space-y-4 scroll-mt-6 ${isCatElevated ? 'z-40' : 'z-10'}`}
                         >
                           {/* Category Header Bar */}
-                          <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[#D5DCE4] pb-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[#D5DCE4] dark:border-[#2E3644] pb-2.5">
                             <div className="flex flex-wrap items-baseline gap-2.5">
-                              <span className="font-mono-num text-xs text-[#71717A]">
+                              <span className="font-mono-num text-xs text-[#71717A] dark:text-[#9AA3AF]">
                                 {String(catIdx + 1).padStart(2, '0')}.
                               </span>
-                              <h4 className="font-display text-lg font-bold text-[#0B0B0C]">
+                              <h4 className="font-display text-lg font-bold text-[#0B0B0C] dark:text-[#F8FAFC]">
                                 {category.title}
                               </h4>
-                              <span aria-hidden="true" className="text-[#CBD2D9]">·</span>
-                              <p className="text-xs text-[#52525B]">{category.subtitle}</p>
+                              <span aria-hidden="true" className="text-[#CBD2D9] dark:text-[#343D4B]">·</span>
+                              <p className="text-xs text-[#52525B] dark:text-[#9AA3AF]">{category.subtitle}</p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-3 text-xs font-mono-num">
                               <span
                                 data-testid={`category-reward-${category.id}`}
                                 className={`inline-flex items-center gap-1 ${
-                                  catCompleted ? 'text-[#047857] font-semibold' : 'text-[#64748B]'
+                                  catCompleted ? 'text-[#047857] dark:text-[#34D399] font-semibold' : 'text-[#64748B] dark:text-[#9AA3AF]'
                                 }`}
                               >
                                 {catCompleted && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -471,13 +543,13 @@ export function AlbumAndShowcase({
                                     : `+${catRewardCoins} monedas`}
                                 </span>
                               </span>
-                              <span aria-hidden="true" className="text-[#CBD2D9]">·</span>
+                              <span aria-hidden="true" className="text-[#CBD2D9] dark:text-[#343D4B]">·</span>
                               {catReady > 0 && (
-                                <span className="text-[#B91C1C] font-semibold">
+                                <span className="text-[#B91C1C] dark:text-[#F87171] font-semibold">
                                   ! {catReady} por colocar
                                 </span>
                               )}
-                              <span className="text-[#52525B] font-semibold">
+                              <span className="text-[#52525B] dark:text-[#CBD2D9] font-semibold">
                                 {catPlaced} / {slotViews.length}
                               </span>
                             </div>
@@ -488,7 +560,7 @@ export function AlbumAndShowcase({
                             data-testid={`binder-page-${category.id}`}
                             className="relative overflow-visible px-5 pt-10 pb-7 sm:px-8 sm:pt-12 sm:pb-9 flex gap-5"
                           >
-                            {/* Elevated Chamfered White Binder Sheet Backdrop (pointer-events-none so children overflow freely) */}
+                            {/* Elevated Chamfered Binder Sheet Backdrop (pointer-events-none so children overflow freely) */}
                             <div
                               aria-hidden="true"
                               className="pointer-events-none absolute inset-0"
@@ -499,13 +571,13 @@ export function AlbumAndShowcase({
                             >
                               <div
                                 className={`w-full h-full p-[1px] chamfer-lg ${
-                                  catCompleted ? 'bg-[#111316]' : 'bg-[#BCC4D0]'
+                                  catCompleted ? 'bg-[#111316] dark:bg-[#FFE600]' : 'bg-[#BCC4D0] dark:bg-[#313947]'
                                 }`}
                               >
-                                <div className="relative w-full h-full chamfer-lg bg-gradient-to-b from-[#FFFFFF] via-[#FCFDFF] to-[#F7F9FB]">
+                                <div className="relative w-full h-full chamfer-lg bg-gradient-to-b from-[#FFFFFF] via-[#FCFDFF] to-[#F7F9FB] dark:from-[#161B24] dark:via-[#141922] dark:to-[#11151D]">
                                   <RegistrationMarks tone="dark" />
                                   {/* Subtle Top Highlighter Edge */}
-                                  <div className="absolute inset-x-0 top-0 h-px bg-white" />
+                                  <div className="absolute inset-x-0 top-0 h-px bg-white dark:bg-white/10" />
                                   {catCompleted && (
                                     <div className="absolute inset-x-0 top-0 h-[3px] bg-[#FFE600]" />
                                   )}
@@ -515,19 +587,19 @@ export function AlbumAndShowcase({
 
                             {/* Subtle Binder Ring Spine */}
                             <div
-                              className="relative z-10 hidden lg:flex flex-col justify-around py-8 pr-5 border-r border-[#DCE2EA]"
+                              className="relative z-10 hidden lg:flex flex-col justify-around py-8 pr-5 border-r border-[#DCE2EA] dark:border-[#2B3340]"
                               aria-hidden="true"
                             >
                               {[0, 1, 2].map((ring) => (
                                 <div
                                   key={ring}
-                                  className="w-5 h-5 chamfer-sm border-2 border-[#6B7482] bg-[#EBEEF1] shadow-inner"
+                                  className="w-5 h-5 chamfer-sm border-2 border-[#6B7482] dark:border-[#4B5565] bg-[#EBEEF1] dark:bg-[#0D1015] shadow-inner"
                                 />
                               ))}
                             </div>
 
                             {/* Ordered Pocket Grid */}
-                            <div className="relative z-20 flex-1 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12 justify-items-center overflow-visible">
+                            <div className="relative z-20 flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-12 justify-items-center overflow-visible">
                               {visibleSlots.map((slotView) => (
                                 <PlasticSleeveSlot
                                   key={slotView.card.id}
@@ -552,14 +624,23 @@ export function AlbumAndShowcase({
 
             {bookFilter === 'ready' && totalBookStats.ready === 0 && (
               <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center space-y-2">
-                <p className="text-sm font-medium text-[#111316]">
+                <p className="text-sm font-medium text-[#111316] dark:text-[#F8FAFC]">
                   No tienes cartas pendientes de colocar en este momento.
                 </p>
-                <p className="text-xs text-[#525866]">
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                   Abre más sobres para descubrir nuevas piezas y recibir avisos con exclamación (!) en su hueco correspondiente.
                 </p>
               </ChamferPanel>
             )}
+            </div>
+
+            <BookScrollRail
+              seriesList={BOOK_SERIES}
+              cards={cards}
+              albumSlots={albumSlots}
+              bookFilter={bookFilter}
+              onJumpTo={scrollToSection}
+            />
           </div>
         </div>
       )}
@@ -569,7 +650,7 @@ export function AlbumAndShowcase({
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-xs text-[#525866]">
+              <label className="flex items-center gap-2 text-xs text-[#525866] dark:text-[#9AA3AF]">
                 <span>Foco ambiental</span>
                 <input
                   type="range"
@@ -577,7 +658,7 @@ export function AlbumAndShowcase({
                   max={90}
                   value={shelfLightX}
                   onChange={(e) => setShelfLightX(Number(e.target.value))}
-                  className="w-28 accent-[#111316]"
+                  className="w-28 accent-[#111316] dark:accent-[#FFE600]"
                 />
               </label>
               <TacticalButton
@@ -605,8 +686,8 @@ export function AlbumAndShowcase({
 
           {addingToShowcase && (
             <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] pb-3">
-                <h3 className="font-display text-base font-semibold text-[#111316]">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
+                <h3 className="font-display text-base font-semibold text-[#111316] dark:text-[#F8FAFC]">
                   Elegir carta y carcasa protectora
                 </h3>
                 <div className="flex items-center gap-2">
@@ -615,8 +696,8 @@ export function AlbumAndShowcase({
                     onClick={() => setSelectedCaseType('onetouch')}
                     className={`chamfer-sm px-3 py-1 text-xs border cursor-pointer transition-colors ${
                       selectedCaseType === 'onetouch'
-                        ? 'bg-[#111316] text-[#FFE600] border-[#111316]'
-                        : 'bg-white text-[#525866] border-[#CBD2D9]'
+                        ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600]'
+                        : 'bg-white dark:bg-[#1D222C] text-[#525866] dark:text-[#CBD2D9] border-[#CBD2D9] dark:border-[#343D4B]'
                     }`}
                   >
                     Carcasa magnética (One-Touch)
@@ -626,8 +707,8 @@ export function AlbumAndShowcase({
                     onClick={() => setSelectedCaseType('toploader')}
                     className={`chamfer-sm px-3 py-1 text-xs border cursor-pointer transition-colors ${
                       selectedCaseType === 'toploader'
-                        ? 'bg-[#111316] text-[#FFE600] border-[#111316]'
-                        : 'bg-white text-[#525866] border-[#CBD2D9]'
+                        ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600]'
+                        : 'bg-white dark:bg-[#1D222C] text-[#525866] dark:text-[#CBD2D9] border-[#CBD2D9] dark:border-[#343D4B]'
                     }`}
                   >
                     Funda rígida (Toploader)
@@ -635,7 +716,7 @@ export function AlbumAndShowcase({
                 </div>
               </div>
               {availableForShowcase.length === 0 ? (
-                <p className="text-sm text-[#525866]">No hay más cartas disponibles fuera de la vitrina.</p>
+                <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">No hay más cartas disponibles fuera de la vitrina.</p>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
                   {availableForShowcase.map((item) => {
@@ -646,11 +727,11 @@ export function AlbumAndShowcase({
                         key={item.instanceId}
                         type="button"
                         onClick={() => addShowcaseCard(item.instanceId)}
-                        className="chamfer-sm border border-[#CBD2D9] bg-white p-2.5 text-left hover:border-[#111316] hover:bg-[#F7F8FA] cursor-pointer transition-colors"
+                        className="chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1D222C] p-2.5 text-left hover:border-[#111316] dark:hover:border-[#FFE600] hover:bg-[#F7F8FA] dark:hover:bg-[#252C38] cursor-pointer transition-colors"
                       >
-                        <p className="text-xs font-medium text-[#111316] truncate">{def.title}</p>
-                        <p className="text-[11px] text-[#525866] truncate">{FINISH_MAP[item.finishId].name}</p>
-                        <p className="font-mono-num text-[10px] text-[#7C8491]">
+                        <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC] truncate">{def.title}</p>
+                        <p className="text-[11px] text-[#525866] dark:text-[#9AA3AF] truncate">{FINISH_MAP[item.finishId].name}</p>
+                        <p className="font-mono-num text-[10px] text-[#7C8491] dark:text-[#9AA3AF]">
                           #{String(item.serial).padStart(4, '0')}
                         </p>
                       </button>

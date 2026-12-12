@@ -77,10 +77,10 @@ service cloud.firestore {
         && data.dailyStreak >= 0
         && data.dailyStreak <= 3650
         && (!('lastDailyClaim' in data) || (data.lastDailyClaim is string && data.lastDailyClaim.size() <= 20))
-        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 32))
-        && (!('claimedAchievements' in data) || isValidStringList(data.claimedAchievements, 32))
-        && (!('claimedBookRewards' in data) || isValidStringList(data.claimedBookRewards, 32))
-        && (!('albumSlots' in data) || (data.albumSlots is map && data.albumSlots.keys().size() <= 120))
+        && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 64))
+        && (!('claimedAchievements' in data) || isValidStringList(data.claimedAchievements, 64))
+        && (!('claimedBookRewards' in data) || isValidStringList(data.claimedBookRewards, 64))
+        && (!('albumSlots' in data) || (data.albumSlots is map && data.albumSlots.keys().size() <= 160))
         && (!('showcaseSlots' in data) || isValidStringList(data.showcaseSlots, 6))
         && data.updatedAt == request.time;
     }

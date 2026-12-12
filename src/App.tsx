@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
@@ -9,16 +9,21 @@ import {
   claimCloudTrade,
   completeCloudTrade,
   createCloudTrade,
+  loadExpeditionState,
   loadLocalState,
   loadLocalTrades,
+  loadThemeMode,
   lookupCloudTrade,
   persistCloudAddedCards,
   persistCloudDeletedCards,
   persistCloudProfileUpdate,
+  saveExpeditionState,
   saveLocalState,
   saveLocalTrades,
+  saveThemeMode,
   subscribeUserTrades,
   syncOrLoadCloudProfile,
+  type ThemeMode,
 } from './services/storageService';
 import type {
   CollectorState,
@@ -42,6 +47,13 @@ import {
   getUnclaimedAchievements,
   rollPack,
 } from './utils/gameLogic';
+import {
+  createInitialExpeditionState,
+  generateMissionBoard,
+  sanitizeExpeditionBoardState,
+  type ExpeditionBoardState,
+  type ExpeditionMissionDef,
+} from './utils/expeditionLogic';
 import { soundEngine } from './utils/soundEngine';
 import { AlbumAndShowcase } from './components/AlbumAndShowcase';
 import { CardInspectorModal } from './components/CardInspectorModal';
@@ -50,11 +62,13 @@ import { CollectibleCard } from './components/CollectibleCard';
 import { CollectionHub } from './components/CollectionHub';
 import { DuplicateMarket } from './components/DuplicateMarket';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ExpeditionCenter } from './components/ExpeditionCenter';
+import { FusionForge } from './components/FusionForge';
 import { PackOpeningStage } from './components/PackOpeningStage';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 import { TradeCenter } from './components/TradeCenter';
 
-type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'trade';
+type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'trade';
 
 export default function App() {
   const [entered, setEntered] = useState<boolean>(() => {
@@ -64,8 +78,12 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavSection>('packs');
   const [collectionTabKey, setCollectionTabKey] = useState<'cards' | 'wildcard' | 'stats'>('cards');
   const [muted, setMuted] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => loadThemeMode());
 
   const [state, setState] = useState<CollectorState>(() => loadLocalState());
+  const [expeditionState, setExpeditionState] = useState<ExpeditionBoardState>(() =>
+    sanitizeExpeditionBoardState(loadExpeditionState(() => createInitialExpeditionState()))
+  );
   const [localTrades, setLocalTrades] = useState<TradeOffer[]>(() => loadLocalTrades());
   const [cloudTrades, setCloudTrades] = useState<TradeOffer[]>([]);
 
@@ -101,6 +119,43 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.state = entered ? 'playing' : 'title';
   }, [entered]);
+
+  // Sync light/dark theme class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    saveThemeMode(theme);
+  }, [theme]);
+
+  // Persist expedition board & auto-rotate expired mission sets while idle
+  useEffect(() => {
+    saveExpeditionState(expeditionState);
+  }, [expeditionState]);
+
+  useEffect(() => {
+    if (expeditionState.activeExpedition) return;
+    const now = Date.now();
+    if (now >= expeditionState.expiresAt) {
+      const nextBoard = generateMissionBoard(expeditionState.missionIds, now);
+      setExpeditionState((prev) => ({
+        ...prev,
+        missionIds: nextBoard.missionIds,
+        expiresAt: nextBoard.expiresAt,
+      }));
+      return;
+    }
+    const timeoutId = window.setTimeout(() => {
+      setExpeditionState((prev) => {
+        if (prev.activeExpedition) return prev;
+        const nextBoard = generateMissionBoard(prev.missionIds, Date.now());
+        return {
+          ...prev,
+          missionIds: nextBoard.missionIds,
+          expiresAt: nextBoard.expiresAt,
+        };
+      });
+    }, Math.max(500, expeditionState.expiresAt - now));
+    return () => clearTimeout(timeoutId);
+  }, [expeditionState.activeExpedition, expeditionState.expiresAt, expeditionState.missionIds]);
 
   // Title Enter/Space keyboard shortcut
   useEffect(() => {
@@ -297,6 +352,10 @@ export default function App() {
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
   const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
+  const deployedCardIds = useMemo(
+    () => new Set(expeditionState.activeExpedition?.cardInstanceIds ?? []),
+    [expeditionState.activeExpedition]
+  );
   const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
 
   const finalizePendingToken = useCallback(() => {
@@ -318,6 +377,11 @@ export default function App() {
     const next = !muted;
     setMuted(next);
     soundEngine.setMuted(next);
+  };
+
+  const handleToggleTheme = () => {
+    soundEngine.playUiSwitch('toggle');
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
   const handleSignIn = async () => {
@@ -384,6 +448,16 @@ export default function App() {
     [commitState]
   );
 
+  const handleDeepInspect = useCallback(() => {
+    commitState((prev) => {
+      if (prev.deepInspectUsed) return prev;
+      return {
+        ...prev,
+        deepInspectUsed: true,
+      };
+    });
+  }, [commitState]);
+
   const handleClaimDaily = () => {
     const status = getDailyRewardStatus(state.lastDailyClaim, state.dailyStreak);
     if (!status.canClaim) return;
@@ -433,6 +507,73 @@ export default function App() {
       claimedAchievements: [...prev.claimedAchievements, achievementId],
     }));
     showToast(`Logro reclamado: +${def.rewardCoins} monedas`);
+  };
+
+  const handleFuseCards = (consumedIds: string[], forgedCard: OwnedCardInstance) => {
+    const consumedSet = new Set(consumedIds);
+    commitState(
+      (prev) => ({
+        ...prev,
+        cards: [...prev.cards.filter((c) => !consumedSet.has(c.instanceId)), forgedCard],
+      }),
+      [forgedCard],
+      consumedIds
+    );
+    const def = CARD_MAP[forgedCard.cardId];
+    const finishName = FINISH_MAP[forgedCard.finishId]?.name ?? forgedCard.finishId;
+    showToast(`Fusión completada: ${def?.title ?? forgedCard.cardId} (${finishName})`);
+  };
+
+  const handleDeployExpedition = (
+    mission: ExpeditionMissionDef,
+    cardInstanceIds: string[],
+    rewardCoins: number
+  ) => {
+    const now = Date.now();
+    soundEngine.playExpeditionDeploy();
+    setExpeditionState((prev) => ({
+      ...prev,
+      activeExpedition: {
+        missionId: mission.id,
+        cardInstanceIds,
+        startedAt: now,
+        endsAt: now + mission.durationSec * 1000,
+        rewardCoins,
+      },
+    }));
+    showToast(`Escuadrón desplegado en ${mission.title}`);
+  };
+
+  const handleClaimExpedition = () => {
+    const active = expeditionState.activeExpedition;
+    if (!active) return;
+    const reward = active.rewardCoins;
+    soundEngine.playExpeditionClaim();
+    commitState((prev) => ({
+      ...prev,
+      coins: prev.coins + reward,
+    }));
+    setExpeditionState((prev) => {
+      const nextBoard = generateMissionBoard(prev.missionIds, Date.now());
+      return {
+        missionIds: nextBoard.missionIds,
+        expiresAt: nextBoard.expiresAt,
+        activeExpedition: null,
+        completedCount: prev.completedCount + 1,
+      };
+    });
+    showToast(`Expedición completada: +${reward} monedas recibidas`);
+  };
+
+  const handleRotateMissions = () => {
+    if (expeditionState.activeExpedition) return;
+    const nextBoard = generateMissionBoard(expeditionState.missionIds, Date.now());
+    setExpeditionState((prev) => ({
+      ...prev,
+      missionIds: nextBoard.missionIds,
+      expiresAt: nextBoard.expiresAt,
+    }));
+    showToast('Radar actualizado: nuevas rutas de expedición');
   };
 
   const handleCreateTrade = async (offeredCard: OwnedCardInstance, desiredNote: string): Promise<TradeOffer> => {
@@ -599,7 +740,7 @@ export default function App() {
     return (
       <ErrorBoundary>
         <CardSvgFilters />
-        <main className="relative min-h-screen tactical-blueprint-bg text-[#111316] flex flex-col justify-between overflow-hidden">
+        <main className="relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col justify-between overflow-hidden safe-area-pb">
           {/* Signature Diagonal Industrial Yellow Wedge on Desktop Right */}
           <div
             aria-hidden="true"
@@ -612,17 +753,30 @@ export default function App() {
           </div>
 
           {/* Crisp Top Tactical Registration Strip */}
-          <div className="relative z-10 w-full border-b border-[#CBD2D9] bg-white/85">
+          <div className="relative z-10 w-full border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white/85 dark:bg-[#141820]/90 safe-area-pt">
             <div className="max-w-6xl mx-auto px-6 sm:px-10 h-11 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
                 <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316]" />
-                <span className="w-2.5 h-2.5 bg-[#111316]" />
-                <span className="w-6 h-[2px] bg-[#111316]/35" />
+                <span className="w-2.5 h-2.5 bg-[#111316] dark:bg-[#F1F5F9]" />
+                <span className="w-6 h-[2px] bg-[#111316]/35 dark:bg-white/35" />
               </div>
               <div className="flex-1 h-2 tactical-hatch" aria-hidden="true" />
-              <div className="flex items-center gap-3 shrink-0" aria-hidden="true">
-                <span className="hidden sm:block w-28 h-3 tactical-ruler" />
-                <span className="font-mono-num text-[10px] text-[#111316]/45 select-none">+</span>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleTheme}
+                  data-testid="theme-toggle-btn"
+                  aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{theme === 'dark' ? 'Claro' : 'Oscuro'}</span>
+                </button>
+                <span className="hidden sm:block w-24 h-3 tactical-ruler" aria-hidden="true" />
                 <DiamondPips filled={5} total={5} tone="dark" />
               </div>
             </div>
@@ -640,7 +794,7 @@ export default function App() {
                     <text
                       x="44"
                       y="30"
-                      fill="#111316"
+                      className="fill-[#111316] dark:fill-[#F8FAFC]"
                       fontFamily="Archivo, sans-serif"
                       fontWeight="700"
                       fontSize="26"
@@ -652,14 +806,14 @@ export default function App() {
                 </div>
 
                 <h1
-                  className="animate-tactical-enter font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#111316] leading-[1.06]"
+                  className="animate-tactical-enter font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] leading-[1.06]"
                   style={{ textWrap: 'balance', '--stagger-i': 1 } as React.CSSProperties}
                 >
                   Coleccionismo táctil en 21 acabados físicos
                 </h1>
 
                 <p
-                  className="animate-tactical-enter text-base text-[#3F4652] max-w-md leading-relaxed"
+                  className="animate-tactical-enter text-base text-[#3F4652] dark:text-[#CBD2D9] max-w-md leading-relaxed"
                   style={{ '--stagger-i': 2 } as React.CSSProperties}
                 >
                   Rasga cada sobre manualmente, desliza carta por carta, examina microsurcos y luz ultravioleta en 360° y realiza intercambios privados por código.
@@ -701,7 +855,7 @@ export default function App() {
                   aria-hidden="true"
                 >
                   <span className="w-2 h-2 bg-[#FFE600] border border-[#111316] shrink-0" />
-                  <span className="w-8 h-[2px] bg-[#111316] shrink-0" />
+                  <span className="w-8 h-[2px] bg-[#111316] dark:bg-[#94A3B8] shrink-0" />
                   <div className="flex-1 max-w-[160px] h-2 tactical-hatch" />
                   <div className="w-16 h-2.5 tactical-ruler shrink-0" />
                   <DiamondPips filled={3} total={5} tone="dark" />
@@ -716,9 +870,9 @@ export default function App() {
                   showMarks
                   staggerIndex={2}
                   className="w-full max-w-[500px]"
-                  innerClassName="p-6 sm:p-8 bg-white/95"
+                  innerClassName="p-6 sm:p-8 bg-white/95 dark:bg-[#161A22]/95"
                 >
-                  <div className="border-b border-[#DCE1E7] pb-3 mb-6">
+                  <div className="border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3 mb-6">
                     <TacticalOrnamentStrip tone="dark" pips={2} totalPips={4} />
                   </div>
                   <div className="flex items-center justify-center gap-5 sm:gap-7 py-2">
@@ -762,10 +916,10 @@ export default function App() {
   return (
     <ErrorBoundary>
       <CardSvgFilters />
-      <div className="min-h-screen tactical-blueprint-bg text-[#111316] flex flex-col">
+      <div className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col">
         {/* Strict 3-Zone Top Bar */}
-        <header className="border-b border-[#CBD2D9] bg-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
             <a
               href="#top"
@@ -773,20 +927,22 @@ export default function App() {
                 e.preventDefault();
                 setActiveNav('packs');
               }}
-              className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#111316] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0"
             >
               <span className="w-3 h-3 bg-[#FFE600] border border-[#111316]" aria-hidden="true" />
               <span>Folio</span>
             </a>
 
-            {/* Zone 2: 5 Concise Nav Links */}
-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium h-full">
+            {/* Zone 2: Concise Nav Links */}
+            <nav className="hidden md:flex items-center gap-5 text-sm font-medium h-full">
               {(
                 [
                   { id: 'packs', label: 'Sobres' },
                   { id: 'collection', label: 'Colección' },
-                  { id: 'album', label: 'Libro y Vitrina' },
+                  { id: 'album', label: 'Libro' },
                   { id: 'market', label: 'Mercado' },
+                  { id: 'fusion', label: 'Fusión' },
+                  { id: 'expedition', label: 'Expedición' },
                   { id: 'trade', label: 'Intercambio' },
                 ] as const
               ).map((item) => {
@@ -795,10 +951,15 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveNav(item.id)}
+                    onClick={() => {
+                      soundEngine.playUiSwitch('tab');
+                      setActiveNav(item.id);
+                    }}
                     data-testid={`nav-${item.id}`}
                     className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive ? 'text-[#111316] font-semibold' : 'text-[#525866] hover:text-[#111316]'
+                      isActive
+                        ? 'text-[#111316] dark:text-[#FFE600] font-semibold'
+                        : 'text-[#525866] dark:text-[#94A3B8] hover:text-[#111316] dark:hover:text-white'
                     }`}
                   >
                     <span>{item.label}</span>
@@ -811,6 +972,12 @@ export default function App() {
                       >
                         !
                       </span>
+                    )}
+                    {item.id === 'expedition' && expeditionState.activeExpedition && (
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-full bg-[#FFE600] border border-[#111316]"
+                      />
                     )}
                     {isActive && (
                       <span
@@ -838,24 +1005,31 @@ export default function App() {
           </div>
 
           {/* Mobile Single-Row Compact Nav (Under 15% Viewport Height) */}
-          <nav className="flex md:hidden items-center gap-4 px-4 py-2 border-t border-[#DCE1E7] overflow-x-auto text-xs font-medium bg-[#F7F8FA]">
+          <nav className="flex md:hidden items-center gap-1.5 px-3 py-1.5 border-t border-[#DCE1E7] dark:border-[#2D3542] overflow-x-auto no-scrollbar touch-pan-x text-[11px] font-medium bg-[#F7F8FA] dark:bg-[#11151D]">
             {(
               [
                 { id: 'packs', label: 'Sobres' },
                 { id: 'collection', label: 'Colección' },
                 { id: 'album', label: 'Libro' },
                 { id: 'market', label: 'Mercado' },
+                { id: 'fusion', label: 'Fusión' },
+                { id: 'expedition', label: 'Expedición' },
                 { id: 'trade', label: 'Intercambio' },
               ] as const
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveNav(item.id)}
-                className={`py-1 px-1.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                onClick={(e) => {
+                  soundEngine.playUiSwitch('tab');
+                  setActiveNav(item.id);
+                  e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                }}
+                data-testid={`mobile-nav-${item.id}`}
+                className={`min-h-[36px] py-1 px-2.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                   activeNav === item.id
                     ? 'bg-[#FFE600] text-[#111316] font-semibold'
-                    : 'text-[#525866]'
+                    : 'text-[#525866] dark:text-[#94A3B8]'
                 }`}
               >
                 <span>{item.label}</span>
@@ -873,7 +1047,7 @@ export default function App() {
         </header>
 
         {/* Sub-Header Dark Graphite Collector Telemetry Ribbon */}
-        <div className="border-b border-[#3B414D] bg-[#1A1D23] text-[#CBD2D9]">
+        <div className="border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
               <DiamondPips
@@ -906,6 +1080,23 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={handleToggleTheme}
+                data-testid="theme-toggle-btn"
+                aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                className="flex items-center gap-1.5 text-xs text-[#CBD2D9] hover:text-[#FFE600] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                )}
+                <span>{theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}</span>
+              </button>
+              <span aria-hidden="true" className="text-[#4B5262]">
+                /
+              </span>
               <button
                 type="button"
                 onClick={handleToggleMute}
@@ -944,7 +1135,7 @@ export default function App() {
         </div>
 
         {/* Main Active Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
           {activeNav === 'packs' && (
             <PackOpeningStage
               coins={displayedCoins}
@@ -1006,7 +1197,35 @@ export default function App() {
           {activeNav === 'market' && (
             <DuplicateMarket
               state={state}
+              deployedCardIds={deployedCardIds}
               onSellInstances={handleSellDuplicates}
+              onInspectCard={(card) => {
+                setWildcardOpen(false);
+                setInspectingCard(card);
+              }}
+            />
+          )}
+
+          {activeNav === 'fusion' && (
+            <FusionForge
+              state={state}
+              deployedCardIds={deployedCardIds}
+              onFuseCards={handleFuseCards}
+              onInspectCard={(card) => {
+                setWildcardOpen(false);
+                setInspectingCard(card);
+              }}
+              onGoToPacks={() => setActiveNav('packs')}
+            />
+          )}
+
+          {activeNav === 'expedition' && (
+            <ExpeditionCenter
+              state={state}
+              board={expeditionState}
+              onDeployExpedition={handleDeployExpedition}
+              onClaimExpedition={handleClaimExpedition}
+              onRotateMissions={handleRotateMissions}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
                 setInspectingCard(card);
@@ -1017,6 +1236,7 @@ export default function App() {
           {activeNav === 'trade' && (
             <TradeCenter
               state={state}
+              deployedCardIds={deployedCardIds}
               isCloudSignedIn={Boolean(user)}
               currentUid={user?.uid ?? 'local_collector'}
               trades={user ? cloudTrades : localTrades}
@@ -1031,7 +1251,7 @@ export default function App() {
         </main>
 
         {/* Achievement Unlock Toast + General Tactical Notification Stack */}
-        <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5 max-w-sm">
+        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end gap-2.5 sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
           {achievementToast && (
             <div role="status" aria-live="polite" data-testid="achievement-toast" className="animate-tactical-enter w-full">
               <ChamferPanel
@@ -1105,6 +1325,7 @@ export default function App() {
           ownedCardIds={ownedCardIds}
           onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
           onWildcardFinishTested={handleWildcardFinishTested}
+          onDeepInspect={handleDeepInspect}
           onClose={() => {
             setInspectingCard(null);
             setWildcardOpen(false);

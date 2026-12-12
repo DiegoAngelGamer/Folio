@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -15,11 +16,36 @@
     --ease-tactical: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  .dark {
+    --tactical-canvas: #0D1015;
+    --tactical-surface: #141820;
+    --tactical-elevated: #1A1F29;
+    --tactical-graphite: #0B0E13;
+    --tactical-obsidian: #F1F5F9;
+    --tactical-border: #2D3542;
+  }
+
+  html,
+  body {
+    min-height: 100dvh;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--tactical-canvas);
     color: var(--tactical-obsidian);
     overflow-x: hidden;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  a,
+  button,
+  input,
+  select,
+  [role="tab"] {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -46,11 +72,31 @@
   background-size: 44px 44px, 44px 44px, 220px 220px, 220px 220px;
 }
 
+.dark .tactical-blueprint-bg {
+  background-color: #0D1015;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 230, 0, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 230, 0, 0.055) 1px, transparent 1px);
+  background-size: 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
 .tactical-hatch {
   background-image: repeating-linear-gradient(
     -45deg,
     rgba(17, 19, 22, 0.09) 0px,
     rgba(17, 19, 22, 0.09) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+}
+
+.dark .tactical-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.09) 0px,
+    rgba(255, 255, 255, 0.09) 2px,
     transparent 2px,
     transparent 8px
   );
@@ -79,6 +125,27 @@
       to right,
       rgba(17, 19, 22, 0.65) 0px,
       rgba(17, 19, 22, 0.65) 1px,
+      transparent 1px,
+      transparent 40px
+    );
+  background-size: 100% 45%, 100% 100%;
+  background-position: bottom left, bottom left;
+  background-repeat: no-repeat;
+}
+
+.dark .tactical-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 230, 0, 0.55) 0px,
+      rgba(255, 230, 0, 0.55) 1px,
       transparent 1px,
       transparent 40px
     );
@@ -629,6 +696,113 @@
   animation: pirate-title-shimmer 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+/* ============================================================================
+   ENDFIELD FUSION REACTOR & EXPEDITION MAP ANIMATIONS (60fps GPU)
+   ============================================================================ */
+
+@keyframes fusion-orbit-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-fusion-orbit {
+  animation: fusion-orbit-spin 8s linear infinite;
+}
+
+.animate-fusion-orbit-fast {
+  animation: fusion-orbit-spin 1.4s linear infinite;
+}
+
+.animate-fusion-orbit-reverse {
+  animation: fusion-orbit-spin 11s linear infinite reverse;
+}
+
+@keyframes fusion-quench-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.55, 0.55, 1);
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale3d(1.06, 1.06, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-fusion-quench {
+  animation: fusion-quench-reveal 0.58s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes expedition-beacon-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale3d(0.7, 0.7, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale3d(1.85, 1.85, 1);
+  }
+}
+
+.animate-expedition-beacon {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: expedition-beacon-ring 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes lenticular-prism-ring {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.58, 0.58, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.62, 1.62, 1);
+  }
+}
+
+.animate-lenticular-prism-ring {
+  animation: lenticular-prism-ring 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes lenticular-ray-orbit {
+  0% {
+    transform: translate3d(-50%, -50%, 0) rotate(0deg) scale3d(0.96, 0.96, 1);
+  }
+  50% {
+    transform: translate3d(-50%, -50%, 0) rotate(180deg) scale3d(1.04, 1.04, 1);
+  }
+  100% {
+    transform: translate3d(-50%, -50%, 0) rotate(360deg) scale3d(0.96, 0.96, 1);
+  }
+}
+
+.animate-lenticular-ray {
+  animation: lenticular-ray-orbit 14s linear infinite;
+}
+
+@keyframes lenticular-mote-rise {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translate3d(0, 6px, 0) scale3d(0.7, 0.7, 1) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -10px, 0) scale3d(1.18, 1.18, 1) rotate(45deg);
+  }
+}
+
+.animate-lenticular-mote {
+  animation: lenticular-mote-rise var(--dur, 2.2s) ease-in-out var(--delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pack-tremor,
   .animate-card-snap-enter,
@@ -645,10 +819,100 @@
   .animate-pirate-coin-burst,
   .animate-pirate-coin-rain,
   .animate-pirate-glint,
-  .animate-pirate-shimmer {
+  .animate-pirate-shimmer,
+  .animate-fusion-orbit,
+  .animate-fusion-orbit-fast,
+  .animate-fusion-orbit-reverse,
+  .animate-fusion-quench,
+  .animate-expedition-beacon,
+  .animate-lenticular-prism-ring,
+  .animate-lenticular-ray,
+  .animate-lenticular-mote {
     animation: none !important;
   }
   .tactical-sweep::after {
     transition: none !important;
   }
 }
+
+@keyframes inspect-btn-shimmer {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-24deg);
+  }
+  48%, 100% {
+    transform: translate3d(290%, 0, 0) skewX(-24deg);
+  }
+}
+
+@keyframes inspect-btn-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 18px rgba(255, 230, 0, 0.28),
+      0 0 34px rgba(103, 232, 249, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 26px rgba(255, 230, 0, 0.52),
+      0 0 44px rgba(103, 232, 249, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  }
+}
+
+.inspect-shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  animation: inspect-btn-glow 2.4s ease-in-out infinite;
+}
+
+.inspect-shimmer-sweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 45%,
+    rgba(254, 240, 138, 0.72) 55%,
+    transparent 100%
+  );
+  animation: inspect-btn-shimmer 2.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspect-shimmer-btn,
+  .inspect-shimmer-sweep {
+    animation: none !important;
+  }
+}
+
+/* Mobile Touch Guard & Safe-Area Utilities */
+.card-touch-guard {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.safe-area-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-area-px {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+

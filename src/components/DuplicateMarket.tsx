@@ -9,15 +9,26 @@ import { ChamferPanel, DiamondPips, TacticalButton, TacticalSectionHeader } from
 
 interface DuplicateMarketProps {
   state: CollectorState;
+  deployedCardIds?: Set<string>;
   onSellInstances: (instanceIds: string[], totalCoins: number) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
 }
 
-export function DuplicateMarket({ state, onSellInstances, onInspectCard }: DuplicateMarketProps) {
-  const pinnedIds = useMemo(() => getPinnedInstanceIds(state), [state]);
+export function DuplicateMarket({
+  state,
+  deployedCardIds,
+  onSellInstances,
+  onInspectCard,
+}: DuplicateMarketProps) {
+  const lockedIds = useMemo(() => {
+    const pinned = getPinnedInstanceIds(state);
+    deployedCardIds?.forEach((id) => pinned.add(id));
+    return pinned;
+  }, [state, deployedCardIds]);
+
   const duplicateGroups = useMemo(
-    () => getDuplicateGroups(state.cards, pinnedIds),
-    [state.cards, pinnedIds]
+    () => getDuplicateGroups(state.cards, lockedIds),
+    [state.cards, lockedIds]
   );
 
   const totalSellableCount = duplicateGroups.reduce((s, g) => s + g.sellableInstances.length, 0);
@@ -57,8 +68,10 @@ export function DuplicateMarket({ state, onSellInstances, onInspectCard }: Dupli
 
       {duplicateGroups.length === 0 ? (
         <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center space-y-2">
-          <p className="text-sm font-medium text-[#111316]">No hay copias repetidas disponibles para vender</p>
-          <p className="text-xs text-[#525866]">
+          <p className="text-sm font-medium text-[#111316] dark:text-[#F8FAFC]">
+            No hay copias repetidas disponibles para vender
+          </p>
+          <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
             Abre más sobres en la mesa de apertura; cualquier copia adicional de una carta y acabado aparecerá aquí automáticamente.
           </p>
         </ChamferPanel>
@@ -90,7 +103,7 @@ export function DuplicateMarket({ state, onSellInstances, onInspectCard }: Dupli
                 />
                 <div className="flex-1 min-w-0 space-y-3">
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866] dark:text-[#9AA3AF]">
                       <span>
                         {finish.name}
                         <span aria-hidden="true"> · </span>
@@ -98,10 +111,10 @@ export function DuplicateMarket({ state, onSellInstances, onInspectCard }: Dupli
                       </span>
                       <DiamondPips filled={Math.min(5, group.sellableInstances.length)} total={5} tone="dark" />
                     </div>
-                    <h3 className="font-display text-lg font-semibold text-[#111316] truncate">
+                    <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC] truncate">
                       {def.title}
                     </h3>
-                    <p className="text-xs text-[#525866] font-mono-num">
+                    <p className="text-xs text-[#525866] dark:text-[#9AA3AF] font-mono-num">
                       {group.sellableInstances.length} vendibles · {group.unitValue} m./u
                     </p>
                   </div>

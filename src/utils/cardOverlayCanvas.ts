@@ -764,6 +764,13 @@ function drawCardFooterOnCanvas(
     goldGrad.addColorStop(0.75, '#FEF3C7');
     goldGrad.addColorStop(1, '#B45309');
     ctx.fillStyle = goldGrad;
+  } else if (finishId === 'lenticular') {
+    const prismGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    prismGrad.addColorStop(0, '#67E8F9');
+    prismGrad.addColorStop(0.32, '#F8FAFC');
+    prismGrad.addColorStop(0.65, '#FDE047');
+    prismGrad.addColorStop(1, '#F472B6');
+    ctx.fillStyle = prismGrad;
   } else {
     ctx.fillStyle = '#FFFFFF';
   }
@@ -805,9 +812,32 @@ export function getCardOverlayCanvas(
 
   if (!card.frameTheme && finishId !== 'die-cut') {
     ctx.save();
-    ctx.strokeStyle = borderColor;
-    ctx.lineWidth = 7;
-    ctx.strokeRect(3.5, 3.5, OVERLAY_W - 7, OVERLAY_H - 7);
+    if (finishId === 'lenticular') {
+      const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+      rimGrad.addColorStop(0, '#67E8F9');
+      rimGrad.addColorStop(0.34, '#E0E7FF');
+      rimGrad.addColorStop(0.66, '#FDE047');
+      rimGrad.addColorStop(1, '#EC4899');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, OVERLAY_W - 8, OVERLAY_H - 8);
+
+      // Precision optical lens alignment calibration ticks at corners
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 2;
+      const m = 28;
+      const t = 18;
+      ctx.beginPath();
+      ctx.moveTo(m, m + t); ctx.lineTo(m, m); ctx.lineTo(m + t, m);
+      ctx.moveTo(OVERLAY_W - m - t, m); ctx.lineTo(OVERLAY_W - m, m); ctx.lineTo(OVERLAY_W - m, m + t);
+      ctx.moveTo(m, OVERLAY_H - m - t); ctx.lineTo(m, OVERLAY_H - m); ctx.lineTo(m + t, OVERLAY_H - m);
+      ctx.moveTo(OVERLAY_W - m - t, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m - t);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 7;
+      ctx.strokeRect(3.5, 3.5, OVERLAY_W - 7, OVERLAY_H - 7);
+    }
     ctx.restore();
   }
 
@@ -925,11 +955,12 @@ export function getUvSecretCanvas(card: CardDefinition): HTMLCanvasElement {
 }
 
 /**
- * Generates or retrieves a HiDPI (1024x1430) transparent thermal secret banner canvas
- * faded dynamically by `uThermalReveal` inside the fragment shader.
+ * Generates or retrieves a HiDPI (1024x1430) transparent thermochromic filigree & inscription layer
+ * rendered without any opaque box—featuring micro-engraved perimeter hairlines, corner liquid-crystal
+ * rosettes, calibration ticks, and an integrated upper-crest inscription modulated spatially by heat.
  */
 export function getThermalSecretCanvas(card: CardDefinition): HTMLCanvasElement {
-  const key = `${card.id}|${card.thermalSecret ?? ''}`;
+  const key = `thermalsec:${card.id}|${card.thermalSecret ?? ''}`;
   const cached = secretCache.get(key);
   if (cached) return cached;
 
@@ -940,24 +971,121 @@ export function getThermalSecretCanvas(card: CardDefinition): HTMLCanvasElement 
     return canvas;
   }
 
-  const boxX = OVERLAY_W * 0.062;
-  const boxW = OVERLAY_W - boxX * 2;
-  const boxY = OVERLAY_H * 0.068;
-  const boxH = 112;
+  ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
+  ctx.save();
 
-  ctx.fillStyle = 'rgba(42, 14, 6, 0.90)';
-  ctx.fillRect(boxX, boxY, boxW, boxH);
+  const margin = 46;
+  // Fine outer micro-engraved warm amber hairline (sits cleanly inside card perimeter)
+  ctx.strokeStyle = 'rgba(251, 146, 60, 0.56)';
+  ctx.lineWidth = 2.0;
+  ctx.strokeRect(margin, margin, OVERLAY_W - margin * 2, OVERLAY_H - margin * 2);
 
-  ctx.strokeStyle = 'rgba(251, 146, 60, 0.88)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(boxX, boxY, boxW, boxH);
+  // Corner liquid-crystal thermal rosettes (amber upper corners, warm rose-copper lower corners)
+  const rosOffset = 94;
+  drawGuillocheRosette(ctx, rosOffset, rosOffset, 40, 8, 'rgba(253, 186, 116, 0.72)');
+  drawGuillocheRosette(ctx, OVERLAY_W - rosOffset, rosOffset, 40, 8, 'rgba(253, 186, 116, 0.72)');
+  drawGuillocheRosette(ctx, rosOffset, OVERLAY_H - rosOffset, 38, 8, 'rgba(251, 113, 133, 0.58)');
+  drawGuillocheRosette(
+    ctx,
+    OVERLAY_W - rosOffset,
+    OVERLAY_H - rosOffset,
+    38,
+    8,
+    'rgba(251, 113, 133, 0.58)'
+  );
 
-  ctx.font = '500 34px "IBM Plex Mono", monospace';
-  ctx.fillStyle = '#FED7AA';
+  // Side thermal degree calibration ticks (above footer area, completely clear of portraits)
+  ctx.strokeStyle = 'rgba(253, 186, 116, 0.56)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 13; i++) {
+    const y = 204 + i * 66;
+    const tickLen = i % 2 === 0 ? 18 : 10;
+    ctx.beginPath();
+    ctx.moveTo(margin, y);
+    ctx.lineTo(margin + tickLen, y);
+    ctx.moveTo(OVERLAY_W - margin, y);
+    ctx.lineTo(OVERLAY_W - margin - tickLen, y);
+    ctx.stroke();
+  }
+
+  // Vertical side micro-markings with crisp dark outline for contrast over any art
+  ctx.save();
+  ctx.font = '500 20px "IBM Plex Mono", monospace';
+  ctx.translate(margin + 26, OVERLAY_H * 0.46);
+  ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(card.thermalSecret, OVERLAY_W * 0.5, boxY + boxH * 0.5, boxW - 44);
+  const sideLabel = `34°C · ${card.setNumber} · LEUCO-TLC`;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(20, 8, 3, 0.72)';
+  ctx.strokeText(sideLabel, 0, 0);
+  ctx.shadowColor = 'rgba(249, 115, 22, 0.85)';
+  ctx.shadowBlur = 9;
+  ctx.fillStyle = 'rgba(254, 215, 170, 0.88)';
+  ctx.fillText(sideLabel, 0, 0);
+  ctx.restore();
 
+  // Seamless upper-crest inscription tucked cleanly below framed emblems and above portrait faces
+  const bandY = card.frameTheme ? 124 : 74;
+  const maxTextW = OVERLAY_W - 296;
+  ctx.font = '600 26px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Subtle dark engraved halo ensures sharp legibility on light skies without any opaque box
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 5.5;
+  ctx.strokeStyle = 'rgba(20, 8, 3, 0.78)';
+  ctx.strokeText(card.thermalSecret, OVERLAY_W * 0.5, bandY, maxTextW);
+
+  const inkGrad = ctx.createLinearGradient(
+    OVERLAY_W * 0.22,
+    bandY - 12,
+    OVERLAY_W * 0.78,
+    bandY + 12
+  );
+  inkGrad.addColorStop(0, '#FEF3C7');
+  inkGrad.addColorStop(0.5, '#FDBA74');
+  inkGrad.addColorStop(1, '#FEF3C7');
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(234, 88, 12, 0.88)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = inkGrad;
+  ctx.fillText(card.thermalSecret, OVERLAY_W * 0.5, bandY, maxTextW);
+  ctx.restore();
+
+  // Delicate flanking thermal hairlines & pinpoint terminal pips
+  const textW = Math.min(maxTextW, ctx.measureText(card.thermalSecret).width);
+  const leftEnd = OVERLAY_W * 0.5 - textW * 0.5 - 20;
+  const rightStart = OVERLAY_W * 0.5 + textW * 0.5 + 20;
+  const leftAnchor = 148;
+  const rightAnchor = OVERLAY_W - 148;
+
+  ctx.strokeStyle = 'rgba(253, 186, 116, 0.74)';
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.85)';
+  ctx.lineWidth = 2;
+  if (leftEnd > leftAnchor + 14) {
+    ctx.beginPath();
+    ctx.moveTo(leftAnchor, bandY);
+    ctx.lineTo(leftEnd, bandY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(leftEnd, bandY, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (rightStart < rightAnchor - 14) {
+    ctx.beginPath();
+    ctx.moveTo(rightStart, bandY);
+    ctx.lineTo(rightAnchor, bandY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(rightStart, bandY, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
   setBoundedCache(secretCache, key, canvas, MAX_OVERLAY_CACHE);
   return canvas;
 }

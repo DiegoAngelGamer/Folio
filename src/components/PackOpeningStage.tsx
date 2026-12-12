@@ -20,6 +20,7 @@ import {
   type PackBurstPhase,
 } from '../utils/packPhysics';
 import { renderPackFrontCanvas } from '../utils/packWrapperTexture';
+import { haptics } from '../utils/haptics';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { Pack3DWrapperCanvas } from './Pack3DWrapperCanvas';
@@ -460,6 +461,8 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   aegis: ['xb-pyra', 'xb-mythra', 'xc3-rex-fr', 'xb-pneuma', 'xc3-mio', 'xb-jin'],
   ddlc: ['ddlc-club', 'ddlc-sx4-monika', 'ddlc-sx4-sayori', 'ddlc-monika-e', 'ddlc-yuri-e', 'ddlc-sx4-yuri'],
   'ace-attorney': ['aa-phoenix', 'aa-edgeworth', 'aa-ryunosuke', 'aa-godot', 'aa-sholmes', 'aa-maya'],
+  hsr: ['hsr-firefly-e', 'hsr-firefly', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
+  ado: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-comandante-rosa', 'ado-lirio-rosa', 'ado-patient-a'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -699,6 +702,9 @@ export function PackOpeningStage({
             soundEngine.playRarityChime('Ultra Rara');
           } else {
             soundEngine.playRarityChime(FINISH_MAP[firstItem.card.finishId].tier);
+            if (firstItem.card.finishId === 'lenticular') {
+              soundEngine.playLenticularShimmer();
+            }
           }
         }
         return;
@@ -752,6 +758,8 @@ export function PackOpeningStage({
     bodyOrbitRef.current.active = false;
     if (Math.abs(packDragRotY) > 105) {
       setPackFlipped((f) => !f);
+      haptics.flip();
+      soundEngine.playUiSwitch('flip');
     }
     setPackDragRotY(0);
   };
@@ -799,6 +807,7 @@ export function PackOpeningStage({
 
     if (Math.abs(e.clientX - tearDraggingRef.current.lastCrinkleX) > 16) {
       tearDraggingRef.current.lastCrinkleX = e.clientX;
+      haptics.cardTearTick();
       soundEngine.playFoilCrinkle(kin.progress / 100);
     }
 
@@ -838,7 +847,8 @@ export function PackOpeningStage({
         setExitingFlight(null);
       }, 240);
 
-      soundEngine.playCardFling(velocityNorm);
+      haptics.cardFling();
+      soundEngine.playCardFling(velocityNorm, direction);
       setCardDragX(0);
 
       if (stackIndex + 1 >= pendingItems.length) {
@@ -854,6 +864,9 @@ export function PackOpeningStage({
             soundEngine.playRarityChime('Mítica');
           } else {
             soundEngine.playRarityChime(FINISH_MAP[nextItem.card.finishId].tier);
+            if (nextItem.card.finishId === 'lenticular') {
+              soundEngine.playLenticularShimmer();
+            }
           }
         }
       }
@@ -973,7 +986,7 @@ export function PackOpeningStage({
   const selectedPackTierPips =
     selectedPack.id === 'aegis'
       ? 5
-      : selectedPack.id === 'ddlc' || selectedPack.id === 'ace-attorney'
+      : selectedPack.id === 'ddlc' || selectedPack.id === 'ace-attorney' || selectedPack.id === 'hsr' || selectedPack.id === 'ado'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -1015,13 +1028,13 @@ export function PackOpeningStage({
             <Gift className="w-4 h-4 text-[#111316]" aria-hidden="true" />
           </span>
           <div className="text-sm">
-            <span className="font-semibold text-[#111316]">Recompensa diaria</span>
+            <span className="font-semibold text-[#111316] dark:text-[#F8FAFC]">Recompensa diaria</span>
             <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
-            <span className="text-[#525866]">
-              Racha de <span className="font-mono-num font-semibold text-[#111316]">{dailyStreak}</span> días
+            <span className="text-[#525866] dark:text-[#9AA3AF]">
+              Racha de <span className="font-mono-num font-semibold text-[#111316] dark:text-[#FFE600]">{dailyStreak}</span> días
             </span>
             <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
-            <span className="text-[#525866]">{dailyStatus.reward.label}</span>
+            <span className="text-[#525866] dark:text-[#CBD2D9]">{dailyStatus.reward.label}</span>
           </div>
           <div className="hidden md:flex items-center pl-1">
             <DiamondPips
@@ -1059,7 +1072,7 @@ export function PackOpeningStage({
                 const tierPips =
                   pack.id === 'aegis'
                     ? 5
-                    : pack.id === 'ddlc' || pack.id === 'ace-attorney'
+                    : pack.id === 'ddlc' || pack.id === 'ace-attorney' || pack.id === 'hsr' || pack.id === 'ado'
                     ? 4
                     : pack.id === 'collector'
                     ? 3
@@ -1073,20 +1086,21 @@ export function PackOpeningStage({
                     aria-selected={isSelected}
                     data-testid={`select-pack-${pack.id}`}
                     onClick={() => {
+                      soundEngine.playUiSwitch('select');
                       setSelectedPackId(pack.id);
                       setSelectPanelMode('none');
                     }}
                     className={`group relative text-left min-w-[186px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[#FFE600]'
-                        : 'bg-[#BDC5CE] hover:bg-[#111316]'
+                        : 'bg-[#BDC5CE] dark:bg-[#2E3643] hover:bg-[#111316] dark:hover:bg-[#FFE600]'
                     }`}
                   >
                     <div
                       className={`chamfer-sm px-3.5 py-3 flex items-center gap-3 transition-colors ${
                         isSelected
                           ? 'bg-[#171A21] text-white'
-                          : 'bg-[#FFFFFF] text-[#111316] group-hover:bg-[#1E222B] group-hover:text-white'
+                          : 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#1E222B] group-hover:text-white'
                       }`}
                     >
                       <div
@@ -1111,7 +1125,7 @@ export function PackOpeningStage({
                           <DiamondPips filled={tierPips} total={5} tone={isSelected ? 'light' : 'dark'} />
                           <span
                             className={`font-mono-num text-[11px] font-semibold ${
-                              isSelected ? 'text-[#FFE600]' : 'text-[#525866] group-hover:text-[#FFE600]'
+                              isSelected ? 'text-[#FFE600]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#FFE600]'
                             }`}
                           >
                             {pack.cost} M.
@@ -1122,7 +1136,7 @@ export function PackOpeningStage({
                         </p>
                         <p
                           className={`text-[11px] truncate ${
-                            isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] group-hover:text-[#CBD2D9]'
+                            isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
                           }`}
                         >
                           {pack.cardCount} cartas · Boost ×{pack.rarityBoost.toFixed(1)}
@@ -1202,9 +1216,10 @@ export function PackOpeningStage({
                       <button
                         type="button"
                         data-testid="pack-preview-toggle"
-                        onClick={() =>
-                          setSelectPanelMode((m) => (m === 'preview' ? 'none' : 'preview'))
-                        }
+                        onClick={() => {
+                          soundEngine.playUiSwitch('tab');
+                          setSelectPanelMode((m) => (m === 'preview' ? 'none' : 'preview'));
+                        }}
                         className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
                           selectPanelMode === 'preview'
                             ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
@@ -1218,9 +1233,10 @@ export function PackOpeningStage({
                       <button
                         type="button"
                         data-testid="pack-details-toggle"
-                        onClick={() =>
-                          setSelectPanelMode((m) => (m === 'details' ? 'none' : 'details'))
-                        }
+                        onClick={() => {
+                          soundEngine.playUiSwitch('tab');
+                          setSelectPanelMode((m) => (m === 'details' ? 'none' : 'details'));
+                        }}
                         className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
                           selectPanelMode === 'details'
                             ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
@@ -1494,7 +1510,7 @@ export function PackOpeningStage({
                 {/* Bottom Action Bar */}
                 <div className="relative z-10 border-t border-white/15 bg-[#101318]/95 px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-3 text-xs text-[#CBD2D9]">
-                    <TacticalOrnamentStrip tone="light" pips={selectedPackTierPips} totalPips={5} className="w-28 hidden sm:flex" />
+                    <DiamondPips filled={selectedPackTierPips} total={5} tone="light" />
                     <span>
                       Contenido: <strong className="text-white font-mono-num">{selectedPack.cardCount} cartas</strong>
                     </span>
@@ -1540,10 +1556,10 @@ export function PackOpeningStage({
             style={{ opacity: spotlightOpacity }}
           />
 
-          <div className="w-full flex flex-wrap items-center justify-between gap-4 relative z-20 border-b border-[#DCE1E7] pb-3">
+          <div className="w-full flex flex-wrap items-center justify-between gap-4 relative z-20 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316] shrink-0" aria-hidden="true" />
-              <strong className={`text-sm font-display font-semibold truncate ${spotlightOpacity > 0.2 ? 'text-white' : 'text-[#111316]'}`}>
+              <strong className={`text-sm font-display font-semibold truncate ${spotlightOpacity > 0.2 ? 'text-white' : 'text-[#111316] dark:text-[#F8FAFC]'}`}>
                 {selectedPack.name}
               </strong>
               <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
@@ -1554,7 +1570,10 @@ export function PackOpeningStage({
               variant="outline"
               size="sm"
               disabled={stage === 'tearing'}
-              onClick={() => setPackFlipped((f) => !f)}
+              onClick={() => {
+                soundEngine.playUiSwitch('flip');
+                setPackFlipped((f) => !f);
+              }}
               data-testid="flip-pack-btn"
             >
               <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1571,7 +1590,8 @@ export function PackOpeningStage({
             }}
             onPointerDown={handleBodyPointerDown}
             onPointerUp={handleBodyPointerUp}
-            className="relative w-full max-w-[540px] h-[470px] z-20 cursor-grab active:cursor-grabbing select-none"
+            onPointerCancel={handleBodyPointerUp}
+            className="relative w-full max-w-[540px] h-[380px] sm:h-[470px] z-20 touch-none card-touch-guard cursor-grab active:cursor-grabbing select-none"
           >
             <Pack3DWrapperCanvas
               pack={selectedPack}
@@ -1613,14 +1633,14 @@ export function PackOpeningStage({
           <div className="w-full max-w-xs flex flex-col items-center gap-3 relative z-20">
             <div className="w-full flex items-center justify-between gap-3">
               <div className="flex-1 h-2 tactical-ruler opacity-65" aria-hidden="true" />
-              <span className="font-mono-num text-[11px] font-semibold text-[#111316]">{Math.round(tearProgress)}%</span>
+              <span className="font-mono-num text-[11px] font-semibold text-[#111316] dark:text-[#F8FAFC]">{Math.round(tearProgress)}%</span>
             </div>
-            <div className="w-full h-2 bg-[#E2E6EC] tactical-hatch overflow-hidden border border-[#CBD2D9]">
+            <div className="w-full h-2 bg-[#E2E6EC] dark:bg-[#222834] tactical-hatch overflow-hidden border border-[#CBD2D9] dark:border-[#343D4B]">
               <div
                 className="h-full transition-all duration-75"
                 style={{
                   width: `${tearProgress}%`,
-                  backgroundColor: tearProgress > 18 ? topFinish.lightLeakColor : '#111316',
+                  backgroundColor: tearProgress > 18 ? topFinish.lightLeakColor : '#FFE600',
                 }}
               />
             </div>
@@ -1648,10 +1668,10 @@ export function PackOpeningStage({
           data-testid="pack-stack-stage"
           innerClassName="p-6 md:p-10 flex flex-col items-center gap-8 min-h-[590px] relative overflow-hidden"
         >
-          <div className="w-full flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] pb-4">
+          <div className="w-full flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-4">
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <DiamondPips filled={stackIndex + 1} total={pendingItems.length} tone="dark" />
-              <span className="font-mono-num text-xs font-semibold text-[#111316]">
+              <span className="font-mono-num text-xs font-semibold text-[#111316] dark:text-[#F8FAFC]">
                 {stackIndex + 1} / {pendingItems.length}
               </span>
               <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
@@ -1675,7 +1695,7 @@ export function PackOpeningStage({
           </div>
 
           <div className="relative h-[400px] w-full flex items-center justify-center">
-            {/* Architectural Shockwave Ring for Rara+ or Token Reveals */}
+            {/* Architectural Shockwave Ring + Lenticular Prismatic Chamber Aura */}
             {(currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9)) && (
               <div
                 key={`shock-${revealPulseKey}`}
@@ -1690,6 +1710,47 @@ export function PackOpeningStage({
               />
             )}
 
+            {currentTopItem.kind === 'card' && currentTopItem.card.finishId === 'lenticular' && (
+              <div key={`lent-aura-${revealPulseKey}`} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+                <div
+                  className="animate-lenticular-prism-ring absolute left-1/2 top-1/2 w-[320px] h-[430px] border-2"
+                  style={{
+                    borderImage: 'linear-gradient(135deg, #67E8F9, #FDE047, #EC4899) 1',
+                  }}
+                />
+                <div
+                  className="animate-lenticular-ray absolute left-1/2 top-1/2 w-[420px] h-[420px] rounded-full opacity-35 blur-[1px]"
+                  style={{
+                    background:
+                      'conic-gradient(from 0deg, transparent 0deg, rgba(103,232,249,0.45) 24deg, transparent 58deg, rgba(253,224,71,0.42) 115deg, transparent 152deg, rgba(236,72,153,0.48) 215deg, transparent 255deg, rgba(103,232,249,0.42) 320deg, transparent 360deg)',
+                  }}
+                />
+                {[
+                  { left: 'calc(50% - 154px)', top: '18%', color: '#67E8F9', dur: '2.1s', delay: '0s' },
+                  { left: 'calc(50% + 148px)', top: '22%', color: '#EC4899', dur: '2.5s', delay: '0.35s' },
+                  { left: 'calc(50% - 166px)', top: '62%', color: '#FDE047', dur: '2.3s', delay: '0.6s' },
+                  { left: 'calc(50% + 162px)', top: '68%', color: '#67E8F9', dur: '1.9s', delay: '0.2s' },
+                  { left: 'calc(50% - 90px)', top: '6%', color: '#F472B6', dur: '2.4s', delay: '0.45s' },
+                  { left: 'calc(50% + 92px)', top: '88%', color: '#FDE047', dur: '2.2s', delay: '0.15s' },
+                ].map((mote, idx) => (
+                  <span
+                    key={idx}
+                    className="animate-lenticular-mote absolute w-2.5 h-2.5 rotate-45"
+                    style={
+                      {
+                        left: mote.left,
+                        top: mote.top,
+                        backgroundColor: mote.color,
+                        boxShadow: `0 0 12px ${mote.color}`,
+                        '--dur': mote.dur,
+                        '--delay': mote.delay,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
             {/* Physical Underlying Stack Layers */}
             {upcomingStack
               .slice()
@@ -1697,11 +1758,16 @@ export function PackOpeningStage({
               .map((item, revIdx) => {
                 const depth = upcomingStack.length - revIdx;
                 const isNext = depth === 1;
+                const isNextLenticular = isNext && item.kind === 'card' && item.card.finishId === 'lenticular';
                 const peekShift = isNext ? swipePhysics.nextCardProgress : 0;
                 const edgeColor =
                   item.kind === 'token' ? '#F59E0B' : FINISH_MAP[item.card.finishId].edgeColor;
                 const tierLabel =
-                  item.kind === 'token' ? 'TOKEN' : FINISH_MAP[item.card.finishId].tier;
+                  item.kind === 'token'
+                    ? 'TOKEN'
+                    : isNextLenticular
+                    ? 'LENTICULAR'
+                    : FINISH_MAP[item.card.finishId].tier;
                 const baseOffsetX = depth * 7 - peekShift * 7;
                 const baseOffsetY = depth * 5 - peekShift * 5;
                 const baseScale = 1 - depth * 0.025 + peekShift * 0.025;
@@ -1721,13 +1787,17 @@ export function PackOpeningStage({
                       className="w-[260px] aspect-[63/88] rounded-[4px] border-2 bg-[#141416] flex items-center justify-end pr-2"
                       style={{
                         borderColor: isNext ? edgeColor : '#27272A',
-                        boxShadow: isNext ? `4px 0 18px -4px ${edgeColor}` : 'none',
+                        boxShadow: isNextLenticular
+                          ? '6px 0 22px -2px rgba(103, 232, 249, 0.72), 2px 0 14px rgba(236, 72, 153, 0.65)'
+                          : isNext
+                          ? `4px 0 18px -4px ${edgeColor}`
+                          : 'none',
                       }}
                     >
                       {isNext && (
                         <span
                           className="font-mono-num text-[10px] tracking-widest uppercase [writing-mode:vertical-rl]"
-                          style={{ color: edgeColor }}
+                          style={{ color: isNextLenticular ? '#67E8F9' : edgeColor }}
                         >
                           {tierLabel}
                         </span>
@@ -1761,6 +1831,7 @@ export function PackOpeningStage({
                     pulledAt={currentTopItem.card.pulledAt}
                     size="lg"
                     enableWebGL={true}
+                    eager={true}
                     onClick={() => {
                       if (Math.abs(cardDragX) < 10) {
                         onInspectCard(currentTopItem.card);
@@ -1796,6 +1867,7 @@ export function PackOpeningStage({
                     pulledAt={exitingFlight.item.card.pulledAt}
                     size="lg"
                     enableWebGL={false}
+                    eager={true}
                   />
                 )}
               </div>
@@ -1804,13 +1876,13 @@ export function PackOpeningStage({
 
           {currentTopItem.kind === 'token' ? (
             <div className="text-center space-y-1">
-              <p className="font-display text-lg font-semibold text-[#111316]">
+              <p className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
                 {currentTopItem.token.name}
               </p>
-              <p className="text-xs text-[#525866]">
+              <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                 Sorpresa oculta
                 <span aria-hidden="true"> · </span>
-                <span className="font-mono-num font-semibold text-[#B45309]">
+                <span className="font-mono-num font-semibold text-[#B45309] dark:text-[#FFE600]">
                   Te devuelve +{currentTopItem.token.refundCoins} monedas del sobre
                 </span>
               </p>
@@ -1819,24 +1891,36 @@ export function PackOpeningStage({
             currentTopCard &&
             currentTopFinish && (
               <div className="text-center space-y-1">
-                <p className="font-display text-lg font-semibold text-[#111316]">
+                <p className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
                   {CARD_MAP[currentTopCard.cardId].title}
                 </p>
-                <p className="text-xs text-[#525866]">
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                   {currentTopFinish.name}
                   <span aria-hidden="true"> · </span>
                   {currentTopFinish.tier}
                   <span aria-hidden="true"> · </span>
-                  <span className="font-mono-num text-[#111316]">{currentTopFinish.sellValue} monedas</span>
+                  <span className="font-mono-num text-[#111316] dark:text-[#F8FAFC]">{currentTopFinish.sellValue} monedas</span>
                 </p>
-                {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
-                  <p
-                    data-testid="stack-favorite-rarity"
-                    className="inline-block chamfer-sm bg-[#FFE600] border border-[#111316]/30 px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
-                  >
-                    ★ Rareza predilecta
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                  {currentTopCard.finishId === 'lenticular' && (
+                    <p
+                      className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                      style={{
+                        background: 'linear-gradient(90deg, #67E8F9 0%, #F8FAFC 45%, #FDE047 75%, #F472B6 100%)',
+                      }}
+                    >
+                      ◆ Óptica Lenticular 3D
+                    </p>
+                  )}
+                  {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
+                    <p
+                      data-testid="stack-favorite-rarity"
+                      className="inline-block chamfer-sm bg-[#FFE600] border border-[#111316]/30 px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                    >
+                      ★ Rareza predilecta
+                    </p>
+                  )}
+                </div>
               </div>
             )
           )}
@@ -1852,27 +1936,27 @@ export function PackOpeningStage({
           data-testid="pack-summary-bench"
           innerClassName="p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="w-6 h-6 bg-[#FFE600] border border-[#111316] flex items-center justify-center">
                   <Sparkles className="w-3.5 h-3.5 text-[#111316]" aria-hidden="true" />
                 </span>
-                <h3 className="font-display text-lg font-semibold text-[#111316]">
+                <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
                   {stage === 'summary' ? 'Sobre completado' : 'Cartas reveladas'}
                 </h3>
               </div>
               {stage === 'summary' && bestSummaryCard && (
-                <p className="text-xs text-[#525866]">
-                  Mejor hallazgo: <span className="font-medium text-[#111316]">{CARD_MAP[bestSummaryCard.cardId].title}</span>{' '}
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
+                  Mejor hallazgo: <span className="font-medium text-[#111316] dark:text-[#F8FAFC]">{CARD_MAP[bestSummaryCard.cardId].title}</span>{' '}
                   ({FINISH_MAP[bestSummaryCard.finishId].name})
                   <span aria-hidden="true"> · </span>
                   Valor total del sobre:{' '}
-                  <span className="font-mono-num font-medium text-[#111316]">{totalPackValue} monedas</span>
+                  <span className="font-mono-num font-medium text-[#111316] dark:text-[#F8FAFC]">{totalPackValue} monedas</span>
                   {pendingToken && (
                     <>
                       <span aria-hidden="true"> · </span>
-                      <span className="font-mono-num font-semibold text-[#B45309]">
+                      <span className="font-mono-num font-semibold text-[#B45309] dark:text-[#FFE600]">
                         Reembolso TOKEN: +{pendingToken.refundCoins} monedas
                       </span>
                     </>
@@ -1912,8 +1996,8 @@ export function PackOpeningStage({
                         <span>+{item.token.refundCoins} M.</span>
                       </div>
                       <PirateTokenCard token={item.token} compact />
-                      <p className="text-xs font-medium text-[#111316]">Pirate Shop Access</p>
-                      <p className="text-[11px] font-mono-num text-[#B45309]">[ T O K E N ]</p>
+                      <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC]">Pirate Shop Access</p>
+                      <p className="text-[11px] font-mono-num text-[#B45309] dark:text-[#FFE600]">[ T O K E N ]</p>
                     </ChamferPanel>
                   </div>
                 );
@@ -1931,7 +2015,7 @@ export function PackOpeningStage({
                   <ChamferPanel
                     variant={isBest ? 'slate' : 'light'}
                     cut="sm"
-                    innerClassName={`p-2.5 space-y-2 text-center ${isBest ? 'ring-1 ring-[#111316] ring-inset' : ''}`}
+                    innerClassName={`p-2.5 space-y-2 text-center ${isBest ? 'ring-1 ring-[#111316] dark:ring-[#FFE600] ring-inset' : ''}`}
                   >
                     {isBest && (
                       <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.12em] bg-[#FFE600] text-[#111316] px-2 py-0.5">
@@ -1947,8 +2031,8 @@ export function PackOpeningStage({
                       size="sm"
                       onClick={() => onInspectCard(card)}
                     />
-                    <p className="text-xs font-medium text-[#111316]">{CARD_MAP[card.cardId].title}</p>
-                    <p className="text-[11px] text-[#525866]">{FINISH_MAP[card.finishId].name}</p>
+                    <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC]">{CARD_MAP[card.cardId].title}</p>
+                    <p className="text-[11px] text-[#525866] dark:text-[#9AA3AF]">{FINISH_MAP[card.finishId].name}</p>
                     {isFavoriteRarity && (
                       <p
                         data-testid={`summary-favorite-rarity-${card.instanceId}`}

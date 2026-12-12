@@ -40,6 +40,10 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#FFE4E6'
       : pack.id === 'ace-attorney'
       ? '#DBEAFE'
+      : pack.id === 'hsr'
+      ? '#E0E7FF'
+      : pack.id === 'ado'
+      ? '#93C5FD'
       : pack.id === 'collector'
       ? '#BAE6FD'
       : '#E4E4E7';
@@ -50,6 +54,10 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#FB7185'
       : pack.id === 'ace-attorney'
       ? '#FACC15'
+      : pack.id === 'hsr'
+      ? '#F59E0B'
+      : pack.id === 'ado'
+      ? '#3B82F6'
       : pack.id === 'collector'
       ? '#38BDF8'
       : '#A1A1AA';
@@ -181,6 +189,10 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'FOLIO · SERIE DDLC'
       : pack.id === 'ace-attorney'
       ? 'FOLIO · SERIE ACE ATTORNEY'
+      : pack.id === 'hsr'
+      ? 'FOLIO · HONKAI: STAR RAIL'
+      : pack.id === 'ado'
+      ? 'FOLIO · SERIE ADO'
       : 'FOLIO · ARCHIVO SERIE 01',
     cx,
     cy + 148

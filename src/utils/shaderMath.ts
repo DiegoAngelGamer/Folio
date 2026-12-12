@@ -155,6 +155,51 @@ export function computeLenticularPhaseWeights(tiltY: number): [number, number, n
   return [left, center, right];
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge0 === edge1) return x < edge0 ? 0 : 1;
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export function wrapAngleDeg(deg: number): number {
+  const wrapped = ((((deg + 180) % 360) + 360) % 360) - 180;
+  return wrapped === -180 ? 180 : wrapped;
+}
+
+/**
+ * Computes perspective-sweep lenticular viewing coordinate (-1.35..+1.35)
+ * wrapping full 360° orbits naturally via sin(theta) + finite-distance perspective across X.
+ */
+export function computeLenticularSweep(
+  tiltYDeg: number,
+  cardNormX = 0.5,
+  pointerXNorm = 0.5
+): number {
+  const wrappedRad = (wrapAngleDeg(tiltYDeg) * Math.PI) / 180;
+  const angleDrive = Math.sin(wrappedRad) * 2.1;
+  const pointerDrive = (clamp(pointerXNorm, 0, 1) - 0.5) * 0.55;
+  const perspectiveCurtain = (clamp(cardNormX, 0, 1) - 0.5) * 0.42;
+  return clamp(angleDrive + pointerDrive + perspectiveCurtain, -1.35, 1.35);
+}
+
+/**
+ * Returns spectral RGB dispersion intensity (0..1) peaking right along the two phase transition fronts.
+ */
+export function computeLenticularChromaticDispersion(sweep: number): number {
+  const distFromBoundary = Math.abs(Math.abs(sweep) - 0.46);
+  return clamp(1 - distFromBoundary * 3.2, 0, 1);
+}
+
+/**
+ * Normalized 3-phase optical weights [leftAstral, centerCrystal, rightSolar] summing to 1.
+ */
+export function computeLenticularThreePhaseWeights(sweep: number): [number, number, number] {
+  const left = smoothstep(-0.18, -0.78, sweep);
+  const right = smoothstep(0.18, 0.78, sweep);
+  const center = clamp(1 - left - right, 0, 1);
+  return [left, center, right];
+}
+
 export function isHighEnergyFinish(finishId: FinishId): boolean {
   const idx = FINISH_SHADER_INDEX[finishId];
   return idx >= 7 && idx !== 18;
@@ -274,3 +319,12 @@ export function stepThermalField(
     hasActiveHeat: maxHeat > 0.008,
   };
 }
+
+/**
+ * Spatial reveal curve (0..1) for thermochromic secret filigree & inscription
+ * driven by local per-fragment heat `T` from the mouse/touch trail or convection toggle.
+ */
+export function computeThermalSecretReveal(localHeat: number): number {
+  return smoothstep(0.14, 0.48, clamp(localHeat, 0, 1));
+}
+

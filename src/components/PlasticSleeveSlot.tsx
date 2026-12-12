@@ -35,11 +35,34 @@ export function PlasticSleeveSlot({
   const [readySilSrc, setReadySilSrc] = useState<string | null>(() =>
     card.imageUrl ? getLoadedCardImageSrc(card.imageUrl) : null
   );
+  const [nearViewport, setNearViewport] = useState<boolean>(
+    () => typeof IntersectionObserver === 'undefined'
+  );
   const insertTimerRef = useRef<number>(0);
   const articleRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!card.imageUrl || status === 'placed') return;
+    if (nearViewport) return;
+    const el = articleRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '220px 0px', threshold: 0.01 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nearViewport]);
+
+  useEffect(() => {
+    if (!nearViewport || !card.imageUrl || status === 'placed') return;
     const cached = getLoadedCardImageSrc(card.imageUrl);
     if (cached) {
       setReadySilSrc(cached);
@@ -49,7 +72,7 @@ export function PlasticSleeveSlot({
       return loadCardImage(card.imageUrl, (img) => setReadySilSrc(img.src));
     }
     setReadySilSrc(null);
-  }, [card.imageUrl, status]);
+  }, [nearViewport, card.imageUrl, status]);
 
   const isMaskedSecret = Boolean(card.isSecret && status === 'missing');
   const silhouetteCandidates =
@@ -164,14 +187,14 @@ export function PlasticSleeveSlot({
           aria-hidden="true"
           className={`absolute inset-x-1 top-2.5 bottom-0 border transition-colors duration-200 ${
             status === 'placed'
-              ? 'bg-[#EEF1F5] border-[#B4BDC9]'
+              ? 'bg-[#EEF1F5] dark:bg-[#222834] border-[#B4BDC9] dark:border-[#3E4756]'
               : status === 'ready'
-              ? 'bg-[#F1F3F6] border-[#111316]/45'
-              : 'bg-[#F4F6F9] border-[#D3D9E2]'
+              ? 'bg-[#F1F3F6] dark:bg-[#242B37] border-[#111316]/45 dark:border-[#FFE600]/65'
+              : 'bg-[#F4F6F9] dark:bg-[#1C222D] border-[#D3D9E2] dark:border-[#2F3745]'
           }`}
           style={{
             boxShadow:
-              '0 2px 6px rgba(17, 19, 22, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+              '0 2px 6px rgba(17, 19, 22, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
           }}
         />
 
@@ -240,8 +263,8 @@ export function PlasticSleeveSlot({
               }
               className={`relative z-10 w-full h-full overflow-hidden border transition-all duration-200 flex flex-col items-center justify-center ${
                 status === 'ready'
-                  ? 'border-[#0B0B0C]/50 bg-[#DCDCE2] hover:bg-[#D2D2DA] cursor-pointer group'
-                  : 'border-[#C8C8D0] bg-[#DFDFE5] cursor-default'
+                  ? 'border-[#0B0B0C]/50 dark:border-[#FFE600]/60 bg-[#DCDCE2] dark:bg-[#232934] hover:bg-[#D2D2DA] dark:hover:bg-[#2B3341] cursor-pointer group'
+                  : 'border-[#C8C8D0] dark:border-[#2F3745] bg-[#DFDFE5] dark:bg-[#191E28] cursor-default'
               }`}
             >
               {/* Very Grey, Muted, Barely-Distinguishable Card Silhouette */}
@@ -249,11 +272,13 @@ export function PlasticSleeveSlot({
                 aria-hidden="true"
                 className="absolute inset-0 pointer-events-none select-none overflow-hidden"
               >
-                {card.imageUrl && silhouetteSrc ? (
+                {nearViewport && card.imageUrl && silhouetteSrc ? (
                   <img
                     referrerPolicy="no-referrer"
                     src={silhouetteSrc}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     onError={() => setSilhouetteAttempt((prev) => prev + 1)}
                     draggable={false}
                     style={{
@@ -311,7 +336,7 @@ export function PlasticSleeveSlot({
                     Colocar carta
                   </span>
                 ) : (
-                  <span className="chamfer-sm inline-block px-2 py-0.5 bg-[#E4E7EC]/90 font-mono-num text-[11px] text-[#525866] tracking-widest">
+                  <span className="chamfer-sm inline-block px-2 py-0.5 bg-[#E4E7EC]/90 dark:bg-[#262D3B]/90 font-mono-num text-[11px] text-[#525866] dark:text-[#CBD2D9] tracking-widest">
                     {isMaxRarity ? '???' : card.setNumber}
                   </span>
                 )}
@@ -351,16 +376,16 @@ export function PlasticSleeveSlot({
         {isMenuOpen && (
           <div
             data-testid={`book-copy-picker-${card.id}`}
-            className="chamfer-sm absolute left-0 right-0 top-full mt-2 z-50 border border-[#111316] bg-white p-3 space-y-2 shadow-[0_18px_36px_-8px_rgba(11,11,12,0.34)]"
+            className="chamfer-sm absolute left-0 right-0 top-full mt-2 z-50 border border-[#111316] dark:border-[#FFE600] bg-white dark:bg-[#161A22] p-3 space-y-2 shadow-[0_18px_36px_-8px_rgba(11,11,12,0.34)]"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[#DCE1E7] pb-1.5">
-              <span className="text-[11px] font-semibold text-[#111316]">
+            <div className="flex items-center justify-between gap-2 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-1.5">
+              <span className="text-[11px] font-semibold text-[#111316] dark:text-[#F8FAFC]">
                 Elegir copia ({availableCopies.length})
               </span>
               <button
                 type="button"
                 onClick={() => setPickingFinish(false)}
-                className="text-[10px] text-[#525866] hover:text-[#111316] cursor-pointer"
+                className="text-[10px] text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white cursor-pointer"
               >
                 Cerrar
               </button>
@@ -375,15 +400,15 @@ export function PlasticSleeveSlot({
                     onClick={() => triggerAsmrPlacement(copy.instanceId)}
                     className={`chamfer-sm w-full text-left px-2 py-1.5 text-[11px] border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       isOptimalChoice
-                        ? 'border-[#111316] bg-[#FFE600]/25 hover:bg-[#FFE600]/45'
-                        : 'border-[#CBD2D9] hover:border-[#111316] hover:bg-[#FFE600]/20'
+                        ? 'border-[#111316] dark:border-[#FFE600] bg-[#FFE600]/25 hover:bg-[#FFE600]/45'
+                        : 'border-[#CBD2D9] dark:border-[#2E3644] hover:border-[#111316] dark:hover:border-[#FFE600] hover:bg-[#FFE600]/20'
                     }`}
                   >
-                    <span className="font-medium text-[#111316] truncate">
+                    <span className="font-medium text-[#111316] dark:text-[#F8FAFC] truncate">
                       {FINISH_MAP[copy.finishId].name}
                       {isOptimalChoice ? ' · ★ Óptima' : ''}
                     </span>
-                    <span className="font-mono-num text-[10px] text-[#525866] shrink-0">
+                    <span className="font-mono-num text-[10px] text-[#525866] dark:text-[#9AA3AF] shrink-0">
                       #{String(copy.serial).padStart(4, '0')}
                     </span>
                   </button>
@@ -396,7 +421,7 @@ export function PlasticSleeveSlot({
 
       {/* Caption Plate Beneath Pocket */}
       <div className="w-[196px] pt-2.5 px-1 text-center space-y-0.5">
-        <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-mono-num text-[#71717A] whitespace-nowrap">
+        <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-mono-num text-[#71717A] dark:text-[#9AA3AF] whitespace-nowrap">
           <span className="shrink-0">{isMaskedSecret ? '???' : card.setNumber}</span>
           <span aria-hidden="true" className="shrink-0">·</span>
           <span className="truncate">
@@ -410,30 +435,30 @@ export function PlasticSleeveSlot({
           </span>
         </div>
 
-        <h4 className="font-display text-sm font-semibold text-[#0B0B0C] truncate">
+        <h4 className="font-display text-sm font-semibold text-[#0B0B0C] dark:text-[#F8FAFC] truncate">
           {displayLabel}
         </h4>
 
         {status === 'ready' && (
-          <p className="text-[11px] font-medium text-[#B91C1C]">
+          <p className="text-[11px] font-medium text-[#B91C1C] dark:text-[#F87171]">
             ! Lista en tu colección ({availableCopies.length})
           </p>
         )}
 
         {status === 'placed' && placedInstance && (
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-0.5 text-[11px]">
-            <span className="font-mono-num text-[#71717A] whitespace-nowrap">
+            <span className="font-mono-num text-[#71717A] dark:text-[#9AA3AF] whitespace-nowrap">
               #{String(placedInstance.serial).padStart(4, '0')}
             </span>
-            <span aria-hidden="true" className="text-[#D4D4D8]">·</span>
+            <span aria-hidden="true" className="text-[#D4D4D8] dark:text-[#3E4756]">·</span>
             <button
               type="button"
               onClick={() => onInspectCard(placedInstance)}
-              className="text-[#0B0B0C] underline underline-offset-4 hover:text-[#52525B] whitespace-nowrap cursor-pointer"
+              className="text-[#0B0B0C] dark:text-[#F1F5F9] underline underline-offset-4 hover:text-[#52525B] dark:hover:text-[#FFE600] whitespace-nowrap cursor-pointer"
             >
               360°
             </button>
-            <span aria-hidden="true" className="text-[#D4D4D8]">·</span>
+            <span aria-hidden="true" className="text-[#D4D4D8] dark:text-[#3E4756]">·</span>
             <button
               type="button"
               onClick={() => {
@@ -442,7 +467,7 @@ export function PlasticSleeveSlot({
                 onRemoveCard(card.id);
               }}
               aria-label={`Retirar ${card.title} de su bolsillo`}
-              className="text-[#71717A] hover:text-[#0B0B0C] whitespace-nowrap cursor-pointer"
+              className="text-[#71717A] dark:text-[#9AA3AF] hover:text-[#0B0B0C] dark:hover:text-white whitespace-nowrap cursor-pointer"
             >
               Retirar
             </button>

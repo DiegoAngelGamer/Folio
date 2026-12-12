@@ -52,6 +52,8 @@ export type BookSeriesId =
   | 'xenoblade-3'
   | 'ddlc'
   | 'ace-attorney'
+  | 'honkai-star-rail'
+  | 'ado'
   | 'archivo-base'
   | 'especial';
 
@@ -82,7 +84,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Archivo Base' | 'Comodín' | 'Especial';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Archivo Base' | 'Comodín' | 'Especial';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -111,7 +113,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -155,6 +157,11 @@ export interface AchievementDef {
     | 'xenobladeCount'
     | 'ddlcCount'
     | 'aceAttorneyCount'
+    | 'hsrCount'
+    | 'adoCount'
+    | 'patientACount'
+    | 'deepInspectCount'
+    | 'fiveFranchiseCount'
     | 'favoriteFinishes'
     | 'mythicCount'
     | 'albumFilled'
@@ -213,6 +220,7 @@ export interface CollectorState {
   claimedAchievements: string[];
   claimedBookRewards: string[];
   inspectedWildcard: boolean;
+  deepInspectUsed?: boolean;
   tokensFound?: number;
   wildcardFinishesTested?: FinishId[];
 }

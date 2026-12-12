@@ -20,8 +20,10 @@ function isAllowedImageUrl(raw: string): URL | null {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:') return null;
     if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) return null;
-    if (!parsed.pathname.startsWith('/images/') && !parsed.pathname.startsWith('/samples/')) return null;
+    const normalizedPathname = parsed.pathname.replace(/^\/+/, '/');
+    if (!normalizedPathname.startsWith('/images/') && !normalizedPathname.startsWith('/samples/')) return null;
     if (parsed.username || parsed.password) return null;
+    parsed.pathname = normalizedPathname;
     return parsed;
   } catch {
     return null;

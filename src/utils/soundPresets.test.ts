@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FINISHES } from '../data/finishes';
+import {
+  RARITY_CHIME_PROFILES,
+  SNAP_IMPACT_PROFILES,
+  SURFACE_BRUSH_PROFILES,
+  UI_SWITCH_PROFILES,
+  clampPan,
+  clampUnit,
+  computeHumanizedMultiplier,
+  generatePinkNoiseSamples,
+} from './soundPresets';
+
+test('SURFACE_BRUSH_PROFILES defines bounded acoustic profiles for all 21 card finishes', () => {
+  assert.equal(Object.keys(SURFACE_BRUSH_PROFILES).length, FINISHES.length);
+  for (const finish of FINISHES) {
+    const profile = SURFACE_BRUSH_PROFILES[finish.id];
+    assert.ok(profile, `missing brush profile for ${finish.id}`);
+    assert.ok(profile.minIntervalMs >= 80 && profile.minIntervalMs <= 200);
+    assert.ok(profile.centerHz >= 1000 && profile.centerHz <= 6500);
+    assert.ok(profile.gain > 0 && profile.gain <= 0.06);
+    assert.ok(profile.durationSec >= 0.025 && profile.durationSec <= 0.06);
+  }
+  assert.ok(SURFACE_BRUSH_PROFILES.lenticular.ridgeTickHz! > 2000);
+  assert.equal(SURFACE_BRUSH_PROFILES.linen.usePinkNoise, true);
+});
+
+test('RARITY_CHIME_PROFILES and SNAP_IMPACT_PROFILES escalate cleanly across rarity tiers', () => {
+  assert.equal(RARITY_CHIME_PROFILES['Estándar'].notesHz.length, 0);
+  assert.ok(RARITY_CHIME_PROFILES['Mítica'].notesHz.length > RARITY_CHIME_PROFILES['Especial'].notesHz.length);
+  assert.ok(RARITY_CHIME_PROFILES['Mítica'].subBloomHz! > 0);
+  assert.ok(SNAP_IMPACT_PROFILES['Mítica'].bodyGain > SNAP_IMPACT_PROFILES['Estándar'].bodyGain);
+  assert.ok(SNAP_IMPACT_PROFILES['Mítica'].bodyEndHz < SNAP_IMPACT_PROFILES['Estándar'].bodyEndHz);
+});
+
+test('UI_SWITCH_PROFILES keeps mechanical switches snappy and non-fatiguing', () => {
+  for (const [kind, p] of Object.entries(UI_SWITCH_PROFILES)) {
+    assert.ok(p.durationSec <= 0.06, `${kind} duration too long`);
+    assert.ok(p.clickGain > 0 && p.clickGain <= 0.08, `${kind} click gain out of bounds`);
+    assert.ok(p.pingGain > 0 && p.pingGain <= 0.06, `${kind} ping gain out of bounds`);
+  }
+});
+
+test('humanization, clamping, and pink noise generator remain bounded and stable', () => {
+  assert.equal(clampUnit(-2), 0);
+  assert.equal(clampUnit(3), 1);
+  assert.equal(clampPan(-2), -0.85);
+  assert.equal(clampPan(2), 0.85);
+
+  const low = computeHumanizedMultiplier(0, 0.05);
+  const high = computeHumanizedMultiplier(1, 0.05);
+  assert.ok(Math.abs(low - 0.95) < 1e-6);
+  assert.ok(Math.abs(high - 1.05) < 1e-6);
+
+  let seed = 42;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const pink = generatePinkNoiseSamples(1024, rng);
+  assert.equal(pink.length, 1024);
+  for (let i = 0; i < pink.length; i++) {
+    assert.ok(pink[i] >= -1 && pink[i] <= 1);
+  }
+});

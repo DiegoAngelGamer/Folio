@@ -403,7 +403,7 @@ class SharedCardShaderEngine {
       !params.card.visualOnly &&
       params.card.thermalSecret
     ) {
-      const secKey = `sec:${params.card.id}|${params.card.thermalSecret}`;
+      const secKey = `thermalsec:${params.card.id}|${params.card.thermalSecret}`;
       m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(secKey, () =>
         getThermalSecretCanvas(params.card)
       );

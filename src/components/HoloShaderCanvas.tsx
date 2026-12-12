@@ -42,6 +42,7 @@ import {
   dampValue,
   type ThermalFieldState,
 } from '../utils/shaderMath';
+import { detectMobileViewport, resolveCardRenderBudget } from '../utils/mobileTouchPhysics';
 
 export interface LiveCardOptics {
   pointerX: number; // 0..100
@@ -68,6 +69,7 @@ interface HoloShaderCanvasProps {
   thermalPoint?: { x: number; y: number; heat: number };
   thermalActive?: boolean;
   zoom?: number;
+  panOffset?: { x: number; y: number };
   inspectorStageSize?: { width: number; height: number } | null;
   baseCardHeight?: number;
   imageQuality?: CardImageQuality;
@@ -109,6 +111,7 @@ export function HoloShaderCanvas({
   thermalPoint = { x: 50, y: 50, heat: 0 },
   thermalActive = false,
   zoom = 1,
+  panOffset = { x: 0, y: 0 },
   inspectorStageSize = null,
   baseCardHeight = 363,
   imageQuality = 'preview',
@@ -125,8 +128,11 @@ export function HoloShaderCanvas({
     tiltY,
     flipped,
     zoom,
+    panX: panOffset.x,
+    panY: panOffset.y,
     inspectorStageSize,
     baseCardHeight,
+    imageQuality,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
@@ -143,8 +149,11 @@ export function HoloShaderCanvas({
     tiltY,
     flipped,
     zoom,
+    panX: panOffset.x,
+    panY: panOffset.y,
     inspectorStageSize,
     baseCardHeight,
+    imageQuality,
     uvLightActive,
     lightsOffActive,
     thermalPoint,
@@ -324,22 +333,29 @@ export function HoloShaderCanvas({
     let curRotX = stateRef.current.tiltX;
     let curRotY = stateRef.current.tiltY + (stateRef.current.flipped ? 180 : 0);
     let lastAppliedZoom = -1;
+    let lastAppliedPanX = 0;
+    let lastAppliedPanY = 0;
     let curW = 0;
     let curH = 0;
+    let curDpr = 0;
 
     function syncCameraProjection(w: number, h: number) {
       const s = stateRef.current;
       if (s.inspectorStageSize && w > 2 && h > 2) {
         camera.aspect = w / h;
-        camera.position.z = computeStageCameraDistance(h, s.baseCardHeight);
+        camera.position.set(s.panX, s.panY, computeStageCameraDistance(h, s.baseCardHeight));
+        camera.lookAt(s.panX, s.panY, 0);
         camera.zoom = s.zoom;
       } else {
         camera.aspect = CARD_ASPECT;
-        camera.position.z = CARD_CAMERA_Z;
+        camera.position.set(s.panX, s.panY, CARD_CAMERA_Z);
+        camera.lookAt(s.panX, s.panY, 0);
         camera.zoom = s.zoom;
       }
       camera.updateProjectionMatrix();
       lastAppliedZoom = s.zoom;
+      lastAppliedPanX = s.panX;
+      lastAppliedPanY = s.panY;
     }
 
     function syncUniformsAndPose(nowMs: number): boolean {
@@ -354,7 +370,13 @@ export function HoloShaderCanvas({
       const ty = live ? live.tiltY : s.tiltY;
       const activeLift = live?.active ?? 0;
 
-      if (Math.abs(lastAppliedZoom - s.zoom) > 0.0005 && curW > 0 && curH > 0) {
+      if (
+        (Math.abs(lastAppliedZoom - s.zoom) > 0.0005 ||
+          Math.abs(lastAppliedPanX - s.panX) > 0.0001 ||
+          Math.abs(lastAppliedPanY - s.panY) > 0.0001) &&
+        curW > 0 &&
+        curH > 0
+      ) {
         syncCameraProjection(curW, curH);
       }
 
@@ -429,15 +451,22 @@ export function HoloShaderCanvas({
     }
 
     const updateSize = () => {
-      const stageSize = stateRef.current.inspectorStageSize;
+      const s = stateRef.current;
+      const stageSize = s.inspectorStageSize;
       const w = Math.max(2, stageSize ? stageSize.width : container.clientWidth);
       const h = Math.max(2, stageSize ? stageSize.height : container.clientHeight);
-      if (w === curW && h === curH) return;
+      const isMobile = detectMobileViewport();
+      const budget = resolveCardRenderBudget({
+        isMobile,
+        highResRequested: s.imageQuality === 'hd',
+        isFullscreen: s.imageQuality === 'hd',
+        isSoftwareGl,
+      });
+      const nativeDpr = Math.min(window.devicePixelRatio || 1, budget.maxDpr);
+      if (w === curW && h === curH && nativeDpr === curDpr) return;
       curW = w;
       curH = h;
-      const nativeDpr = isSoftwareGl
-        ? 1
-        : Math.min(window.devicePixelRatio || 1, 2.0);
+      curDpr = nativeDpr;
       renderer.setPixelRatio(nativeDpr);
       renderer.setSize(w, h, false);
       syncCameraProjection(w, h);
@@ -655,12 +684,17 @@ export function HoloShaderCanvas({
     };
 
     const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
-    const maxTexDim =
-      imageQuality === 'hd'
-        ? isSoftwareGlRef.current
-          ? 2048
-          : Math.min(2560, renderer.capabilities.maxTextureSize || 2560)
-        : 1024;
+    const isMobile = detectMobileViewport();
+    const budget = resolveCardRenderBudget({
+      isMobile,
+      highResRequested: imageQuality === 'hd',
+      isFullscreen: imageQuality === 'hd',
+      isSoftwareGl: isSoftwareGlRef.current,
+    });
+    const maxTexDim = Math.min(
+      budget.maxTextureDim,
+      renderer.capabilities.maxTextureSize || budget.maxTextureDim
+    );
 
     const configureTexture = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -782,7 +816,7 @@ export function HoloShaderCanvas({
   useEffect(() => {
     updateSizeRef.current();
     requestRenderRef.current();
-  }, [inspectorStageSize?.width, inspectorStageSize?.height, baseCardHeight]);
+  }, [inspectorStageSize?.width, inspectorStageSize?.height, baseCardHeight, imageQuality]);
 
   useEffect(() => {
     requestRenderRef.current();
@@ -794,6 +828,8 @@ export function HoloShaderCanvas({
     tiltY,
     flipped,
     zoom,
+    panOffset.x,
+    panOffset.y,
     uvLightActive,
     lightsOffActive,
     thermalPoint.x,

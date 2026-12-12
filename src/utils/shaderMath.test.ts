@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISHES } from '../data/finishes';
 import {
+  computeLenticularChromaticDispersion,
   computeLenticularPhaseWeights,
+  computeLenticularSweep,
+  computeLenticularThreePhaseWeights,
   computePointerOptics,
+  computeThermalSecretReveal,
   createThermalFieldState,
   dampValue,
   FINISH_SHADER_INDEX,
@@ -12,6 +16,7 @@ import {
   sampleCosineIridescence,
   stepThermalField,
   THEME_SHADER_INDEX,
+  wrapAngleDeg,
 } from './shaderMath';
 
 test('FINISH_SHADER_INDEX covers all 21 finishes uniquely from 0 to 20', () => {
@@ -73,6 +78,28 @@ test('computeLenticularPhaseWeights transitions smoothly between 3 states', () =
   assert.ok(Math.abs(mid[1] - 0.5) < 1e-6 && Math.abs(mid[2] - 0.5) < 1e-6);
 });
 
+test('lenticular perspective-sweep optics wrap 360 orbits and peak dispersion on transitions', () => {
+  assert.equal(wrapAngleDeg(360), 0);
+  assert.equal(wrapAngleDeg(-360), 0);
+  assert.ok(Math.abs(computeLenticularSweep(360, 0.5, 0.5)) < 1e-6);
+
+  // Perspective wave shifts phase slightly across horizontal edges of the card
+  const leftEdge = computeLenticularSweep(0, 0.05, 0.5);
+  const rightEdge = computeLenticularSweep(0, 0.95, 0.5);
+  assert.ok(leftEdge < 0 && rightEdge > 0);
+
+  // Chromatic dispersion spikes at transition fronts (~ +-0.46) and drops at center (0)
+  const centerDisp = computeLenticularChromaticDispersion(0);
+  const frontDisp = computeLenticularChromaticDispersion(0.46);
+  assert.ok(frontDisp > 0.95 && centerDisp === 0);
+
+  // 3-phase optical weights sum cleanly to 1.0 across full excursion
+  for (const s of [-1.2, -0.46, 0, 0.46, 1.2]) {
+    const [wL, wC, wR] = computeLenticularThreePhaseWeights(s);
+    assert.ok(Math.abs(wL + wC + wR - 1) < 1e-6);
+  }
+});
+
 test('isHighEnergyFinish identifies foil and optical finishes', () => {
   assert.equal(isHighEnergyFinish('matte'), false);
   assert.equal(isHighEnergyFinish('holo'), true);
@@ -104,4 +131,13 @@ test('thermal field builds multi-node stroke trails and cools down smoothly to r
   }
   assert.equal(stepThermalField(cooling, 0.08, false).hasActiveHeat, false);
   assert.equal(cooling.nodes[0].heat, 0);
+});
+
+test('computeThermalSecretReveal activates monotonically from local heat threshold', () => {
+  assert.equal(computeThermalSecretReveal(0), 0);
+  assert.equal(computeThermalSecretReveal(0.14), 0);
+  const mid = computeThermalSecretReveal(0.31);
+  assert.ok(mid > 0.45 && mid < 0.55);
+  assert.equal(computeThermalSecretReveal(0.48), 1);
+  assert.equal(computeThermalSecretReveal(1.0), 1);
 });

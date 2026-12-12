@@ -71,7 +71,8 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
     candidates.push(formatCustomProxyUrl(customProxy, url));
   }
 
-  const hostAndPath = `${parsed.host}${parsed.pathname}`;
+  const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+  const hostAndPath = `${parsed.host}${normalizedPath}`;
   const isSafebooru =
     parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
 
@@ -103,7 +104,8 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
   }
   try {
     const parsed = new URL(url);
-    const hostAndPath = `${parsed.host}${parsed.pathname}`;
+    const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+    const hostAndPath = `${parsed.host}${normalizedPath}`;
     const isSafebooru =
       parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
 
@@ -137,8 +139,9 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
     const isSafebooru =
       parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
     if (isSafebooru) {
-      const hostAndPath = `${parsed.host}${parsed.pathname}`;
-      const sampleMatch = parsed.pathname.match(
+      const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+      const hostAndPath = `${parsed.host}${normalizedPath}`;
+      const sampleMatch = normalizedPath.match(
         /^\/images\/(4369)\/(ad96604d8de11366b5e70486552a80c59db7209a)\.png$/i
       );
       const primarySil = sampleMatch
@@ -574,7 +577,13 @@ export function renderCardBaseCanvas(
   ctx.lineTo(226, 258);
   ctx.stroke();
 
-  drawMotifOnCanvas(ctx, card.svgMotif || 'wildcard', strokeColor, accent, phase, finishId);
+  ctx.save();
+  if (finishId === 'lenticular' && card.svgMotif !== 'lenticular-pendulum' && card.svgMotif !== 'wildcard') {
+    // True 3-frame stereoscopic parallax shift inside architectural outer border for all vector cards
+    ctx.translate(phase * 7.5, Math.abs(phase) * -2.2);
+  }
+  drawMotifOnCanvas(ctx, card.svgMotif || 'wildcard', strokeColor, accent, phase, finishId, card.paperHex);
+  ctx.restore();
   ctx.restore();
 
   return canvas;
@@ -586,7 +595,8 @@ function drawMotifOnCanvas(
   ink: string,
   accent: string,
   phase: -1 | 0 | 1,
-  finishId: FinishId
+  finishId: FinishId,
+  paperHex = '#14171D'
 ) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1030,43 +1040,442 @@ function drawMotifOnCanvas(
       break;
     }
     case 'lenticular-pendulum': {
-      const swing = phase * 32;
+      const swing = phase * 42;
+      const counterShift = -phase * 16;
+      const phaseHue = phase < 0 ? '#38BDF8' : phase > 0 ? '#FB7185' : '#F8FAFC';
+
+      // Graduated astronomical protractor arc & phase telemetry ticks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.24)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(120, 68, 126, Math.PI * 0.28, Math.PI * 0.72);
+      ctx.stroke();
+
+      for (let step = -3; step <= 3; step++) {
+        const ang = Math.PI * 0.5 + step * 0.14;
+        const rIn = step === 0 ? 118 : 122;
+        const rOut = step === 0 ? 134 : 130;
+        ctx.beginPath();
+        ctx.moveTo(120 + Math.cos(ang) * rIn, 68 + Math.sin(ang) * rIn);
+        ctx.lineTo(120 + Math.cos(ang) * rOut, 68 + Math.sin(ang) * rOut);
+        ctx.strokeStyle = step === phase * 2 ? phaseHue : 'rgba(248,250,252,0.34)';
+        ctx.lineWidth = step === phase * 2 ? 2.0 : 1.1;
+        ctx.stroke();
+      }
+
+      // Counter-rotating orbital ring for true opposing lenticular motion
+      ctx.strokeStyle = hexToRgba(phaseHue, 0.55);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.ellipse(120 + counterShift, 138, 48, 16, phase * 0.28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Ghost phase markers (-1, 0, +1)
+      ([-1, 0, 1] as const).forEach((p) => {
+        const gx = 120 + p * 42;
+        const active = p === phase;
+        ctx.beginPath();
+        ctx.arc(gx, 194, active ? 22 : 12, 0, Math.PI * 2);
+        ctx.strokeStyle = active ? phaseHue : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = active ? 1.8 : 1.0;
+        ctx.stroke();
+      });
+
+      // Top fulcrum & kinetic pendulum arm
+      ctx.beginPath();
+      ctx.arc(120, 68, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fill();
+
       ctx.strokeStyle = '#FAFAFA';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(120, 70);
-      ctx.lineTo(120 + swing, 186);
+      ctx.moveTo(120, 68);
+      ctx.lineTo(120 + swing, 184);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(120 + swing, 196, 20, 0, Math.PI * 2);
-      ctx.fillStyle = accent;
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-    case 'wildcard':
-    default: {
-      const offset = phase * 22;
-      ctx.strokeStyle = 'rgba(250,250,250,0.45)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(66, 96, 108, 108);
 
+      // Faceted prism bob
+      const bx = 120 + swing;
+      const by = 194;
       ctx.beginPath();
-      ctx.moveTo(120, 72);
-      ctx.lineTo(170 + offset, 150);
-      ctx.lineTo(120, 228);
-      ctx.lineTo(70 + offset, 150);
-      ctx.closePath();
-      ctx.fillStyle = hexToRgba(accent, finishId === 'matte' ? 0.18 : 0.42);
+      ctx.arc(bx, by, 21, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(phaseHue, 0.28);
       ctx.fill();
       ctx.strokeStyle = '#FAFAFA';
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(120 + offset * 0.55, 150, 16, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(250,250,250,0.92)';
+      ctx.moveTo(bx, by - 14);
+      ctx.lineTo(bx + 12, by);
+      ctx.lineTo(bx, by + 14);
+      ctx.lineTo(bx - 12, by);
+      ctx.closePath();
+      ctx.fillStyle = phaseHue;
       ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'hsr-firefly':
+    case 'hsr-kafka':
+    case 'hsr-march':
+    case 'hsr-evernight':
+    case 'hsr-acheron':
+    case 'hsr-aventurine':
+    case 'hsr-sunday':
+    case 'hsr-robin':
+    case 'hsr-sparkle':
+    case 'hsr-phainon':
+    case 'hsr-castorice':
+    case 'hsr-herta':
+    case 'hsr-cyrene': {
+      ctx.save();
+      // Subtle placeholder header strip inside inner frame
+      ctx.fillStyle = hexToRgba(ink, 0.08);
+      ctx.fillRect(66, 48, 108, 14);
+      ctx.strokeStyle = hexToRgba(accent, 0.45);
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(66, 48, 108, 14);
+      ctx.fillStyle = hexToRgba(ink, 0.72);
+      ctx.font = '700 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PLACEHOLDER · HSR', 120, 55.5);
+
+      // Subtle astral diamond grid backdrop
+      ctx.strokeStyle = hexToRgba(accent, 0.22);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(120, 74);
+      ctx.lineTo(186, 150);
+      ctx.lineTo(120, 226);
+      ctx.lineTo(54, 150);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = ink;
+      ctx.fillStyle = hexToRgba(accent, 0.28);
+      ctx.lineWidth = 2;
+
+      switch (motif) {
+        case 'hsr-firefly': {
+          // SAM mecha wings + glowing core reactor
+          ctx.beginPath();
+          ctx.moveTo(120, 118);
+          ctx.lineTo(52, 86);
+          ctx.lineTo(74, 142);
+          ctx.lineTo(58, 186);
+          ctx.lineTo(112, 162);
+          ctx.closePath();
+          ctx.moveTo(120, 118);
+          ctx.lineTo(188, 86);
+          ctx.lineTo(166, 142);
+          ctx.lineTo(182, 186);
+          ctx.lineTo(128, 162);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(120, 92);
+          ctx.lineTo(136, 150);
+          ctx.lineTo(120, 208);
+          ctx.lineTo(104, 150);
+          ctx.closePath();
+          ctx.fillStyle = hexToRgba(accent, 0.65);
+          ctx.fill();
+          ctx.stroke();
+          break;
+        }
+        case 'hsr-kafka': {
+          // Astral spider web threads + reticle diamond
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3;
+            ctx.moveTo(120, 150);
+            ctx.lineTo(120 + Math.cos(ang) * 62, 150 + Math.sin(ang) * 62);
+          }
+          ctx.stroke();
+          [26, 48].forEach((r) => {
+            ctx.beginPath();
+            for (let i = 0; i <= 6; i++) {
+              const ang = (i * Math.PI) / 3;
+              const px = 120 + Math.cos(ang) * r;
+              const py = 150 + Math.sin(ang) * r;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          });
+          ctx.beginPath();
+          ctx.arc(120, 150, 13, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          break;
+        }
+        case 'hsr-march': {
+          // Six-Phase Ice crystal + pastel prism camera ring
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3 - Math.PI / 2;
+            const px = 120 + Math.cos(ang) * 52;
+            const py = 150 + Math.sin(ang) * 52;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 150, 22, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 150, 8, 0, Math.PI * 2);
+          ctx.fillStyle = ink;
+          ctx.fill();
+          break;
+        }
+        case 'hsr-evernight': {
+          // Dark nocturnal umbrella canopy + inverted eclipse crescent
+          ctx.beginPath();
+          ctx.arc(120, 152, 54, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(120, 96);
+          ctx.lineTo(120, 214);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 126, 18, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(127, 122, 15, 0, Math.PI * 2);
+          ctx.fillStyle = paperHex;
+          ctx.fill();
+          break;
+        }
+        case 'hsr-acheron': {
+          // Monochrome eclipse + crimson slash
+          ctx.beginPath();
+          ctx.arc(120, 150, 48, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 150, 24, 0, Math.PI * 2);
+          ctx.fillStyle = hexToRgba(ink, 0.2);
+          ctx.fill();
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(64, 198);
+          ctx.lineTo(176, 102);
+          ctx.stroke();
+          break;
+        }
+        case 'hsr-aventurine': {
+          // Casino chips + central emerald diamond + dice pips
+          ctx.beginPath();
+          ctx.moveTo(120, 92);
+          ctx.lineTo(164, 150);
+          ctx.lineTo(120, 208);
+          ctx.lineTo(76, 150);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(84, 118, 13, 0, Math.PI * 2);
+          ctx.arc(156, 182, 13, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 150, 9, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          break;
+        }
+        case 'hsr-sunday': {
+          // Symmetrical angel wings + golden halo ring
+          ctx.beginPath();
+          ctx.arc(120, 110, 24, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.9;
+          [0, 1, 2].forEach((idx) => {
+            const y = 134 + idx * 20;
+            const w = 56 - idx * 11;
+            ctx.beginPath();
+            ctx.moveTo(116, y);
+            ctx.lineTo(116 - w, y - 14);
+            ctx.lineTo(116 - w + 12, y + 10);
+            ctx.closePath();
+            ctx.moveTo(124, y);
+            ctx.lineTo(124 + w, y - 14);
+            ctx.lineTo(124 + w - 12, y + 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          });
+          break;
+        }
+        case 'hsr-robin': {
+          // Harmonic concentric rings + feathered wing arcs
+          [22, 42].forEach((r) => {
+            ctx.beginPath();
+            ctx.arc(120, 148, r, 0, Math.PI * 2);
+            ctx.stroke();
+          });
+          ctx.beginPath();
+          ctx.moveTo(74, 150);
+          ctx.quadraticCurveTo(120, 88, 166, 150);
+          ctx.quadraticCurveTo(120, 198, 74, 150);
+          ctx.fill();
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+          break;
+        }
+        case 'hsr-sparkle': {
+          // Kitsune mask silhouette + floating polygon shards
+          ctx.beginPath();
+          ctx.moveTo(84, 108);
+          ctx.lineTo(98, 86);
+          ctx.lineTo(112, 112);
+          ctx.lineTo(128, 112);
+          ctx.lineTo(142, 86);
+          ctx.lineTo(156, 108);
+          ctx.lineTo(154, 164);
+          ctx.lineTo(120, 196);
+          ctx.lineTo(86, 164);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = accent;
+          ctx.fillRect(96, 134, 14, 7);
+          ctx.fillRect(130, 134, 14, 7);
+          break;
+        }
+        case 'hsr-phainon': {
+          // Amphoreus 12-point solar star + vertical dawn blade
+          ctx.beginPath();
+          for (let i = 0; i < 12; i++) {
+            const ang = (i * Math.PI) / 6;
+            const r = i % 2 === 0 ? 54 : 26;
+            const px = 120 + Math.cos(ang) * r;
+            const py = 148 + Math.sin(ang) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(120, 82);
+          ctx.lineTo(120, 218);
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+          break;
+        }
+        case 'hsr-castorice': {
+          // Spectral dual butterfly wings + gothic center spine
+          ctx.beginPath();
+          ctx.ellipse(90, 132, 32, 22, -0.4, 0, Math.PI * 2);
+          ctx.ellipse(150, 132, 32, 22, 0.4, 0, Math.PI * 2);
+          ctx.ellipse(94, 174, 24, 18, 0.35, 0, Math.PI * 2);
+          ctx.ellipse(146, 174, 24, 18, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(120, 102);
+          ctx.lineTo(120, 204);
+          ctx.stroke();
+          break;
+        }
+        case 'hsr-herta': {
+          // Cosmic witch hat + twin hexagonal mirrors
+          ctx.beginPath();
+          ctx.moveTo(120, 86);
+          ctx.lineTo(154, 152);
+          ctx.lineTo(86, 152);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(120, 154, 58, 12, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = accent;
+          ctx.strokeRect(72, 174, 26, 26);
+          ctx.strokeRect(142, 174, 26, 26);
+          break;
+        }
+        case 'hsr-cyrene':
+        default: {
+          // Crystalline 4-point rose star + orbiting crystal shard
+          ctx.beginPath();
+          ctx.moveTo(120, 84);
+          ctx.lineTo(136, 134);
+          ctx.lineTo(186, 150);
+          ctx.lineTo(136, 166);
+          ctx.lineTo(120, 216);
+          ctx.lineTo(104, 166);
+          ctx.lineTo(54, 150);
+          ctx.lineTo(104, 134);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(120, 150, 34, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.stroke();
+          break;
+        }
+      }
+      ctx.restore();
+      break;
+    }
+    case 'wildcard':
+    default: {
+      const offset = phase * 26;
+      const rot = phase * 0.32;
+      const phaseTone = phase < 0 ? '#38BDF8' : phase > 0 ? '#F59E0B' : accent;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250,250,250,0.34)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(62, 92, 116, 116);
+
+      // Rotating background prism reticle
+      ctx.save();
+      ctx.translate(120 - offset * 0.25, 150);
+      ctx.rotate(rot);
+      ctx.strokeStyle = hexToRgba(phaseTone, 0.72);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-42, -42, 84, 84);
+      ctx.restore();
+
+      // Foreground phase-shifted faceted diamond
+      ctx.beginPath();
+      ctx.moveTo(120 + offset * 0.35, 68);
+      ctx.lineTo(174 + offset, 150);
+      ctx.lineTo(120 + offset * 0.35, 232);
+      ctx.lineTo(66 + offset, 150);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(phaseTone, finishId === 'matte' ? 0.18 : 0.42);
+      ctx.fill();
+      ctx.strokeStyle = '#FAFAFA';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(120 + offset * 0.65, 150, 15, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250,250,250,0.94)';
+      ctx.fill();
+      ctx.restore();
       break;
     }
   }

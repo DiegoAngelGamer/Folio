@@ -22,6 +22,55 @@ import { createCardInstance, createInitialCollectorState, generateTradeCode } fr
 
 const LOCAL_STATE_KEY = 'folio_collector_state_v1';
 const LOCAL_TRADES_KEY = 'folio_local_trades_v1';
+const THEME_MODE_KEY = 'folio_theme_mode_v1';
+const EXPEDITION_STATE_KEY = 'folio_expedition_state_v1';
+
+export type ThemeMode = 'light' | 'dark';
+
+export function loadThemeMode(): ThemeMode {
+  try {
+    const raw = localStorage.getItem(THEME_MODE_KEY);
+    return raw === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function saveThemeMode(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_MODE_KEY, mode);
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadExpeditionState<T>(createFallback: () => T): T {
+  try {
+    const raw = localStorage.getItem(EXPEDITION_STATE_KEY);
+    if (!raw) {
+      const initial = createFallback();
+      saveExpeditionState(initial);
+      return initial;
+    }
+    const parsed = JSON.parse(raw) as Partial<T> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      const initial = createFallback();
+      saveExpeditionState(initial);
+      return initial;
+    }
+    return { ...createFallback(), ...parsed };
+  } catch {
+    return createFallback();
+  }
+}
+
+export function saveExpeditionState<T>(expState: T): void {
+  try {
+    localStorage.setItem(EXPEDITION_STATE_KEY, JSON.stringify(expState));
+  } catch {
+    // Ignore storage issues
+  }
+}
 
 export function loadLocalState(): CollectorState {
   try {
@@ -47,6 +96,7 @@ export function loadLocalState(): CollectorState {
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
       claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
       claimedBookRewards: Array.isArray(parsed.claimedBookRewards) ? parsed.claimedBookRewards : [],
+      deepInspectUsed: Boolean(parsed.deepInspectUsed),
       tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
       wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
     };
@@ -125,9 +175,9 @@ export async function syncOrLoadCloudProfile(
         duplicatesSold: localFallback.duplicatesSold,
         dailyStreak: localFallback.dailyStreak,
         lastDailyClaim: localFallback.lastDailyClaim || '',
-        unlockedAchievements: localFallback.unlockedAchievements.slice(0, 32),
-        claimedAchievements: localFallback.claimedAchievements.slice(0, 32),
-        claimedBookRewards: localFallback.claimedBookRewards.slice(0, 32),
+        unlockedAchievements: localFallback.unlockedAchievements.slice(0, 64),
+        claimedAchievements: localFallback.claimedAchievements.slice(0, 64),
+        claimedBookRewards: localFallback.claimedBookRewards.slice(0, 64),
         albumSlots: localFallback.albumSlots,
         showcaseSlots: localFallback.showcaseSlots.slice(0, 6),
         updatedAt: serverTimestamp(),
@@ -172,6 +222,7 @@ export async function syncOrLoadCloudProfile(
       claimedAchievements: Array.isArray(data.claimedAchievements) ? data.claimedAchievements : [],
       claimedBookRewards: Array.isArray(data.claimedBookRewards) ? data.claimedBookRewards : [],
       inspectedWildcard: localFallback.inspectedWildcard ?? false,
+      deepInspectUsed: localFallback.deepInspectUsed ?? false,
       tokensFound: localFallback.tokensFound ?? 0,
       wildcardFinishesTested: localFallback.wildcardFinishesTested ?? [],
     };
@@ -191,9 +242,9 @@ export async function persistCloudProfileUpdate(uid: string, displayName: string
       duplicatesSold: state.duplicatesSold,
       dailyStreak: state.dailyStreak,
       lastDailyClaim: state.lastDailyClaim || '',
-      unlockedAchievements: state.unlockedAchievements.slice(0, 32),
-      claimedAchievements: state.claimedAchievements.slice(0, 32),
-      claimedBookRewards: state.claimedBookRewards.slice(0, 32),
+      unlockedAchievements: state.unlockedAchievements.slice(0, 64),
+      claimedAchievements: state.claimedAchievements.slice(0, 64),
+      claimedBookRewards: state.claimedBookRewards.slice(0, 64),
       albumSlots: state.albumSlots,
       showcaseSlots: state.showcaseSlots.slice(0, 6),
       updatedAt: serverTimestamp(),

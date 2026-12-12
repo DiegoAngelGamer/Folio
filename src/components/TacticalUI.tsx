@@ -22,16 +22,16 @@ const CUT_CLASS: Record<NonNullable<ChamferPanelProps['cut']>, string> = {
 };
 
 const OUTER_BG: Record<NonNullable<ChamferPanelProps['variant']>, string> = {
-  light: 'bg-[#C4CBD3]',
-  slate: 'bg-[#BDC5CE]',
-  dark: 'bg-[#3B414D]',
-  hazard: 'bg-[#111316]',
+  light: 'bg-[#C4CBD3] dark:bg-[#2F3744]',
+  slate: 'bg-[#BDC5CE] dark:bg-[#2E3643]',
+  dark: 'bg-[#3B414D] dark:bg-[#3A4352]',
+  hazard: 'bg-[#111316] dark:bg-[#FFE600]',
 };
 
 const INNER_BG: Record<NonNullable<ChamferPanelProps['variant']>, string> = {
-  light: 'bg-[#FFFFFF] text-[#111316]',
-  slate: 'bg-[#F4F6F8] text-[#111316]',
-  dark: 'bg-[#1A1D23] text-[#F8FAFC]',
+  light: 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9]',
+  slate: 'bg-[#F4F6F8] dark:bg-[#1D222C] text-[#111316] dark:text-[#F1F5F9]',
+  dark: 'bg-[#1A1D23] dark:bg-[#101319] text-[#F8FAFC]',
   hazard: 'bg-[#FFE600] text-[#111316]',
 };
 
@@ -60,7 +60,11 @@ export function ChamferPanel({
       } ${className}`}
     >
       <div className={`relative w-full h-full ${cutCls} ${INNER_BG[variant]} ${innerClassName}`}>
-        {showMarks && <RegistrationMarks tone={variant === 'dark' ? 'light' : 'dark'} />}
+        {showMarks && (
+          <RegistrationMarks
+            tone={variant === 'dark' ? 'light' : variant === 'hazard' ? 'dark' : 'dark'}
+          />
+        )}
         {children}
       </div>
     </div>
@@ -71,8 +75,14 @@ export function ChamferPanel({
  * Corner registration ticks & micro crosshairs inspired by tactical schematics.
  */
 export function RegistrationMarks({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
-  const stroke = tone === 'dark' ? 'border-[#111316]/35' : 'border-[#FFE600]/55';
-  const cross = tone === 'dark' ? 'text-[#111316]/35' : 'text-[#FFE600]/65';
+  const stroke =
+    tone === 'dark'
+      ? 'border-[#111316]/35 dark:border-[#FFE600]/45'
+      : 'border-[#FFE600]/55';
+  const cross =
+    tone === 'dark'
+      ? 'text-[#111316]/35 dark:text-[#FFE600]/55'
+      : 'text-[#FFE600]/65';
   return (
     <div aria-hidden="true" className="pointer-events-none select-none">
       <span className={`absolute top-1.5 left-1.5 w-2 h-2 border-t border-l ${stroke}`} />
@@ -108,10 +118,10 @@ export function DiamondPips({
               isOn
                 ? tone === 'light'
                   ? 'bg-[#FFE600]'
-                  : 'bg-[#111316]'
+                  : 'bg-[#111316] dark:bg-[#FFE600]'
                 : tone === 'light'
                 ? 'border border-[#9AA3AF]/50'
-                : 'border border-[#9AA3AF]'
+                : 'border border-[#9AA3AF] dark:border-[#64748B]'
             }`}
           />
         );
@@ -140,11 +150,15 @@ export function TacticalOrnamentStrip({
     <div aria-hidden="true" className={`flex items-center gap-3 ${className}`}>
       <span
         className={`w-2.5 h-2.5 shrink-0 ${
-          isLight ? 'bg-[#FFE600]' : 'bg-[#FFE600] border border-[#111316]'
+          isLight
+            ? 'bg-[#FFE600]'
+            : 'bg-[#FFE600] border border-[#111316] dark:border-[#FFE600]'
         }`}
       />
       <span
-        className={`w-5 h-[2px] shrink-0 ${isLight ? 'bg-white/45' : 'bg-[#111316]'}`}
+        className={`w-5 h-[2px] shrink-0 ${
+          isLight ? 'bg-white/45' : 'bg-[#111316] dark:bg-[#94A3B8]'
+        }`}
       />
       <div className="flex-1 h-2 tactical-hatch" />
       <div
@@ -154,7 +168,7 @@ export function TacticalOrnamentStrip({
       />
       <span
         className={`font-mono-num text-[10px] leading-none select-none ${
-          isLight ? 'text-[#FFE600]/75' : 'text-[#111316]/45'
+          isLight ? 'text-[#FFE600]/75' : 'text-[#111316]/45 dark:text-[#FFE600]/65'
         }`}
       >
         +
@@ -178,11 +192,11 @@ export function TacticalSectionHeader({
   rightSlot?: ReactNode;
 }) {
   return (
-    <div className="border-b border-[#CBD2D9] pb-4 space-y-2.5 animate-tactical-enter">
+    <div className="border-b border-[#CBD2D9] dark:border-[#2E3644] pb-4 space-y-2.5 animate-tactical-enter">
       <TacticalOrnamentStrip tone="dark" pips={3} totalPips={5} />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h2 className="font-display text-2xl md:text-3xl font-bold tracking-tight text-[#111316]">
+        <h2 className="font-display text-2xl md:text-3xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC]">
           {title}
         </h2>
         {rightSlot && <div className="shrink-0">{rightSlot}</div>}
@@ -209,10 +223,10 @@ export function TacticalButton({
     return (
       <button
         {...rest}
-        className={`group p-[1px] chamfer-btn bg-[#B4BDC7] hover:bg-[#111316] disabled:bg-[#D5DCE3] inline-flex cursor-pointer disabled:cursor-not-allowed transition-colors ${className}`}
+        className={`group p-[1px] chamfer-btn bg-[#B4BDC7] dark:bg-[#343D4B] hover:bg-[#111316] dark:hover:bg-[#FFE600] disabled:bg-[#D5DCE3] dark:disabled:bg-[#232934] inline-flex cursor-pointer disabled:cursor-not-allowed transition-colors ${className}`}
       >
         <span
-          className={`chamfer-btn tactical-sweep w-full h-full bg-white text-[#111316] group-hover:bg-[#111316] group-hover:text-white group-disabled:bg-[#F3F5F7] group-disabled:text-[#7C8491] font-medium tracking-tight inline-flex items-center justify-center gap-2 whitespace-nowrap ${sizeCls}`}
+          className={`chamfer-btn tactical-sweep w-full h-full bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#E2E8F0] group-hover:bg-[#111316] dark:group-hover:bg-[#FFE600] group-hover:text-white dark:group-hover:text-[#111316] group-disabled:bg-[#F3F5F7] dark:group-disabled:bg-[#151922] group-disabled:text-[#7C8491] dark:group-disabled:text-[#64748B] font-medium tracking-tight inline-flex items-center justify-center gap-2 whitespace-nowrap ${sizeCls}`}
         >
           {children}
         </span>
@@ -222,10 +236,10 @@ export function TacticalButton({
 
   const variantCls =
     variant === 'primary'
-      ? 'bg-[#111316] text-white hover:bg-[#FFE600] hover:text-[#111316] disabled:bg-[#DCE1E7] disabled:text-[#7C8491]'
+      ? 'bg-[#111316] dark:bg-[#272F3D] text-white hover:bg-[#FFE600] hover:text-[#111316] dark:hover:bg-[#FFE600] dark:hover:text-[#111316] disabled:bg-[#DCE1E7] dark:disabled:bg-[#1E242E] disabled:text-[#7C8491] dark:disabled:text-[#64748B]'
       : variant === 'hazard'
-      ? 'bg-[#FFE600] text-[#111316] hover:bg-[#111316] hover:text-[#FFE600] disabled:bg-[#DCE1E7] disabled:text-[#7C8491]'
-      : 'bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:bg-[#DCE1E7] disabled:text-[#7C8491]';
+      ? 'bg-[#FFE600] text-[#111316] hover:bg-[#111316] hover:text-[#FFE600] dark:hover:bg-white dark:hover:text-[#111316] disabled:bg-[#DCE1E7] dark:disabled:bg-[#1E242E] disabled:text-[#7C8491] dark:disabled:text-[#64748B]'
+      : 'bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:bg-[#DCE1E7] dark:disabled:bg-[#1E242E] disabled:text-[#7C8491] dark:disabled:text-[#64748B]';
 
   return (
     <button

@@ -14,6 +14,7 @@ import {
 } from '../utils/shaderMath';
 import { sharedShaderEngine } from '../utils/sharedShaderEngine';
 import { soundEngine } from '../utils/soundEngine';
+import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
 import { CardArt } from './CardArt';
 import { HoloShaderCanvas, type LiveCardOptics } from './HoloShaderCanvas';
 import { Xenoblade3Frame } from './Xenoblade3Frame';
@@ -35,9 +36,11 @@ interface CollectibleCardProps {
   enableWebGL?: boolean;
   resolutionScale?: number;
   zoom?: number;
+  panOffset?: { x: number; y: number };
   inspectorStageSize?: { width: number; height: number } | null;
   baseCardHeight?: number;
   highResArtwork?: boolean;
+  eager?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -68,12 +71,19 @@ export function CollectibleCard({
   enableWebGL = false,
   resolutionScale = 1,
   zoom = 1,
+  panOffset = { x: 0, y: 0 },
   inspectorStageSize = null,
   baseCardHeight = 363,
   highResArtwork = false,
+  eager = false,
   onClick,
   className = '',
 }: CollectibleCardProps) {
+  const isMobile = useIsMobileViewport();
+  const shouldLazyObserve = !inspectorStageSize && !highResArtwork && !eager;
+  const [inViewportRange, setInViewportRange] = useState<boolean>(
+    () => !shouldLazyObserve || typeof IntersectionObserver === 'undefined'
+  );
   const [artReady, setArtReady] = useState(
     () => !card.imageUrl || isCardImageReady(card.imageUrl)
   );
@@ -107,6 +117,8 @@ export function CollectibleCard({
 
   const isTouchingThermalRef = useRef(false);
   const lastThermalSampleMsRef = useRef(0);
+  const prevExternalPtrRef = useRef<{ x: number; y: number } | null>(null);
+  const externalThermalIdleRef = useRef<number | null>(null);
   const holoRequestRenderRef = useRef<(() => void) | null>(null);
 
   const handleRequestRenderReady = useCallback((fn: (() => void) | null) => {
@@ -114,6 +126,8 @@ export function CollectibleCard({
   }, []);
 
   const imageQuality: CardImageQuality = highResArtwork ? 'hd' : 'preview';
+  const effectiveResolutionScale =
+    isMobile && !highResArtwork ? Math.min(resolutionScale, 1) : resolutionScale;
 
   const propsRef = useRef({
     card,
@@ -124,7 +138,7 @@ export function CollectibleCard({
     lightsOffActive,
     thermalActive,
     enableWebGL,
-    resolutionScale,
+    resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
   });
@@ -137,7 +151,7 @@ export function CollectibleCard({
     lightsOffActive,
     thermalActive,
     enableWebGL,
-    resolutionScale,
+    resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
   };
@@ -194,16 +208,45 @@ export function CollectibleCard({
     liveOpticsRef.current.thermal = createThermalFieldState();
     isTouchingThermalRef.current = false;
     lastThermalSampleMsRef.current = 0;
+    prevExternalPtrRef.current = null;
+    if (externalThermalIdleRef.current !== null) {
+      window.clearTimeout(externalThermalIdleRef.current);
+      externalThermalIdleRef.current = null;
+    }
     holoRequestRenderRef.current?.();
   }, [card.id, finishId, thermalActive]);
+
+  useEffect(() => {
+    if (!shouldLazyObserve) {
+      setInViewportRange(true);
+      return;
+    }
+    if (inViewportRange) return;
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInViewportRange(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInViewportRange(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '220px 0px', threshold: 0.01 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shouldLazyObserve, inViewportRange]);
 
   useEffect(() => {
     setArtReady(!card.imageUrl || isCardImageReady(card.imageUrl));
   }, [card.id, card.imageUrl]);
 
-  // Initial / static & prop-change render for shared 3D WebGL archive previews
+  // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport)
   useEffect(() => {
-    if (enableWebGL) return;
+    if (enableWebGL || !inViewportRange) return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
 
@@ -242,7 +285,7 @@ export function CollectibleCard({
         thermalNodes: liveOpticsRef.current.thermal.nodes,
         thermalActive,
         timeSec: 0.4,
-        resolutionScale,
+        resolutionScale: effectiveResolutionScale,
         imageQuality,
       },
       isResting,
@@ -257,6 +300,7 @@ export function CollectibleCard({
     );
   }, [
     enableWebGL,
+    inViewportRange,
     card,
     finishId,
     serial,
@@ -265,7 +309,7 @@ export function CollectibleCard({
     uvLightActive,
     lightsOffActive,
     thermalActive,
-    resolutionScale,
+    effectiveResolutionScale,
     imageQuality,
     externalTilt?.x,
     externalTilt?.y,
@@ -303,6 +347,44 @@ export function CollectibleCard({
     liveOpticsRef.current.tiltX = externalTilt ? externalTilt.x : 0;
     liveOpticsRef.current.tiltY = externalTilt ? externalTilt.y : 0;
     liveOpticsRef.current.active = 0;
+
+    if (isThermo && externalPointer) {
+      const prev = prevExternalPtrRef.current;
+      const insideCard = nx > 0.005 && nx < 0.995 && ny > 0.005 && ny < 0.995;
+      if (!prev) {
+        prevExternalPtrRef.current = { x: externalPointer.x, y: externalPointer.y };
+      } else {
+        const movedDist = Math.hypot(externalPointer.x - prev.x, externalPointer.y - prev.y);
+        if (movedDist > 0.15 && insideCard) {
+          prevExternalPtrRef.current = { x: externalPointer.x, y: externalPointer.y };
+          const now = performance.now();
+          const sampleDt = lastThermalSampleMsRef.current
+            ? Math.min(0.08, Math.max(0.008, (now - lastThermalSampleMsRef.current) * 0.001))
+            : 0.016;
+          lastThermalSampleMsRef.current = now;
+          isTouchingThermalRef.current = true;
+          liveOpticsRef.current.thermal = injectThermalSample(
+            liveOpticsRef.current.thermal,
+            nx,
+            ny,
+            sampleDt
+          );
+          ensureSpringLoop();
+          if (externalThermalIdleRef.current !== null) {
+            window.clearTimeout(externalThermalIdleRef.current);
+          }
+          externalThermalIdleRef.current = window.setTimeout(() => {
+            externalThermalIdleRef.current = null;
+            isTouchingThermalRef.current = false;
+            lastThermalSampleMsRef.current = 0;
+            ensureSpringLoop();
+          }, 220);
+        } else if (!insideCard) {
+          isTouchingThermalRef.current = false;
+        }
+      }
+    }
+
     holoRequestRenderRef.current?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTilt?.x, externalTilt?.y, externalPointer?.x, externalPointer?.y, flipped]);
@@ -450,6 +532,10 @@ export function CollectibleCard({
         window.cancelAnimationFrame(springRef.current.rafId);
         springRef.current.rafId = 0;
       }
+      if (externalThermalIdleRef.current !== null) {
+        window.clearTimeout(externalThermalIdleRef.current);
+        externalThermalIdleRef.current = null;
+      }
     };
   }, []);
 
@@ -461,7 +547,7 @@ export function CollectibleCard({
     const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     const now = performance.now();
 
-    if (isThermo) {
+    if (isThermo && !externalPointer) {
       const sampleDt = lastThermalSampleMsRef.current
         ? Math.min(0.08, Math.max(0.008, (now - lastThermalSampleMsRef.current) * 0.001))
         : 0.016;
@@ -481,9 +567,9 @@ export function CollectibleCard({
       springRef.current.tgtNy = ny;
       springRef.current.tgtActive = 1;
       ensureSpringLoop();
-      soundEngine.playTextureBrush(finishId);
+      soundEngine.playTextureBrush(finishId, nx * 2 - 1);
     } else if (isThermo) {
-      soundEngine.playTextureBrush(finishId);
+      soundEngine.playTextureBrush(finishId, nx * 2 - 1);
     }
   };
 
@@ -520,12 +606,15 @@ export function CollectibleCard({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onClick={onClick}
-      className={`relative select-none hover:z-30 ${
+      className={`relative select-none card-touch-guard hover:z-30 ${
+        inspectorStageSize ? 'touch-none' : 'touch-pan-y'
+      } ${
         fluidSize ? 'w-full aspect-[63/88]' : SIZE_CLASSES[size]
       } ${onClick ? 'cursor-pointer' : ''} ${className}`}
       data-card-id={card.id}
       data-finish-id={finishId}
-      data-art-ready={artReady ? 'true' : 'false'}
+      data-art-ready={inViewportRange && artReady ? 'true' : 'false'}
+      data-lazy-pending={!inViewportRange ? 'true' : 'false'}
     >
       <span className="sr-only">
         {card.title} · {finish.name} {formattedSerial}
@@ -548,8 +637,24 @@ export function CollectibleCard({
         />
       )}
 
-      {/* Unified True-3D Beveled WebGL Card Surface */}
-      {enableWebGL ? (
+      {/* Lightweight Architectural Shell before entering scroll margin, or Unified 3D Surface when near viewport */}
+      {!inViewportRange ? (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 z-10 overflow-hidden bg-[#14171D] border border-[#2A2F3A] flex flex-col justify-between p-3 pointer-events-none ${
+            isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[9px] font-mono-num text-[#64748B]">
+            <span>{card.setNumber}</span>
+            <span>{formattedSerial}</span>
+          </div>
+          <div className="h-px w-full bg-white/10" />
+          <p className="text-[10px] font-display font-medium text-[#94A3B8] truncate">
+            {card.title}
+          </p>
+        </div>
+      ) : enableWebGL ? (
         <HoloShaderCanvas
           card={card}
           finishId={finishId}
@@ -564,6 +669,7 @@ export function CollectibleCard({
           lightsOffActive={lightsOffActive}
           thermalActive={thermalActive}
           zoom={zoom}
+          panOffset={panOffset}
           inspectorStageSize={inspectorStageSize}
           baseCardHeight={baseCardHeight}
           imageQuality={imageQuality}
@@ -611,7 +717,7 @@ export function CollectibleCard({
       )}
 
       {/* Architectural Loading Veil while preview artwork loads */}
-      {card.imageUrl && !artReady && (
+      {inViewportRange && card.imageUrl && !artReady && (
         <div
           data-testid="card-hd-loading"
           className={`absolute inset-0 z-30 bg-[#121419] flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none border border-[#2A2F3A] ${

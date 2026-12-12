@@ -9,6 +9,7 @@ import { ChamferPanel, DiamondPips, TacticalButton, TacticalSectionHeader } from
 
 interface TradeCenterProps {
   state: CollectorState;
+  deployedCardIds?: Set<string>;
   isCloudSignedIn: boolean;
   currentUid: string;
   trades: TradeOffer[];
@@ -22,6 +23,7 @@ interface TradeCenterProps {
 
 export function TradeCenter({
   state,
+  deployedCardIds,
   isCloudSignedIn,
   currentUid,
   trades,
@@ -32,13 +34,18 @@ export function TradeCenter({
   onCancelTrade,
   onClaimTrade,
 }: TradeCenterProps) {
-  const pinnedIds = useMemo(() => getPinnedInstanceIds(state), [state]);
+  const lockedIds = useMemo(() => {
+    const pinned = getPinnedInstanceIds(state);
+    deployedCardIds?.forEach((id) => pinned.add(id));
+    return pinned;
+  }, [state, deployedCardIds]);
+
   const tradableCards = useMemo(
     () =>
       state.cards
-        .filter((c) => !pinnedIds.has(c.instanceId))
+        .filter((c) => !lockedIds.has(c.instanceId))
         .sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order),
-    [state.cards, pinnedIds]
+    [state.cards, lockedIds]
   );
 
   const [selectedOfferId, setSelectedOfferId] = useState<string>('');
@@ -132,29 +139,29 @@ export function TradeCenter({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* LEFT: CREATE PRIVATE TRADE CODE */}
         <ChamferPanel variant="light" cut="md" showMarks staggerIndex={0} innerClassName="p-6 space-y-5">
-          <div className="border-b border-[#DCE1E7] pb-3 flex items-center justify-between gap-3">
-            <h3 className="font-display text-lg font-semibold text-[#111316]">
+          <div className="border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3 flex items-center justify-between gap-3">
+            <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
               01. Ofrecer carta y crear código
             </h3>
             <DiamondPips filled={1} total={2} tone="dark" />
           </div>
 
           {tradableCards.length === 0 ? (
-            <p className="text-sm text-[#525866]">
+            <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">
               No tienes cartas libres para intercambiar. Retira alguna del álbum o abre un sobre.
             </p>
           ) : (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="offer-card-select" className="block text-xs font-medium text-[#111316]">
+                <label htmlFor="offer-card-select" className="block text-xs font-medium text-[#111316] dark:text-[#E2E8F0]">
                   Carta a ofrecer
                 </label>
-                <div className="p-[1px] chamfer-sm bg-[#BDC5CE] focus-within:bg-[#111316] transition-colors">
+                <div className="p-[1px] chamfer-sm bg-[#BDC5CE] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] transition-colors">
                   <select
                     id="offer-card-select"
                     value={activeOfferId}
                     onChange={(e) => setSelectedOfferId(e.target.value)}
-                    className="chamfer-sm w-full bg-white px-3 py-2 text-sm text-[#111316] focus:outline-none"
+                    className="chamfer-sm w-full bg-white dark:bg-[#12161D] px-3 py-2 text-sm text-[#111316] dark:text-[#F1F5F9] focus:outline-none"
                   >
                     {tradableCards.map((c) => {
                       const def = CARD_MAP[c.cardId];
@@ -170,10 +177,10 @@ export function TradeCenter({
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="offer-note-input" className="block text-xs font-medium text-[#111316]">
+                <label htmlFor="offer-note-input" className="block text-xs font-medium text-[#111316] dark:text-[#E2E8F0]">
                   Preferencia opcional (máx. 80 caracteres)
                 </label>
-                <div className="p-[1px] chamfer-sm bg-[#BDC5CE] focus-within:bg-[#111316] transition-colors">
+                <div className="p-[1px] chamfer-sm bg-[#BDC5CE] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] transition-colors">
                   <input
                     id="offer-note-input"
                     type="text"
@@ -181,7 +188,7 @@ export function TradeCenter({
                     value={desiredNote}
                     onChange={(e) => setDesiredNote(e.target.value)}
                     placeholder="Ej. Busco Pyra o cualquier Starlight"
-                    className="chamfer-sm w-full bg-white px-3 py-2 text-sm text-[#111316] focus:outline-none"
+                    className="chamfer-sm w-full bg-white dark:bg-[#12161D] px-3 py-2 text-sm text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
                   />
                 </div>
               </div>
@@ -230,8 +237,8 @@ export function TradeCenter({
 
         {/* RIGHT: REDEEM PRIVATE TRADE CODE */}
         <ChamferPanel variant="light" cut="md" showMarks staggerIndex={1} innerClassName="p-6 space-y-5">
-          <div className="border-b border-[#DCE1E7] pb-3 flex items-center justify-between gap-2">
-            <h3 className="font-display text-lg font-semibold text-[#111316]">
+          <div className="border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3 flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
               02. Canjear código privado
             </h3>
             {!isCloudSignedIn && (
@@ -249,7 +256,7 @@ export function TradeCenter({
           </div>
 
           <div className="flex gap-2">
-            <div className="p-[1px] chamfer-sm bg-[#BDC5CE] focus-within:bg-[#111316] transition-colors flex-1">
+            <div className="p-[1px] chamfer-sm bg-[#BDC5CE] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] transition-colors flex-1">
               <input
                 type="text"
                 maxLength={8}
@@ -258,7 +265,7 @@ export function TradeCenter({
                 placeholder="Ej. XENO24"
                 aria-label="Código privado de intercambio"
                 data-testid="lookup-trade-input"
-                className="chamfer-sm w-full bg-white px-3 py-2 text-sm font-mono-num uppercase text-[#111316] focus:outline-none"
+                className="chamfer-sm w-full bg-white dark:bg-[#12161D] px-3 py-2 text-sm font-mono-num uppercase text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
               />
             </div>
             <TacticalButton
@@ -298,39 +305,39 @@ export function TradeCenter({
                   />
                 )}
                 <div className="space-y-1.5 min-w-0">
-                  <p className="text-xs text-[#525866]">
-                    Ofrece: <span className="font-medium text-[#111316]">{foundTrade.creatorName}</span>
+                  <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
+                    Ofrece: <span className="font-medium text-[#111316] dark:text-[#F8FAFC]">{foundTrade.creatorName}</span>
                   </p>
-                  <p className="font-display text-base font-semibold text-[#111316]">
+                  <p className="font-display text-base font-semibold text-[#111316] dark:text-[#F8FAFC]">
                     {CARD_MAP[foundTrade.offeredCard.cardId]?.title ?? foundTrade.offeredCard.cardId}
                   </p>
-                  <p className="text-xs text-[#525866]">
+                  <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                     {FINISH_MAP[foundTrade.offeredCard.finishId as FinishId]?.name} · #
                     {String(foundTrade.offeredCard.serial).padStart(4, '0')}
                   </p>
                   {foundTrade.desiredNote && (
-                    <p className="text-xs text-[#525866] pt-1">Nota: {foundTrade.desiredNote}</p>
+                    <p className="text-xs text-[#525866] dark:text-[#9AA3AF] pt-1">Nota: {foundTrade.desiredNote}</p>
                   )}
                 </div>
               </div>
 
               {foundTrade.status !== 'open' ? (
-                <p className="text-xs text-[#525866]">Este intercambio ya no está abierto ({foundTrade.status}).</p>
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">Este intercambio ya no está abierto ({foundTrade.status}).</p>
               ) : foundTrade.creatorId === currentUid ? (
-                <p className="text-xs text-[#525866]">Este código es tuyo. Compártelo con otro coleccionista.</p>
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">Este código es tuyo. Compártelo con otro coleccionista.</p>
               ) : tradableCards.length === 0 ? (
-                <p className="text-xs text-[#DC2626]">Necesitas al menos 1 carta libre para completar el intercambio.</p>
+                <p className="text-xs text-[#DC2626] dark:text-[#F87171]">Necesitas al menos 1 carta libre para completar el intercambio.</p>
               ) : (
-                <div className="space-y-3 border-t border-[#CBD2D9] pt-3">
-                  <label htmlFor="responder-card-select" className="block text-xs font-medium text-[#111316]">
+                <div className="space-y-3 border-t border-[#CBD2D9] dark:border-[#2E3644] pt-3">
+                  <label htmlFor="responder-card-select" className="block text-xs font-medium text-[#111316] dark:text-[#E2E8F0]">
                     Tu carta a cambio
                   </label>
-                  <div className="p-[1px] chamfer-sm bg-[#BDC5CE] focus-within:bg-[#111316] transition-colors">
+                  <div className="p-[1px] chamfer-sm bg-[#BDC5CE] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] transition-colors">
                     <select
                       id="responder-card-select"
                       value={activeResponderId}
                       onChange={(e) => setResponderCardId(e.target.value)}
-                      className="chamfer-sm w-full bg-white px-3 py-2 text-sm text-[#111316] focus:outline-none"
+                      className="chamfer-sm w-full bg-white dark:bg-[#12161D] px-3 py-2 text-sm text-[#111316] dark:text-[#F1F5F9] focus:outline-none"
                     >
                       {tradableCards.map((c) => (
                         <option key={c.instanceId} value={c.instanceId}>
@@ -361,17 +368,17 @@ export function TradeCenter({
       {/* ACTIVE & COMPLETED TRADES LEDGER */}
       <ChamferPanel variant="light" cut="md" showMarks staggerIndex={2} innerClassName="p-6 space-y-4">
         <div className="flex items-center gap-3">
-          <h3 className="font-display text-lg font-semibold text-[#111316]">
+          <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
             Historial de códigos privados
           </h3>
           <div className="flex-1 h-1.5 tactical-hatch" aria-hidden="true" />
         </div>
         {trades.filter((t) => !t.isLocalDemo || t.status !== 'open').length === 0 ? (
-          <p className="text-xs text-[#525866]">
+          <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
             Aún no has creado ni completado ningún intercambio privado.
           </p>
         ) : (
-          <div className="divide-y divide-[#DCE1E7]">
+          <div className="divide-y divide-[#DCE1E7] dark:divide-[#2E3644]">
             {trades
               .filter((t) => !t.isLocalDemo || t.status !== 'open')
               .map((trade) => {
@@ -381,16 +388,16 @@ export function TradeCenter({
                 return (
                   <div key={trade.code} className="py-3.5 flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <p className="text-sm font-medium text-[#111316] flex flex-wrap items-center gap-2">
-                        <span className="chamfer-sm font-mono-num text-xs bg-[#111316] text-[#FFE600] px-2 py-0.5">
+                      <p className="text-sm font-medium text-[#111316] dark:text-[#F8FAFC] flex flex-wrap items-center gap-2">
+                        <span className="chamfer-sm font-mono-num text-xs bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] px-2 py-0.5 font-semibold">
                           {trade.code}
                         </span>
                         <span>{offeredDef?.title ?? trade.offeredCard.cardId}</span>
                         {responderDef && (
-                          <span className="text-[#525866]"> ↔ {responderDef.title}</span>
+                          <span className="text-[#525866] dark:text-[#9AA3AF]"> ↔ {responderDef.title}</span>
                         )}
                       </p>
-                      <p className="text-xs text-[#525866]">
+                      <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
                         Estado:{' '}
                         {trade.status === 'open'
                           ? 'Abierto (esperando código)'
