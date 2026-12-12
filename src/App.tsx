@@ -25,6 +25,7 @@ import type {
   FinishId,
   OwnedCardInstance,
   PackSpec,
+  PackTokenDrop,
   TradeOffer,
 } from './types/cards';
 import {
@@ -38,6 +39,7 @@ import {
   generateTradeCode,
   getDailyRewardStatus,
   getLocalDateKey,
+  getUnclaimedAchievements,
   rollPack,
 } from './utils/gameLogic';
 import { soundEngine } from './utils/soundEngine';
@@ -70,13 +72,23 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>('');
+  const [achievementToast, setAchievementToast] = useState<{
+    id: string;
+    title: string;
+    rewardCoins: number;
+    extraCount: number;
+  } | null>(null);
 
   const [inspectingCard, setInspectingCard] = useState<OwnedCardInstance | null>(null);
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
+  const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
 
   const prevClaimedBookRef = useRef<string[]>(state.claimedBookRewards);
   const skipNextBookToastRef = useRef(false);
+  const prevUnlockedAchRef = useRef<string[]>(state.unlockedAchievements);
+  const skipNextAchToastRef = useRef(false);
+  const achToastTimerRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -117,6 +129,7 @@ export default function App() {
             loadLocalState()
           );
           skipNextBookToastRef.current = true;
+          skipNextAchToastRef.current = true;
           setState(synced);
           saveLocalState(synced);
         } catch {
@@ -244,7 +257,62 @@ export default function App() {
     }
   }, [state.cards, state.albumSlots, state.claimedBookRewards, commitState]);
 
+  // Achievement unlock notification toast
+  useEffect(() => {
+    const prevSet = new Set(prevUnlockedAchRef.current);
+    const current = state.unlockedAchievements;
+    prevUnlockedAchRef.current = current;
+
+    if (skipNextAchToastRef.current) {
+      skipNextAchToastRef.current = false;
+      return;
+    }
+
+    const newlyUnlockedIds = current.filter((id) => !prevSet.has(id));
+    if (newlyUnlockedIds.length === 0) return;
+
+    const defs = newlyUnlockedIds
+      .map((id) => ACHIEVEMENTS.find((a) => a.id === id))
+      .filter((a): a is (typeof ACHIEVEMENTS)[number] => Boolean(a));
+    if (defs.length === 0) return;
+
+    const totalReward = defs.reduce((sum, a) => sum + a.rewardCoins, 0);
+    soundEngine.playRarityChime('Rara');
+    clearTimeout(achToastTimerRef.current);
+    setAchievementToast({
+      id: defs[0].id,
+      title: defs[0].title,
+      rewardCoins: totalReward,
+      extraCount: Math.max(0, defs.length - 1),
+    });
+    achToastTimerRef.current = window.setTimeout(() => {
+      setAchievementToast(null);
+    }, 5200);
+  }, [state.unlockedAchievements]);
+
+  useEffect(() => {
+    return () => clearTimeout(achToastTimerRef.current);
+  }, []);
+
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
+  const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
+  const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
+  const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
+
+  const finalizePendingToken = useCallback(() => {
+    if (pendingHiddenRefund <= 0) return;
+    setPendingHiddenRefund(0);
+    commitState((prev) => ({
+      ...prev,
+      tokensFound: (prev.tokensFound ?? 0) + 1,
+    }));
+  }, [pendingHiddenRefund, commitState]);
+
+  useEffect(() => {
+    if (activeNav !== 'packs' && pendingHiddenRefund > 0) {
+      finalizePendingToken();
+    }
+  }, [activeNav, pendingHiddenRefund, finalizePendingToken]);
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -266,17 +334,55 @@ export default function App() {
     showToast('Sesión cerrada · Modo local activo');
   };
 
-  const handlePackOpened = (pack: PackSpec, rolledCards: OwnedCardInstance[]) => {
+  const handlePackOpened = (
+    pack: PackSpec,
+    rolledCards: OwnedCardInstance[],
+    tokenDrop: PackTokenDrop | null
+  ) => {
+    if (tokenDrop) {
+      setPendingHiddenRefund(tokenDrop.refundCoins);
+    } else {
+      setPendingHiddenRefund(0);
+    }
+    const netCoinDelta = -pack.cost + (tokenDrop ? tokenDrop.refundCoins : 0);
     commitState(
       (prev) => ({
         ...prev,
-        coins: Math.max(0, prev.coins - pack.cost),
+        coins: Math.max(0, prev.coins + netCoinDelta),
         packsOpened: prev.packsOpened + 1,
         cards: [...prev.cards, ...rolledCards],
       }),
       rolledCards
     );
   };
+
+  const handleTokenRevealed = useCallback(
+    (token: PackTokenDrop) => {
+      soundEngine.playRarityChime('Mítica');
+      setPendingHiddenRefund(0);
+      commitState((prev) => ({
+        ...prev,
+        tokensFound: (prev.tokensFound ?? 0) + 1,
+      }));
+      showToast(`Pirate Shop Access [ T O K E N ]: +${token.refundCoins} monedas devueltas`);
+    },
+    [commitState, showToast]
+  );
+
+  const handleWildcardFinishTested = useCallback(
+    (fid: FinishId) => {
+      commitState((prev) => {
+        const tested = prev.wildcardFinishesTested ?? [];
+        if (prev.inspectedWildcard && tested.includes(fid)) return prev;
+        return {
+          ...prev,
+          inspectedWildcard: true,
+          wildcardFinishesTested: tested.includes(fid) ? tested : [...tested, fid],
+        };
+      });
+    },
+    [commitState]
+  );
 
   const handleClaimDaily = () => {
     const status = getDailyRewardStatus(state.lastDailyClaim, state.dailyStreak);
@@ -691,11 +797,21 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveNav(item.id)}
                     data-testid={`nav-${item.id}`}
-                    className={`relative h-full inline-flex items-center px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive ? 'text-[#111316] font-semibold' : 'text-[#525866] hover:text-[#111316]'
                     }`}
                   >
                     <span>{item.label}</span>
+                    {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
+                      <span
+                        data-testid="nav-collection-alert"
+                        title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) de reclamar`}
+                        aria-label={`${unclaimedAchievementIds.length} logros disponibles para reclamar`}
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316] shrink-0"
+                      >
+                        !
+                      </span>
+                    )}
                     {isActive && (
                       <span
                         aria-hidden="true"
@@ -736,13 +852,21 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveNav(item.id)}
-                className={`py-1 px-1.5 whitespace-nowrap shrink-0 ${
+                className={`py-1 px-1.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                   activeNav === item.id
                     ? 'bg-[#FFE600] text-[#111316] font-semibold'
                     : 'text-[#525866]'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
+                  >
+                    !
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -760,7 +884,7 @@ export default function App() {
               <span>
                 Monedas:{' '}
                 <strong className="font-mono-num text-[#FFE600]" data-testid="coin-balance">
-                  {state.coins}
+                  {displayedCoins}
                 </strong>
               </span>
               <span aria-hidden="true" className="text-[#4B5262]">
@@ -823,14 +947,25 @@ export default function App() {
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8">
           {activeNav === 'packs' && (
             <PackOpeningStage
-              coins={state.coins}
+              coins={displayedCoins}
               lastDailyClaim={state.lastDailyClaim}
               dailyStreak={state.dailyStreak}
               onClaimDaily={handleClaimDaily}
               onPackOpened={handlePackOpened}
+              onTokenRevealed={handleTokenRevealed}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
                 setInspectingCard(card);
+              }}
+              onPreviewCatalogCard={(cardId, finishId) => {
+                setWildcardOpen(false);
+                setInspectingCard({
+                  instanceId: `preview-${cardId}`,
+                  cardId,
+                  finishId,
+                  serial: 1,
+                  pulledAt: new Date().toISOString(),
+                });
               }}
             />
           )}
@@ -895,15 +1030,63 @@ export default function App() {
           )}
         </main>
 
-        {/* Chamfered Tactical Toast Notification */}
-        {toastMessage && (
-          <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-40 animate-tactical-enter">
-            <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="px-4 py-2.5 flex items-center gap-2.5">
-              <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
-              <span className="text-xs font-medium text-white">{toastMessage}</span>
-            </ChamferPanel>
-          </div>
-        )}
+        {/* Achievement Unlock Toast + General Tactical Notification Stack */}
+        <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5 max-w-sm">
+          {achievementToast && (
+            <div role="status" aria-live="polite" data-testid="achievement-toast" className="animate-tactical-enter w-full">
+              <ChamferPanel
+                variant="dark"
+                cut="sm"
+                showMarks
+                innerClassName="px-4 py-3 flex items-center justify-between gap-3 border-l-4 border-[#FFE600]"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-7 h-7 rounded-full bg-[#FFE600] border border-[#111316] text-[#111316] font-mono-num font-bold text-sm flex items-center justify-center shrink-0"
+                  >
+                    !
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-mono-num uppercase tracking-[0.08em] text-[#FFE600]">
+                      Logro desbloqueado
+                    </p>
+                    <p className="text-xs font-semibold text-white truncate">
+                      {achievementToast.title}
+                      {achievementToast.extraCount > 0 ? ` (+${achievementToast.extraCount})` : ''}
+                    </p>
+                    <p className="text-[11px] font-mono-num text-[#CBD2D9]">
+                      Recompensa lista: +{achievementToast.rewardCoins} monedas
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <TacticalButton
+                    type="button"
+                    variant="hazard"
+                    size="sm"
+                    onClick={() => {
+                      setActiveNav('collection');
+                      setCollectionTabKey('stats');
+                      setAchievementToast(null);
+                    }}
+                  >
+                    Ver logros
+                  </TacticalButton>
+                </div>
+              </ChamferPanel>
+            </div>
+          )}
+
+          {toastMessage && (
+            <div role="status" aria-live="polite" className="animate-tactical-enter">
+              <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="px-4 py-2.5 flex items-center gap-2.5">
+                <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
+                <span className="text-xs font-medium text-white">{toastMessage}</span>
+              </ChamferPanel>
+            </div>
+          )}
+        </div>
 
         {/* 360° Inspector Modal (Regular Card or Wildcard 21-Finish Lab) */}
         <CardInspectorModal
@@ -919,7 +1102,9 @@ export default function App() {
               : inspectingCard
           }
           isWildcardMode={wildcardOpen}
+          ownedCardIds={ownedCardIds}
           onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
+          onWildcardFinishTested={handleWildcardFinishTested}
           onClose={() => {
             setInspectingCard(null);
             setWildcardOpen(false);

@@ -292,10 +292,59 @@ export function AlbumAndShowcase({
               </button>
               <button
                 type="button"
+                onClick={() => scrollToSection('series-ddlc')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                DDLC
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-ddlc-sx4cide')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Arte de sx4cide
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('series-ace-attorney')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Ace Attorney
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-aa-agency')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Agencia Wright
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-aa-prosecutors')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Fiscalía
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('cat-aa-chronicles')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#EDF0F4] hover:bg-[#FFE600] text-[#525866] hover:text-[#111316] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Grandes Crónicas
+              </button>
+              <button
+                type="button"
                 onClick={() => scrollToSection('series-archivo-base')}
                 className="chamfer-sm px-3 py-1.5 text-xs bg-[#E5E9EE] hover:bg-[#FFE600] text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
               >
                 Archivo Base
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('series-especial')}
+                className="chamfer-sm px-3 py-1.5 text-xs bg-[#111316] hover:bg-[#FFE600] text-[#FFE600] hover:text-[#111316] font-medium whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Especial
               </button>
             </div>
           </ChamferPanel>

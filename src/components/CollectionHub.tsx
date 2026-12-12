@@ -3,7 +3,7 @@ import { Award, Check, Compass, Grid } from 'lucide-react';
 import { ACHIEVEMENTS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP } from '../data/finishes';
 import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
-import { computeCollectionStats, getAchievementProgress } from '../utils/gameLogic';
+import { computeCollectionStats, getAchievementProgress, getUnclaimedAchievements } from '../utils/gameLogic';
 import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
 
@@ -15,9 +15,11 @@ interface CollectionHubProps {
   onClaimAchievement: (achievementId: string) => void;
 }
 
-const TIER_FILTERS: Array<'Todas' | RarityTier | 'Xenoblade'> = [
+const TIER_FILTERS: Array<'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney'> = [
   'Todas',
   'Xenoblade',
+  'DDLC',
+  'Ace Attorney',
   'Estándar',
   'Especial',
   'Rara',
@@ -33,7 +35,7 @@ export function CollectionHub({
   onClaimAchievement,
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
-  const [filter, setFilter] = useState<'Todas' | RarityTier | 'Xenoblade'>('Todas');
+  const [filter, setFilter] = useState<'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney'>('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
 
@@ -45,10 +47,35 @@ export function CollectionHub({
     if (filter === 'Xenoblade') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Xenoblade');
     }
+    if (filter === 'DDLC') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'DDLC');
+    }
+    if (filter === 'Ace Attorney') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Ace Attorney');
+    }
+    if (filter === 'Especial') {
+      return sorted.filter(
+        (c) => FINISH_MAP[c.finishId].tier === 'Especial' || CARD_MAP[c.cardId]?.series === 'Especial'
+      );
+    }
     return sorted.filter((c) => FINISH_MAP[c.finishId].tier === filter);
   }, [state.cards, filter]);
 
   const ownedFinishSet = useMemo(() => new Set(state.cards.map((c) => c.finishId)), [state.cards]);
+  const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
+  const unclaimedAchievementSet = useMemo(
+    () => new Set(unclaimedAchievementIds),
+    [unclaimedAchievementIds]
+  );
+
+  const sortedAchievements = useMemo(() => {
+    const rank = (achId: string) => {
+      if (unclaimedAchievementSet.has(achId)) return 0;
+      if (state.claimedAchievements.includes(achId)) return 2;
+      return 1;
+    };
+    return [...ACHIEVEMENTS].sort((a, b) => rank(a.id) - rank(b.id));
+  }, [unclaimedAchievementSet, state.claimedAchievements]);
 
   return (
     <section className="space-y-6">
@@ -94,6 +121,16 @@ export function CollectionHub({
             >
               <Award className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Estadísticas y Logros</span>
+              {unclaimedAchievementIds.length > 0 && (
+                <span
+                  data-testid="subtab-stats-alert"
+                  title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) por reclamar`}
+                  aria-label={`${unclaimedAchievementIds.length} logros pendientes`}
+                  className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none shrink-0"
+                >
+                  !
+                </span>
+              )}
             </button>
           </ChamferPanel>
         }
@@ -300,35 +337,67 @@ export function CollectionHub({
 
           {/* Unlockable Achievements */}
           <div className="space-y-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h3 className="font-display text-lg font-semibold text-[#111316]">
                 Logros desbloqueables
               </h3>
+              <span className="font-mono-num text-xs text-[#525866]">
+                {state.claimedAchievements.length}/{ACHIEVEMENTS.length} completados
+              </span>
+              {unclaimedAchievementIds.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111316]">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none"
+                  >
+                    !
+                  </span>
+                  <span>{unclaimedAchievementIds.length} por reclamar</span>
+                </span>
+              )}
               <div className="flex-1 h-1.5 tactical-hatch" aria-hidden="true" />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {ACHIEVEMENTS.map((ach, idx) => {
+              {sortedAchievements.map((ach, idx) => {
                 const progress = Math.min(ach.target, getAchievementProgress(state, ach.metric));
                 const isUnlocked = state.unlockedAchievements.includes(ach.id) || progress >= ach.target;
                 const isClaimed = state.claimedAchievements.includes(ach.id);
+                const canClaim = isUnlocked && !isClaimed;
                 const pct = Math.round((progress / ach.target) * 100);
 
                 return (
                   <ChamferPanel
                     key={ach.id}
-                    variant="light"
+                    variant={canClaim ? 'slate' : 'light'}
                     cut="sm"
                     staggerIndex={Math.min(idx + 2, 10)}
                     innerClassName="p-5 flex items-center justify-between gap-4"
                   >
                     <div className="space-y-2 flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-display text-sm font-semibold text-[#111316]">{ach.title}</h4>
-                        <span className="font-mono-num text-xs text-[#525866]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {canClaim && (
+                            <span
+                              data-testid={`ach-alert-${ach.id}`}
+                              aria-label="Logro listo para reclamar"
+                              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none shrink-0"
+                            >
+                              !
+                            </span>
+                          )}
+                          <h4 className="font-display text-sm font-semibold text-[#111316] truncate">
+                            {ach.title}
+                          </h4>
+                        </div>
+                        <span className="font-mono-num text-xs text-[#525866] shrink-0">
                           {progress}/{ach.target}
                         </span>
                       </div>
-                      <p className="text-xs text-[#525866]">{ach.description}</p>
+                      <p className="text-xs text-[#525866]">
+                        {ach.id === 'ach-triple-baka' && isUnlocked
+                          ? 'Descubriste la aparición secreta de Tung Tung Tung Sahur Tsundere.'
+                          : ach.description}
+                      </p>
                       <div className="w-full h-2 bg-[#E2E6EC] tactical-hatch border border-[#CBD2D9]">
                         <div
                           className={`h-full transition-all duration-300 ${

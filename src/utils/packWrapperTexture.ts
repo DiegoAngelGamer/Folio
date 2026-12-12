@@ -33,8 +33,26 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
 
   const baseRgb = hexToRgb(pack.foilColor);
   const darkRgb: [number, number, number] = [10, 11, 14];
-  const silverHex = pack.id === 'aegis' ? '#FDE68A' : pack.id === 'collector' ? '#BAE6FD' : '#E4E4E7';
-  const accentLine = pack.id === 'aegis' ? '#F59E0B' : pack.id === 'collector' ? '#38BDF8' : '#A1A1AA';
+  const silverHex =
+    pack.id === 'aegis'
+      ? '#FDE68A'
+      : pack.id === 'ddlc'
+      ? '#FFE4E6'
+      : pack.id === 'ace-attorney'
+      ? '#DBEAFE'
+      : pack.id === 'collector'
+      ? '#BAE6FD'
+      : '#E4E4E7';
+  const accentLine =
+    pack.id === 'aegis'
+      ? '#F59E0B'
+      : pack.id === 'ddlc'
+      ? '#FB7185'
+      : pack.id === 'ace-attorney'
+      ? '#FACC15'
+      : pack.id === 'collector'
+      ? '#38BDF8'
+      : '#A1A1AA';
 
   // Rich metallic foil linear base gradient
   const bg = ctx.createLinearGradient(0, 0, w, h);
@@ -158,7 +176,15 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.font = '600 20px "IBM Plex Mono", monospace';
-  ctx.fillText('FOLIO · ARCHIVO SERIE 01', cx, cy + 148);
+  ctx.fillText(
+    pack.id === 'ddlc'
+      ? 'FOLIO · SERIE DDLC'
+      : pack.id === 'ace-attorney'
+      ? 'FOLIO · SERIE ACE ATTORNEY'
+      : 'FOLIO · ARCHIVO SERIE 01',
+    cx,
+    cy + 148
+  );
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 54px "Archivo", sans-serif';

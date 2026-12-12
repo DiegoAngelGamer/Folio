@@ -20,5 +20,6 @@ test('firestore.rules enforces Eight Pillars on users, cards, and trades', () =>
   assert.match(rules, /existing\(\)\.creatorId != request\.auth\.uid/);
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/);
   assert.match(rules, /claimedBookRewards/);
+  assert.match(rules, /albumSlots\.keys\(\)\.size\(\)\s*<=\s*120/);
   assert.match(rules, /existing\(\)\.creatorId == request\.auth\.uid \|\| existing\(\)\.responderId == request\.auth\.uid/);
 });

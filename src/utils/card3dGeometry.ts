@@ -50,33 +50,94 @@ export function parseHexToSrgbTuple(hex: string): [number, number, number] {
   return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
 }
 
+export interface DieCutWindowRect {
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+  cu: number;
+  cv: number;
+}
+
+/**
+ * Shared normalized [0..1] UV coordinates (bottom-up V) for the 4 pierced die-cut
+ * acetate portals so 3D geometry holes, overlay foil bezels, and acetate shaders stay pixel-locked.
+ */
+export const DIE_CUT_WINDOWS: DieCutWindowRect[] = [
+  { u0: 0.068, v0: 0.755, u1: 0.228, v1: 0.905, cu: 0.026, cv: 0.020 }, // Top-Left Portal
+  { u0: 0.772, v0: 0.755, u1: 0.932, v1: 0.905, cu: 0.026, cv: 0.020 }, // Top-Right Portal
+  { u0: 0.068, v0: 0.215, u1: 0.238, v1: 0.315, cu: 0.022, cv: 0.017 }, // Lower-Left Sight Window
+  { u0: 0.762, v0: 0.215, u1: 0.932, v1: 0.315, cu: 0.022, cv: 0.017 }, // Lower-Right Sight Window
+];
+
+function appendDieCutOuterPerimeter(
+  shape: THREE.Shape,
+  halfW: number,
+  halfH: number
+) {
+  const cutX = CARD_WORLD_W * (16 / 260);
+  const cutY = CARD_WORLD_H * (16 / 363);
+  const notchY = CARD_WORLD_H * (22 / 363);
+  const notchIn = CARD_WORLD_W * (8.5 / 260);
+  const crownW = CARD_WORLD_W * (28 / 260);
+  const crownDip = CARD_WORLD_H * (3.5 / 363);
+
+  shape.moveTo(-halfW + cutX, halfH);
+  shape.lineTo(-crownW, halfH);
+  shape.lineTo(-crownW * 0.68, halfH - crownDip);
+  shape.lineTo(crownW * 0.68, halfH - crownDip);
+  shape.lineTo(crownW, halfH);
+  shape.lineTo(halfW - cutX, halfH);
+  shape.lineTo(halfW, halfH - cutY);
+  shape.lineTo(halfW, notchY);
+  shape.lineTo(halfW - notchIn, notchY * 0.38);
+  shape.lineTo(halfW - notchIn, -notchY * 0.38);
+  shape.lineTo(halfW, -notchY);
+  shape.lineTo(halfW, -halfH + cutY);
+  shape.lineTo(halfW - cutX, -halfH);
+  shape.lineTo(crownW, -halfH);
+  shape.lineTo(crownW * 0.68, -halfH + crownDip);
+  shape.lineTo(-crownW * 0.68, -halfH + crownDip);
+  shape.lineTo(-crownW, -halfH);
+  shape.lineTo(-halfW + cutX, -halfH);
+  shape.lineTo(-halfW, -halfH + cutY);
+  shape.lineTo(-halfW, -notchY);
+  shape.lineTo(-halfW + notchIn, -notchY * 0.38);
+  shape.lineTo(-halfW + notchIn, notchY * 0.38);
+  shape.lineTo(-halfW, notchY);
+  shape.lineTo(-halfW, halfH - cutY);
+  shape.closePath();
+}
+
 export function createCardOutlineShape(isDieCut: boolean): THREE.Shape {
   const halfW = CARD_WORLD_W * 0.5 - CARD_BEVEL_SIZE;
   const halfH = CARD_WORLD_H * 0.5 - CARD_BEVEL_SIZE;
   const shape = new THREE.Shape();
 
   if (isDieCut) {
-    // Architectural notched chamfer matching .card-die-cut-shape (14px on 260x363 card)
-    const cutX = CARD_WORLD_W * (14 / 260);
-    const cutY = CARD_WORLD_H * (14 / 363);
-    const notchY = CARD_WORLD_H * (16 / 363);
-    const notchIn = CARD_WORLD_W * (7 / 260);
+    appendDieCutOuterPerimeter(shape, halfW, halfH);
 
-    shape.moveTo(-halfW + cutX, halfH);
-    shape.lineTo(halfW - cutX, halfH);
-    shape.lineTo(halfW, halfH - cutY);
-    shape.lineTo(halfW, notchY);
-    shape.lineTo(halfW - notchIn, 0);
-    shape.lineTo(halfW, -notchY);
-    shape.lineTo(halfW, -halfH + cutY);
-    shape.lineTo(halfW - cutX, -halfH);
-    shape.lineTo(-halfW + cutX, -halfH);
-    shape.lineTo(-halfW, -halfH + cutY);
-    shape.lineTo(-halfW, -notchY);
-    shape.lineTo(-halfW + notchIn, 0);
-    shape.lineTo(-halfW, notchY);
-    shape.lineTo(-halfW, halfH - cutY);
-    shape.closePath();
+    // Pierced architectural aperture holes (CCW winding opposite CW outer contour)
+    for (const w of DIE_CUT_WINDOWS) {
+      const x0 = (w.u0 - 0.5) * CARD_WORLD_W;
+      const x1 = (w.u1 - 0.5) * CARD_WORLD_W;
+      const y0 = (w.v0 - 0.5) * CARD_WORLD_H;
+      const y1 = (w.v1 - 0.5) * CARD_WORLD_H;
+      const cx = w.cu * CARD_WORLD_W;
+      const cy = w.cv * CARD_WORLD_H;
+
+      const hole = new THREE.Path();
+      hole.moveTo(x0 + cx, y0);
+      hole.lineTo(x1 - cx, y0);
+      hole.lineTo(x1, y0 + cy);
+      hole.lineTo(x1, y1 - cy);
+      hole.lineTo(x1 - cx, y1);
+      hole.lineTo(x0 + cx, y1);
+      hole.lineTo(x0, y1 - cy);
+      hole.lineTo(x0, y0 + cy);
+      hole.closePath();
+      shape.holes.push(hole);
+    }
     return shape;
   }
 
@@ -99,7 +160,7 @@ export function createCardOutlineShape(isDieCut: boolean): THREE.Shape {
  * Splits an extruded beveled card slab into 3 crisp material groups:
  * 0 -> Front Face (+Z, planar [0..1] UVs)
  * 1 -> Back Face (-Z, horizontally mirrored [0..1] UVs so text reads correctly when flipped 180deg)
- * 2 -> Beveled Metallic Rim Edge (sides + chamfered bevels)
+ * 2 -> Beveled Metallic Rim Edge (outer perimeter + interior pierced aperture walls)
  */
 export function buildCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
   const shape = createCardOutlineShape(isDieCut);
@@ -207,7 +268,34 @@ export function buildCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
   return geom;
 }
 
+/**
+ * Builds the recessed translucent optical acetate pane seated at z = 0 inside
+ * the perforated die-cut cardstock core so depth-tested windows reveal true 3D parallax.
+ */
+export function buildDieCutAcetateGeometry(): THREE.BufferGeometry {
+  const inset = 0.008;
+  const halfW = CARD_WORLD_W * 0.5 - inset;
+  const halfH = CARD_WORLD_H * 0.5 - inset;
+  const paneShape = new THREE.Shape();
+  appendDieCutOuterPerimeter(paneShape, halfW, halfH);
+
+  const geom = new THREE.ShapeGeometry(paneShape, 2);
+  const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
+  const uvArr = new Float32Array(posAttr.count * 2);
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    uvArr[i * 2] = Math.max(0, Math.min(1, (x + CARD_WORLD_W * 0.5) / CARD_WORLD_W));
+    uvArr[i * 2 + 1] = Math.max(0, Math.min(1, (y + CARD_WORLD_H * 0.5) / CARD_WORLD_H));
+  }
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  geom.computeVertexNormals();
+  geom.computeBoundingSphere();
+  return geom;
+}
+
 const cachedSlabGeometries = new Map<'std' | 'die', THREE.BufferGeometry>();
+let cachedAcetateGeometry: THREE.BufferGeometry | null = null;
 
 export function getCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
   const key = isDieCut ? 'die' : 'std';
@@ -217,6 +305,13 @@ export function getCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
     cachedSlabGeometries.set(key, geom);
   }
   return geom;
+}
+
+export function getDieCutAcetateGeometry(): THREE.BufferGeometry {
+  if (!cachedAcetateGeometry) {
+    cachedAcetateGeometry = buildDieCutAcetateGeometry();
+  }
+  return cachedAcetateGeometry;
 }
 
 export const CARD_BACK_VERTEX_SHADER = `

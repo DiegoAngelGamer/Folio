@@ -47,6 +47,8 @@ export function loadLocalState(): CollectorState {
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
       claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
       claimedBookRewards: Array.isArray(parsed.claimedBookRewards) ? parsed.claimedBookRewards : [],
+      tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
+      wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
     };
   } catch {
     return createInitialCollectorState();
@@ -169,7 +171,9 @@ export async function syncOrLoadCloudProfile(
       unlockedAchievements: Array.isArray(data.unlockedAchievements) ? data.unlockedAchievements : [],
       claimedAchievements: Array.isArray(data.claimedAchievements) ? data.claimedAchievements : [],
       claimedBookRewards: Array.isArray(data.claimedBookRewards) ? data.claimedBookRewards : [],
-      inspectedWildcard: false,
+      inspectedWildcard: localFallback.inspectedWildcard ?? false,
+      tokensFound: localFallback.tokensFound ?? 0,
+      wildcardFinishesTested: localFallback.wildcardFinishesTested ?? [],
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `${userPath} | ${cardsPath}`);

@@ -80,7 +80,7 @@ service cloud.firestore {
         && (!('unlockedAchievements' in data) || isValidStringList(data.unlockedAchievements, 32))
         && (!('claimedAchievements' in data) || isValidStringList(data.claimedAchievements, 32))
         && (!('claimedBookRewards' in data) || isValidStringList(data.claimedBookRewards, 32))
-        && (!('albumSlots' in data) || (data.albumSlots is map && data.albumSlots.keys().size() <= 45))
+        && (!('albumSlots' in data) || (data.albumSlots is map && data.albumSlots.keys().size() <= 120))
         && (!('showcaseSlots' in data) || isValidStringList(data.showcaseSlots, 6))
         && data.updatedAt == request.time;
     }

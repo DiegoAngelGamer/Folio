@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK_SERIES, CARD_MAP } from '../data/catalog';
-import { createCardInstance } from './gameLogic';
+import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP } from '../data/catalog';
+import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
   getBookSlotView,
@@ -149,5 +149,162 @@ test('evaluateBookCompletionRewards grants category reward once and series rewar
       BOOK_SERIES_REWARDS['xenoblade-2']
   );
   assert.deepEqual(fullEval.completedSeriesTitles, [xb2.title]);
+});
+
+test('DDLC series contains 13 cards across 3 categories with standard normals and visualOnly specials/sx4cide', () => {
+  const ddlc = BOOK_SERIES.find((s) => s.id === 'ddlc');
+  assert.ok(ddlc);
+  assert.equal(ddlc.categories.length, 3);
+  assert.deepEqual(
+    ddlc.categories.map((c) => c.id),
+    ['ddlc-club', 'ddlc-special', 'ddlc-sx4cide']
+  );
+
+  const normalIds = ddlc.categories[0].cardIds;
+  const specialIds = ddlc.categories[1].cardIds;
+  const sx4Ids = ddlc.categories[2].cardIds;
+
+  assert.equal(normalIds.length, 5);
+  assert.equal(specialIds.length, 4);
+  assert.equal(sx4Ids.length, 4);
+
+  for (const id of normalIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'DDLC');
+    assert.ok(!card.visualOnly);
+    assert.ok(
+      card.imageUrl?.startsWith('https://safebooru.org/images/') ||
+        card.imageUrl?.startsWith('https://safebooru.org//samples/') ||
+        card.imageUrl?.startsWith('https://safebooru.org/samples/')
+    );
+  }
+
+  for (const id of [...specialIds, ...sx4Ids]) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'DDLC');
+    assert.equal(card.visualOnly, true);
+    assert.ok(card.imageUrl?.startsWith('https://safebooru.org/images/'));
+  }
+
+  const allDdlcIds = [...normalIds, ...specialIds, ...sx4Ids];
+  const owned = allDdlcIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.05));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const ddlcEval = evaluateBookCompletionRewards([ddlc], owned, fullSlots, []);
+  assert.deepEqual(ddlcEval.newlyClaimedKeys, [
+    'cat:ddlc-club',
+    'cat:ddlc-special',
+    'cat:ddlc-sx4cide',
+    'series:ddlc',
+  ]);
+  assert.equal(
+    ddlcEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['ddlc-club'] +
+      BOOK_CATEGORY_REWARDS['ddlc-special'] +
+      BOOK_CATEGORY_REWARDS['ddlc-sx4cide'] +
+      BOOK_SERIES_REWARDS['ddlc']
+  );
+});
+
+test('Ace Attorney series contains 18 Safebooru character cards across 3 subcategories', () => {
+  const aa = BOOK_SERIES.find((s) => s.id === 'ace-attorney');
+  assert.ok(aa);
+  assert.deepEqual(
+    aa.categories.map((c) => c.id),
+    ['aa-agency', 'aa-prosecutors', 'aa-chronicles']
+  );
+
+  const agencyIds = aa.categories[0].cardIds;
+  const prosecutorIds = aa.categories[1].cardIds;
+  const chronicleIds = aa.categories[2].cardIds;
+
+  assert.equal(agencyIds.length, 6);
+  assert.equal(prosecutorIds.length, 5);
+  assert.equal(chronicleIds.length, 7);
+
+  for (const id of agencyIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'Ace Attorney');
+    assert.ok(!card.visualOnly);
+    assert.ok(
+      card.imageUrl?.startsWith('https://safebooru.org/images/') ||
+        card.imageUrl?.startsWith('https://safebooru.org//images/')
+    );
+  }
+
+  for (const id of [...prosecutorIds, ...chronicleIds]) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing card ${id}`);
+    assert.equal(card.series, 'Ace Attorney');
+    assert.equal(card.visualOnly, true);
+    assert.ok(
+      card.imageUrl?.startsWith('https://safebooru.org/images/') ||
+        card.imageUrl?.startsWith('https://safebooru.org//images/')
+    );
+  }
+
+  const allAaIds = [...agencyIds, ...prosecutorIds, ...chronicleIds];
+  const owned = allAaIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.04));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const aaEval = evaluateBookCompletionRewards([aa], owned, fullSlots, []);
+  assert.deepEqual(aaEval.newlyClaimedKeys, [
+    'cat:aa-agency',
+    'cat:aa-prosecutors',
+    'cat:aa-chronicles',
+    'series:ace-attorney',
+  ]);
+  assert.equal(
+    aaEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['aa-agency'] +
+      BOOK_CATEGORY_REWARDS['aa-prosecutors'] +
+      BOOK_CATEGORY_REWARDS['aa-chronicles'] +
+      BOOK_SERIES_REWARDS['ace-attorney']
+  );
+});
+
+test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until owned and placed', () => {
+  const especial = BOOK_SERIES.find((s) => s.id === 'especial');
+  assert.ok(especial);
+  assert.equal(especial.categories.length, 1);
+  assert.equal(especial.categories[0].id, 'esp-secret');
+  assert.deepEqual(especial.categories[0].cardIds, [SECRET_DDLC_CARD_ID]);
+
+  const secretCard = CARD_MAP[SECRET_DDLC_CARD_ID];
+  assert.ok(secretCard);
+  assert.equal(secretCard.isSecret, true);
+  assert.equal(secretCard.series, 'Especial');
+  assert.equal(isMaxRarityCard(secretCard), true);
+
+  const missingView = getBookSlotView(secretCard, [], {});
+  assert.equal(missingView.status, 'missing');
+  assert.equal(missingView.displayLabel, '???');
+
+  const statsWithoutSecret = computeCollectionStats([]);
+  assert.equal(statsWithoutSecret.hasSecretSahur, false);
+  assert.equal(
+    statsWithoutSecret.totalCatalogCards,
+    ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret).length
+  );
+
+  const ownedSecret = createCardInstance(SECRET_DDLC_CARD_ID, 'starlight', () => 0.42);
+  const statsWithSecret = computeCollectionStats([ownedSecret]);
+  assert.equal(statsWithSecret.hasSecretSahur, true);
+  assert.equal(statsWithSecret.totalCatalogCards, ALL_COLLECTIBLE_CARDS.length);
+
+  const placedView = getBookSlotView(secretCard, [ownedSecret], {
+    [SECRET_DDLC_CARD_ID]: ownedSecret.instanceId,
+  });
+  assert.equal(placedView.status, 'placed');
+  assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
 });
 

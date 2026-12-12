@@ -144,6 +144,21 @@ vec3 cosineIridescence(float t, int theme) {
     b = vec3(0.36, 0.26, 0.42);
     c = vec3(1.0, 0.9, 1.0);
     d = vec3(0.68, 0.45, 0.15);
+  } else if (theme == 5) {
+    a = vec3(0.26, 0.72, 0.54);
+    b = vec3(0.24, 0.26, 0.34);
+    c = vec3(1.0, 1.0, 0.9);
+    d = vec3(0.45, 0.12, 0.28);
+  } else if (theme == 6) {
+    a = vec3(0.74, 0.34, 0.20);
+    b = vec3(0.26, 0.32, 0.22);
+    c = vec3(1.0, 1.0, 0.85);
+    d = vec3(0.02, 0.14, 0.30);
+  } else if (theme == 7) {
+    a = vec3(0.42, 0.62, 0.44);
+    b = vec3(0.38, 0.30, 0.28);
+    c = vec3(1.0, 1.0, 0.9);
+    d = vec3(0.18, 0.05, 0.42);
   }
   return clamp(a + b * cos(6.2831853 * (c * t + d)), 0.0, 1.0);
 }
@@ -268,6 +283,41 @@ vec3 blendColorDodge(vec3 base, vec3 foil, float amount) {
   return mix(base, mixed, amount);
 }
 
+// Band-limited 9-tap Gaussian heightfield for smooth Sobel embossing/debossing without pixel tearing
+float evalReliefHeight(vec2 uv) {
+  vec2 auv = artUv(uv);
+  vec2 stepUv = max(uTexelSize * 4.5, vec2(1.0 / 210.0));
+  float c  = luma(sampleBaseSrgb(uMap, auv));
+  float l1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(-stepUv.x, 0.0), 0.001, 0.999)));
+  float r1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x, 0.0), 0.001, 0.999)));
+  float d1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(0.0, -stepUv.y), 0.001, 0.999)));
+  float u1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(0.0,  stepUv.y), 0.001, 0.999)));
+  float c00 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(-stepUv.x, -stepUv.y), 0.001, 0.999)));
+  float c20 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x, -stepUv.y), 0.001, 0.999)));
+  float c02 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(-stepUv.x,  stepUv.y), 0.001, 0.999)));
+  float c22 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x,  stepUv.y), 0.001, 0.999)));
+  float gaussL = (c * 4.0 + (l1 + r1 + d1 + u1) * 2.0 + (c00 + c20 + c02 + c22)) / 16.0;
+  vec2 centerD = (uv - vec2(0.5, 0.54)) * vec2(1.0, 1.24);
+  float subjectDome = 1.0 - smoothstep(0.14, 0.72, length(centerD));
+  return clamp(gaussL * 0.68 + subjectDome * 0.32, 0.0, 1.0);
+}
+
+// 8-tap Sobel tangent-space gradient from smooth structural heightfield
+vec2 sampleSobelGradient(vec2 uv, float radiusScale) {
+  vec2 s = max(uTexelSize * 3.5, vec2(1.0 / 240.0)) * radiusScale;
+  float p00 = evalReliefHeight(clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998));
+  float p10 = evalReliefHeight(clamp(uv + vec2( 0.0, -s.y), 0.002, 0.998));
+  float p20 = evalReliefHeight(clamp(uv + vec2( s.x, -s.y), 0.002, 0.998));
+  float p01 = evalReliefHeight(clamp(uv + vec2(-s.x,  0.0), 0.002, 0.998));
+  float p21 = evalReliefHeight(clamp(uv + vec2( s.x,  0.0), 0.002, 0.998));
+  float p02 = evalReliefHeight(clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998));
+  float p12 = evalReliefHeight(clamp(uv + vec2( 0.0,  s.y), 0.002, 0.998));
+  float p22 = evalReliefHeight(clamp(uv + vec2( s.x,  s.y), 0.002, 0.998));
+  float dX = (p20 + 2.0 * p21 + p22) - (p00 + 2.0 * p01 + p02);
+  float dY = (p02 + 2.0 * p12 + p22) - (p00 + 2.0 * p10 + p20);
+  return vec2(dX, dY);
+}
+
 void main() {
   vec2 pUv = vec2(uPointer.x, 1.0 - uPointer.y);
   vec2 pointerTilt = (pUv - 0.5) * 0.55;
@@ -360,16 +410,118 @@ void main() {
     float spec = pow(max(dot(halfVec, N_linen), 0.0), 18.0);
     col = base * (0.86 + 0.22 * weaveLit) + vec3(0.14) * spec;
   } else if (uFinishMode == 4) {
-    vec3 N_deboss = normalize(vec3(-artGrad * 3.8, 1.0));
-    float cavity = dot(N_deboss, lightDir);
-    float frameGroove = smoothstep(0.055, 0.065, minEdge) * (1.0 - smoothstep(0.072, 0.082, minEdge));
-    float grooveLit = dot(normalize(vec3((vUv.x - 0.5) * 2.0, (vUv.y - 0.5) * 2.0, 0.6)), lightDir);
-    col = base * (0.84 + 0.28 * cavity) - frameGroove * (0.28 - 0.22 * grooveLit);
+    // 4: BAJO RELIEVE (Aspect-Corrected Interior-Mapped Shadowbox + Inverted Sobel Deboss)
+    vec2 winMin = vec2(0.062, 0.062);
+    vec2 winMax = vec2(0.938, 0.938);
+    vec2 qWin = max(winMin - vUv, vUv - winMax);
+    float winSigned = max(qWin.x, qWin.y);
+    float insideMask = 1.0 - smoothstep(-0.004, 0.004, winSigned);
+
+    // Outer physical cardstock bezel with pressed bevel rim
+    float rimGlow = smoothstep(0.009, 0.0, abs(winSigned));
+    vec2 outerDir = normalize((vUv - vec2(0.5)) * vec2(1.0, 1.38) + 1e-4);
+    float outerBevel = dot(normalize(vec3(outerDir * 0.58, 1.0)), lightDir);
+    float outerTooth = (noise2(vUv * 240.0) - 0.5) * 0.025;
+    vec3 outerCol = base * (0.88 + 0.14 * outerBevel) + outerTooth + vec3(0.15) * rimGlow * max(0.0, outerBevel);
+
+    // Aspect-corrected Ray-Box Shadowbox tracing (true 63:88 proportions)
+    vec2 boxAspect = vec2(1.0, 1.38);
+    vec2 winUv = clamp((vUv - winMin) / (winMax - winMin), 0.0, 1.0);
+    vec2 winC = (winUv * 2.0 - 1.0) * boxAspect;
+    vec3 viewRay = normalize(vec3(
+      -tiltNorm.x * 0.68 + winC.x * 0.18,
+      -tiltNorm.y * 0.68 + winC.y * 0.18,
+      -1.0
+    ));
+
+    float vaultDepth = 0.24;
+    float tx = viewRay.x < -1e-4 ? (-boxAspect.x - winC.x) / viewRay.x : (viewRay.x > 1e-4 ? (boxAspect.x - winC.x) / viewRay.x : 1e4);
+    float ty = viewRay.y < -1e-4 ? (-boxAspect.y - winC.y) / viewRay.y : (viewRay.y > 1e-4 ? (boxAspect.y - winC.y) / viewRay.y : 1e4);
+    float tz = vaultDepth / max(-viewRay.z, 1e-4);
+    float tHit = min(min(tx, ty), tz);
+    vec3 hitPos = vec3(winC, 0.0) + viewRay * tHit;
+
+    vec3 vaultCol;
+    if (tHit < tz - 1e-4) {
+      // Ray struck one of the 4 recessed interior matte-board bevel walls
+      float wallDepth = clamp(-hitPos.z / vaultDepth, 0.0, 1.0);
+      vec3 wallNormal = tx < ty
+        ? vec3(viewRay.x < 0.0 ? 1.0 : -1.0, 0.0, 0.0)
+        : vec3(0.0, viewRay.y < 0.0 ? 1.0 : -1.0, 0.0);
+      float wallLit = max(0.18, dot(wallNormal, lightDir) * 0.72 + 0.38);
+      float wallSteps = 0.90 + 0.10 * sin(wallDepth * 3.14159 * 6.0);
+      float wallAO = 1.0 - wallDepth * 0.48;
+      vec3 matTone = mix(vec3(0.12, 0.13, 0.17), base * 0.62, 0.48);
+      float lipCatch = smoothstep(0.16, 0.0, wallDepth) * 0.14;
+      vaultCol = matTone * wallLit * wallSteps * wallAO + vec3(0.24, 0.26, 0.30) * lipCatch;
+    } else {
+      // Recessed floor tucked behind the front frame (0.88x crop reveals hidden margins on tilt)
+      vec2 floorWinUv = clamp((hitPos.xy / boxAspect) * 0.5 + 0.5, 0.0, 1.0);
+      vec2 zoomedUv = (floorWinUv - 0.5) * 0.88 + 0.5;
+      vec2 floorCardUv = clamp(mix(winMin, winMax, zoomedUv), 0.002, 0.998);
+
+      // Clean inverted 8-tap Sobel normal (no POM tearing across lineart)
+      vec2 debossGrad = sampleSobelGradient(floorCardUv, 1.0);
+      vec3 N_deboss = normalize(vec3(debossGrad * 1.15, 1.0));
+      float hCenter = evalReliefHeight(floorCardUv);
+
+      vec3 floorArt = sampleBaseSrgb(uMap, artUv(floorCardUv));
+      float debossLit = clamp(0.84 + 0.24 * dot(N_deboss, lightDir), 0.55, 1.14);
+      float debossSpec = pow(max(dot(halfVec, N_deboss), 0.0), 22.0);
+      float cavityShade = 0.86 + 0.16 * hCenter;
+
+      // Directional soft shadow cast by overhanging front lip onto sunken cavity edges
+      vec2 normHit = hitPos.xy / boxAspect;
+      vec2 shadowCheck = clamp(normHit + lightDir.xy * 0.20, -1.5, 1.5);
+      float lipEdgeDist = 1.0 - max(abs(shadowCheck.x), abs(shadowCheck.y));
+      float lipShadow = smoothstep(-0.06, 0.22, lipEdgeDist);
+      float nearWallAO = smoothstep(0.0, 0.12, 1.0 - max(abs(normHit.x), abs(normHit.y)));
+      float totalShadow = mix(0.54, 1.0, lipShadow) * mix(0.78, 1.0, nearWallAO);
+
+      vaultCol = floorArt * debossLit * cavityShade * totalShadow
+               + vec3(0.95, 0.97, 1.0) * debossSpec * 0.10 * totalShadow;
+    }
+
+    col = mix(outerCol, vaultCol, insideMask);
   } else if (uFinishMode == 5) {
-    vec3 N_emboss = normalize(vec3(artGrad * 4.2, 1.0));
-    float relief = pow(max(dot(halfVec, N_emboss), 0.0), 22.0);
-    float frameRidge = smoothstep(0.055, 0.065, minEdge) * (1.0 - smoothstep(0.072, 0.082, minEdge));
-    col = base * (0.9 + 0.2 * dot(N_emboss, lightDir)) + vec3(0.55) * relief * artEdge + vec3(0.32) * frameRidge * max(0.0, dot(N_emboss, lightDir));
+    // 5: RELIEVE (Sobel Tangent-Space Emboss Lighting + Sculpted Stepped Frame + Distortion-Free Pop)
+    vec2 centerD = (vUv - vec2(0.5, 0.54)) * vec2(1.0, 1.24);
+    float subjectMask = 1.0 - smoothstep(0.18, 0.72, length(centerD));
+    // Ultra-subtle smooth foreground lift (max 0.0045 UV) without any lineart tearing
+    vec2 parallaxUv = clamp(vUv + tiltNorm * (-0.0045 * subjectMask), 0.002, 0.998);
+    vec3 cleanArt = sampleBaseSrgb(uMap, artUv(parallaxUv));
+
+    // Smooth 8-tap Sobel normal for outward stamped relief lighting
+    vec2 sobelGrad = sampleSobelGradient(parallaxUv, 1.05);
+    vec3 N_emboss = normalize(vec3(-sobelGrad * 1.45, 1.0));
+    float slopeCrest = clamp(length(sobelGrad) * 0.65, 0.0, 1.0);
+    float hC = evalReliefHeight(parallaxUv);
+
+    // Clean Blinn-Phong diffuse & specular ridge catch along raised contours
+    float diffLit = clamp(0.88 + 0.26 * dot(N_emboss, lightDir), 0.64, 1.18);
+    float reliefSpec = pow(max(dot(halfVec, N_emboss), 0.0), 26.0);
+
+    // Gentle band-limited contact shadow on recessed low areas adjacent to raised dome
+    vec2 shadowStep = normalize(lightDir.xy + vec2(1e-4)) * 0.016;
+    float hUpSun = evalReliefHeight(clamp(parallaxUv + shadowStep, 0.002, 0.998));
+    float softCast = 1.0 - clamp((hUpSun - hC) * 0.85, 0.0, 0.22) * (1.0 - smoothstep(0.42, 0.78, hC));
+
+    // Tactile stepped physical border + raised inner fillet bevel
+    float outerStep = smoothstep(0.044, 0.056, minEdge) * (1.0 - smoothstep(0.064, 0.076, minEdge));
+    float innerFillet = smoothstep(0.078, 0.085, minEdge) * (1.0 - smoothstep(0.088, 0.095, minEdge));
+    float ridgeMask = clamp(outerStep + innerFillet * 0.72, 0.0, 1.0);
+    vec2 frameOutDir = normalize((vUv - vec2(0.5)) * vec2(1.0, 1.38) + 1e-4);
+    float ridgeLit = dot(normalize(vec3(-frameOutDir * 0.9, 0.72)), lightDir);
+
+    // Subtle paper grain on unraised background so embossed sheen pops clearly
+    float matteGrain = (noise2(vUv * 240.0) - 0.5) * 0.025 * (1.0 - subjectMask * 0.6);
+    float domeLift = mix(0.94, 1.05, smoothstep(0.25, 0.85, hC));
+
+    col = cleanArt * diffLit * domeLift * softCast + matteGrain
+        + vec3(1.0, 0.98, 0.94) * reliefSpec * (0.10 + 0.34 * slopeCrest)
+        + vec3(0.95, 0.97, 1.0) * fresnel * smoothstep(0.40, 0.85, hC) * 0.14
+        + vec3(0.32) * ridgeMask * max(0.0, ridgeLit)
+        - vec3(0.22) * ridgeMask * max(0.0, -ridgeLit);
   } else if (uFinishMode == 6) {
     float drop = smoothstep(0.14, 0.125, length((vUv - vec2(0.5, 0.56)) * vec2(1.0, 1.38)))
                + smoothstep(0.06, 0.048, length((vUv - vec2(0.3, 0.68)) * vec2(1.0, 1.38)))
@@ -493,20 +645,29 @@ void main() {
     vec3 iceFoil = shardHue * (shardDiffuse * 0.45 + shardSpec * 0.92) + mix(vec3(0.88, 0.98, 1.0), edgeChroma, 0.35) * edgeLine * 0.84;
     col = blendColorDodge(base, iceFoil, 0.76);
   } else if (uFinishMode == 13) {
+    // 13: Blacklight 365nm UV Fluorescent Security Printing
     float dist = length((vUv - pUv) * vec2(1.0, 1.38));
-    float cone = smoothstep(0.56, 0.06, dist);
+    float cone = smoothstep(0.62, 0.05, dist);
     if (uUvActive > 0.5) {
-      vec2 c = vUv - vec2(0.5, 0.52);
+      vec2 c = vUv - vec2(0.5, 0.50);
       float r = length(c * vec2(1.0, 1.38));
       float ang = atan(c.y, c.x);
-      float ring = 1.0 - smoothstep(0.0, 0.008, abs(r - 0.28)) + (1.0 - smoothstep(0.0, 0.007, abs(r - 0.38)));
-      float spokes = pow(abs(cos(ang * 6.0)), 28.0) * smoothstep(0.42, 0.14, r) * smoothstep(0.06, 0.12, r);
-      float runeGlow = clamp((ring + spokes + artEdge * 0.75) * (0.45 + 0.55 * cone), 0.0, 1.0);
-      vec3 uvDark = base * vec3(0.24, 0.14, 0.42) * (0.45 + 0.55 * cone);
-      vec3 uvNeon = vec3(0.68, 0.44, 1.0) * runeGlow * 0.95 + vec3(0.25, 0.92, 0.98) * ring * cone * 0.7;
-      col = uvDark + uvNeon;
+      // Fine guilloché lathe-work waves hugging outer border & subtle filigree rings
+      float lathe = pow(max(0.0, sin(r * 130.0 + sin(ang * 12.0) * 1.8)), 18.0) * borderMask;
+      float ring = (1.0 - smoothstep(0.0, 0.0055, abs(r - 0.34))) * 0.55;
+      float edgeFluoro = artEdge * (0.28 + 0.72 * cone);
+
+      vec4 uvInk = uHasSecret > 0.5 ? texture2D(uSecretMap, vUv, -0.4) : vec4(0.0);
+      vec3 uvInkSrgb = linearToSrgb(uvInk.rgb);
+      float beamGain = 0.24 + 0.96 * cone;
+
+      vec3 uvDark = base * vec3(0.27, 0.16, 0.48) * (0.44 + 0.62 * cone);
+      vec3 uvNeon = vec3(0.62, 0.42, 1.0) * (edgeFluoro * 0.72 + lathe * 0.85)
+                  + vec3(0.24, 0.92, 0.98) * ring * (0.30 + 0.70 * cone);
+      vec3 securityGlow = uvInkSrgb * clamp(uvInk.a * beamGain * 1.18, 0.0, 1.2);
+      col = uvDark + uvNeon + securityGlow;
     } else {
-      col = base + vec3(0.18, 0.1, 0.35) * artEdge * 0.12 * fresnel;
+      col = base + vec3(0.18, 0.10, 0.36) * artEdge * 0.10 * fresnel;
     }
   } else if (uFinishMode == 14) {
     // 14: THERMOCHROMIC (Micro-Encapsulated Leuco Polymer + Cholesteric Liquid Crystal TLC Band)
@@ -574,7 +735,7 @@ void main() {
     vec3 etchedFoil = hue * (0.35 + grooveLine * 0.42 + spec * 1.05);
     col = blendColorDodge(base, etchedFoil, 0.74);
   } else if (uFinishMode == 17) {
-    // 17: STARLIGHT (Crisp diamond micro-mesh protecting luminous skin/faces + 8-point starbursts)
+    // 17: STARLIGHT (Crisp diamond micro-mesh protecting luminous skin/faces + themed Aegis resonance)
     float g0 = pow(0.5 + 0.5 * sin(vUv.x * 230.0), 20.0);
     float g90 = pow(0.5 + 0.5 * sin(vUv.y * 310.0), 20.0);
     float g45 = pow(0.5 + 0.5 * sin((vUv.x + vUv.y) * 180.0), 20.0);
@@ -582,19 +743,32 @@ void main() {
     float grid = clamp(g0 + g90 + g45 + gm45, 0.0, 1.0);
     vec3 prism = cosineIridescence(vUv.x * 1.25 + vUv.y * 1.05 + dot(tiltNorm, vec2(0.85, 0.55)), uThemeMode == 0 ? 2 : uThemeMode);
     vec3 rainbowAccent = cosineIridescence(vUv.x * 1.6 - vUv.y * 0.9 + tiltNorm.x * 0.6, 0);
-    vec3 finalPrism = mix(prism, rainbowAccent, 0.28);
+    vec3 finalPrism = mix(prism, rainbowAccent, uThemeMode >= 5 ? 0.18 : 0.28);
     float stars = starGlint(vUv, tiltNorm, 15.0) * 0.95 + microGlitter(vUv, tiltNorm, 74.0, 0.56, 1.2) * 0.85;
     float beam = exp(-pow(distance(vUv, pUv) * 2.1, 2.0));
     float lumaProtect = 1.0 - smoothstep(0.48, 0.88, baseL) * 0.58;
     float foilAmt = mix(0.64, 0.24, smoothstep(0.52, 0.90, baseL));
-    vec3 starFoil = finalPrism * (0.24 + grid * (0.34 + 0.52 * beam) + beam * 0.28);
+    float themeMod = 0.0;
+    if (uThemeMode == 5) {
+      // Pneuma emerald Trinity hex-prism resonance
+      float hexWave = pow(0.5 + 0.5 * sin((vUv.x * 2.0 + vUv.y) * 65.0) * cos((vUv.x * 2.0 - vUv.y) * 65.0), 6.0);
+      themeMod = hexWave * (0.28 + 0.42 * beam);
+    } else if (uThemeMode == 6) {
+      // Rex & Pyra crimson-gold Aegis bond ray
+      float coreDist = length((vUv - vec2(0.5, 0.54)) * vec2(1.0, 1.38));
+      themeMod = (1.0 - smoothstep(0.0, 0.04, abs(coreDist - (0.28 + 0.06 * sin(uTime * 1.4))))) * 0.45;
+    }
+    vec3 starFoil = finalPrism * (0.24 + grid * (0.34 + 0.52 * beam) + beam * 0.28 + themeMod);
     col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * 0.72;
   } else if (uFinishMode == 18) {
-    float win1 = step(0.67, vUv.x) * step(vUv.x, 0.91) * step(0.77, vUv.y) * step(vUv.y, 0.89);
-    float win2 = step(0.09, vUv.x) * step(vUv.x, 0.29) * step(0.20, vUv.y) * step(vUv.y, 0.30);
-    float glassMask = max(win1, win2);
-    float glassReflect = exp(-pow((vUv.x * 0.9 + vUv.y * 0.7 - (pUv.x * 0.9 + pUv.y * 0.7)) * 6.5, 2.0));
-    col = mix(base + vec3(0.16) * glassReflect, mix(vec3(0.08, 0.09, 0.11), vec3(0.9, 0.96, 1.0), 0.25 + 0.65 * glassReflect), glassMask * 0.75);
+    // 18: DIE-CUT ARCHITECTURAL SHADOWBOX CARDSTOCK (Real 3D pierced apertures + spot-gloss varnish + beveled foil rim)
+    float glossSweep = exp(-pow((vUv.x * 0.85 + vUv.y * 0.65 - (pUv.x * 0.85 + pUv.y * 0.65)) * 5.2, 2.0));
+    float bevelSpec = pow(max(dot(halfVec, normalize(vec3(artGrad * 1.8, 1.0))), 0.0), 28.0);
+    float rimGlitter = microGlitter(vUv, tiltNorm, 66.0, 0.64, 0.9) * borderMask;
+    vec3 rimTheme = cosineIridescence(vUv.x * 0.8 + vUv.y * 0.5 + tiltNorm.x * 0.6, uThemeMode);
+    vec3 rimGlow = mix(vec3(0.84, 0.92, 1.0), rimTheme, uThemeMode > 0 ? 0.68 : 0.28);
+    col = base * (1.0 + bevelSpec * 0.14)
+        + rimGlow * (glossSweep * 0.22 + borderMask * (0.14 + 0.24 * fresnel) + rimGlitter * 0.85);
   }
 
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
@@ -624,3 +798,106 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+export const CARD_ACETATE_VERTEX_SHADER = `
+varying vec2 vUv;
+varying vec3 vNormalView;
+void main() {
+  vUv = uv;
+  vNormalView = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const CARD_ACETATE_FRAGMENT_SHADER = `
+precision highp float;
+
+varying vec2 vUv;
+varying vec3 vNormalView;
+
+uniform vec2 uPointer;
+uniform vec2 uTilt;
+uniform float uTime;
+uniform int uThemeMode;
+uniform float uLightsOff;
+
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+vec3 acetateIridescence(float t, int theme) {
+  vec3 a = vec3(0.56, 0.64, 0.72);
+  vec3 b = vec3(0.32, 0.30, 0.28);
+  vec3 c = vec3(1.0, 1.0, 1.0);
+  vec3 d = vec3(0.10, 0.35, 0.62);
+  if (theme == 7) {
+    a = vec3(0.44, 0.68, 0.50);
+    b = vec3(0.34, 0.26, 0.30);
+    d = vec3(0.18, 0.06, 0.42);
+  } else if (theme == 1 || theme == 6) {
+    a = vec3(0.72, 0.36, 0.24);
+    d = vec3(0.02, 0.14, 0.30);
+  } else if (theme == 5) {
+    a = vec3(0.28, 0.74, 0.56);
+    d = vec3(0.45, 0.12, 0.28);
+  }
+  return clamp(a + b * cos(6.2831853 * (c * t + d)), 0.0, 1.0);
+}
+
+// Signed distance to octagonal chamfered acetate window box in UV space
+float windowBoxDist(vec2 uv, vec4 rect, float chamfer) {
+  vec2 center = (rect.xy + rect.zw) * 0.5;
+  vec2 halfSize = (rect.zw - rect.xy) * 0.5;
+  vec2 q = abs(uv - center) - halfSize;
+  float boxD = max(q.x, q.y);
+  float chamD = (abs(uv.x - center.x) + abs(uv.y - center.y) * 0.72) - (halfSize.x + halfSize.y * 0.72 - chamfer);
+  return max(boxD, chamD);
+}
+
+void main() {
+  vec2 pUv = vec2(uPointer.x, 1.0 - uPointer.y);
+  vec2 pointerTilt = (pUv - 0.5) * 0.55;
+  vec2 tiltNorm = clamp(vec2(uTilt.y / 24.0, -uTilt.x / 24.0) + pointerTilt, -1.4, 1.4);
+
+  vec3 N = normalize(vNormalView);
+  vec3 viewDir = vec3(0.0, 0.0, 1.0);
+  float fresnel = pow(1.0 - clamp(abs(dot(N, viewDir)), 0.0, 1.0), 2.4);
+
+  // Diagonal optical specular reflection gliding across the polycarbonate sheet
+  float sweepCoord = vUv.x * 0.85 + vUv.y * 0.60;
+  float ptrCoord = pUv.x * 0.85 + pUv.y * 0.60 + tiltNorm.x * 0.28;
+  float mainStreak = exp(-pow((sweepCoord - ptrCoord) * 7.5, 2.0));
+  float secStreak = exp(-pow((sweepCoord - ptrCoord + 0.22) * 14.0, 2.0));
+
+  // Fine etched technical reticle hairlines inside the 4 pierced portals
+  float dTL = abs(windowBoxDist(vUv, vec4(0.068, 0.755, 0.228, 0.905), 0.022));
+  float dTR = abs(windowBoxDist(vUv, vec4(0.772, 0.755, 0.932, 0.905), 0.022));
+  float dBL = abs(windowBoxDist(vUv, vec4(0.068, 0.215, 0.238, 0.315), 0.018));
+  float dBR = abs(windowBoxDist(vUv, vec4(0.762, 0.215, 0.932, 0.315), 0.018));
+  float nearRim = min(min(dTL, dTR), min(dBL, dBR));
+  float innerBevelGlow = smoothstep(0.016, 0.002, nearRim);
+  float reticleLine = (1.0 - smoothstep(0.001, 0.0035, abs(nearRim - 0.011)));
+
+  // Subtle etched diagonal optical grating inside the acetate
+  float grating = pow(max(0.0, sin((vUv.x - vUv.y) * 190.0 + tiltNorm.x * 3.0)), 14.0) * 0.22;
+
+  vec3 filmTint = acetateIridescence(sweepCoord * 0.9 + tiltNorm.x * 0.55 + uTime * 0.04, uThemeMode);
+  vec3 glassColor = mix(vec3(0.76, 0.88, 0.96), filmTint, 0.42);
+  vec3 col = glassColor * (0.28 + mainStreak * 0.75 + secStreak * 0.42 + innerBevelGlow * 0.48)
+           + vec3(0.96, 0.99, 1.0) * (mainStreak * 0.55 + fresnel * 0.45 + reticleLine * 0.78 + grating);
+
+  if (uLightsOff > 0.5) {
+    col *= 0.35;
+  }
+
+  float alpha = clamp(
+    0.20 + mainStreak * 0.42 + secStreak * 0.22 + innerBevelGlow * 0.28 + reticleLine * 0.45 + fresnel * 0.25,
+    0.18,
+    0.86
+  );
+
+  gl_FragColor = vec4(srgbToLinear(clamp(col, 0.0, 1.0)), alpha);
+  #include <colorspace_fragment>
+}
+`;
+

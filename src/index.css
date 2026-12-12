@@ -309,20 +309,30 @@
 /* Die-cut chamfered architectural frame */
 .card-die-cut-shape {
   clip-path: polygon(
-    14px 0%,
-    calc(100% - 14px) 0%,
-    100% 14px,
-    100% calc(50% - 16px),
-    calc(100% - 7px) 50%,
-    100% calc(50% + 16px),
-    100% calc(100% - 14px),
-    calc(100% - 14px) 100%,
-    14px 100%,
-    0% calc(100% - 14px),
-    0% calc(50% + 16px),
-    7px 50%,
-    0% calc(50% - 16px),
-    0% 14px
+    16px 0%,
+    calc(50% - 28px) 0%,
+    calc(50% - 19px) 3.5px,
+    calc(50% + 19px) 3.5px,
+    calc(50% + 28px) 0%,
+    calc(100% - 16px) 0%,
+    100% 16px,
+    100% calc(50% - 22px),
+    calc(100% - 8.5px) calc(50% - 8px),
+    calc(100% - 8.5px) calc(50% + 8px),
+    100% calc(50% + 22px),
+    100% calc(100% - 16px),
+    calc(100% - 16px) 100%,
+    calc(50% + 28px) 100%,
+    calc(50% + 19px) calc(100% - 3.5px),
+    calc(50% - 19px) calc(100% - 3.5px),
+    calc(50% - 28px) 100%,
+    16px 100%,
+    0% calc(100% - 16px),
+    0% calc(50% + 22px),
+    8.5px calc(50% + 8px),
+    8.5px calc(50% - 8px),
+    0% calc(50% - 22px),
+    0% 16px
   );
 }
 
@@ -475,6 +485,150 @@
   animation: sleeve-insert-drop 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* ============================================================================
+   PIRATE SHOP ACCESS TOKEN — GRAND GOLDEN CELEBRATION ANIMATIONS (60fps GPU)
+   ============================================================================ */
+
+@keyframes pirate-sunburst-spin {
+  0% {
+    transform: translate3d(-50%, -50%, 0) rotate(0deg) scale3d(1, 1, 1);
+  }
+  50% {
+    transform: translate3d(-50%, -50%, 0) rotate(180deg) scale3d(1.06, 1.06, 1);
+  }
+  100% {
+    transform: translate3d(-50%, -50%, 0) rotate(360deg) scale3d(1, 1, 1);
+  }
+}
+
+.animate-pirate-sunburst {
+  animation: pirate-sunburst-spin 22s linear infinite;
+}
+
+.animate-pirate-sunburst-reverse {
+  animation: pirate-sunburst-spin 30s linear infinite reverse;
+}
+
+@keyframes pirate-gold-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale3d(0.45, 0.45, 1);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale3d(1.05, 1.05, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-pirate-gold-burst {
+  animation: pirate-gold-burst 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pirate-crest-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateY(-8deg) scale3d(1, 1, 1);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotateY(8deg) scale3d(1.04, 1.04, 1);
+  }
+}
+
+.animate-pirate-crest-float {
+  animation: pirate-crest-float 3.2s ease-in-out infinite;
+}
+
+@keyframes pirate-ring-expand {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.25, 0.25, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(2.3, 2.3, 1);
+  }
+}
+
+.animate-pirate-ring {
+  animation: pirate-ring-expand 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes pirate-coin-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale3d(0.3, 0.3, 1) rotate(0deg) rotateY(0deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(calc(var(--tx, 120px) * 0.42), calc(var(--ty, -120px) * 0.55), 0)
+      scale3d(1.12, 1.12, 1) rotate(calc(var(--rot, 180deg) * 0.35)) rotateY(160deg);
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 180px), calc(var(--ty, 220px) + 160px), 0)
+      scale3d(0.85, 0.85, 1) rotate(var(--rot, 360deg)) rotateY(540deg);
+  }
+}
+
+.animate-pirate-coin-burst {
+  animation: pirate-coin-burst var(--dur, 2.2s) cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0s) infinite;
+}
+
+@keyframes pirate-coin-rain {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14vh, 0) rotate(0deg) rotateY(0deg) scale3d(0.75, 0.75, 1);
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 28px), 110vh, 0) rotate(var(--rot, 340deg)) rotateY(540deg) scale3d(1, 1, 1);
+  }
+}
+
+.animate-pirate-coin-rain {
+  animation: pirate-coin-rain var(--dur, 3.2s) linear var(--delay, 0s) infinite;
+}
+
+@keyframes pirate-glint-twinkle {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale3d(0.4, 0.4, 1) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.18, 1.18, 1) rotate(45deg);
+  }
+}
+
+.animate-pirate-glint {
+  animation: pirate-glint-twinkle var(--dur, 1.8s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes pirate-title-shimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-24deg);
+  }
+  55%, 100% {
+    transform: translate3d(260%, 0, 0) skewX(-24deg);
+  }
+}
+
+.animate-pirate-shimmer {
+  animation: pirate-title-shimmer 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pack-tremor,
   .animate-card-snap-enter,
@@ -482,7 +636,16 @@
   .animate-bench-card-in,
   .animate-sleeve-insert,
   .animate-tactical-enter,
-  .animate-tactical-panel {
+  .animate-tactical-panel,
+  .animate-pirate-sunburst,
+  .animate-pirate-sunburst-reverse,
+  .animate-pirate-gold-burst,
+  .animate-pirate-crest-float,
+  .animate-pirate-ring,
+  .animate-pirate-coin-burst,
+  .animate-pirate-coin-rain,
+  .animate-pirate-glint,
+  .animate-pirate-shimmer {
     animation: none !important;
   }
   .tactical-sweep::after {

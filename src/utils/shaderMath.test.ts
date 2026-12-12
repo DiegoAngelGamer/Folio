@@ -22,6 +22,9 @@ test('FINISH_SHADER_INDEX covers all 21 finishes uniquely from 0 to 20', () => {
   assert.equal(Math.max(...indices), 20);
   assert.equal(THEME_SHADER_INDEX['ruby-fire'], 1);
   assert.equal(THEME_SHADER_INDEX['solar-light'], 2);
+  assert.equal(THEME_SHADER_INDEX['emerald-aether'], 5);
+  assert.equal(THEME_SHADER_INDEX['aegis-crimson'], 6);
+  assert.equal(THEME_SHADER_INDEX['dual-aegis'], 7);
 });
 
 test('computePointerOptics maps center and corners deterministically', () => {

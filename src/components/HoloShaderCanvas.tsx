@@ -13,6 +13,7 @@ import {
   CARD_EDGE_VERTEX_SHADER,
   computeStageCameraDistance,
   getCardSlabGeometry,
+  getDieCutAcetateGeometry,
   parseHexToSrgbTuple,
 } from '../utils/card3dGeometry';
 import {
@@ -26,8 +27,11 @@ import {
   getCardBackCanvas,
   getCardOverlayCanvas,
   getThermalSecretCanvas,
+  getUvSecretCanvas,
 } from '../utils/cardOverlayCanvas';
 import {
+  CARD_ACETATE_FRAGMENT_SHADER,
+  CARD_ACETATE_VERTEX_SHADER,
   CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
   detectSoftwareGl,
@@ -164,7 +168,9 @@ export function HoloShaderCanvas({
   const frontMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const backMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const edgeMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const acetateMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const cardMeshRef = useRef<THREE.Mesh | null>(null);
+  const acetateMeshRef = useRef<THREE.Mesh | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownedArtTexturesRef = useRef<THREE.Texture[]>([]);
   const ownedChromeTexturesRef = useRef<THREE.Texture[]>([]);
@@ -276,12 +282,36 @@ export function HoloShaderCanvas({
     });
     edgeMatRef.current = edgeMat;
 
+    const acetateMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uTime: { value: 0 },
+        uThemeMode: { value: stateRef.current.themeMode },
+        uLightsOff: { value: 0 },
+      },
+      vertexShader: CARD_ACETATE_VERTEX_SHADER,
+      fragmentShader: CARD_ACETATE_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    acetateMatRef.current = acetateMat;
+
     const mesh = new THREE.Mesh(
       getCardSlabGeometry(stateRef.current.finishId === 'die-cut'),
       [frontMat, backMat, edgeMat]
     );
     mesh.rotation.order = 'XYZ';
     cardMeshRef.current = mesh;
+
+    const acetateMesh = new THREE.Mesh(getDieCutAcetateGeometry(), acetateMat);
+    acetateMesh.renderOrder = 2;
+    acetateMesh.visible = stateRef.current.finishMode === 18;
+    acetateMeshRef.current = acetateMesh;
+    mesh.add(acetateMesh);
+
     scene.add(mesh);
 
     let disposed = false;
@@ -387,6 +417,13 @@ export function HoloShaderCanvas({
       edgeMat.uniforms.uEdgeColor.value.set(r, g, b);
       edgeMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
       edgeMat.uniforms.uGlowRim.value = s.finishMode === 15 ? 1.0 : 0.0;
+
+      acetateMesh.visible = s.finishMode === 18;
+      acetateMat.uniforms.uPointer.value.set(px / 100, py / 100);
+      acetateMat.uniforms.uTilt.value.set(curRotX, curRotY);
+      acetateMat.uniforms.uTime.value = (nowMs - startMs) * 0.001;
+      acetateMat.uniforms.uThemeMode.value = s.themeMode;
+      acetateMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
 
       return poseTransitioning;
     }
@@ -520,6 +557,7 @@ export function HoloShaderCanvas({
       frontMat.dispose();
       backMat.dispose();
       edgeMat.dispose();
+      acetateMat.dispose();
       renderer.dispose();
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
@@ -531,7 +569,9 @@ export function HoloShaderCanvas({
       frontMatRef.current = null;
       backMatRef.current = null;
       edgeMatRef.current = null;
+      acetateMatRef.current = null;
       cardMeshRef.current = null;
+      acetateMeshRef.current = null;
     };
   }, []);
 
@@ -544,6 +584,9 @@ export function HoloShaderCanvas({
     if (!frontMat || !backMat || !renderer || !mesh) return;
 
     mesh.geometry = getCardSlabGeometry(finishId === 'die-cut');
+    if (acetateMeshRef.current) {
+      acetateMeshRef.current.visible = finishId === 'die-cut';
+    }
 
     const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
     const configureUiTex = (tex: THREE.Texture) => {
@@ -578,6 +621,12 @@ export function HoloShaderCanvas({
       configureUiTex(secretTex);
       createdChrome.push(secretTex);
       frontMat.uniforms.uSecretMap.value = secretTex;
+      frontMat.uniforms.uHasSecret.value = 1.0;
+    } else if (finishId === 'blacklight-uv') {
+      const uvTex = new THREE.CanvasTexture(getUvSecretCanvas(card));
+      configureUiTex(uvTex);
+      createdChrome.push(uvTex);
+      frontMat.uniforms.uSecretMap.value = uvTex;
       frontMat.uniforms.uHasSecret.value = 1.0;
     } else if (transparentTexRef.current) {
       frontMat.uniforms.uSecretMap.value = transparentTexRef.current;

@@ -1,8 +1,11 @@
 import {
+  ACE_ATTORNEY_CARDS,
   ACHIEVEMENTS,
   ALL_COLLECTIBLE_CARDS,
   CARD_MAP,
   DAILY_REWARDS,
+  DDLC_CARDS,
+  GENERIC_CARDS,
   XENOBLADE3_CARDS,
   XENOBLADE_CARDS,
 } from '../data/catalog';
@@ -12,14 +15,26 @@ import type {
   CollectorState,
   FinishId,
   OwnedCardInstance,
+  PackRollOutcome,
+  PackStackItem,
+  PackTokenDrop,
   PackTypeId,
 } from '../types/cards';
+
+export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
+export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
 
 export function getLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function isSpecialLenticularCandidate(card: CardDefinition): boolean {
+  if (card.series === 'Archivo Base' || card.isWildcard || card.isSecret) return false;
+  const sig = FINISH_MAP[card.defaultFinishId];
+  return Boolean(card.visualOnly || (sig && sig.order >= 10));
 }
 
 export function pickWeightedFinish(
@@ -29,6 +44,9 @@ export function pickWeightedFinish(
 ): FinishId {
   const pool = FINISHES.filter((f) => f.order >= minOrder);
   const weights = pool.map((f) => {
+    if (f.id === 'lenticular') {
+      return f.weight * (1 + Math.max(0, rarityBoost - 1) * 0.2);
+    }
     const boostFactor = f.order >= 9 ? Math.pow(rarityBoost, (f.order - 8) * 0.14) : 1;
     return f.weight * boostFactor;
   });
@@ -41,27 +59,86 @@ export function pickWeightedFinish(
   return pool[pool.length - 1].id;
 }
 
+function pickFromPool(
+  pool: CardDefinition[],
+  finishId: FinishId,
+  rng: () => number
+): CardDefinition {
+  const exactMatches = pool.filter((c) => c.defaultFinishId === finishId);
+  if (exactMatches.length > 0 && rng() < 0.48) {
+    return exactMatches[Math.floor(rng() * exactMatches.length)];
+  }
+  return pool[Math.floor(rng() * pool.length)];
+}
+
 export function pickCardForFinish(
   finishId: FinishId,
   packType: PackTypeId,
   rng: () => number = Math.random
 ): CardDefinition {
-  const xenobladeChance = packType === 'aegis' ? 0.45 : packType === 'collector' ? 0.24 : 0.14;
-  const finishSpec = FINISH_MAP[finishId];
+  const publicPool = ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret);
+
+  // Lenticular drops strictly as an ultra-rare variant of special, non-common cards
+  if (finishId === 'lenticular') {
+    const specialPool = publicPool.filter(isSpecialLenticularCandidate);
+    const specialDdlc = specialPool.filter((c) => c.series === 'DDLC');
+    const specialXb = specialPool.filter((c) => c.series === 'Xenoblade');
+    const specialAa = specialPool.filter((c) => c.series === 'Ace Attorney');
+
+    if (packType === 'ddlc' && specialDdlc.length > 0 && rng() < 0.82) {
+      const monikaSx4 = specialDdlc.find((c) => c.id === 'ddlc-sx4-monika');
+      if (monikaSx4 && rng() < 0.45) return monikaSx4;
+      return specialDdlc[Math.floor(rng() * specialDdlc.length)];
+    }
+    if (packType === 'ace-attorney' && specialAa.length > 0 && rng() < 0.82) {
+      return specialAa[Math.floor(rng() * specialAa.length)];
+    }
+    if (packType === 'aegis' && specialXb.length > 0 && rng() < 0.65) {
+      return specialXb[Math.floor(rng() * specialXb.length)];
+    }
+    const monikaSx4 = specialPool.find((c) => c.id === 'ddlc-sx4-monika');
+    if (monikaSx4 && rng() < 0.25) return monikaSx4;
+    return specialPool[Math.floor(rng() * specialPool.length)];
+  }
 
   const allXenoblade = [...XENOBLADE_CARDS, ...XENOBLADE3_CARDS];
-  if (finishSpec.order >= 5 && rng() < xenobladeChance) {
-    const exactMatch = allXenoblade.find((c) => c.defaultFinishId === finishId);
-    if (exactMatch && rng() < 0.55) return exactMatch;
-    return allXenoblade[Math.floor(rng() * allXenoblade.length)];
+  const roll = rng();
+
+  // Archivo Base drops with substantially higher probability than any franchise series
+  // so pulling Xenoblade / DDLC / Ace Attorney cards feels special and rewarding.
+  if (packType === 'ddlc') {
+    if (roll < 0.36) return pickFromPool(DDLC_CARDS, finishId, rng);
+    if (roll < 0.94) return pickFromPool(GENERIC_CARDS, finishId, rng); // 58% Archivo Base
+    if (roll < 0.97) return pickFromPool(allXenoblade, finishId, rng);
+    return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
   }
 
-  // Prefer card whose signature finish matches, otherwise pick any collectible card
-  const matching = ALL_COLLECTIBLE_CARDS.filter((c) => c.defaultFinishId === finishId);
-  if (matching.length > 0 && rng() < 0.72) {
-    return matching[Math.floor(rng() * matching.length)];
+  if (packType === 'ace-attorney') {
+    if (roll < 0.36) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+    if (roll < 0.94) return pickFromPool(GENERIC_CARDS, finishId, rng); // 58% Archivo Base
+    if (roll < 0.97) return pickFromPool(allXenoblade, finishId, rng);
+    return pickFromPool(DDLC_CARDS, finishId, rng);
   }
-  return ALL_COLLECTIBLE_CARDS[Math.floor(rng() * ALL_COLLECTIBLE_CARDS.length)];
+
+  if (packType === 'aegis') {
+    if (roll < 0.36) return pickFromPool(allXenoblade, finishId, rng);
+    if (roll < 0.94) return pickFromPool(GENERIC_CARDS, finishId, rng); // 58% Archivo Base
+    if (roll < 0.97) return pickFromPool(DDLC_CARDS, finishId, rng);
+    return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+  }
+
+  if (packType === 'collector') {
+    if (roll < 0.68) return pickFromPool(GENERIC_CARDS, finishId, rng); // 68% Archivo Base
+    if (roll < 0.80) return pickFromPool(allXenoblade, finishId, rng); // 12% Xenoblade
+    if (roll < 0.90) return pickFromPool(DDLC_CARDS, finishId, rng); // 10% DDLC
+    return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 10% Ace Attorney
+  }
+
+  // Standard pack ('standard'): 76% Archivo Base vs 8% Xenoblade / 8% DDLC / 8% Ace Attorney
+  if (roll < 0.76) return pickFromPool(GENERIC_CARDS, finishId, rng);
+  if (roll < 0.84) return pickFromPool(allXenoblade, finishId, rng);
+  if (roll < 0.92) return pickFromPool(DDLC_CARDS, finishId, rng);
+  return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
 }
 
 export function createCardInstance(
@@ -101,6 +178,67 @@ export function rollPack(
   // Sort ascending so the highest rarity sits at the bottom of the stack (last revealed!)
   pulled.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
   return pulled;
+}
+
+export interface PackOutcomeOptions {
+  rng?: () => number;
+  now?: Date;
+  secretRoll?: number;
+  tokenRoll?: number;
+}
+
+/**
+ * Full pack roll including hidden unadvertised surprises:
+ * - Secret "Tung Tung Tung Sahur Tsundere" card exclusively inside DDLC packs (~5.5%).
+ * - Hidden "Pirate Shop Access [ T O K E N ]" replacing one non-guaranteed card (~4.5%) and refunding pack cost.
+ */
+export function rollPackOutcome(
+  packType: PackTypeId,
+  options: PackOutcomeOptions = {}
+): PackRollOutcome {
+  const rng = options.rng ?? Math.random;
+  const now = options.now ?? new Date();
+  const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
+  const cards = rollPack(packType, rng, now);
+
+  const secretChance = packType === 'ddlc' ? 0.055 : 0;
+  const sRoll = options.secretRoll ?? rng();
+  if (secretChance > 0 && sRoll < secretChance && CARD_MAP[SECRET_DDLC_CARD_ID]) {
+    const secretFinish = pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
+    cards[cards.length - 1] = createCardInstance(SECRET_DDLC_CARD_ID, secretFinish, rng, now);
+    cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
+  }
+
+  const tokenChance = pack.cost > 0 ? 0.045 : 0;
+  const tRoll = options.tokenRoll ?? rng();
+  if (tokenChance > 0 && tRoll < tokenChance && cards.length >= 2) {
+    // Replace a non-guaranteed slot (index 1, mid-pack) with the surprise refund token
+    const replaceIdx = Math.min(1, cards.length - 2);
+    const remainingCards = cards.filter((_, idx) => idx !== replaceIdx);
+    const tokenDrop: PackTokenDrop = {
+      id: `tok_${now.getTime().toString(36)}_${Math.floor(rng() * 1_000_000)
+        .toString(36)
+        .padStart(4, '0')}`,
+      name: 'Pirate Shop Access [ T O K E N ]',
+      refundCoins: pack.cost,
+      imageUrl: PIRATE_TOKEN_IMAGE_URL,
+    };
+
+    const stackItems: PackStackItem[] = remainingCards.map((card) => ({ kind: 'card', card }));
+    stackItems.splice(replaceIdx, 0, { kind: 'token', token: tokenDrop });
+
+    return {
+      cards: remainingCards,
+      tokenDrop,
+      stackItems,
+    };
+  }
+
+  return {
+    cards,
+    tokenDrop: null,
+    stackItems: cards.map((card) => ({ kind: 'card', card })),
+  };
 }
 
 export function getPinnedInstanceIds(state: Pick<CollectorState, 'albumSlots' | 'showcaseSlots'>): Set<string> {
@@ -170,6 +308,12 @@ export interface CollectionStats {
   uniqueFinishes: number;
   totalFinishes: number;
   xenobladeCount: number;
+  ddlcCount: number;
+  aceAttorneyCount: number;
+  favoriteFinishes: number;
+  mythicCount: number;
+  maxSameCardCopies: number;
+  hasSecretSahur: boolean;
   estimatedValue: number;
   tierCounts: Record<string, number>;
 }
@@ -178,6 +322,10 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const uniqueCardSet = new Set<string>();
   const uniqueFinishSet = new Set<FinishId>();
   const xenobladeSet = new Set<string>();
+  const ddlcSet = new Set<string>();
+  const aceAttorneySet = new Set<string>();
+  const favoriteSet = new Set<string>();
+  const copyCountsByCard = new Map<string, number>();
   const tierCounts: Record<string, number> = {
     Estándar: 0,
     Especial: 0,
@@ -187,12 +335,26 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   };
 
   let estimatedValue = 0;
+  let maxSameCardCopies = 0;
   for (const item of cards) {
     uniqueCardSet.add(item.cardId);
     uniqueFinishSet.add(item.finishId);
+    const nextCopyCount = (copyCountsByCard.get(item.cardId) ?? 0) + 1;
+    copyCountsByCard.set(item.cardId, nextCopyCount);
+    if (nextCopyCount > maxSameCardCopies) {
+      maxSameCardCopies = nextCopyCount;
+    }
+
     const def = CARD_MAP[item.cardId];
     if (def?.series === 'Xenoblade') {
       xenobladeSet.add(item.cardId);
+    } else if (def?.series === 'DDLC') {
+      ddlcSet.add(item.cardId);
+    } else if (def?.series === 'Ace Attorney') {
+      aceAttorneySet.add(item.cardId);
+    }
+    if (def && item.finishId === def.defaultFinishId) {
+      favoriteSet.add(item.cardId);
     }
     const finish = FINISH_MAP[item.finishId];
     if (finish) {
@@ -201,13 +363,24 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     }
   }
 
+  const hasSecretSahur = uniqueCardSet.has(SECRET_DDLC_CARD_ID);
+  const totalCatalogCards = ALL_COLLECTIBLE_CARDS.filter(
+    (c) => !c.isSecret || uniqueCardSet.has(c.id)
+  ).length;
+
   return {
     totalCopies: cards.length,
     uniqueCards: uniqueCardSet.size,
-    totalCatalogCards: ALL_COLLECTIBLE_CARDS.length,
+    totalCatalogCards,
     uniqueFinishes: uniqueFinishSet.size,
     totalFinishes: FINISHES.length,
     xenobladeCount: xenobladeSet.size,
+    ddlcCount: ddlcSet.size,
+    aceAttorneyCount: aceAttorneySet.size,
+    favoriteFinishes: favoriteSet.size,
+    mythicCount: tierCounts['Mítica'] ?? 0,
+    maxSameCardCopies,
+    hasSecretSahur,
     estimatedValue,
     tierCounts,
   };
@@ -224,6 +397,14 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.uniqueFinishes;
     case 'xenobladeCount':
       return stats.xenobladeCount;
+    case 'ddlcCount':
+      return stats.ddlcCount;
+    case 'aceAttorneyCount':
+      return stats.aceAttorneyCount;
+    case 'favoriteFinishes':
+      return stats.favoriteFinishes;
+    case 'mythicCount':
+      return stats.mythicCount;
     case 'albumFilled':
       return Object.values(state.albumSlots).filter(Boolean).length;
     case 'showcaseCount':
@@ -232,6 +413,26 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return state.duplicatesSold;
     case 'tradesCompleted':
       return state.tradesCompleted;
+    case 'dailyStreak':
+      return state.dailyStreak;
+    case 'wildcardFinishesTested':
+      return state.unlockedAchievements.includes('ach-larper-man')
+        ? 5
+        : (state.wildcardFinishesTested ?? []).length;
+    case 'secretSahurCount':
+      return stats.hasSecretSahur || state.unlockedAchievements.includes('ach-triple-baka') ? 1 : 0;
+    case 'totalCards':
+      return state.unlockedAchievements.includes('ach-six-seven')
+        ? Math.max(67, stats.totalCopies)
+        : stats.totalCopies;
+    case 'maxSameCardCopies':
+      return state.unlockedAchievements.includes('ach-whole-house-mad')
+        ? Math.max(4, stats.maxSameCardCopies)
+        : stats.maxSameCardCopies;
+    case 'tokensFound':
+      return state.unlockedAchievements.includes('ach-el-tokeeen')
+        ? Math.max(1, state.tokensFound ?? 0)
+        : (state.tokensFound ?? 0);
     default:
       return 0;
   }
@@ -250,6 +451,14 @@ export function evaluateNewAchievements(state: CollectorState): string[] {
   }
 
   return newlyUnlocked;
+}
+
+export function getUnclaimedAchievements(state: CollectorState): string[] {
+  const unlocked = new Set(state.unlockedAchievements);
+  const claimed = new Set(state.claimedAchievements);
+  return ACHIEVEMENTS.filter(
+    (ach) => !claimed.has(ach.id) && (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric) >= ach.target)
+  ).map((ach) => ach.id);
 }
 
 export function getDailyRewardStatus(lastDailyClaim: string, currentStreak: number, todayKey = getLocalDateKey()) {
@@ -314,5 +523,7 @@ export function createInitialCollectorState(): CollectorState {
     claimedAchievements: [],
     claimedBookRewards: [],
     inspectedWildcard: false,
+    tokensFound: 0,
+    wildcardFinishesTested: [],
   };
 }

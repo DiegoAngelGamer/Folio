@@ -23,7 +23,14 @@ export type FinishId =
 
 export type RarityTier = 'Estándar' | 'Especial' | 'Rara' | 'Ultra Rara' | 'Mítica';
 
-export type CustomShaderTheme = 'ruby-fire' | 'solar-light' | 'aether-aqua' | 'void-violet';
+export type CustomShaderTheme =
+  | 'ruby-fire'
+  | 'solar-light'
+  | 'aether-aqua'
+  | 'void-violet'
+  | 'emerald-aether'
+  | 'aegis-crimson'
+  | 'dual-aegis';
 
 export interface FinishSpec {
   id: FinishId;
@@ -40,7 +47,13 @@ export interface FinishSpec {
   interactiveTool?: 'uv' | 'thermal' | 'dark' | 'tilt';
 }
 
-export type BookSeriesId = 'xenoblade-2' | 'xenoblade-3' | 'archivo-base';
+export type BookSeriesId =
+  | 'xenoblade-2'
+  | 'xenoblade-3'
+  | 'ddlc'
+  | 'ace-attorney'
+  | 'archivo-base'
+  | 'especial';
 
 export type XC3FrameTheme =
   | 'xc3-keves'
@@ -69,7 +82,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'Archivo Base' | 'Comodín';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Archivo Base' | 'Comodín' | 'Especial';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -79,6 +92,7 @@ export interface CardDefinition {
   imageScale?: number;
   frameTheme?: XC3FrameTheme;
   visualOnly?: boolean;
+  isSecret?: boolean;
   svgMotif?: string;
   accentHex: string;
   paperHex: string;
@@ -97,7 +111,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -111,13 +125,48 @@ export interface PackSpec {
   rarityBoost: number;
 }
 
+export interface PackTokenDrop {
+  id: string;
+  name: 'Pirate Shop Access [ T O K E N ]';
+  refundCoins: number;
+  imageUrl: string;
+}
+
+export type PackStackItem =
+  | { kind: 'card'; card: OwnedCardInstance }
+  | { kind: 'token'; token: PackTokenDrop };
+
+export interface PackRollOutcome {
+  cards: OwnedCardInstance[];
+  tokenDrop: PackTokenDrop | null;
+  stackItems: PackStackItem[];
+}
+
 export interface AchievementDef {
   id: string;
   title: string;
   description: string;
   rewardCoins: number;
   target: number;
-  metric: 'packsOpened' | 'uniqueCards' | 'uniqueFinishes' | 'xenobladeCount' | 'albumFilled' | 'showcaseCount' | 'duplicatesSold' | 'tradesCompleted';
+  metric:
+    | 'packsOpened'
+    | 'uniqueCards'
+    | 'uniqueFinishes'
+    | 'xenobladeCount'
+    | 'ddlcCount'
+    | 'aceAttorneyCount'
+    | 'favoriteFinishes'
+    | 'mythicCount'
+    | 'albumFilled'
+    | 'showcaseCount'
+    | 'duplicatesSold'
+    | 'tradesCompleted'
+    | 'dailyStreak'
+    | 'wildcardFinishesTested'
+    | 'secretSahurCount'
+    | 'totalCards'
+    | 'maxSameCardCopies'
+    | 'tokensFound';
 }
 
 export interface TradeCardSnapshot {
@@ -164,4 +213,6 @@ export interface CollectorState {
   claimedAchievements: string[];
   claimedBookRewards: string[];
   inspectedWildcard: boolean;
+  tokensFound?: number;
+  wildcardFinishesTested?: FinishId[];
 }

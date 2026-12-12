@@ -1,10 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Gift, RotateCw, Scissors, Sparkles } from 'lucide-react';
+import { Eye, Gift, Info, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
-import { FINISH_MAP, PACKS } from '../data/finishes';
-import type { OwnedCardInstance, PackSpec, PackTypeId } from '../types/cards';
+import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import type {
+  FinishId,
+  OwnedCardInstance,
+  PackSpec,
+  PackStackItem,
+  PackTokenDrop,
+  PackTypeId,
+} from '../types/cards';
 import { loadCardImage } from '../utils/cardCanvasTexture';
-import { getDailyRewardStatus, rollPack } from '../utils/gameLogic';
+import { getDailyRewardStatus, rollPackOutcome } from '../utils/gameLogic';
 import {
   computeCardSwipePhysics,
   computePackTearingPhase,
@@ -12,6 +19,7 @@ import {
   getPackBurstProfile,
   type PackBurstPhase,
 } from '../utils/packPhysics';
+import { renderPackFrontCanvas } from '../utils/packWrapperTexture';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { Pack3DWrapperCanvas } from './Pack3DWrapperCanvas';
@@ -20,7 +28,6 @@ import {
   DiamondPips,
   TacticalButton,
   TacticalOrnamentStrip,
-  TacticalSectionHeader,
 } from './TacticalUI';
 
 interface PackOpeningStageProps {
@@ -28,16 +35,480 @@ interface PackOpeningStageProps {
   lastDailyClaim: string;
   dailyStreak: number;
   onClaimDaily: () => void;
-  onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[]) => void;
+  onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[], tokenDrop: PackTokenDrop | null) => void;
+  onTokenRevealed?: (token: PackTokenDrop) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
+  onPreviewCatalogCard?: (cardId: string, finishId: FinishId) => void;
 }
 
 type RitualStage = 'select' | 'ready' | 'tearing' | 'stack' | 'summary';
 
 interface ExitingCardFlight {
-  card: OwnedCardInstance;
+  item: PackStackItem;
   direction: -1 | 1;
   active: boolean;
+}
+
+function PirateCoinSvg({
+  variant = 0,
+  className = 'w-10 h-10',
+}: {
+  variant?: number;
+  className?: string;
+}) {
+  const uid = React.useId();
+  const gradId = `pirateCoinGrad-${uid}`;
+  const innerId = `pirateCoinInner-${uid}`;
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={className}>
+      <defs>
+        <radialGradient id={gradId} cx="32%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#FFFDE4" />
+          <stop offset="28%" stopColor="#FFE600" />
+          <stop offset="68%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#92400E" />
+        </radialGradient>
+        <linearGradient id={innerId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#78350F" />
+          <stop offset="50%" stopColor="#B45309" />
+          <stop offset="100%" stopColor="#451A03" />
+        </linearGradient>
+      </defs>
+      {/* Milled coin outer rim */}
+      <circle cx="32" cy="32" r="30" fill={`url(#${gradId})`} stroke="#78350F" strokeWidth="2" />
+      <circle
+        cx="32"
+        cy="32"
+        r="25"
+        fill="none"
+        stroke="#FEF3C7"
+        strokeWidth="1.5"
+        strokeDasharray="3 2.5"
+        opacity="0.85"
+      />
+      <circle cx="32" cy="32" r="21" fill={`url(#${innerId})`} opacity="0.22" />
+
+      {variant % 3 === 0 ? (
+        /* Embossed Pirate Skull & Crossed Sabers Doubloon */
+        <g fill="#FFFBEB" stroke="#78350F" strokeWidth="1.2" strokeLinejoin="round">
+          <path d="M18 44 L46 20 M21 20 L43 44" stroke="#FEF08A" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="32" cy="28" r="9.5" fill="#FFFBEB" />
+          <rect x="27" y="34" width="10" height="6" rx="1.5" fill="#FFFBEB" />
+          <circle cx="28.5" cy="27.5" r="2" fill="#78350F" stroke="none" />
+          <circle cx="35.5" cy="27.5" r="2" fill="#78350F" stroke="none" />
+          <path d="M30 37 v3 M32 37 v3 M34 37 v3" stroke="#78350F" strokeWidth="1.2" />
+        </g>
+      ) : variant % 3 === 1 ? (
+        /* Embossed Pirate Crowned Compass Star */
+        <g>
+          <polygon
+            points="32,12 36,26 50,32 36,38 32,52 28,38 14,32 28,26"
+            fill="#FFFBEB"
+            stroke="#78350F"
+            strokeWidth="1.4"
+          />
+          <circle cx="32" cy="32" r="5" fill="#F59E0B" stroke="#78350F" strokeWidth="1.4" />
+        </g>
+      ) : (
+        /* Embossed Royal Dubloon "F" Emblem */
+        <g>
+          <path
+            d="M20 20 L25 14 L32 19 L39 14 L44 20 Z"
+            fill="#FEF08A"
+            stroke="#78350F"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M25 24 H40 V29 H30.5 V32.5 H38 V37.5 H30.5 V46 H25 Z"
+            fill="#FFFBEB"
+            stroke="#78350F"
+            strokeWidth="1.3"
+          />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const BURST_COIN_SPECS = Array.from({ length: 22 }, (_, i) => {
+  const angle = (i / 22) * Math.PI * 2 + (i % 2) * 0.18;
+  const dist = 190 + (i % 4) * 75;
+  return {
+    id: i,
+    tx: Math.round(Math.cos(angle) * dist),
+    ty: Math.round(Math.sin(angle) * dist * 0.72 - 45),
+    rot: (i % 2 === 0 ? 1 : -1) * (280 + (i % 5) * 90),
+    dur: 1.7 + (i % 4) * 0.28,
+    delay: (i % 6) * 0.14,
+    size: 28 + (i % 4) * 9,
+  };
+});
+
+const RAIN_COIN_SPECS = Array.from({ length: 24 }, (_, i) => ({
+  id: i,
+  leftPct: ((i * 37 + 7) % 94) + 3,
+  drift: ((i % 5) - 2) * 26,
+  rot: (i % 2 === 0 ? 1 : -1) * (260 + (i % 4) * 85),
+  dur: 2.3 + (i % 5) * 0.38,
+  delay: (i % 7) * 0.22,
+  size: 26 + (i % 4) * 8,
+}));
+
+const GLINT_SPECS = [
+  { top: '16%', left: '18%', dur: 1.5, delay: 0.1, size: 22 },
+  { top: '22%', left: '80%', dur: 1.8, delay: 0.35, size: 26 },
+  { top: '38%', left: '12%', dur: 1.6, delay: 0.5, size: 18 },
+  { top: '42%', left: '88%', dur: 2.0, delay: 0.2, size: 24 },
+  { top: '66%', left: '20%', dur: 1.7, delay: 0.45, size: 20 },
+  { top: '70%', left: '82%', dur: 1.9, delay: 0.15, size: 24 },
+  { top: '14%', left: '52%', dur: 1.4, delay: 0.6, size: 18 },
+  { top: '82%', left: '48%', dur: 2.1, delay: 0.3, size: 20 },
+];
+
+function PirateTokenGrandReveal({
+  token,
+  onClose,
+}: {
+  token: PackTokenDrop;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pirate-token-grand-title"
+      data-testid="pirate-token-grand-reveal"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden px-4 py-6"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 48%, rgba(120, 68, 6, 0.94) 0%, rgba(36, 22, 5, 0.96) 48%, rgba(9, 10, 14, 0.98) 100%)',
+      }}
+    >
+      {/* Layer 1: Dual rotating 24k golden sunburst god-rays */}
+      <div
+        aria-hidden="true"
+        className="animate-pirate-sunburst pointer-events-none absolute left-1/2 top-1/2 w-[155vmax] h-[155vmax] opacity-45"
+        style={{
+          background:
+            'repeating-conic-gradient(from 0deg, rgba(255, 230, 0, 0.42) 0deg 8deg, transparent 8deg 24deg)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="animate-pirate-sunburst-reverse pointer-events-none absolute left-1/2 top-1/2 w-[140vmax] h-[140vmax] opacity-35"
+        style={{
+          background:
+            'repeating-conic-gradient(from 12deg, rgba(245, 158, 11, 0.45) 0deg 5deg, transparent 5deg 30deg)',
+        }}
+      />
+
+      {/* Layer 2: Triple expanding golden shockwaves */}
+      <div
+        aria-hidden="true"
+        className="animate-pirate-ring pointer-events-none absolute left-1/2 top-1/2 w-[260px] h-[260px] rounded-full border-4 border-[#FFE600]"
+      />
+      <div
+        aria-hidden="true"
+        className="animate-pirate-ring pointer-events-none absolute left-1/2 top-1/2 w-[260px] h-[260px] rounded-full border-2 border-[#FEF08A]"
+        style={{ animationDelay: '0.45s' }}
+      />
+      <div
+        aria-hidden="true"
+        className="animate-pirate-ring pointer-events-none absolute left-1/2 top-1/2 w-[260px] h-[260px] rounded-full border-2 border-[#F59E0B]"
+        style={{ animationDelay: '0.9s' }}
+      />
+
+      {/* Layer 3: Cascading Pirate Doubloon Rain across full viewport */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {RAIN_COIN_SPECS.map((c) => (
+          <div
+            key={`rain-${c.id}`}
+            className="animate-pirate-coin-rain absolute top-0 will-change-transform"
+            style={
+              {
+                left: `${c.leftPct}%`,
+                width: `${c.size}px`,
+                height: `${c.size}px`,
+                '--drift': `${c.drift}px`,
+                '--rot': `${c.rot}deg`,
+                '--dur': `${c.dur}s`,
+                '--delay': `${c.delay}s`,
+              } as React.CSSProperties
+            }
+          >
+            <PirateCoinSvg variant={c.id} className="w-full h-full drop-shadow-[0_6px_12px_rgba(245,158,11,0.55)]" />
+          </div>
+        ))}
+      </div>
+
+      {/* Layer 4: Radial Gold Coin Fountain erupting from center */}
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2">
+        {BURST_COIN_SPECS.map((c) => (
+          <div
+            key={`burst-${c.id}`}
+            className="animate-pirate-coin-burst absolute -translate-x-1/2 -translate-y-1/2 will-change-transform"
+            style={
+              {
+                width: `${c.size}px`,
+                height: `${c.size}px`,
+                '--tx': `${c.tx}px`,
+                '--ty': `${c.ty}px`,
+                '--rot': `${c.rot}deg`,
+                '--dur': `${c.dur}s`,
+                '--delay': `${c.delay}s`,
+              } as React.CSSProperties
+            }
+          >
+            <PirateCoinSvg variant={c.id + 1} className="w-full h-full drop-shadow-[0_8px_16px_rgba(255,230,0,0.65)]" />
+          </div>
+        ))}
+      </div>
+
+      {/* Layer 5: Crisp diamond golden star glints */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {GLINT_SPECS.map((g, idx) => (
+          <svg
+            key={`glint-${idx}`}
+            viewBox="0 0 24 24"
+            className="animate-pirate-glint absolute text-[#FFFDE4] drop-shadow-[0_0_12px_rgba(255,230,0,0.95)]"
+            style={
+              {
+                top: g.top,
+                left: g.left,
+                width: `${g.size}px`,
+                height: `${g.size}px`,
+                '--dur': `${g.dur}s`,
+                '--delay': `${g.delay}s`,
+              } as React.CSSProperties
+            }
+          >
+            <path fill="currentColor" d="M12 0 L14.8 9.2 L24 12 L14.8 14.8 L12 24 L9.2 14.8 L0 12 L9.2 9.2 Z" />
+          </svg>
+        ))}
+      </div>
+
+      {/* Layer 6: Central Gilded Showcase & Monumental Headline */}
+      <div className="animate-pirate-gold-burst relative z-10 w-full max-w-4xl flex flex-col items-center text-center gap-6">
+        {/* Gilded Ornamental Top Divider */}
+        <div className="flex items-center justify-center gap-3 w-full max-w-lg" aria-hidden="true">
+          <span className="h-[2px] flex-1 bg-gradient-to-r from-transparent via-[#FFE600] to-[#FFFBEB]" />
+          <PirateCoinSvg variant={0} className="w-8 h-8 drop-shadow-[0_0_12px_rgba(255,230,0,0.85)]" />
+          <PirateCoinSvg variant={2} className="w-10 h-10 drop-shadow-[0_0_16px_rgba(255,230,0,0.95)]" />
+          <PirateCoinSvg variant={1} className="w-8 h-8 drop-shadow-[0_0_12px_rgba(255,230,0,0.85)]" />
+          <span className="h-[2px] flex-1 bg-gradient-to-l from-transparent via-[#FFE600] to-[#FFFBEB]" />
+        </div>
+
+        {/* Monumental Pompous Gold Headline */}
+        <div className="relative px-4 py-2 overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="animate-pirate-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-[#FFFBEB]/45 to-transparent"
+          />
+          <h2
+            id="pirate-token-grand-title"
+            className="font-display font-extrabold uppercase tracking-[0.06em] leading-[1.02] text-balance drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)]"
+          >
+            <span className="block text-xl sm:text-3xl md:text-4xl tracking-[0.22em] text-[#FEF3C7] mb-2">
+              HAS ENCONTRADO
+            </span>
+            <span
+              className="block text-3xl sm:text-5xl md:text-6xl bg-clip-text text-transparent"
+              style={{
+                backgroundImage:
+                  'linear-gradient(180deg, #FFFDF0 0%, #FFE600 42%, #F59E0B 78%, #FFF3B0 100%)',
+                WebkitTextStroke: '1px rgba(120, 53, 15, 0.65)',
+              }}
+            >
+              ACCESO A LA TIENDA PIRATA
+            </span>
+          </h2>
+        </div>
+
+        {/* Central Levitating Golden Token Crest */}
+        <div className="relative flex items-center justify-center my-1">
+          <div
+            aria-hidden="true"
+            className="absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full blur-2xl opacity-75"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(255,230,0,0.9) 0%, rgba(245,158,11,0.55) 45%, transparent 75%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="animate-pirate-sunburst absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full border-2 border-dashed border-[#FFE600]/65"
+          />
+          <div className="animate-pirate-crest-float relative z-10 w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
+            <img
+              src={token.imageUrl}
+              alt={token.name}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="w-full h-full object-contain drop-shadow-[0_18px_38px_rgba(255,215,0,0.75)]"
+            />
+          </div>
+        </div>
+
+        {/* Gilded Loot Summary & Action */}
+        <div className="chamfer-md border-2 border-[#FFE600] bg-gradient-to-b from-[#2A1B06]/95 to-[#120D04]/95 px-6 py-4 sm:px-9 sm:py-5 shadow-[0_20px_50px_rgba(245,158,11,0.45)] space-y-3 max-w-xl w-full">
+          <p className="font-mono-num text-sm sm:text-base font-bold tracking-[0.2em] text-[#FFE600]">
+            PIRATE SHOP ACCESS · [ T O K E N ]
+          </p>
+          <p className="text-sm sm:text-base text-[#FEF3C7]">
+            Botín dorado recuperado:{' '}
+            <strong className="font-mono-num text-[#FFE600] text-lg sm:text-xl">
+              +{token.refundCoins} monedas devueltas
+            </strong>
+          </p>
+          <div className="pt-1 flex justify-center">
+            <button
+              type="button"
+              onClick={onClose}
+              data-testid="pirate-token-collect-btn"
+              className="chamfer-btn tactical-sweep px-8 py-3 bg-gradient-to-b from-[#FFF176] via-[#FFE600] to-[#F59E0B] text-[#1D1202] font-display font-extrabold text-sm sm:text-base tracking-wide border border-[#FFFBEB] shadow-[0_10px_28px_rgba(255,230,0,0.45)] hover:brightness-105 cursor-pointer whitespace-nowrap"
+            >
+              ¡Recoger botín dorado!
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PirateTokenCard({ token, compact = false }: { token: PackTokenDrop; compact?: boolean }) {
+  return (
+    <div
+      data-testid={compact ? 'summary-pirate-token' : 'stack-pirate-token'}
+      className={`relative select-none overflow-hidden rounded-[6px] border-2 border-[#FFE600] bg-gradient-to-br from-[#342207] via-[#171208] to-[#3B2606] flex flex-col items-center justify-between text-center shadow-[0_20px_48px_rgba(245,158,11,0.48)] ${
+        compact ? 'w-[176px] p-3' : 'w-[260px] p-4'
+      } aspect-[63/88]`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-60"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 50% 42%, rgba(255,230,0,0.34), transparent 65%), linear-gradient(125deg, transparent 22%, rgba(255,248,180,0.35) 48%, transparent 74%)',
+        }}
+      />
+      <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#FFE600] font-bold">
+        <span>TIENDA PIRATA</span>
+        <span>TOKEN</span>
+      </div>
+
+      {!compact && (
+        <div className="relative z-10 w-full bg-gradient-to-r from-transparent via-[#FFE600]/20 to-transparent border-y border-[#FFE600]/45 py-1 px-1">
+          <p className="text-[9.5px] font-display font-extrabold uppercase tracking-[0.12em] text-[#FFFBEB] leading-tight">
+            HAS ENCONTRADO
+          </p>
+          <p className="text-[11px] font-display font-extrabold uppercase tracking-[0.06em] text-[#FFE600] leading-tight">
+            ACCESO A LA TIENDA PIRATA
+          </p>
+        </div>
+      )}
+
+      <div className="relative z-10 flex-1 flex items-center justify-center w-full">
+        <div className="relative flex items-center justify-center">
+          <div
+            aria-hidden="true"
+            className={`absolute rounded-full bg-[#FFE600]/30 blur-xl ${
+              compact ? 'w-20 h-20' : 'w-32 h-32'
+            }`}
+          />
+          <img
+            src={token.imageUrl}
+            alt={token.name}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className={`relative object-contain drop-shadow-[0_12px_26px_rgba(255,215,0,0.65)] ${
+              compact ? 'w-24 h-24' : 'w-32 h-32'
+            }`}
+          />
+        </div>
+      </div>
+
+      <div className="relative z-10 w-full space-y-1 border-t border-[#FFE600]/40 pt-2">
+        <p className={`font-display font-bold tracking-tight text-white leading-tight ${compact ? 'text-xs' : 'text-sm'}`}>
+          Pirate Shop Access
+        </p>
+        <p className={`font-mono-num font-bold tracking-[0.18em] text-[#FFE600] ${compact ? 'text-[10px]' : 'text-xs'}`}>
+          [ T O K E N ]
+        </p>
+        <p className={`font-mono-num text-[#FEF08A] font-semibold ${compact ? 'text-[10px]' : 'text-[11px]'}`}>
+          +{token.refundCoins} monedas devueltas
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
+  standard: ['xb-pyra', 'ddlc-monika', 'aa-phoenix', 'gen-espectro', 'xc3-mio', 'aa-maya'],
+  collector: ['xb-pneuma', 'ddlc-monika-e', 'aa-edgeworth', 'xc3-noah', 'ddlc-yuri-e', 'aa-godot'],
+  aegis: ['xb-pyra', 'xb-mythra', 'xc3-rex-fr', 'xb-pneuma', 'xc3-mio', 'xb-jin'],
+  ddlc: ['ddlc-club', 'ddlc-sx4-monika', 'ddlc-sx4-sayori', 'ddlc-monika-e', 'ddlc-yuri-e', 'ddlc-sx4-yuri'],
+  'ace-attorney': ['aa-phoenix', 'aa-edgeworth', 'aa-ryunosuke', 'aa-godot', 'aa-sholmes', 'aa-maya'],
+};
+
+const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
+
+function computePackTierOdds(minOrder: number, rarityBoost: number): Record<string, number> {
+  const pool = FINISHES.filter((f) => f.order >= minOrder);
+  const weights = pool.map((f) => {
+    if (f.id === 'lenticular') {
+      return f.weight * (1 + Math.max(0, rarityBoost - 1) * 0.2);
+    }
+    const boostFactor = f.order >= 9 ? Math.pow(rarityBoost, (f.order - 8) * 0.14) : 1;
+    return f.weight * boostFactor;
+  });
+  const total = weights.reduce((s, w) => s + w, 0) || 1;
+  const byTier: Record<string, number> = {
+    Estándar: 0,
+    Especial: 0,
+    Rara: 0,
+    'Ultra Rara': 0,
+    Mítica: 0,
+  };
+  pool.forEach((f, idx) => {
+    byTier[f.tier] = (byTier[f.tier] ?? 0) + (weights[idx] / total) * 100;
+  });
+  return byTier;
+}
+
+function PackMiniFoilCanvas({ pack }: { pack: PackSpec }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const src = renderPackFrontCanvas(pack);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+  }, [pack]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={256}
+      height={384}
+      aria-label={`Diseño metálico del ${pack.name}`}
+      className="w-full h-full object-cover"
+    />
+  );
 }
 
 const INITIAL_BURST_PHASE: PackBurstPhase = {
@@ -55,15 +526,13 @@ export function PackOpeningStage({
   dailyStreak,
   onClaimDaily,
   onPackOpened,
+  onTokenRevealed,
   onInspectCard,
+  onPreviewCatalogCard,
 }: PackOpeningStageProps) {
   const [selectedPackId, setSelectedPackId] = useState<PackTypeId>('standard');
-  const [hoveredSelectPack, setHoveredSelectPack] = useState<{
-    id: PackTypeId;
-    rx: number;
-    ry: number;
-    lx: number;
-  } | null>(null);
+  const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
+  const [selectPanelMode, setSelectPanelMode] = useState<'none' | 'preview' | 'details'>('none');
 
   const [stage, setStage] = useState<RitualStage>('select');
   const [packFlipped, setPackFlipped] = useState(false);
@@ -73,11 +542,13 @@ export function PackOpeningStage({
   const [tremorIntensity, setTremorIntensity] = useState(0);
   const [burstPhase, setBurstPhase] = useState<PackBurstPhase>(INITIAL_BURST_PHASE);
 
-  const [pendingCards, setPendingCards] = useState<OwnedCardInstance[]>([]);
+  const [pendingItems, setPendingItems] = useState<PackStackItem[]>([]);
   const [stackIndex, setStackIndex] = useState(0);
   const [cardDragX, setCardDragX] = useState(0);
   const [exitingFlight, setExitingFlight] = useState<ExitingCardFlight | null>(null);
   const [revealPulseKey, setRevealPulseKey] = useState(0);
+  const [celebratingToken, setCelebratingToken] = useState<PackTokenDrop | null>(null);
+  const tokenAnnouncedRef = useRef(false);
 
   const tearDraggingRef = useRef<{
     active: boolean;
@@ -125,6 +596,21 @@ export function PackOpeningStage({
     [lastDailyClaim, dailyStreak]
   );
 
+  const pendingCards = useMemo(
+    () =>
+      pendingItems
+        .filter((it): it is { kind: 'card'; card: OwnedCardInstance } => it.kind === 'card')
+        .map((it) => it.card),
+    [pendingItems]
+  );
+
+  const pendingToken = useMemo(
+    () =>
+      pendingItems.find((it): it is { kind: 'token'; token: PackTokenDrop } => it.kind === 'token')
+        ?.token ?? null,
+    [pendingItems]
+  );
+
   // Highest rarity card in current pack drives light leak, tremor, and burst scale
   const topCardInPack = pendingCards[pendingCards.length - 1];
   const topFinish = topCardInPack ? FINISH_MAP[topCardInPack.finishId] : FINISH_MAP.matte;
@@ -146,15 +632,22 @@ export function PackOpeningStage({
     cancelAnimationFrame(burstRafRef.current);
     clearTimeout(exitTimeoutRef.current);
 
-    const rolled = rollPack(pack.id);
-    rolled.forEach((inst) => {
+    const outcome = rollPackOutcome(pack.id);
+    outcome.cards.forEach((inst) => {
       const def = CARD_MAP[inst.cardId];
       if (def?.imageUrl) {
         loadCardImage(def.imageUrl, () => {});
       }
     });
+    if (outcome.tokenDrop && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.src = outcome.tokenDrop.imageUrl;
+    }
+
     setSelectedPackId(pack.id);
-    setPendingCards(rolled);
+    setPendingItems(outcome.stackItems);
+    tokenAnnouncedRef.current = false;
+    setCelebratingToken(null);
     setTearProgress(0);
     setTremorIntensity(0);
     setPackFlipped(false);
@@ -166,7 +659,7 @@ export function PackOpeningStage({
     setRevealPulseKey(0);
     humPlayedRef.current = false;
     setStage('ready');
-    onPackOpened(pack, rolled);
+    onPackOpened(pack, outcome.cards, outcome.tokenDrop);
   };
 
   const completeTear = useCallback(() => {
@@ -199,10 +692,14 @@ export function PackOpeningStage({
       if (phase.isComplete) {
         setStage('stack');
         setRevealPulseKey((k) => k + 1);
-        const firstCard = pendingCards[0];
-        if (firstCard) {
+        const firstItem = pendingItems[0];
+        if (firstItem) {
           soundEngine.playCardSnap();
-          soundEngine.playRarityChime(FINISH_MAP[firstCard.finishId].tier);
+          if (firstItem.kind === 'token') {
+            soundEngine.playRarityChime('Ultra Rara');
+          } else {
+            soundEngine.playRarityChime(FINISH_MAP[firstItem.card.finishId].tier);
+          }
         }
         return;
       }
@@ -210,7 +707,7 @@ export function PackOpeningStage({
     };
 
     burstRafRef.current = requestAnimationFrame(stepBurst);
-  }, [stage, burstProfile, topFinish.tier, pendingCards]);
+  }, [stage, burstProfile, topFinish.tier, pendingItems]);
 
   // Smooth spring return if user releases tear strip before snap threshold
   const springBackTear = (startPct: number) => {
@@ -329,11 +826,11 @@ export function PackOpeningStage({
   const advanceStackCard = useCallback(
     (direction: -1 | 1 = 1, velocityNorm = 0.65) => {
       if (stage !== 'stack') return;
-      const current = pendingCards[stackIndex];
+      const current = pendingItems[stackIndex];
       if (!current) return;
 
       clearTimeout(exitTimeoutRef.current);
-      setExitingFlight({ card: current, direction, active: false });
+      setExitingFlight({ item: current, direction, active: false });
       requestAnimationFrame(() => {
         setExitingFlight((prev) => (prev ? { ...prev, active: true } : null));
       });
@@ -344,24 +841,34 @@ export function PackOpeningStage({
       soundEngine.playCardFling(velocityNorm);
       setCardDragX(0);
 
-      if (stackIndex + 1 >= pendingCards.length) {
+      if (stackIndex + 1 >= pendingItems.length) {
         soundEngine.playRarityChime(topFinish.tier);
         setStage('summary');
       } else {
-        const nextCard = pendingCards[stackIndex + 1];
+        const nextItem = pendingItems[stackIndex + 1];
         setStackIndex((i) => i + 1);
         setRevealPulseKey((k) => k + 1);
         soundEngine.playCardSnap();
-        if (nextCard) {
-          soundEngine.playRarityChime(FINISH_MAP[nextCard.finishId].tier);
+        if (nextItem) {
+          if (nextItem.kind === 'token') {
+            soundEngine.playRarityChime('Mítica');
+          } else {
+            soundEngine.playRarityChime(FINISH_MAP[nextItem.card.finishId].tier);
+          }
         }
       }
     },
-    [stage, pendingCards, stackIndex, topFinish.tier]
+    [stage, pendingItems, stackIndex, topFinish.tier]
   );
 
   const revealRemainingCards = () => {
     if (stage !== 'stack') return;
+    if (pendingToken && !tokenAnnouncedRef.current) {
+      tokenAnnouncedRef.current = true;
+      soundEngine.playPirateTokenFanfare();
+      setCelebratingToken(pendingToken);
+      onTokenRevealed?.(pendingToken);
+    }
     soundEngine.playCardsRise();
     soundEngine.playRarityChime(topFinish.tier);
     setCardDragX(0);
@@ -371,7 +878,7 @@ export function PackOpeningStage({
 
   // Keyboard shortcuts during ready & stack rituals
   useEffect(() => {
-    if (stage !== 'ready' && stage !== 'stack') return;
+    if ((stage !== 'ready' && stage !== 'stack') || celebratingToken) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')) {
@@ -390,7 +897,7 @@ export function PackOpeningStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, completeTear, advanceStackCard]);
+  }, [stage, celebratingToken, completeTear, advanceStackCard]);
 
   const handleTopCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -428,11 +935,21 @@ export function PackOpeningStage({
     }
   };
 
-  const currentTopCard = pendingCards[stackIndex];
+  const currentTopItem = pendingItems[stackIndex] ?? null;
+  const currentTopCard = currentTopItem?.kind === 'card' ? currentTopItem.card : null;
   const currentTopFinish = currentTopCard ? FINISH_MAP[currentTopCard.finishId] : null;
   const swipePhysics = computeCardSwipePhysics(cardDragX, 0, 88);
-  const upcomingStack = pendingCards.slice(stackIndex + 1, stackIndex + 4);
-  const revealedCards = stage === 'summary' ? pendingCards : pendingCards.slice(0, stackIndex);
+  const upcomingStack = pendingItems.slice(stackIndex + 1, stackIndex + 4);
+  const revealedItems = stage === 'summary' ? pendingItems : pendingItems.slice(0, stackIndex);
+
+  useEffect(() => {
+    if (stage === 'stack' && currentTopItem?.kind === 'token' && !tokenAnnouncedRef.current) {
+      tokenAnnouncedRef.current = true;
+      soundEngine.playPirateTokenFanfare();
+      setCelebratingToken(currentTopItem.token);
+      onTokenRevealed?.(currentTopItem.token);
+    }
+  }, [stage, currentTopItem, onTokenRevealed]);
 
   const bestSummaryCard = useMemo(() => {
     if (pendingCards.length === 0) return null;
@@ -453,10 +970,46 @@ export function PackOpeningStage({
   const spotlightOpacity =
     stage === 'tearing' ? burstProfile.spotlightDim * (1 - burstPhase.wrapperDropT * 0.45) : 0;
 
+  const selectedPackTierPips =
+    selectedPack.id === 'aegis'
+      ? 5
+      : selectedPack.id === 'ddlc' || selectedPack.id === 'ace-attorney'
+      ? 4
+      : selectedPack.id === 'collector'
+      ? 3
+      : 2;
+
+  const selectedFeaturedCards = useMemo(() => {
+    const ids = PACK_FEATURED_IDS[selectedPack.id] ?? PACK_FEATURED_IDS.standard;
+    return ids.map((id) => CARD_MAP[id]).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  }, [selectedPack.id]);
+
+  const guaranteedMinFinish = useMemo(
+    () => FINISHES.find((f) => f.order >= selectedPack.guaranteedMinOrder) ?? FINISHES[0],
+    [selectedPack.guaranteedMinOrder]
+  );
+
+  const baseOddsByTier = useMemo(
+    () => computePackTierOdds(1, selectedPack.rarityBoost),
+    [selectedPack.rarityBoost]
+  );
+
+  const guaranteedOddsByTier = useMemo(
+    () => computePackTierOdds(selectedPack.guaranteedMinOrder, selectedPack.rarityBoost),
+    [selectedPack.guaranteedMinOrder, selectedPack.rarityBoost]
+  );
+
+  const selectedPackAffordable = coins >= selectedPack.cost;
+
   return (
-    <section className="space-y-8">
-      {/* Daily Reward Bar */}
-      <ChamferPanel variant="light" cut="md" showMarks staggerIndex={0} innerClassName="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <section className="space-y-6">
+      {/* Daily Streak & Reward Bar positioned cleanly ABOVE the gacha */}
+      <ChamferPanel
+        variant="light"
+        cut="md"
+        showMarks
+        innerClassName="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-7 h-7 bg-[#FFE600] border border-[#111316] flex items-center justify-center shrink-0">
             <Gift className="w-4 h-4 text-[#111316]" aria-hidden="true" />
@@ -471,7 +1024,11 @@ export function PackOpeningStage({
             <span className="text-[#525866]">{dailyStatus.reward.label}</span>
           </div>
           <div className="hidden md:flex items-center pl-1">
-            <DiamondPips filled={Math.max(1, dailyStreak % 7 || (dailyStreak > 0 ? 7 : 0))} total={7} tone="dark" />
+            <DiamondPips
+              filled={Math.max(1, dailyStreak % 7 || (dailyStreak > 0 ? 7 : 0))}
+              total={7}
+              tone="dark"
+            />
           </div>
         </div>
         <TacticalButton
@@ -487,104 +1044,481 @@ export function PackOpeningStage({
         </TacticalButton>
       </ChamferPanel>
 
-      {/* STAGE 1: PACK SELECTION */}
+      {/* STAGE 1: ENDFIELD HEADHUNTING BANNER PACK SELECTION */}
       {stage === 'select' && (
-        <div className="space-y-6">
-          <TacticalSectionHeader
-            title="Mesa de apertura"
-            rightSlot={
-              <div aria-hidden="true" className="hidden sm:flex items-center gap-2.5">
-                <span className="w-16 h-2 tactical-hatch" />
-                <DiamondPips filled={3} total={5} tone="dark" />
-              </div>
-            }
-          />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* LEFT RAIL: VERTICAL BANNER SELECTOR (HORIZONTAL ON MOBILE) */}
+            <div
+              role="tablist"
+              aria-label="Selección de sobre"
+              className="lg:col-span-3 flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0"
+            >
+              {PACKS.map((pack) => {
+                const isSelected = pack.id === selectedPack.id;
+                const tierPips =
+                  pack.id === 'aegis'
+                    ? 5
+                    : pack.id === 'ddlc' || pack.id === 'ace-attorney'
+                    ? 4
+                    : pack.id === 'collector'
+                    ? 3
+                    : 2;
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {PACKS.map((pack, idx) => {
-              const affordable = coins >= pack.cost;
-              const isHov = hoveredSelectPack?.id === pack.id ? hoveredSelectPack : null;
-              const tierPips = pack.id === 'aegis' ? 5 : pack.id === 'collector' ? 3 : 2;
-              return (
-                <ChamferPanel
-                  key={pack.id}
-                  variant="light"
-                  cut="md"
-                  showMarks
-                  staggerIndex={idx + 1}
-                  innerClassName="p-6 flex flex-col justify-between gap-6"
-                >
-                  <div className="space-y-4">
-                    <TacticalOrnamentStrip tone="dark" pips={tierPips} totalPips={5} />
-
-                    {/* Interactive Tactile Foil Silhouette */}
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    data-testid={`select-pack-${pack.id}`}
+                    onClick={() => {
+                      setSelectedPackId(pack.id);
+                      setSelectPanelMode('none');
+                    }}
+                    className={`group relative text-left min-w-[186px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#FFE600]'
+                        : 'bg-[#BDC5CE] hover:bg-[#111316]'
+                    }`}
+                  >
                     <div
-                      onPointerMove={(e) => {
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const px = ((e.clientX - rect.left) / rect.width) * 100;
-                        const py = ((e.clientY - rect.top) / rect.height) * 100;
-                        setHoveredSelectPack({
-                          id: pack.id,
-                          rx: -((py - 50) / 50) * 10,
-                          ry: ((px - 50) / 50) * 12,
-                          lx: px,
-                        });
-                      }}
-                      onPointerLeave={() => setHoveredSelectPack(null)}
-                      className="card-perspective w-full h-44"
+                      className={`chamfer-sm px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                        isSelected
+                          ? 'bg-[#171A21] text-white'
+                          : 'bg-[#FFFFFF] text-[#111316] group-hover:bg-[#1E222B] group-hover:text-white'
+                      }`}
                     >
                       <div
-                        className="w-full h-full chamfer-sm border border-[#111316]/15 flex flex-col items-center justify-between p-4 relative overflow-hidden transition-transform duration-200 ease-out"
-                        style={{
-                          backgroundColor: pack.foilColor,
-                          transform: isHov
-                            ? `rotateX(${isHov.rx}deg) rotateY(${isHov.ry}deg) scale3d(1.02,1.02,1)`
-                            : 'rotateX(0deg) rotateY(0deg)',
-                        }}
+                        className="relative w-10 h-14 chamfer-sm overflow-hidden border border-white/20 shrink-0"
+                        style={{ backgroundColor: pack.foilColor }}
                       >
-                        {/* Top Foil Crimp & Specular Sweep */}
                         <div
                           aria-hidden="true"
-                          className="absolute inset-0 pointer-events-none opacity-45"
+                          className="absolute inset-0 opacity-35"
                           style={{
-                            backgroundImage: `linear-gradient(${
-                              115 + ((isHov?.lx ?? 50) - 50) * 0.8
-                            }deg, transparent 22%, rgba(255,255,255,0.42) ${isHov?.lx ?? 50}%, transparent 78%)`,
+                            backgroundImage: `linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.5) 48%, transparent 76%)`,
                           }}
                         />
-                        <div className="w-full h-2 border-b border-dashed border-white/35 relative z-10" />
-                        <div className="flex flex-col items-center gap-2 text-white relative z-10" aria-hidden="true">
-                          <span className="w-6 h-6 border border-[#FFE600]/80 rotate-45 flex items-center justify-center">
-                            <span className="w-2 h-2 bg-[#FFE600]" />
+                        <div
+                          className="absolute inset-x-0 bottom-0 h-1.5"
+                          style={{ backgroundColor: isSelected ? '#FFE600' : pack.accentHex }}
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <DiamondPips filled={tierPips} total={5} tone={isSelected ? 'light' : 'dark'} />
+                          <span
+                            className={`font-mono-num text-[11px] font-semibold ${
+                              isSelected ? 'text-[#FFE600]' : 'text-[#525866] group-hover:text-[#FFE600]'
+                            }`}
+                          >
+                            {pack.cost} M.
                           </span>
-                          <span className="w-12 h-[1px] bg-white/35" />
                         </div>
-                        <div className="w-full flex items-center justify-between text-[11px] font-mono-num text-white/80 relative z-10">
-                          <span>{pack.cardCount} CARTAS</span>
-                          <span>{pack.cost} M.</span>
+                        <p className="font-display text-sm font-bold tracking-tight truncate">
+                          {pack.name}
+                        </p>
+                        <p
+                          className={`text-[11px] truncate ${
+                            isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] group-hover:text-[#CBD2D9]'
+                          }`}
+                        >
+                          {pack.cardCount} cartas · Boost ×{pack.rarityBoost.toFixed(1)}
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* RIGHT STAGE: ENDFIELD ARCHITECTURAL SHOWCASE BANNER */}
+            <div className="lg:col-span-9">
+              <ChamferPanel
+                variant="dark"
+                cut="lg"
+                showMarks
+                innerClassName="relative overflow-hidden bg-[#14171D] text-white min-h-[540px] flex flex-col justify-between"
+              >
+                {/* Signature Endfield Diagonal Hazard-Yellow Wedge + Tactical Hatch */}
+                <div
+                  aria-hidden="true"
+                  className="hidden md:block absolute inset-y-0 right-0 w-[44%] bg-[#FFE600] chamfer-wedge-right pointer-events-none"
+                >
+                  <div className="absolute inset-0 tactical-hatch opacity-45" />
+                </div>
+
+                {/* Subtle Blueprint Grid Overlay on Dark Surface */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none opacity-25"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
+                    backgroundSize: '44px 44px',
+                  }}
+                />
+
+                {/* Top Showcase Body */}
+                <div className="relative z-10 p-5 sm:p-7 grid grid-cols-1 xl:grid-cols-12 gap-6 items-center flex-1">
+                  {/* Left Column: Bracketed Title, Guarantee, Controls, & Compact Foil Pack Module */}
+                  <div className="xl:col-span-5 space-y-5">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-1.5" aria-hidden="true">
+                        <span className="w-8 h-1 bg-[#22D3EE]" />
+                        <span className="w-8 h-1 bg-[#EC4899]" />
+                        <span className="w-10 h-1 bg-[#FFE600]" />
+                      </div>
+
+                      <div className="inline-flex items-stretch gap-2.5 max-w-full">
+                        <span aria-hidden="true" className="w-2.5 border-y-2 border-l-2 border-white/60 shrink-0" />
+                        <div className="py-0.5 min-w-0">
+                          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white leading-none truncate">
+                            {selectedPack.name}
+                          </h2>
                         </div>
+                        <span aria-hidden="true" className="w-2.5 border-y-2 border-r-2 border-white/60 shrink-0" />
+                      </div>
+
+                      <p className="text-sm text-[#DCE1E7] leading-relaxed">
+                        {selectedPack.subtitle}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <DiamondPips filled={selectedPackTierPips} total={5} tone="light" />
+                        <span className="text-xs text-[#CBD2D9]">
+                          Mínimo garantizado:{' '}
+                          <strong className="text-[#FFE600] font-semibold">
+                            {guaranteedMinFinish.name} ({guaranteedMinFinish.tier})
+                          </strong>
+                        </span>
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <h3 className="font-display text-lg font-semibold text-[#111316]">{pack.name}</h3>
-                      <p className="text-xs text-[#525866] leading-relaxed">{pack.subtitle}</p>
+                    {/* Preview & Details Toggle Row */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="pack-preview-toggle"
+                        onClick={() =>
+                          setSelectPanelMode((m) => (m === 'preview' ? 'none' : 'preview'))
+                        }
+                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
+                          selectPanelMode === 'preview'
+                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
+                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600]'
+                        }`}
+                      >
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Vista previa de cartas</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="pack-details-toggle"
+                        onClick={() =>
+                          setSelectPanelMode((m) => (m === 'details' ? 'none' : 'details'))
+                        }
+                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
+                          selectPanelMode === 'details'
+                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
+                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600]'
+                        }`}
+                      >
+                        <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Probabilidades</span>
+                      </button>
                     </div>
+
+                    {/* Compact Tilting Miniature Foil Pack + Pack Spec Card */}
+                    <div className="chamfer-sm bg-[#1B1F27]/95 border border-white/15 border-l-4 border-l-[#FFE600] p-3.5 flex items-center gap-4">
+                      <div
+                        onPointerMove={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+                          const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+                          setBannerTilt({
+                            rx: -((py - 50) / 50) * 11,
+                            ry: ((px - 50) / 50) * 14,
+                            lx: px,
+                          });
+                        }}
+                        onPointerLeave={() => setBannerTilt(null)}
+                        className="card-perspective w-[84px] aspect-[2/3] shrink-0"
+                      >
+                        <div
+                          className="relative w-full h-full chamfer-sm border border-white/25 shadow-[0_10px_24px_rgba(0,0,0,0.55)] overflow-hidden transition-transform duration-200 ease-out"
+                          style={{
+                            transform: bannerTilt
+                              ? `rotateX(${bannerTilt.rx}deg) rotateY(${bannerTilt.ry}deg) scale3d(1.04,1.04,1)`
+                              : 'rotateX(0deg) rotateY(0deg)',
+                          }}
+                        >
+                          <PackMiniFoilCanvas pack={selectedPack} />
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 pointer-events-none opacity-45"
+                            style={{
+                              backgroundImage: `linear-gradient(${
+                                115 + ((bannerTilt?.lx ?? 50) - 50) * 0.9
+                              }deg, transparent 22%, rgba(255,255,255,0.48) ${bannerTilt?.lx ?? 50}%, transparent 78%)`,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 space-y-1.5 text-xs">
+                        <p className="font-display text-sm font-bold text-white truncate">
+                          Especificaciones del sobre
+                        </p>
+                        <p className="text-[#CBD2D9]">
+                          <strong className="font-mono-num text-[#FFE600]">{selectedPack.cardCount}</strong> cartas coleccionables
+                        </p>
+                        <p className="text-[#CBD2D9]">
+                          Multiplicador de rareza:{' '}
+                          <strong className="font-mono-num text-white">
+                            ×{selectedPack.rarityBoost.toFixed(1)}
+                          </strong>
+                        </p>
+                        <p className="text-[#9AA3AF]">
+                          Haz clic en cualquier carta del collage para inspeccionar sus acabados en 360°.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Layered Tilted Collage of Obtainable Cards */}
+                  <div className="xl:col-span-7 flex flex-col items-center justify-center">
+                    <div className="w-full">
+                      {/* Desktop / Tablet Freeform Tilted Collage */}
+                      <div className="relative hidden md:block w-full h-[410px]">
+                        {(
+                          [
+                            {
+                              idx: 0,
+                              pos: 'left-[3%] top-[3%] z-10 -rotate-[10deg]',
+                              width: 'w-[120px]',
+                            },
+                            {
+                              idx: 1,
+                              pos: 'left-[36%] top-[1%] z-20 rotate-[6deg]',
+                              width: 'w-[124px]',
+                            },
+                            {
+                              idx: 2,
+                              pos: 'right-[4%] top-[4%] z-10 rotate-[11deg]',
+                              width: 'w-[120px]',
+                            },
+                            {
+                              idx: 3,
+                              pos: 'left-[15%] bottom-[4%] z-30 -rotate-[5deg]',
+                              width: 'w-[130px]',
+                            },
+                            {
+                              idx: 4,
+                              pos: 'right-[15%] bottom-[3%] z-30 rotate-[4deg]',
+                              width: 'w-[130px]',
+                            },
+                          ] as const
+                        ).map((slot) => {
+                          const card = selectedFeaturedCards[slot.idx];
+                          if (!card) return null;
+                          const favFinish = FINISH_MAP[card.defaultFinishId];
+                          const pips = Math.max(1, Math.ceil((favFinish.order / 21) * 5));
+                          return (
+                            <div
+                              key={card.id}
+                              className={`group absolute ${slot.pos} ${slot.width} transition-all duration-300 ease-out hover:rotate-0 hover:scale-110 hover:z-40`}
+                            >
+                              <div className="shadow-[0_16px_34px_rgba(0,0,0,0.62)] rounded-[4px]">
+                                <CollectibleCard
+                                  card={card}
+                                  finishId={card.defaultFinishId}
+                                  serial={slot.idx + 1}
+                                  fluidSize
+                                  enableWebGL={false}
+                                  onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                                className="mt-1.5 w-full chamfer-sm bg-[#111316]/95 border border-white/25 px-2 py-1 text-left cursor-pointer group-hover:border-[#FFE600] transition-colors shadow-lg"
+                              >
+                                <p className="text-[11px] font-semibold text-white truncate">
+                                  {card.title}
+                                </p>
+                                <div className="flex items-center justify-between gap-1 pt-0.5">
+                                  <DiamondPips filled={pips} total={5} tone="light" />
+                                  <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
+                                    {favFinish.tier}
+                                  </span>
+                                </div>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Mobile Compact Tilted Collage Grid */}
+                      <div className="grid md:hidden grid-cols-2 sm:grid-cols-3 gap-4 py-2">
+                        {selectedFeaturedCards.slice(0, 5).map((card, idx) => {
+                          const favFinish = FINISH_MAP[card.defaultFinishId];
+                          const pips = Math.max(1, Math.ceil((favFinish.order / 21) * 5));
+                          const tiltClass =
+                            idx % 2 === 0 ? '-rotate-2 hover:rotate-0' : 'rotate-2 hover:rotate-0';
+                          return (
+                            <div
+                              key={card.id}
+                              className={`flex flex-col items-center gap-1.5 transition-transform duration-200 ${tiltClass}`}
+                            >
+                              <div className="w-full max-w-[126px] shadow-[0_12px_24px_rgba(0,0,0,0.5)]">
+                                <CollectibleCard
+                                  card={card}
+                                  finishId={card.defaultFinishId}
+                                  serial={idx + 1}
+                                  fluidSize
+                                  enableWebGL={false}
+                                  onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                                className="w-full max-w-[126px] chamfer-sm bg-[#111316]/95 border border-white/20 px-2 py-1 text-left cursor-pointer hover:border-[#FFE600]"
+                              >
+                                <p className="text-[11px] font-semibold text-white truncate">
+                                  {card.title}
+                                </p>
+                                <div className="flex items-center justify-between gap-1 pt-0.5">
+                                  <DiamondPips filled={pips} total={5} tone="light" />
+                                  <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
+                                    {favFinish.tier}
+                                  </span>
+                                </div>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Expandable Inline Drawer: Featured Card Preview OR Drop-Rate Details */}
+                {selectPanelMode !== 'none' && (
+                  <div className="relative z-10 mx-5 sm:mx-7 mb-4 chamfer-md bg-[#111316]/95 border border-white/20 p-4 sm:p-5 space-y-4 animate-tactical-enter">
+                    <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-2.5">
+                      <h3 className="font-display text-sm font-bold text-[#FFE600]">
+                        {selectPanelMode === 'preview'
+                          ? `Cartas destacadas · ${selectedPack.name}`
+                          : `Probabilidades por rareza · ${selectedPack.name}`}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setSelectPanelMode('none')}
+                        aria-label="Cerrar panel"
+                        className="w-7 h-7 inline-flex items-center justify-center bg-[#1E232B] text-white hover:bg-[#FFE600] hover:text-[#111316] transition-colors cursor-pointer"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {selectPanelMode === 'preview' ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                        {selectedFeaturedCards.map((card, i) => {
+                          const fav = FINISH_MAP[card.defaultFinishId];
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                              className="text-left group flex flex-col gap-1.5 cursor-pointer"
+                            >
+                              <div className="w-full">
+                                <CollectibleCard
+                                  card={card}
+                                  finishId={card.defaultFinishId}
+                                  serial={i + 1}
+                                  fluidSize
+                                  enableWebGL={false}
+                                />
+                              </div>
+                              <p className="text-xs font-semibold text-white group-hover:text-[#FFE600] truncate">
+                                {card.title}
+                              </p>
+                              <p className="text-[10.5px] font-mono-num text-[#CBD2D9] truncate">
+                                {fav.name}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div className="space-y-2">
+                          <p className="font-semibold text-white">Cartas 1–4 (Probabilidad base)</p>
+                          <div className="space-y-1.5">
+                            {TIER_ORDER.map((tier) => (
+                              <div key={tier} className="flex items-center justify-between gap-2 text-[#CBD2D9]">
+                                <span>{tier}</span>
+                                <span className="font-mono-num font-semibold text-white">
+                                  {(baseOddsByTier[tier] ?? 0).toFixed(1)}%
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="font-semibold text-[#FFE600]">
+                            Carta 5 (Mínimo garantizado: {guaranteedMinFinish.tier})
+                          </p>
+                          <div className="space-y-1.5">
+                            {TIER_ORDER.map((tier) => (
+                              <div key={tier} className="flex items-center justify-between gap-2 text-[#CBD2D9]">
+                                <span>{tier}</span>
+                                <span className="font-mono-num font-semibold text-[#FFE600]">
+                                  {(guaranteedOddsByTier[tier] ?? 0).toFixed(1)}%
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Bottom Action Bar */}
+                <div className="relative z-10 border-t border-white/15 bg-[#101318]/95 px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#CBD2D9]">
+                    <TacticalOrnamentStrip tone="light" pips={selectedPackTierPips} totalPips={5} className="w-28 hidden sm:flex" />
+                    <span>
+                      Contenido: <strong className="text-white font-mono-num">{selectedPack.cardCount} cartas</strong>
+                    </span>
+                    <span aria-hidden="true" className="text-white/30">/</span>
+                    <span>
+                      Saldo actual: <strong className="text-[#FFE600] font-mono-num">{coins} monedas</strong>
+                    </span>
                   </div>
 
                   <TacticalButton
                     type="button"
-                    variant={affordable ? 'primary' : 'outline'}
-                    disabled={!affordable}
-                    onClick={() => beginPackRitual(pack)}
-                    data-testid={`buy-pack-${pack.id}`}
-                    className="w-full"
+                    variant={selectedPackAffordable ? 'hazard' : 'outline'}
+                    disabled={!selectedPackAffordable}
+                    onClick={() => beginPackRitual(selectedPack)}
+                    data-testid={`buy-pack-${selectedPack.id}`}
+                    className="sm:min-w-[230px]"
                   >
-                    {affordable ? `Preparar sobre (${pack.cost})` : 'Saldo insuficiente'}
+                    {selectedPackAffordable
+                      ? `Preparar sobre (${selectedPack.cost})`
+                      : `Saldo insuficiente (${selectedPack.cost})`}
                   </TacticalButton>
-                </ChamferPanel>
-              );
-            })}
+                </div>
+              </ChamferPanel>
+            </div>
           </div>
         </div>
       )}
@@ -706,7 +1640,7 @@ export function PackOpeningStage({
       )}
 
       {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + RARITY REVEAL CREST */}
-      {stage === 'stack' && currentTopCard && currentTopFinish && (
+      {stage === 'stack' && currentTopItem && (
         <ChamferPanel
           variant="light"
           cut="lg"
@@ -716,14 +1650,14 @@ export function PackOpeningStage({
         >
           <div className="w-full flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] pb-4">
             <div className="flex items-center gap-3 flex-1 min-w-0">
-              <DiamondPips filled={stackIndex + 1} total={pendingCards.length} tone="dark" />
+              <DiamondPips filled={stackIndex + 1} total={pendingItems.length} tone="dark" />
               <span className="font-mono-num text-xs font-semibold text-[#111316]">
-                {stackIndex + 1} / {pendingCards.length}
+                {stackIndex + 1} / {pendingItems.length}
               </span>
               <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
             </div>
             <div className="flex items-center gap-2">
-              {stackIndex + 1 < pendingCards.length && (
+              {stackIndex + 1 < pendingItems.length && (
                 <TacticalButton type="button" variant="outline" size="sm" onClick={revealRemainingCards}>
                   Revelar restantes
                 </TacticalButton>
@@ -735,40 +1669,47 @@ export function PackOpeningStage({
                 onClick={() => advanceStackCard(1, 0.75)}
                 data-testid="next-card-btn"
               >
-                {stackIndex + 1 === pendingCards.length ? 'Finalizar apertura' : 'Deslizar siguiente'}
+                {stackIndex + 1 === pendingItems.length ? 'Finalizar apertura' : 'Deslizar siguiente'}
               </TacticalButton>
             </div>
           </div>
 
           <div className="relative h-[400px] w-full flex items-center justify-center">
-            {/* Architectural Shockwave Ring for Rara+ Reveals */}
-            {currentTopFinish.order >= 9 && (
+            {/* Architectural Shockwave Ring for Rara+ or Token Reveals */}
+            {(currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9)) && (
               <div
                 key={`shock-${revealPulseKey}`}
                 aria-hidden="true"
                 className="animate-card-shockwave absolute left-1/2 top-1/2 w-[300px] h-[410px] border-2 pointer-events-none z-0"
                 style={{
-                  borderColor: currentTopFinish.lightLeakColor,
+                  borderColor:
+                    currentTopItem.kind === 'token'
+                      ? '#F59E0B'
+                      : currentTopFinish?.lightLeakColor ?? '#FFE600',
                 }}
               />
             )}
 
-            {/* Physical Underlying Stack Layers (Cards 2..4 underneath) */}
+            {/* Physical Underlying Stack Layers */}
             {upcomingStack
               .slice()
               .reverse()
-              .map((card, revIdx) => {
-                const depth = upcomingStack.length - revIdx; // 1 = immediate next
+              .map((item, revIdx) => {
+                const depth = upcomingStack.length - revIdx;
                 const isNext = depth === 1;
                 const peekShift = isNext ? swipePhysics.nextCardProgress : 0;
-                const finish = FINISH_MAP[card.finishId];
+                const edgeColor =
+                  item.kind === 'token' ? '#F59E0B' : FINISH_MAP[item.card.finishId].edgeColor;
+                const tierLabel =
+                  item.kind === 'token' ? 'TOKEN' : FINISH_MAP[item.card.finishId].tier;
                 const baseOffsetX = depth * 7 - peekShift * 7;
                 const baseOffsetY = depth * 5 - peekShift * 5;
                 const baseScale = 1 - depth * 0.025 + peekShift * 0.025;
+                const itemKey = item.kind === 'token' ? item.token.id : item.card.instanceId;
 
                 return (
                   <div
-                    key={card.instanceId}
+                    key={itemKey}
                     aria-hidden="true"
                     className="absolute transition-transform duration-150 ease-out"
                     style={{
@@ -779,16 +1720,16 @@ export function PackOpeningStage({
                     <div
                       className="w-[260px] aspect-[63/88] rounded-[4px] border-2 bg-[#141416] flex items-center justify-end pr-2"
                       style={{
-                        borderColor: isNext ? finish.edgeColor : '#27272A',
-                        boxShadow: isNext ? `4px 0 18px -4px ${finish.edgeColor}` : 'none',
+                        borderColor: isNext ? edgeColor : '#27272A',
+                        boxShadow: isNext ? `4px 0 18px -4px ${edgeColor}` : 'none',
                       }}
                     >
                       {isNext && (
                         <span
                           className="font-mono-num text-[10px] tracking-widest uppercase [writing-mode:vertical-rl]"
-                          style={{ color: finish.edgeColor }}
+                          style={{ color: edgeColor }}
                         >
-                          {finish.tier}
+                          {tierLabel}
                         </span>
                       )}
                     </div>
@@ -796,9 +1737,9 @@ export function PackOpeningStage({
                 );
               })}
 
-            {/* Active Top Card in Stack */}
+            {/* Active Top Item in Stack */}
             <div
-              key={`top-${currentTopCard.instanceId}-${revealPulseKey}`}
+              key={`top-${currentTopItem.kind === 'token' ? currentTopItem.token.id : currentTopItem.card.instanceId}-${revealPulseKey}`}
               onPointerDown={handleTopCardPointerDown}
               onPointerMove={handleTopCardPointerMove}
               onPointerUp={handleTopCardPointerUp}
@@ -810,23 +1751,27 @@ export function PackOpeningStage({
               }}
             >
               <div className="animate-card-snap-enter">
-                <CollectibleCard
-                  card={CARD_MAP[currentTopCard.cardId]}
-                  finishId={currentTopCard.finishId}
-                  serial={currentTopCard.serial}
-                  pulledAt={currentTopCard.pulledAt}
-                  size="lg"
-                  enableWebGL={true}
-                  onClick={() => {
-                    if (Math.abs(cardDragX) < 10) {
-                      onInspectCard(currentTopCard);
-                    }
-                  }}
-                />
+                {currentTopItem.kind === 'token' ? (
+                  <PirateTokenCard token={currentTopItem.token} />
+                ) : (
+                  <CollectibleCard
+                    card={CARD_MAP[currentTopItem.card.cardId]}
+                    finishId={currentTopItem.card.finishId}
+                    serial={currentTopItem.card.serial}
+                    pulledAt={currentTopItem.card.pulledAt}
+                    size="lg"
+                    enableWebGL={true}
+                    onClick={() => {
+                      if (Math.abs(cardDragX) < 10) {
+                        onInspectCard(currentTopItem.card);
+                      }
+                    }}
+                  />
+                )}
               </div>
             </div>
 
-            {/* Kinetic Outgoing Card Fling Layer */}
+            {/* Kinetic Outgoing Card/Token Fling Layer */}
             {exitingFlight && (
               <div
                 aria-hidden="true"
@@ -841,35 +1786,65 @@ export function PackOpeningStage({
                   transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease-out',
                 }}
               >
-                <CollectibleCard
-                  card={CARD_MAP[exitingFlight.card.cardId]}
-                  finishId={exitingFlight.card.finishId}
-                  serial={exitingFlight.card.serial}
-                  pulledAt={exitingFlight.card.pulledAt}
-                  size="lg"
-                  enableWebGL={false}
-                />
+                {exitingFlight.item.kind === 'token' ? (
+                  <PirateTokenCard token={exitingFlight.item.token} />
+                ) : (
+                  <CollectibleCard
+                    card={CARD_MAP[exitingFlight.item.card.cardId]}
+                    finishId={exitingFlight.item.card.finishId}
+                    serial={exitingFlight.item.card.serial}
+                    pulledAt={exitingFlight.item.card.pulledAt}
+                    size="lg"
+                    enableWebGL={false}
+                  />
+                )}
               </div>
             )}
           </div>
 
-          <div className="text-center space-y-1">
-            <p className="font-display text-lg font-semibold text-[#111316]">
-              {CARD_MAP[currentTopCard.cardId].title}
-            </p>
-            <p className="text-xs text-[#525866]">
-              {currentTopFinish.name}
-              <span aria-hidden="true"> · </span>
-              {currentTopFinish.tier}
-              <span aria-hidden="true"> · </span>
-              <span className="font-mono-num text-[#111316]">{currentTopFinish.sellValue} monedas</span>
-            </p>
-          </div>
+          {currentTopItem.kind === 'token' ? (
+            <div className="text-center space-y-1">
+              <p className="font-display text-lg font-semibold text-[#111316]">
+                {currentTopItem.token.name}
+              </p>
+              <p className="text-xs text-[#525866]">
+                Sorpresa oculta
+                <span aria-hidden="true"> · </span>
+                <span className="font-mono-num font-semibold text-[#B45309]">
+                  Te devuelve +{currentTopItem.token.refundCoins} monedas del sobre
+                </span>
+              </p>
+            </div>
+          ) : (
+            currentTopCard &&
+            currentTopFinish && (
+              <div className="text-center space-y-1">
+                <p className="font-display text-lg font-semibold text-[#111316]">
+                  {CARD_MAP[currentTopCard.cardId].title}
+                </p>
+                <p className="text-xs text-[#525866]">
+                  {currentTopFinish.name}
+                  <span aria-hidden="true"> · </span>
+                  {currentTopFinish.tier}
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono-num text-[#111316]">{currentTopFinish.sellValue} monedas</span>
+                </p>
+                {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
+                  <p
+                    data-testid="stack-favorite-rarity"
+                    className="inline-block chamfer-sm bg-[#FFE600] border border-[#111316]/30 px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                  >
+                    ★ Rareza predilecta
+                  </p>
+                )}
+              </div>
+            )
+          )}
         </ChamferPanel>
       )}
 
       {/* STAGE 4: GRAND SUMMARY GALLERY BENCH */}
-      {(stage === 'summary' || (stage === 'stack' && revealedCards.length > 0)) && (
+      {(stage === 'summary' || (stage === 'stack' && revealedItems.length > 0)) && (
         <ChamferPanel
           variant="light"
           cut="md"
@@ -894,6 +1869,14 @@ export function PackOpeningStage({
                   <span aria-hidden="true"> · </span>
                   Valor total del sobre:{' '}
                   <span className="font-mono-num font-medium text-[#111316]">{totalPackValue} monedas</span>
+                  {pendingToken && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span className="font-mono-num font-semibold text-[#B45309]">
+                        Reembolso TOKEN: +{pendingToken.refundCoins} monedas
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -911,8 +1894,34 @@ export function PackOpeningStage({
           </div>
 
           <div className="flex flex-wrap justify-center md:justify-start gap-5">
-            {revealedCards.map((card, idx) => {
+            {revealedItems.map((item, idx) => {
+              if (item.kind === 'token') {
+                return (
+                  <div
+                    key={item.token.id}
+                    style={{ animationDelay: stage === 'summary' ? `${idx * 55}ms` : '0ms' }}
+                    className={stage === 'summary' ? 'animate-bench-card-in' : ''}
+                  >
+                    <ChamferPanel
+                      variant="slate"
+                      cut="sm"
+                      innerClassName="p-2.5 space-y-2 text-center ring-1 ring-[#F59E0B] ring-inset"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.12em] bg-[#111316] text-[#FFE600] px-2 py-0.5">
+                        <span>REEMBOLSO</span>
+                        <span>+{item.token.refundCoins} M.</span>
+                      </div>
+                      <PirateTokenCard token={item.token} compact />
+                      <p className="text-xs font-medium text-[#111316]">Pirate Shop Access</p>
+                      <p className="text-[11px] font-mono-num text-[#B45309]">[ T O K E N ]</p>
+                    </ChamferPanel>
+                  </div>
+                );
+              }
+
+              const card = item.card;
               const isBest = stage === 'summary' && bestSummaryCard?.instanceId === card.instanceId;
+              const isFavoriteRarity = card.finishId === CARD_MAP[card.cardId]?.defaultFinishId;
               return (
                 <div
                   key={card.instanceId}
@@ -940,12 +1949,26 @@ export function PackOpeningStage({
                     />
                     <p className="text-xs font-medium text-[#111316]">{CARD_MAP[card.cardId].title}</p>
                     <p className="text-[11px] text-[#525866]">{FINISH_MAP[card.finishId].name}</p>
+                    {isFavoriteRarity && (
+                      <p
+                        data-testid={`summary-favorite-rarity-${card.instanceId}`}
+                        className="chamfer-sm bg-[#FFE600] text-[#111316] text-[10px] font-mono-num font-semibold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ★ Rareza predilecta
+                      </p>
+                    )}
                   </ChamferPanel>
                 </div>
               );
             })}
           </div>
         </ChamferPanel>
+      )}
+      {celebratingToken && (
+        <PirateTokenGrandReveal
+          token={celebratingToken}
+          onClose={() => setCelebratingToken(null)}
+        />
       )}
     </section>
   );

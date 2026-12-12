@@ -8,6 +8,7 @@ import {
   CARD_WORLD_H,
   CARD_WORLD_W,
   buildCardSlabGeometry,
+  buildDieCutAcetateGeometry,
   computeCardCameraDistance,
   computeStageCameraDistance,
 } from './card3dGeometry.ts';
@@ -52,12 +53,24 @@ describe('card3dGeometry', () => {
     }
   });
 
-  it('builds notched die-cut chamfer geometry with valid groups and bounding sphere inside bleed frustum', () => {
+  it('builds pierced die-cut chamfer geometry with extra interior cut walls and recessed optical acetate', () => {
+    const stdGeom = buildCardSlabGeometry(false);
     const geom = buildCardSlabGeometry(true);
     assert.equal(geom.groups.length, 3);
+    assert.ok(geom.groups[2].count > stdGeom.groups[2].count, 'pierced windows add beveled interior cut walls');
     assert.ok(geom.boundingSphere);
     // Card corner radius is ~1.23, well inside frustum height 3.30
     assert.ok(geom.boundingSphere.radius < 1.35);
     assert.ok(CARD_CAMERA_Z - geom.boundingSphere.radius > 3.2);
+
+    const acetate = buildDieCutAcetateGeometry();
+    const aPos = acetate.getAttribute('position');
+    const aUv = acetate.getAttribute('uv');
+    assert.ok(aPos.count >= 12);
+    for (let i = 0; i < aPos.count; i++) {
+      assert.equal(aPos.getZ(i), 0, 'acetate window sits strictly inside core z=0 plane');
+      assert.ok(aUv.getX(i) >= 0 && aUv.getX(i) <= 1);
+      assert.ok(aUv.getY(i) >= 0 && aUv.getY(i) <= 1);
+    }
   });
 });

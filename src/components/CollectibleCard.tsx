@@ -521,7 +521,7 @@ export function CollectibleCard({
       onPointerLeave={handlePointerLeave}
       onClick={onClick}
       className={`relative select-none hover:z-30 ${
-        fluidSize ? 'w-full h-full' : SIZE_CLASSES[size]
+        fluidSize ? 'w-full aspect-[63/88]' : SIZE_CLASSES[size]
       } ${onClick ? 'cursor-pointer' : ''} ${className}`}
       data-card-id={card.id}
       data-finish-id={finishId}

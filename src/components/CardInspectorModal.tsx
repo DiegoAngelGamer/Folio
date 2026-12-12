@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye, Flame, Lightbulb, Maximize2, Minimize2, RotateCw, Search, Sun, X } from 'lucide-react';
-import { CARD_MAP, WILDCARD_CARD, XENOBLADE3_CARDS, XENOBLADE_CARDS } from '../data/catalog';
+import { BOOK_SERIES, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP } from '../data/finishes';
-import type { CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
+import type { BookSeriesId, CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { DiamondPips, RegistrationMarks, TacticalButton } from './TacticalUI';
@@ -10,15 +10,19 @@ import { DiamondPips, RegistrationMarks, TacticalButton } from './TacticalUI';
 interface CardInspectorModalProps {
   instance: OwnedCardInstance | null;
   isWildcardMode?: boolean;
+  ownedCardIds?: Set<string>;
   onClose: () => void;
   onChangeWildcardFinish?: (finishId: FinishId) => void;
+  onWildcardFinishTested?: (finishId: FinishId) => void;
 }
 
 export function CardInspectorModal({
   instance,
   isWildcardMode = false,
+  ownedCardIds,
   onClose,
   onChangeWildcardFinish,
+  onWildcardFinishTested,
 }: CardInspectorModalProps) {
   const [rotY, setRotY] = useState(0);
   const [rotX, setRotX] = useState(0);
@@ -31,6 +35,8 @@ export function CardInspectorModal({
   const [lightsOff, setLightsOff] = useState(false);
   const [thermalActive, setThermalActive] = useState(false);
   const [previewCardId, setPreviewCardId] = useState<string>(WILDCARD_CARD.id);
+  const [selectedSeriesId, setSelectedSeriesId] = useState<BookSeriesId>('xenoblade-2');
+  const [cardSearch, setCardSearch] = useState('');
   const [activeFinishId, setActiveFinishId] = useState<FinishId>('lenticular');
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -56,9 +62,13 @@ export function CardInspectorModal({
     setUvLight(false);
     setLightsOff(false);
     setThermalActive(false);
+    setCardSearch('');
     if (isWildcardMode) {
+      const initialFid = instance?.finishId ?? 'lenticular';
       setPreviewCardId(WILDCARD_CARD.id);
-      setActiveFinishId(instance?.finishId ?? 'lenticular');
+      setSelectedSeriesId('xenoblade-2');
+      setActiveFinishId(initialFid);
+      onWildcardFinishTested?.(initialFid);
     } else if (instance) {
       setPreviewCardId(instance.cardId);
       setActiveFinishId(instance.finishId);
@@ -175,9 +185,97 @@ export function CardInspectorModal({
     soundEngine.playCardSnap();
     setActiveFinishId(fid);
     onChangeWildcardFinish?.(fid);
+    if (isWildcardMode) {
+      onWildcardFinishTested?.(fid);
+    }
   };
 
-  const previewChoices: CardDefinition[] = [WILDCARD_CARD, ...XENOBLADE_CARDS, ...XENOBLADE3_CARDS];
+  const handleSelectPreviewCard = (choice: CardDefinition) => {
+    setPreviewCardId(choice.id);
+    if (choice.bookSeries) {
+      setSelectedSeriesId(choice.bookSeries);
+    }
+    if (choice.defaultFinishId && choice.id !== WILDCARD_CARD.id) {
+      handleSelectFinish(choice.defaultFinishId);
+    } else {
+      soundEngine.playCardSnap();
+    }
+  };
+
+  const seriesShortLabels: Record<BookSeriesId, string> = {
+    'xenoblade-2': 'Xenoblade 2',
+    'xenoblade-3': 'Xenoblade 3',
+    ddlc: 'DDLC',
+    'ace-attorney': 'Ace Attorney',
+    'archivo-base': 'Archivo Base',
+    especial: 'Especial',
+  };
+
+  const isVisibleCatalogCard = (card: CardDefinition | undefined): card is CardDefinition => {
+    if (!card) return false;
+    if (card.isSecret && !ownedCardIds?.has(card.id)) return false;
+    return true;
+  };
+
+  const visibleBookSeries = BOOK_SERIES.filter((series) =>
+    series.categories.some((cat) =>
+      cat.cardIds.some((id) => isVisibleCatalogCard(CARD_MAP[id]))
+    )
+  );
+
+  const normalizeText = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const normalizedSearch = normalizeText(cardSearch.trim());
+  const activeSeriesSpec = visibleBookSeries.find((s) => s.id === selectedSeriesId) ?? visibleBookSeries[0];
+
+  const previewGroups: Array<{ id: string; label: string; cards: CardDefinition[] }> = normalizedSearch
+    ? (() => {
+        const groups: Array<{ id: string; label: string; cards: CardDefinition[] }> = [];
+        const wildcardHaystack = normalizeText(
+          `${WILDCARD_CARD.setNumber} ${WILDCARD_CARD.title} ${WILDCARD_CARD.subtitle} ${WILDCARD_CARD.series}`
+        );
+        if (wildcardHaystack.includes(normalizedSearch)) {
+          groups.push({
+            id: 'wildcard',
+            label: 'Calibración del estudio',
+            cards: [WILDCARD_CARD],
+          });
+        }
+        for (const series of visibleBookSeries) {
+          for (const category of series.categories) {
+            const matchedCards = category.cardIds
+              .map((id) => CARD_MAP[id])
+              .filter((card): card is CardDefinition => {
+                if (!isVisibleCatalogCard(card)) return false;
+                const haystack = normalizeText(
+                  `${card.setNumber} ${card.title} ${card.subtitle} ${card.series} ${category.title}`
+                );
+                return haystack.includes(normalizedSearch);
+              });
+            if (matchedCards.length > 0) {
+              groups.push({
+                id: `${series.id}-${category.id}`,
+                label: `${seriesShortLabels[series.id]} · ${category.title}`,
+                cards: matchedCards,
+              });
+            }
+          }
+        }
+        return groups;
+      })()
+    : activeSeriesSpec.categories
+        .map((category) => ({
+          id: category.id,
+          label: category.title,
+          cards: category.cardIds
+            .map((id) => CARD_MAP[id])
+            .filter((card): card is CardDefinition => isVisibleCatalogCard(card)),
+        }))
+        .filter((g) => g.cards.length > 0);
 
   return (
     <div
@@ -492,6 +590,22 @@ export function CardInspectorModal({
                 <span className="text-[#9AA3AF]">Categoría</span>
                 <span className="text-[#FFE600] font-mono-num">{finishSpec.tier}</span>
               </div>
+              {!cardDef.isWildcard && (
+                <div
+                  className="flex items-center justify-between text-xs"
+                  data-testid="inspector-favorite-rarity"
+                >
+                  <span className="text-[#9AA3AF]">Rareza predilecta</span>
+                  <span
+                    className={`font-medium ${
+                      activeFinishId === cardDef.defaultFinishId ? 'text-[#FFE600]' : 'text-white'
+                    }`}
+                  >
+                    {FINISH_MAP[cardDef.defaultFinishId].name}
+                    {activeFinishId === cardDef.defaultFinishId ? ' ★' : ''}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9AA3AF]">Valor de mercado</span>
                 <span className="font-mono-num text-white">{finishSpec.sellValue} monedas</span>
@@ -515,28 +629,133 @@ export function CardInspectorModal({
             {/* Wildcard Inspector Controls */}
             {isWildcardMode && (
               <div className="border-t border-[#2A2F3A] pt-4 space-y-4">
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-white">Carta de prueba</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {previewChoices.map((choice) => (
+                <div className="space-y-2.5" data-testid="preview-card-organizer">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <p className="text-xs font-medium text-white shrink-0">Carta de prueba</p>
+                      <span className="text-[11px] text-[#9AA3AF] font-mono-num truncate">
+                        {cardDef.setNumber} · {cardDef.title}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPreviewCard(WILDCARD_CARD)}
+                      data-testid="preview-wildcard-btn"
+                      className={`chamfer-sm px-2.5 py-1 text-[11px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        previewCardId === WILDCARD_CARD.id
+                          ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                          : 'bg-[#222732] text-[#CBD2D9] hover:bg-[#323949] hover:text-white'
+                      }`}
+                    >
+                      <span className="font-mono-num opacity-75 mr-1">{WILDCARD_CARD.setNumber}</span>
+                      <span>Comodín</span>
+                    </button>
+                  </div>
+
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 text-[#9AA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={cardSearch}
+                      onChange={(e) => setCardSearch(e.target.value)}
+                      placeholder="Buscar personaje, serie o código..."
+                      aria-label="Buscar carta de prueba"
+                      data-testid="preview-card-search"
+                      className="w-full chamfer-sm bg-[#0F1217] border border-[#2A2F3A] focus:border-[#FFE600] outline-none pl-8 pr-8 py-1.5 text-xs text-white placeholder:text-[#6B7280] transition-colors"
+                    />
+                    {cardSearch && (
                       <button
-                        key={choice.id}
                         type="button"
-                        onClick={() => {
-                          setPreviewCardId(choice.id);
-                          if (choice.defaultFinishId && choice.id !== WILDCARD_CARD.id) {
-                            handleSelectFinish(choice.defaultFinishId);
-                          }
-                        }}
-                        className={`chamfer-sm px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer transition-colors ${
-                          previewCardId === choice.id
-                            ? 'bg-[#FFE600] text-[#111316] font-semibold'
-                            : 'bg-[#222732] text-[#CBD2D9] hover:bg-[#323949] hover:text-white'
-                        }`}
+                        onClick={() => setCardSearch('')}
+                        aria-label="Limpiar búsqueda"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9AA3AF] hover:text-white cursor-pointer p-0.5"
                       >
-                        {choice.title}
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
-                    ))}
+                    )}
+                  </div>
+
+                  <div
+                    role="tablist"
+                    aria-label="Series de cartas de prueba"
+                    className="flex flex-wrap gap-1 p-1 bg-[#0F1217] border border-[#2A2F3A] chamfer-sm"
+                  >
+                    {visibleBookSeries.map((series) => {
+                      const count = series.categories.reduce(
+                        (sum, cat) =>
+                          sum + cat.cardIds.filter((id) => isVisibleCatalogCard(CARD_MAP[id])).length,
+                        0
+                      );
+                      const isActive = !normalizedSearch && selectedSeriesId === series.id;
+                      const containsSelected = series.categories.some((cat) =>
+                        cat.cardIds.includes(previewCardId)
+                      );
+                      return (
+                        <button
+                          key={series.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          data-testid={`preview-series-tab-${series.id}`}
+                          onClick={() => {
+                            setCardSearch('');
+                            setSelectedSeriesId(series.id);
+                          }}
+                          className={`chamfer-sm px-2.5 py-1 text-[11px] whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center gap-1.5 ${
+                            isActive
+                              ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                              : containsSelected
+                              ? 'bg-[#222732] text-[#FFE600] hover:bg-[#2E3544]'
+                              : 'text-[#CBD2D9] hover:bg-[#1F242E] hover:text-white'
+                          }`}
+                        >
+                          <span>{seriesShortLabels[series.id]}</span>
+                          <span className={`font-mono-num text-[10px] ${isActive ? 'opacity-75' : 'opacity-55'}`}>
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="max-h-[228px] overflow-y-auto pr-1 space-y-3" data-testid="preview-card-groups">
+                    {previewGroups.length === 0 ? (
+                      <p className="text-xs text-[#9AA3AF] py-4 text-center border border-dashed border-[#2A2F3A] chamfer-sm">
+                        No hay cartas que coincidan con «{cardSearch.trim()}».
+                      </p>
+                    ) : (
+                      previewGroups.map((group) => (
+                        <div key={group.id} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-[#9AA3AF] pb-1 border-b border-[#252A34]">
+                            <span className="font-medium text-[#CBD2D9] truncate">{group.label}</span>
+                            <span className="font-mono-num shrink-0 ml-2">{group.cards.length}</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {group.cards.map((choice) => (
+                              <button
+                                key={choice.id}
+                                type="button"
+                                onClick={() => handleSelectPreviewCard(choice)}
+                                title={`${choice.setNumber} · ${choice.title} — ${choice.subtitle}`}
+                                className={`chamfer-sm px-2.5 py-1.5 text-left text-xs transition-colors flex items-center min-w-0 cursor-pointer ${
+                                  previewCardId === choice.id
+                                    ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                                    : 'bg-[#1F242E] text-[#CBD2D9] hover:bg-[#2B313F] hover:text-white'
+                                }`}
+                              >
+                                <span className="font-mono-num opacity-70 mr-1.5 shrink-0 text-[11px]">
+                                  {choice.setNumber}
+                                </span>
+                                <span className="truncate">{choice.title}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
 

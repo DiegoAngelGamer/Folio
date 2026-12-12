@@ -419,6 +419,86 @@ class SoundEngine {
     src.start(now);
     src.stop(now + 0.14);
   }
+
+  playPirateTokenFanfare() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Deep golden treasure impact swell
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(130.81, now); // C3
+    sub.frequency.exponentialRampToValueAtTime(65.41, now + 0.45);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.58);
+
+    // Pompous triumphant golden major fanfare arpeggio
+    const fanfareNotes = [
+      { freq: 523.25, delay: 0.0, dur: 0.28 },   // C5
+      { freq: 659.25, delay: 0.08, dur: 0.28 },  // E5
+      { freq: 783.99, delay: 0.16, dur: 0.3 },   // G5
+      { freq: 1046.5, delay: 0.25, dur: 0.65 },  // C6
+      { freq: 1318.51, delay: 0.35, dur: 0.75 }, // E6
+      { freq: 1567.98, delay: 0.46, dur: 0.85 }, // G6
+    ];
+
+    fanfareNotes.forEach(({ freq, delay, dur }) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + delay);
+
+      const harmonic = ctx.createOscillator();
+      harmonic.type = 'sine';
+      harmonic.frequency.setValueAtTime(freq * 1.5, now + delay);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(0.11, now + delay + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+
+      const hGain = ctx.createGain();
+      hGain.gain.setValueAtTime(0.001, now + delay);
+      hGain.gain.linearRampToValueAtTime(0.04, now + delay + 0.025);
+      hGain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur * 0.7);
+
+      osc.connect(gain);
+      harmonic.connect(hGain);
+      gain.connect(ctx.destination);
+      hGain.connect(ctx.destination);
+
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.03);
+      harmonic.start(now + delay);
+      harmonic.stop(now + delay + dur + 0.03);
+    });
+
+    // Cascading metallic pirate doubloon coin clinks
+    const coinPings = [0.06, 0.13, 0.19, 0.27, 0.34, 0.42, 0.51, 0.61, 0.72, 0.84, 0.96];
+    coinPings.forEach((delay, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const baseFreq = 2600 + ((idx * 370) % 1350);
+      osc.frequency.setValueAtTime(baseFreq, now + delay);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + delay + 0.09);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(0.065, now + delay + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.16);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.18);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

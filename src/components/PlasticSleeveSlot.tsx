@@ -51,8 +51,9 @@ export function PlasticSleeveSlot({
     setReadySilSrc(null);
   }, [card.imageUrl, status]);
 
+  const isMaskedSecret = Boolean(card.isSecret && status === 'missing');
   const silhouetteCandidates =
-    card.imageUrl && !(isMaxRarity && status === 'missing')
+    card.imageUrl && !((isMaxRarity || card.isSecret) && status === 'missing')
       ? getCardSilhouetteCandidates(card.imageUrl)
       : [];
   const silhouetteSrc = readySilSrc ?? silhouetteCandidates[silhouetteAttempt];
@@ -109,6 +110,13 @@ export function PlasticSleeveSlot({
 
   const signatureFinish = FINISH_MAP[card.defaultFinishId];
   const placedFinish = placedInstance ? FINISH_MAP[placedInstance.finishId] : null;
+  const optimalCopy = availableCopies.find((c) => c.finishId === card.defaultFinishId) ?? null;
+  const isPlacedOptimal = Boolean(
+    placedInstance && placedInstance.finishId === card.defaultFinishId
+  );
+  const canSelectOptimal = Boolean(
+    status === 'placed' && placedInstance && optimalCopy && !isPlacedOptimal
+  );
   const isPulledOut = status === 'placed' && isHovered && !justInserted;
   const isMenuOpen = pickingFinish && status === 'ready' && availableCopies.length > 1;
   const isElevated = isPulledOut || isMenuOpen;
@@ -226,6 +234,8 @@ export function PlasticSleeveSlot({
               aria-label={
                 status === 'ready'
                   ? `Colocar ${card.title} en su bolsillo de plástico`
+                  : isMaskedSecret
+                  ? 'Carta secreta (???) aún no descubierta'
                   : `${displayLabel} (${card.setNumber}) aún no obtenida`
               }
               className={`relative z-10 w-full h-full overflow-hidden border transition-all duration-200 flex flex-col items-center justify-center ${
@@ -356,21 +366,29 @@ export function PlasticSleeveSlot({
               </button>
             </div>
             <div className="space-y-1 max-h-36 overflow-y-auto">
-              {availableCopies.map((copy) => (
-                <button
-                  key={copy.instanceId}
-                  type="button"
-                  onClick={() => triggerAsmrPlacement(copy.instanceId)}
-                  className="chamfer-sm w-full text-left px-2 py-1.5 text-[11px] border border-[#CBD2D9] hover:border-[#111316] hover:bg-[#FFE600]/20 flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                >
-                  <span className="font-medium text-[#111316] truncate">
-                    {FINISH_MAP[copy.finishId].name}
-                  </span>
-                  <span className="font-mono-num text-[10px] text-[#525866] shrink-0">
-                    #{String(copy.serial).padStart(4, '0')}
-                  </span>
-                </button>
-              ))}
+              {availableCopies.map((copy) => {
+                const isOptimalChoice = copy.finishId === card.defaultFinishId;
+                return (
+                  <button
+                    key={copy.instanceId}
+                    type="button"
+                    onClick={() => triggerAsmrPlacement(copy.instanceId)}
+                    className={`chamfer-sm w-full text-left px-2 py-1.5 text-[11px] border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      isOptimalChoice
+                        ? 'border-[#111316] bg-[#FFE600]/25 hover:bg-[#FFE600]/45'
+                        : 'border-[#CBD2D9] hover:border-[#111316] hover:bg-[#FFE600]/20'
+                    }`}
+                  >
+                    <span className="font-medium text-[#111316] truncate">
+                      {FINISH_MAP[copy.finishId].name}
+                      {isOptimalChoice ? ' · ★ Óptima' : ''}
+                    </span>
+                    <span className="font-mono-num text-[10px] text-[#525866] shrink-0">
+                      #{String(copy.serial).padStart(4, '0')}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -379,11 +397,13 @@ export function PlasticSleeveSlot({
       {/* Caption Plate Beneath Pocket */}
       <div className="w-[196px] pt-2.5 px-1 text-center space-y-0.5">
         <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-mono-num text-[#71717A] whitespace-nowrap">
-          <span className="shrink-0">{card.setNumber}</span>
+          <span className="shrink-0">{isMaskedSecret ? '???' : card.setNumber}</span>
           <span aria-hidden="true" className="shrink-0">·</span>
           <span className="truncate">
             {status === 'placed' && placedFinish
-              ? placedFinish.name
+              ? `${placedFinish.name}${isPlacedOptimal ? ' · ★ Óptima' : ''}`
+              : isMaskedSecret
+              ? 'Secreto'
               : isMaxRarity && status === 'missing'
               ? 'Rareza máxima'
               : signatureFinish.tier}
@@ -401,15 +421,15 @@ export function PlasticSleeveSlot({
         )}
 
         {status === 'placed' && placedInstance && (
-          <div className="flex items-center justify-center gap-2.5 pt-0.5 text-[11px] whitespace-nowrap">
-            <span className="font-mono-num text-[#71717A]">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-0.5 text-[11px]">
+            <span className="font-mono-num text-[#71717A] whitespace-nowrap">
               #{String(placedInstance.serial).padStart(4, '0')}
             </span>
             <span aria-hidden="true" className="text-[#D4D4D8]">·</span>
             <button
               type="button"
               onClick={() => onInspectCard(placedInstance)}
-              className="text-[#0B0B0C] underline underline-offset-4 hover:text-[#52525B]"
+              className="text-[#0B0B0C] underline underline-offset-4 hover:text-[#52525B] whitespace-nowrap cursor-pointer"
             >
               360°
             </button>
@@ -422,10 +442,21 @@ export function PlasticSleeveSlot({
                 onRemoveCard(card.id);
               }}
               aria-label={`Retirar ${card.title} de su bolsillo`}
-              className="text-[#71717A] hover:text-[#0B0B0C]"
+              className="text-[#71717A] hover:text-[#0B0B0C] whitespace-nowrap cursor-pointer"
             >
               Retirar
             </button>
+            {canSelectOptimal && optimalCopy && (
+              <button
+                type="button"
+                data-testid={`book-select-optimal-${card.id}`}
+                onClick={() => triggerAsmrPlacement(optimalCopy.instanceId)}
+                aria-label={`Seleccionar rareza óptima (${signatureFinish.name}) para ${card.title}`}
+                className="chamfer-sm px-2 py-0.5 bg-[#FFE600] hover:bg-[#FACC15] text-[#111316] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                Seleccionar óptima
+              </button>
+            )}
           </div>
         )}
       </div>

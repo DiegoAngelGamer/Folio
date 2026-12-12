@@ -21,6 +21,7 @@ export interface BookSeriesSummary {
 }
 
 export function isMaxRarityCard(card: CardDefinition): boolean {
+  if (card.isSecret) return true;
   const finish = FINISH_MAP[card.defaultFinishId];
   return finish?.tier === 'Mítica';
 }
@@ -144,15 +145,25 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'xc3-ouroboros': 350,
   'xc3-aionios': 220,
   'xc3-redeemed': 220,
+  'ddlc-club': 300,
+  'ddlc-special': 360,
+  'ddlc-sx4cide': 420,
+  'aa-agency': 320,
+  'aa-prosecutors': 380,
+  'aa-chronicles': 420,
   'ab-tactile': 320,
   'ab-refraction': 400,
   'ab-mythic': 550,
+  'esp-secret': 250,
 };
 
 export const BOOK_SERIES_REWARDS: Record<string, number> = {
   'xenoblade-2': 800,
   'xenoblade-3': 900,
+  ddlc: 1000,
+  'ace-attorney': 1100,
   'archivo-base': 1200,
+  especial: 500,
 };
 
 export function getCategoryRewardKey(categoryId: string): string {

@@ -10,6 +10,7 @@ import {
   CARD_EDGE_FRAGMENT_SHADER,
   CARD_EDGE_VERTEX_SHADER,
   getCardSlabGeometry,
+  getDieCutAcetateGeometry,
   parseHexToSrgbTuple,
 } from './card3dGeometry';
 import {
@@ -23,8 +24,11 @@ import {
   getCardBackCanvas,
   getCardOverlayCanvas,
   getThermalSecretCanvas,
+  getUvSecretCanvas,
 } from './cardOverlayCanvas';
 import {
+  CARD_ACETATE_FRAGMENT_SHADER,
+  CARD_ACETATE_VERTEX_SHADER,
   CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
   detectSoftwareGl,
@@ -84,7 +88,9 @@ class SharedCardShaderEngine {
   private frontMat: THREE.ShaderMaterial | null = null;
   private backMat: THREE.ShaderMaterial | null = null;
   private edgeMat: THREE.ShaderMaterial | null = null;
+  private acetateMat: THREE.ShaderMaterial | null = null;
   private mesh: THREE.Mesh | null = null;
+  private acetateMesh: THREE.Mesh | null = null;
   private placeholderTex: THREE.DataTexture | null = null;
   private transparentTex: THREE.DataTexture | null = null;
   private textureCache = new Map<string, TextureBundle>();
@@ -104,7 +110,9 @@ class SharedCardShaderEngine {
       this.frontMat &&
       this.backMat &&
       this.edgeMat &&
-      this.mesh
+      this.acetateMat &&
+      this.mesh &&
+      this.acetateMesh
     ) {
       return true;
     }
@@ -185,6 +193,22 @@ class SharedCardShaderEngine {
         side: THREE.DoubleSide,
       });
 
+      const acetateMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+          uTilt: { value: new THREE.Vector2(0, 0) },
+          uTime: { value: 0 },
+          uThemeMode: { value: 0 },
+          uLightsOff: { value: 0 },
+        },
+        vertexShader: CARD_ACETATE_VERTEX_SHADER,
+        fragmentShader: CARD_ACETATE_FRAGMENT_SHADER,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 30);
       camera.position.set(0, 0, CARD_CAMERA_Z);
@@ -192,6 +216,12 @@ class SharedCardShaderEngine {
 
       const mesh = new THREE.Mesh(getCardSlabGeometry(false), [frontMat, backMat, edgeMat]);
       mesh.rotation.order = 'XYZ';
+
+      const acetateMesh = new THREE.Mesh(getDieCutAcetateGeometry(), acetateMat);
+      acetateMesh.renderOrder = 2;
+      acetateMesh.visible = false;
+      mesh.add(acetateMesh);
+
       scene.add(mesh);
 
       this.renderer = renderer;
@@ -200,7 +230,9 @@ class SharedCardShaderEngine {
       this.frontMat = frontMat;
       this.backMat = backMat;
       this.edgeMat = edgeMat;
+      this.acetateMat = acetateMat;
       this.mesh = mesh;
+      this.acetateMesh = acetateMesh;
       this.placeholderTex = placeholderTex;
       this.transparentTex = transparentTex;
       return true;
@@ -321,7 +353,9 @@ class SharedCardShaderEngine {
       !this.frontMat ||
       !this.backMat ||
       !this.edgeMat ||
-      !this.mesh
+      !this.acetateMat ||
+      !this.mesh ||
+      !this.acetateMesh
     ) {
       return;
     }
@@ -336,6 +370,7 @@ class SharedCardShaderEngine {
     const dark = Boolean(params.lightsOffActive);
 
     this.mesh.geometry = getCardSlabGeometry(params.finishId === 'die-cut');
+    this.acetateMesh.visible = params.finishId === 'die-cut';
     const rotY = params.tiltY + (params.flipped ? 180 : 0);
     const activeLift = params.activeLift ?? 0;
     this.mesh.rotation.set(
@@ -371,6 +406,12 @@ class SharedCardShaderEngine {
       const secKey = `sec:${params.card.id}|${params.card.thermalSecret}`;
       m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(secKey, () =>
         getThermalSecretCanvas(params.card)
+      );
+      m.uniforms.uHasSecret.value = 1.0;
+    } else if (params.finishId === 'blacklight-uv') {
+      const uvKey = `uvsec:${params.card.id}`;
+      m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(uvKey, () =>
+        getUvSecretCanvas(params.card)
       );
       m.uniforms.uHasSecret.value = 1.0;
     } else if (this.transparentTex) {
@@ -422,6 +463,13 @@ class SharedCardShaderEngine {
     m.uniforms.uThemeMode.value = THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
     m.uniforms.uUvActive.value = uv ? 1.0 : 0.0;
     m.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+
+    this.acetateMat.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
+    this.acetateMat.uniforms.uTilt.value.set(params.tiltX, rotY);
+    this.acetateMat.uniforms.uTime.value = params.timeSec ?? 0.35;
+    this.acetateMat.uniforms.uThemeMode.value =
+      THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
+    this.acetateMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);

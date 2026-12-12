@@ -1,5 +1,6 @@
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId, XC3FrameTheme } from '../types/cards';
+import { DIE_CUT_WINDOWS } from './card3dGeometry';
 
 export const OVERLAY_W = 1024;
 export const OVERLAY_H = 1430;
@@ -626,73 +627,97 @@ function drawXenoblade3FrameOnCanvas(
   ctx.restore();
 }
 
-function drawDieCutWindowsOnCanvas(ctx: CanvasRenderingContext2D) {
-  const windows = [
-    { x: OVERLAY_W * 0.67, y: OVERLAY_H * 0.11, w: OVERLAY_W * 0.24, h: OVERLAY_H * 0.12 },
-    { x: OVERLAY_W * 0.09, y: OVERLAY_H * 0.70, w: OVERLAY_W * 0.20, h: OVERLAY_H * 0.10 },
-  ];
-
-  windows.forEach((win, i) => {
-    const grad = ctx.createLinearGradient(win.x, win.y, win.x + win.w, win.y + win.h);
-    grad.addColorStop(0, i === 0 ? 'rgba(255,255,255,0.48)' : 'rgba(255,255,255,0.40)');
-    grad.addColorStop(0.5, 'rgba(255,255,255,0.08)');
-    grad.addColorStop(1, i === 0 ? 'rgba(224,242,254,0.34)' : 'rgba(255,255,255,0.06)');
-
-    ctx.fillStyle = grad;
-    ctx.fillRect(win.x, win.y, win.w, win.h);
-
-    ctx.strokeStyle = 'rgba(0,0,0,0.42)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(win.x + 2, win.y + 2, win.w - 4, win.h - 4);
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.78)';
-    ctx.lineWidth = 3.5;
-    ctx.strokeRect(win.x, win.y, win.w, win.h);
-  });
+function traceOctagonalPortal(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  cx: number,
+  cy: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x0 + cx, y0);
+  ctx.lineTo(x1 - cx, y0);
+  ctx.lineTo(x1, y0 + cy);
+  ctx.lineTo(x1, y1 - cy);
+  ctx.lineTo(x1 - cx, y1);
+  ctx.lineTo(x0 + cx, y1);
+  ctx.lineTo(x0, y1 - cy);
+  ctx.lineTo(x0, y0 + cy);
+  ctx.closePath();
 }
 
-function drawUvOverlayOnCanvas(ctx: CanvasRenderingContext2D, card: CardDefinition) {
+function drawDieCutWindowsOnCanvas(ctx: CanvasRenderingContext2D, card: CardDefinition) {
   ctx.save();
-  const padX = OVERLAY_W * 0.062;
-  const topY = OVERLAY_H * 0.068;
+  for (const w of DIE_CUT_WINDOWS) {
+    const x0 = w.u0 * OVERLAY_W;
+    const x1 = w.u1 * OVERLAY_W;
+    const y0 = (1 - w.v1) * OVERLAY_H;
+    const y1 = (1 - w.v0) * OVERLAY_H;
+    const cx = w.cu * OVERLAY_W;
+    const cy = w.cv * OVERLAY_H;
 
-  ctx.font = '600 34px "IBM Plex Mono", monospace';
-  ctx.fillStyle = '#DDD6FE';
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.fillText('UV-365NM', padX, topY);
-  ctx.textAlign = 'right';
-  ctx.fillText('ACTIVA', OVERLAY_W - padX, topY);
+    // Outer recessed cardstock bevel shadow hugging the pierced aperture
+    traceOctagonalPortal(ctx, x0 - 4, y0 - 4, x1 + 4, y1 + 4, cx + 2, cy + 2);
+    ctx.strokeStyle = 'rgba(11, 11, 12, 0.78)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(196, 181, 253, 0.65)';
-  ctx.lineWidth = 3.5;
+    // Fine metallic foil trim encircling the laser-cut portal (matches card accent / platinum)
+    const foilGrad = ctx.createLinearGradient(x0, y0, x1, y1);
+    foilGrad.addColorStop(0, '#F8FAFC');
+    foilGrad.addColorStop(0.5, card.accentHex || '#94A3B8');
+    foilGrad.addColorStop(1, '#CBD5E1');
+    traceOctagonalPortal(ctx, x0 - 7, y0 - 7, x1 + 7, y1 + 7, cx + 3, cy + 3);
+    ctx.strokeStyle = foilGrad;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Corner precision micro-rivet points
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    [
+      [x0 - 11, y0 - 11],
+      [x1 + 11, y0 - 11],
+      [x0 - 11, y1 + 11],
+      [x1 + 11, y1 + 11],
+    ].forEach(([rx, ry]) => {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  ctx.restore();
+}
+
+function drawGuillocheRosette(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  petals: number,
+  strokeStyle: string
+) {
+  ctx.save();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(padX, topY + 46);
-  ctx.lineTo(OVERLAY_W - padX, topY + 46);
+  const steps = 120;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const r = radius * (0.68 + 0.32 * Math.cos(petals * t));
+    const x = cx + Math.cos(t) * r;
+    const y = cy + Math.sin(t) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
   ctx.stroke();
 
-  if (card.hiddenUvRune) {
-    const boxW = OVERLAY_W * 0.78;
-    const boxX = (OVERLAY_W - boxW) * 0.5;
-    const boxY = OVERLAY_H * 0.44;
-    ctx.font = '600 36px "IBM Plex Mono", monospace';
-    const boxH = 128;
-
-    ctx.shadowColor = 'rgba(139, 92, 246, 0.55)';
-    ctx.shadowBlur = 24;
-    ctx.fillStyle = 'rgba(46, 16, 101, 0.86)';
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.shadowBlur = 0;
-
-    ctx.strokeStyle = '#C4B5FD';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-
-    ctx.fillStyle = '#EDE9FE';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(card.hiddenUvRune, OVERLAY_W * 0.5, boxY + boxH * 0.5, boxW - 44);
-  }
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.42, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -747,7 +772,7 @@ function drawCardFooterOnCanvas(
 
 /**
  * Generates or retrieves a HiDPI (1024x1430) transparent foreground overlay canvas
- * containing the sculpted Xenoblade 3 bezel, die-cut acetate windows, UV 365nm HUD,
+ * containing the sculpted Xenoblade 3 bezel, die-cut acetate window rims,
  * and museum collection footer so 3D WebGL rotation keeps 100% vector-grade text clarity.
  */
 export function getCardOverlayCanvas(
@@ -756,9 +781,8 @@ export function getCardOverlayCanvas(
   serial: number,
   options: { uvLightActive?: boolean; lightsOffActive?: boolean } = {}
 ): HTMLCanvasElement {
-  const uv = Boolean(options.uvLightActive) && finishId === 'blacklight-uv' && !card.visualOnly;
   const dark = Boolean(options.lightsOffActive);
-  const key = `${card.id}|${finishId}|${serial}|${uv ? 'uv' : 'std'}|${dark ? 'dark' : 'lit'}`;
+  const key = `${card.id}|${finishId}|${serial}|${dark ? 'dark' : 'lit'}`;
   const cached = overlayCache.get(key);
   if (cached) return cached;
 
@@ -792,11 +816,7 @@ export function getCardOverlayCanvas(
   }
 
   if (finishId === 'die-cut') {
-    drawDieCutWindowsOnCanvas(ctx);
-  }
-
-  if (uv) {
-    drawUvOverlayOnCanvas(ctx, card);
+    drawDieCutWindowsOnCanvas(ctx, card);
   }
 
   if (!card.visualOnly) {
@@ -804,6 +824,103 @@ export function getCardOverlayCanvas(
   }
 
   setBoundedCache(overlayCache, key, canvas, MAX_OVERLAY_CACHE);
+  return canvas;
+}
+
+/**
+ * Generates a HiDPI (1024x1430) transparent 365nm fluorescent security ink layer
+ * rendered without any opaque background box—featuring banknote-grade guilloché rosettes,
+ * edge calibration ticks, and art-safe integrated microprint modulated dynamically by the UV beam.
+ */
+export function getUvSecretCanvas(card: CardDefinition): HTMLCanvasElement {
+  const key = `uvsec:${card.id}|${card.hiddenUvRune ?? ''}`;
+  const cached = secretCache.get(key);
+  if (cached) return cached;
+
+  const canvas = createCanvas();
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    setBoundedCache(secretCache, key, canvas, MAX_OVERLAY_CACHE);
+    return canvas;
+  }
+
+  ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
+  ctx.save();
+
+  const margin = 46;
+  // Fine outer micro-engraved UV frame hairline
+  ctx.strokeStyle = 'rgba(167, 139, 250, 0.58)';
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(margin, margin, OVERLAY_W - margin * 2, OVERLAY_H - margin * 2);
+
+  // Corner banknote-style guilloché rosettes in phosphor violet & cyan
+  const rosOffset = 94;
+  drawGuillocheRosette(ctx, rosOffset, rosOffset, 42, 6, 'rgba(103, 232, 249, 0.72)');
+  drawGuillocheRosette(ctx, OVERLAY_W - rosOffset, rosOffset, 42, 6, 'rgba(103, 232, 249, 0.72)');
+  drawGuillocheRosette(ctx, rosOffset, OVERLAY_H - rosOffset, 42, 6, 'rgba(196, 181, 253, 0.65)');
+  drawGuillocheRosette(ctx, OVERLAY_W - rosOffset, OVERLAY_H - rosOffset, 42, 6, 'rgba(196, 181, 253, 0.65)');
+
+  // Side calibration registration ticks (completely clear of central portrait)
+  ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 14; i++) {
+    const y = 220 + i * 68;
+    const tickLen = i % 2 === 0 ? 18 : 10;
+    ctx.beginPath();
+    ctx.moveTo(margin, y);
+    ctx.lineTo(margin + tickLen, y);
+    ctx.moveTo(OVERLAY_W - margin, y);
+    ctx.lineTo(OVERLAY_W - margin - tickLen, y);
+    ctx.stroke();
+  }
+
+  // Subtle vertical side micro-markings
+  ctx.save();
+  ctx.font = '500 20px "IBM Plex Mono", monospace';
+  ctx.fillStyle = 'rgba(103, 232, 249, 0.75)';
+  ctx.shadowColor = 'rgba(34, 211, 238, 0.85)';
+  ctx.shadowBlur = 10;
+  ctx.translate(margin + 26, OVERLAY_H * 0.5);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`365NM · ${card.setNumber} · FLUOR-INK`, 0, 0);
+  ctx.restore();
+
+  // Integrated transparent security rune inscription tucked neatly into upper border crest
+  if (card.hiddenUvRune) {
+    const bandY = 74;
+    ctx.shadowColor = 'rgba(139, 92, 246, 0.92)';
+    ctx.shadowBlur = 14;
+    ctx.font = '600 26px "IBM Plex Mono", monospace';
+    ctx.fillStyle = 'rgba(233, 213, 255, 0.96)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(card.hiddenUvRune, OVERLAY_W * 0.5, bandY, OVERLAY_W - 290);
+
+    // Delicate flanking security hairlines instead of a solid box
+    const textW = Math.min(OVERLAY_W - 290, ctx.measureText(card.hiddenUvRune).width);
+    const leftEnd = OVERLAY_W * 0.5 - textW * 0.5 - 18;
+    const rightStart = OVERLAY_W * 0.5 + textW * 0.5 + 18;
+    ctx.shadowBlur = 6;
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.70)';
+    ctx.lineWidth = 2;
+    if (leftEnd > 148) {
+      ctx.beginPath();
+      ctx.moveTo(148, bandY);
+      ctx.lineTo(leftEnd, bandY);
+      ctx.stroke();
+    }
+    if (rightStart < OVERLAY_W - 148) {
+      ctx.beginPath();
+      ctx.moveTo(rightStart, bandY);
+      ctx.lineTo(OVERLAY_W - 148, bandY);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+  setBoundedCache(secretCache, key, canvas, MAX_OVERLAY_CACHE);
   return canvas;
 }
 

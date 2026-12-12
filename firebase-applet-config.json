@@ -1,12 +1,12 @@
 {
-  "projectId": "mystical-ground-ldrm3",
-  "appId": "1:690279963972:web:504b4daf5261454c808b11",
-  "apiKey": "AIzaSyCfBpM4Ia3nkyhZ012biSv4kj6ypuy0Z70",
-  "authDomain": "mystical-ground-ldrm3.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixuntitled-eb7243ae-251d-4329-aee4-37a70c60d0c0",
-  "storageBucket": "mystical-ground-ldrm3.firebasestorage.app",
-  "messagingSenderId": "690279963972",
+  "projectId": "gen-lang-client-0716850865",
+  "appId": "1:387089629739:web:928803f458a0a963aea06e",
+  "apiKey": "AIzaSyAu7CCoJyt_F4d47ZKo3i0NRw30cSLt79g",
+  "authDomain": "gen-lang-client-0716850865.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-remixremixuntitl-465a31be-ef41-4e65-9d28-56214266715c",
+  "storageBucket": "gen-lang-client-0716850865.firebasestorage.app",
+  "messagingSenderId": "387089629739",
   "measurementId": "",
-  "oAuthClientId": "690279963972-k1anndt2ffj0kcgqdjvea5fonqbhjfkp.apps.googleusercontent.com",
+  "oAuthClientId": "387089629739-kjtp2p6o4up638nabt6agqqblmllosa7.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

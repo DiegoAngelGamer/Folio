@@ -7,9 +7,16 @@ import {
   generateTradeCode,
   getDailyRewardStatus,
   getDuplicateGroups,
+  getUnclaimedAchievements,
+  isSpecialLenticularCandidate,
+  pickCardForFinish,
+  PIRATE_TOKEN_IMAGE_URL,
   rollPack,
+  rollPackOutcome,
+  SECRET_DDLC_CARD_ID,
 } from './gameLogic';
-import { FINISH_MAP } from '../data/finishes';
+import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
+import { FINISH_MAP, PACKS } from '../data/finishes';
 
 test('rollPack returns 5 cards sorted ascending by finish order and respects guaranteed minimum rarity', () => {
   const cards = rollPack('aegis', () => 0.5);
@@ -97,3 +104,219 @@ test('generateTradeCode creates 6-character alphanumeric code', () => {
   const code = generateTradeCode();
   assert.match(code, /^[A-Z0-9]{6}$/);
 });
+
+test('rollPack("ddlc") returns 5 cards with guaranteed minimum rarity order 9 and includes DDLC cards', () => {
+  const cards = rollPack('ddlc', () => 0.25);
+  assert.equal(cards.length, 5);
+  for (let i = 1; i < cards.length; i++) {
+    assert.ok(FINISH_MAP[cards[i].finishId].order >= FINISH_MAP[cards[i - 1].finishId].order);
+  }
+  const topCard = cards[cards.length - 1];
+  assert.ok(FINISH_MAP[topCard.finishId].order >= 9);
+  assert.ok(cards.some((c) => c.cardId.startsWith('ddlc-')));
+});
+
+test('only ddlc-sx4-monika has lenticular as favorite rarity and lenticular drops exclude common cards', () => {
+  const lenticularFavorites = ALL_COLLECTIBLE_CARDS.filter((c) => c.defaultFinishId === 'lenticular');
+  assert.deepEqual(
+    lenticularFavorites.map((c) => c.id),
+    ['ddlc-sx4-monika']
+  );
+
+  for (let i = 0; i < 60; i++) {
+    const rng = () => ((i * 17) % 100) / 100;
+    const picked = pickCardForFinish('lenticular', 'standard', rng);
+    assert.equal(isSpecialLenticularCandidate(picked), true);
+    assert.notEqual(picked.series, 'Archivo Base');
+  }
+});
+
+test('achievement coin rewards remain moderate after rebalance', () => {
+  for (const ach of ACHIEVEMENTS) {
+    assert.ok(ach.rewardCoins > 0 && ach.rewardCoins <= 240, `${ach.id} reward too high: ${ach.rewardCoins}`);
+  }
+});
+
+test('rollPack("ace-attorney") returns 5 cards with guaranteed minimum rarity order 9 and includes Ace Attorney cards', () => {
+  const cards = rollPack('ace-attorney', () => 0.25);
+  assert.equal(cards.length, 5);
+  for (let i = 1; i < cards.length; i++) {
+    assert.ok(FINISH_MAP[cards[i].finishId].order >= FINISH_MAP[cards[i - 1].finishId].order);
+  }
+  const topCard = cards[cards.length - 1];
+  assert.ok(FINISH_MAP[topCard.finishId].order >= 9);
+  assert.ok(cards.some((c) => c.cardId.startsWith('aa-')));
+});
+
+test('expanded stats and achievements track DDLC, Ace Attorney, favorite finishes, mythics, daily streak, and unclaimed state', () => {
+  const ddlcCards = [
+    createCardInstance('ddlc-club', 'metallic-foil'),
+    createCardInstance('ddlc-monika', 'holo'),
+    createCardInstance('ddlc-yuri', 'cosmos-holo'),
+    createCardInstance('ddlc-natsuki', 'spot-uv'),
+    createCardInstance('ddlc-sayori', 'refractor'),
+  ];
+  const aaCards = [
+    createCardInstance('aa-phoenix', 'holo'),
+    createCardInstance('aa-edgeworth', 'starlight'),
+    createCardInstance('aa-ryunosuke', 'die-cut'),
+    createCardInstance('aa-barok', 'ghost-rare'),
+    createCardInstance('aa-maya', 'spot-uv'),
+    createCardInstance('aa-mia', 'metallic-foil'),
+  ];
+  const allCards = [...ddlcCards, ...aaCards];
+  const stats = computeCollectionStats(allCards);
+
+  assert.equal(stats.ddlcCount, 5);
+  assert.equal(stats.aceAttorneyCount, 6);
+  assert.equal(stats.favoriteFinishes, 11);
+  assert.equal(stats.mythicCount, 3);
+
+  const baseState = {
+    coins: 200,
+    packsOpened: 1,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 3,
+    lastDailyClaim: '2026-12-11',
+    cards: allCards,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [] as string[],
+    claimedAchievements: [] as string[],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  };
+
+  const unlocked = evaluateNewAchievements(baseState);
+  assert.ok(unlocked.includes('ach-ddlc-5'));
+  assert.ok(unlocked.includes('ach-aa-6'));
+  assert.ok(unlocked.includes('ach-favorite-5'));
+  assert.ok(unlocked.includes('ach-mythic-3'));
+  assert.ok(unlocked.includes('ach-streak-3'));
+
+  const withUnlocked = { ...baseState, unlockedAchievements: unlocked };
+  const unclaimedBefore = getUnclaimedAchievements(withUnlocked);
+  assert.ok(unclaimedBefore.includes('ach-ddlc-5'));
+  assert.ok(unclaimedBefore.includes('ach-aa-6'));
+
+  const afterClaim = { ...withUnlocked, claimedAchievements: ['ach-ddlc-5'] };
+  const unclaimedAfter = getUnclaimedAchievements(afterClaim);
+  assert.equal(unclaimedAfter.includes('ach-ddlc-5'), false);
+  assert.ok(unclaimedAfter.includes('ach-aa-6'));
+});
+
+test('rollPackOutcome drops secret Sahur card exclusively in ddlc packs when secretRoll triggers', () => {
+  const ddlcOutcome = rollPackOutcome('ddlc', {
+    rng: () => 0.4,
+    secretRoll: 0.01,
+    tokenRoll: 0.99,
+  });
+  assert.equal(ddlcOutcome.tokenDrop, null);
+  assert.equal(ddlcOutcome.cards.length, 5);
+  assert.ok(ddlcOutcome.cards.some((c) => c.cardId === SECRET_DDLC_CARD_ID));
+
+  for (const packId of ['standard', 'collector', 'aegis', 'ace-attorney'] as const) {
+    const otherOutcome = rollPackOutcome(packId, {
+      rng: () => 0.4,
+      secretRoll: 0.001,
+      tokenRoll: 0.99,
+    });
+    assert.equal(
+      otherOutcome.cards.some((c) => c.cardId === SECRET_DDLC_CARD_ID),
+      false,
+      `${packId} must never drop secret DDLC card`
+    );
+  }
+});
+
+test('rollPackOutcome replaces one non-guaranteed slot with Pirate Shop Access [ T O K E N ] and refunds pack cost', () => {
+  const collectorPack = PACKS.find((p) => p.id === 'collector')!;
+  const outcome = rollPackOutcome('collector', {
+    rng: () => 0.5,
+    secretRoll: 0.99,
+    tokenRoll: 0.01,
+  });
+
+  assert.ok(outcome.tokenDrop);
+  assert.equal(outcome.tokenDrop.name, 'Pirate Shop Access [ T O K E N ]');
+  assert.equal(outcome.tokenDrop.refundCoins, collectorPack.cost);
+  assert.equal(outcome.tokenDrop.imageUrl, PIRATE_TOKEN_IMAGE_URL);
+  assert.equal(outcome.cards.length, collectorPack.cardCount - 1);
+  assert.equal(outcome.stackItems.length, collectorPack.cardCount);
+  assert.equal(outcome.stackItems.filter((item) => item.kind === 'token').length, 1);
+
+  const lastItem = outcome.stackItems[outcome.stackItems.length - 1];
+  assert.equal(lastItem.kind, 'card');
+  if (lastItem.kind === 'card') {
+    assert.ok(FINISH_MAP[lastItem.card.finishId].order >= collectorPack.guaranteedMinOrder);
+  }
+});
+
+test('new achievements Larper Man, Triple B-Baka!, SIX SEVEN, Whole House Mad, and EL TOKEEEN unlock properly', () => {
+  const manyCards = Array.from({ length: 67 }, (_, i) =>
+    createCardInstance(i < 4 ? 'xb-pyra' : 'gen-monolito', 'matte', () => 0.01 + ((i % 90) / 100))
+  );
+  manyCards.push(createCardInstance(SECRET_DDLC_CARD_ID, 'starlight', () => 0.5));
+
+  const unlocked = evaluateNewAchievements({
+    coins: 500,
+    packsOpened: 2,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-11',
+    cards: manyCards,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: true,
+    tokensFound: 1,
+    wildcardFinishesTested: ['matte', 'holo', 'refractor', 'etched', 'starlight'],
+  });
+
+  assert.ok(unlocked.includes('ach-larper-man'));
+  assert.ok(unlocked.includes('ach-triple-baka'));
+  assert.ok(unlocked.includes('ach-six-seven'));
+  assert.ok(unlocked.includes('ach-whole-house-mad'));
+  assert.ok(unlocked.includes('ach-el-tokeeen'));
+});
+
+test('Archivo Base drops with substantially higher probability than any franchise series across packs', () => {
+  let seed = 1337;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney'] as const) {
+    const counts: Record<string, number> = {
+      'Archivo Base': 0,
+      Xenoblade: 0,
+      DDLC: 0,
+      'Ace Attorney': 0,
+    };
+    const totalPacks = 400;
+    for (let i = 0; i < totalPacks; i++) {
+      const cards = rollPack(packType, detRng);
+      for (const c of cards) {
+        const series = CARD_MAP[c.cardId]?.series;
+        if (series && series in counts) {
+          counts[series] += 1;
+        }
+      }
+    }
+    assert.ok(
+      counts['Archivo Base'] > counts.Xenoblade &&
+        counts['Archivo Base'] > counts.DDLC &&
+        counts['Archivo Base'] > counts['Ace Attorney'],
+      `Expected Archivo Base to outnumber every franchise series in ${packType}, got ${JSON.stringify(counts)}`
+    );
+  }
+});
+
+
+
+

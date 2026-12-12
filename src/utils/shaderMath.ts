@@ -30,6 +30,9 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'solar-light': 2,
   'aether-aqua': 3,
   'void-violet': 4,
+  'emerald-aether': 5,
+  'aegis-crimson': 6,
+  'dual-aegis': 7,
 };
 
 export interface PointerOptics {
@@ -120,6 +123,21 @@ export function sampleCosineIridescence(
     b = [0.36, 0.26, 0.42];
     c = [1.0, 0.9, 1.0];
     d = [0.68, 0.45, 0.15];
+  } else if (theme === 'emerald-aether') {
+    a = [0.26, 0.72, 0.54];
+    b = [0.24, 0.26, 0.34];
+    c = [1.0, 1.0, 0.9];
+    d = [0.45, 0.12, 0.28];
+  } else if (theme === 'aegis-crimson') {
+    a = [0.74, 0.34, 0.20];
+    b = [0.26, 0.32, 0.22];
+    c = [1.0, 1.0, 0.85];
+    d = [0.02, 0.14, 0.30];
+  } else if (theme === 'dual-aegis') {
+    a = [0.42, 0.62, 0.44];
+    b = [0.38, 0.30, 0.28];
+    c = [1.0, 1.0, 0.9];
+    d = [0.18, 0.05, 0.42];
   }
 
   return [0, 1, 2].map((i) => {
