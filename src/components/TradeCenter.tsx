@@ -82,6 +82,7 @@ export function TradeCenter({
     clientId,
     displayName,
     setDisplayName,
+    transportMode,
     socketStatus,
     room,
     errorMessage,
@@ -304,7 +305,7 @@ export function TradeCenter({
           title="Salas de intercambio 1 a 1"
           rightSlot={
             <span className="font-mono-num text-xs px-3 py-1.5 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
-              Máx. {MAX_TRADE_TABLE_CARDS} cartas por mesa · Tiempo real
+              Máx. {MAX_TRADE_TABLE_CARDS} cartas por mesa · {transportMode === 'p2p' ? 'P2P directo' : 'Tiempo real'}
             </span>
           }
         />
@@ -451,7 +452,13 @@ export function TradeCenter({
                 className="w-full"
               >
                 <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
-                <span>Unirse a la sala</span>
+                <span>
+                  {socketStatus === 'connecting'
+                    ? transportMode === 'p2p'
+                      ? 'Conectando P2P...'
+                      : 'Conectando...'
+                    : 'Unirse a la sala'}
+                </span>
               </TacticalButton>
             </form>
           </ChamferPanel>

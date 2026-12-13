@@ -5,6 +5,12 @@ import {
   loadTradeDisplayName,
   saveTradeDisplayName,
 } from '../services/storageService';
+import { P2PTradeClient } from '../services/p2pTradeClient';
+import {
+  resolveTradeTransportMode,
+  resolveTradeWsUrl,
+  type TradeTransportMode,
+} from '../utils/p2pTradeSession';
 import { normalizeRoomCode, type TradeRoomState } from '../utils/tradeRoomLogic';
 import type { TradeClientMessage, TradeServerMessage } from '../utils/tradeRoomProtocol';
 
@@ -20,14 +26,19 @@ function toSnapshot(card: OwnedCardInstance): TradeCardSnapshot {
   };
 }
 
-function resolveTradeWsUrl(): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws/trade`;
+function getConfiguredTradeWsUrl(): string {
+  const raw = import.meta.env.VITE_TRADE_WS_URL;
+  return typeof raw === 'string' ? raw.trim() : '';
 }
 
 export function useTradeRoom() {
+  const configuredWsUrl = getConfiguredTradeWsUrl();
+  const initialMode = resolveTradeTransportMode(window.location.hostname, configuredWsUrl);
+
   const clientIdRef = useRef<string>(getOrCreateTradeClientId());
+  const transportModeRef = useRef<TradeTransportMode>(initialMode);
   const wsRef = useRef<WebSocket | null>(null);
+  const p2pRef = useRef<P2PTradeClient | null>(null);
   const activeCodeRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number>(0);
   const intentionalCloseRef = useRef(false);
@@ -36,6 +47,7 @@ export function useTradeRoom() {
   const displayNameRef = useRef(displayName);
   displayNameRef.current = displayName;
 
+  const [transportMode, setTransportMode] = useState<TradeTransportMode>(initialMode);
   const [socketStatus, setSocketStatus] = useState<TradeSocketStatus>('idle');
   const [room, setRoom] = useState<TradeRoomState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -52,6 +64,31 @@ export function useTradeRoom() {
       reconnectTimerRef.current = 0;
     }
   };
+
+  const handleServerMessage = useCallback((msg: TradeServerMessage) => {
+    if (msg.type === 'room_state') {
+      activeCodeRef.current = msg.room.code;
+      setRoom(msg.room);
+      setErrorMessage('');
+      setClosedNotice('');
+    } else if (msg.type === 'room_error') {
+      setErrorMessage(msg.message);
+    } else if (msg.type === 'room_closed') {
+      activeCodeRef.current = null;
+      setRoom(null);
+      setClosedNotice(msg.reason);
+    }
+  }, []);
+
+  const ensureP2PClient = useCallback((): P2PTradeClient => {
+    if (!p2pRef.current) {
+      p2pRef.current = new P2PTradeClient({
+        onServerMessage: handleServerMessage,
+        onStatusChange: (status) => setSocketStatus(status),
+      });
+    }
+    return p2pRef.current;
+  }, [handleServerMessage]);
 
   const ensureSocket = useCallback((): Promise<WebSocket> => {
     const existing = wsRef.current;
@@ -80,8 +117,10 @@ export function useTradeRoom() {
     setSocketStatus('connecting');
     setErrorMessage('');
 
+    const wsUrl = resolveTradeWsUrl(window.location, configuredWsUrl);
+
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(resolveTradeWsUrl());
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
       let settled = false;
 
@@ -105,18 +144,7 @@ export function useTradeRoom() {
       ws.addEventListener('message', (event) => {
         try {
           const msg = JSON.parse(String(event.data)) as TradeServerMessage;
-          if (msg.type === 'room_state') {
-            activeCodeRef.current = msg.room.code;
-            setRoom(msg.room);
-            setErrorMessage('');
-            setClosedNotice('');
-          } else if (msg.type === 'room_error') {
-            setErrorMessage(msg.message);
-          } else if (msg.type === 'room_closed') {
-            activeCodeRef.current = null;
-            setRoom(null);
-            setClosedNotice(msg.reason);
-          }
+          handleServerMessage(msg);
         } catch {
           // Ignore malformed frame
         }
@@ -138,7 +166,7 @@ export function useTradeRoom() {
           setSocketStatus('idle');
           return;
         }
-        if (activeCodeRef.current) {
+        if (activeCodeRef.current && transportModeRef.current === 'ws') {
           setSocketStatus('reconnecting');
           clearReconnectTimer();
           reconnectTimerRef.current = window.setTimeout(() => {
@@ -151,18 +179,36 @@ export function useTradeRoom() {
         }
       });
     });
-  }, []);
+  }, [configuredWsUrl, handleServerMessage]);
 
   const sendMessage = useCallback(
     async (payload: TradeClientMessage) => {
+      if (transportModeRef.current === 'p2p') {
+        await ensureP2PClient().sendInRoom(payload);
+        return;
+      }
+
       try {
         const ws = await ensureSocket();
         ws.send(JSON.stringify(payload));
       } catch (err) {
+        // Automatic seamless fallback to serverless P2P when no custom WS endpoint is pinned
+        // and no active WS room exists yet (e.g., static preview environments).
+        if (!configuredWsUrl && !activeCodeRef.current) {
+          intentionalCloseRef.current = true;
+          clearReconnectTimer();
+          wsRef.current?.close();
+          wsRef.current = null;
+          transportModeRef.current = 'p2p';
+          setTransportMode('p2p');
+          setErrorMessage('');
+          await ensureP2PClient().sendInRoom(payload);
+          return;
+        }
         setErrorMessage(err instanceof Error ? err.message : 'No hay conexión con la sala.');
       }
     },
-    [ensureSocket]
+    [configuredWsUrl, ensureP2PClient, ensureSocket]
   );
 
   const createRoom = useCallback(
@@ -257,7 +303,10 @@ export function useTradeRoom() {
     const code = activeCodeRef.current;
     activeCodeRef.current = null;
     clearReconnectTimer();
-    if (code && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+
+    if (transportModeRef.current === 'p2p') {
+      void p2pRef.current?.leaveRoom();
+    } else if (code && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
           type: 'leave_room',
@@ -266,6 +315,7 @@ export function useTradeRoom() {
         } satisfies TradeClientMessage)
       );
     }
+
     setRoom(null);
     setErrorMessage('');
     setClosedNotice('');
@@ -287,6 +337,10 @@ export function useTradeRoom() {
       }
       wsRef.current?.close();
       wsRef.current = null;
+      if (p2pRef.current) {
+        void p2pRef.current.destroy();
+        p2pRef.current = null;
+      }
     };
   }, []);
 
@@ -294,11 +348,15 @@ export function useTradeRoom() {
     clientId: clientIdRef.current,
     displayName,
     setDisplayName,
+    transportMode,
     socketStatus,
     room,
     errorMessage,
     closedNotice,
-    clearError: () => setErrorMessage(''),
+    clearError: () => {
+      setErrorMessage('');
+      setClosedNotice('');
+    },
     createRoom,
     joinRoom,
     syncCardsOnTable,
