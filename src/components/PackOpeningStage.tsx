@@ -467,6 +467,7 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   hsr: ['hsr-acheron-nihilidad', 'hsr-firefly-e', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
   ado: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-comandante-rosa', 'ado-lirio-rosa', 'ado-patient-a'],
   umamusume: ['uma-eishin-flash', 'uma-mihono-bourbon', 'uma-mejiro-ramonu', 'uma-orfevre', 'uma-kitasan-black', 'uma-progenitors-guides'],
+  pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-clodsire-pocket', 'pk-groudon-paradox'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -540,6 +541,7 @@ export function PackOpeningStage({
   onOpenHelp,
 }: PackOpeningStageProps) {
   const [selectedPackId, setSelectedPackId] = useState<PackTypeId>('standard');
+  const [packCategoryFilter, setPackCategoryFilter] = useState<'all' | 'base' | 'series'>('all');
   const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
   const [selectPanelMode, setSelectPanelMode] = useState<'none' | 'preview' | 'details'>('none');
 
@@ -1034,7 +1036,8 @@ export function PackOpeningStage({
         selectedPack.id === 'ace-attorney' ||
         selectedPack.id === 'hsr' ||
         selectedPack.id === 'ado' ||
-        selectedPack.id === 'umamusume'
+        selectedPack.id === 'umamusume' ||
+        selectedPack.id === 'pokemon'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -1140,104 +1143,201 @@ export function PackOpeningStage({
       )}
 
       {/* STAGE 1: ENDFIELD HEADHUNTING BANNER PACK SELECTION */}
-      {stage === 'select' && (
+      {stage === 'select' && (() => {
+        const basePacks = PACKS.filter((p) => p.id === 'standard' || p.id === 'collector');
+        const seriesPacks = PACKS.filter((p) => p.id !== 'standard' && p.id !== 'collector');
+        const visibleGroups = (
+          packCategoryFilter === 'base'
+            ? [{ id: 'base', code: '01', title: 'Colección Base', packs: basePacks }]
+            : packCategoryFilter === 'series'
+            ? [{ id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks }]
+            : [
+                { id: 'base', code: '01', title: 'Colección Base', packs: basePacks },
+                { id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks },
+              ]
+        );
+        const visiblePackCount = visibleGroups.reduce((acc, g) => acc + g.packs.length, 0);
+
+        return (
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-            {/* LEFT RAIL: VERTICAL BANNER SELECTOR (HORIZONTAL ON MOBILE) */}
-            <div
-              role="tablist"
-              aria-label="Selección de sobre"
-              className="lg:col-span-3 flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0"
-            >
-              {PACKS.map((pack) => {
-                const isSelected = pack.id === selectedPack.id;
-                const tierPips =
-                  pack.id === 'aegis'
-                    ? 5
-                    : pack.id === 'ddlc' ||
-                      pack.id === 'ace-attorney' ||
-                      pack.id === 'hsr' ||
-                      pack.id === 'ado' ||
-                      pack.id === 'umamusume'
-                    ? 4
-                    : pack.id === 'collector'
-                    ? 3
-                    : 2;
+            {/* LEFT DOCK: BOUNDED AESTHETIC PACK SELECTOR WITH INTERNAL SCROLL */}
+            <div className="lg:col-span-4 xl:col-span-3 flex flex-col">
+              <ChamferPanel
+                variant="light"
+                cut="md"
+                showMarks
+                className="lg:h-[540px]"
+                innerClassName="h-full flex flex-col overflow-hidden"
+              >
+                {/* Dock Header & Category Tabs */}
+                <div className="px-3.5 pt-3.5 pb-2.5 border-b border-[#DCE1E7] dark:border-[#2E3644] bg-[#F7F8FA] dark:bg-[#11151D] shrink-0 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2 h-2 bg-[#FFE600] border border-[#111316] shrink-0" aria-hidden="true" />
+                      <h3 className="font-display text-sm font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] truncate">
+                        Catálogo de sobres
+                      </h3>
+                    </div>
+                    <span className="font-mono-num text-[11px] font-semibold text-[#525866] dark:text-[#9AA3AF] shrink-0">
+                      {visiblePackCount}/{PACKS.length}
+                    </span>
+                  </div>
 
-                return (
-                  <button
-                    key={pack.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    data-testid={`select-pack-${pack.id}`}
-                    onMouseEnter={() => preloadPackFeaturedPreviews(pack.id)}
-                    onFocus={() => preloadPackFeaturedPreviews(pack.id)}
-                    onClick={() => {
-                      soundEngine.playUiSwitch('select');
-                      setSelectedPackId(pack.id);
-                      setSelectPanelMode('none');
-                    }}
-                    className={`group relative text-left min-w-[186px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#FFE600]'
-                        : 'bg-[#BDC5CE] dark:bg-[#2E3643] hover:bg-[#111316] dark:hover:bg-[#FFE600]'
-                    }`}
-                  >
-                    <div
-                      className={`chamfer-sm px-3.5 py-3 flex items-center gap-3 transition-colors ${
-                        isSelected
-                          ? 'bg-[#171A21] text-white'
-                          : 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#1E222B] group-hover:text-white'
-                      }`}
-                    >
-                      <div
-                        className="relative w-10 h-14 chamfer-sm overflow-hidden border border-white/20 shrink-0"
-                        style={{ backgroundColor: pack.foilColor }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 opacity-35"
-                          style={{
-                            backgroundImage: `linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.5) 48%, transparent 76%)`,
+                  <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#E6EAF0] dark:bg-[#1A202B] chamfer-sm">
+                    {(
+                      [
+                        { id: 'all', label: 'Todos' },
+                        { id: 'base', label: 'Base' },
+                        { id: 'series', label: 'Series' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = packCategoryFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiSwitch('tab');
+                            setPackCategoryFilter(tab.id);
                           }}
-                        />
-                        <div
-                          className="absolute inset-x-0 bottom-0 h-1.5"
-                          style={{ backgroundColor: isSelected ? '#FFE600' : pack.accentHex }}
-                        />
-                      </div>
-
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <DiamondPips filled={tierPips} total={5} tone={isSelected ? 'light' : 'dark'} />
-                          <span
-                            className={`font-mono-num text-[11px] font-semibold ${
-                              isSelected ? 'text-[#FFE600]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#FFE600]'
-                            }`}
-                          >
-                            {pack.cost} M.
-                          </span>
-                        </div>
-                        <p className="font-display text-sm font-bold tracking-tight truncate">
-                          {pack.name}
-                        </p>
-                        <p
-                          className={`text-[11px] truncate ${
-                            isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
+                          data-testid={`pack-filter-${tab.id}`}
+                          className={`chamfer-sm py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] font-semibold'
+                              : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white'
                           }`}
                         >
-                          {pack.cardCount} cartas · Boost ×{pack.rarityBoost.toFixed(1)}
-                        </p>
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Scrollable Pack List (Horizontal strip on mobile, Internal scroll dock on desktop) */}
+                <div
+                  role="tablist"
+                  aria-label="Selección de sobre"
+                  data-testid="pack-selector-dock"
+                  className="flex-1 min-h-0 flex lg:flex-col gap-2.5 lg:gap-3.5 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto tactical-scroll px-3 py-3"
+                >
+                  {visibleGroups.map((group) => (
+                    <div key={group.id} className="flex lg:flex-col gap-2 shrink-0 lg:shrink">
+                      <div className="hidden lg:flex items-center justify-between gap-2 px-0.5">
+                        <span className="font-mono-num text-[10px] font-semibold uppercase tracking-[0.12em] text-[#64748B] dark:text-[#94A3B8]">
+                          {group.code}. {group.title}
+                        </span>
+                        <span className="flex-1 h-px bg-[#DCE1E7] dark:bg-[#2A3241]" aria-hidden="true" />
+                        <span className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                          {group.packs.length}
+                        </span>
+                      </div>
+
+                      <div className="flex lg:flex-col gap-2">
+                        {group.packs.map((pack) => {
+                          const isSelected = pack.id === selectedPack.id;
+                          const tierPips =
+                            pack.id === 'aegis'
+                              ? 5
+                              : pack.id === 'ddlc' ||
+                                pack.id === 'ace-attorney' ||
+                                pack.id === 'hsr' ||
+                                pack.id === 'ado' ||
+                                pack.id === 'umamusume' ||
+                                pack.id === 'pokemon'
+                              ? 4
+                              : pack.id === 'collector'
+                              ? 3
+                              : 2;
+
+                          return (
+                            <button
+                              key={pack.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isSelected}
+                              data-testid={`select-pack-${pack.id}`}
+                              onMouseEnter={() => preloadPackFeaturedPreviews(pack.id)}
+                              onFocus={() => preloadPackFeaturedPreviews(pack.id)}
+                              onClick={() => {
+                                soundEngine.playUiSwitch('select');
+                                setSelectedPackId(pack.id);
+                                setSelectPanelMode('none');
+                              }}
+                              className={`group relative text-left min-w-[205px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FFE600] shadow-[0_6px_16px_-6px_rgba(234,179,8,0.45)]'
+                                  : 'bg-[#CBD2D9] dark:bg-[#2E3643] hover:bg-[#111316] dark:hover:bg-[#FFE600]'
+                              }`}
+                            >
+                              <div
+                                className={`chamfer-sm px-2.5 py-2 flex items-center gap-2.5 transition-colors ${
+                                  isSelected
+                                    ? 'bg-[#171A21] text-white'
+                                    : 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#1E222B] group-hover:text-white'
+                                }`}
+                              >
+                                <div
+                                  className="relative w-8 h-11 chamfer-sm overflow-hidden border border-white/20 shrink-0"
+                                  style={{ backgroundColor: pack.foilColor }}
+                                >
+                                  <div
+                                    aria-hidden="true"
+                                    className="absolute inset-0 opacity-35"
+                                    style={{
+                                      backgroundImage: `linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.5) 48%, transparent 76%)`,
+                                    }}
+                                  />
+                                  <div
+                                    className="absolute inset-x-0 bottom-0 h-1"
+                                    style={{ backgroundColor: isSelected ? '#FFE600' : pack.accentHex }}
+                                  />
+                                </div>
+
+                                <div className="flex-1 min-w-0 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <DiamondPips filled={tierPips} total={5} tone={isSelected ? 'light' : 'dark'} />
+                                    <span
+                                      className={`font-mono-num text-[11px] font-semibold ${
+                                        isSelected ? 'text-[#FFE600]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#FFE600]'
+                                      }`}
+                                    >
+                                      {pack.cost} M.
+                                    </span>
+                                  </div>
+                                  <p className="font-display text-[13px] font-bold tracking-tight truncate">
+                                    {pack.name}
+                                  </p>
+                                  <p
+                                    className={`text-[10.5px] font-mono-num truncate ${
+                                      isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
+                                    }`}
+                                  >
+                                    {pack.cardCount} cartas · ×{pack.rarityBoost.toFixed(1)}
+                                  </p>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  </button>
-                );
-              })}
+                  ))}
+                </div>
+
+                {/* Compact Dock Footer */}
+                <div className="hidden lg:flex items-center justify-between gap-2 px-3.5 py-2 border-t border-[#DCE1E7] dark:border-[#2E3644] bg-[#F7F8FA] dark:bg-[#11151D] text-[10.5px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                  <span className="truncate">Seleccionado: {selectedPack.name}</span>
+                  <span className="text-[#111316] dark:text-[#FFE600] font-semibold shrink-0">
+                    {selectedPack.cost} M.
+                  </span>
+                </div>
+              </ChamferPanel>
             </div>
 
             {/* RIGHT STAGE: ENDFIELD ARCHITECTURAL SHOWCASE BANNER */}
-            <div className="lg:col-span-9">
+            <div className="lg:col-span-8 xl:col-span-9">
               <ChamferPanel
                 variant="dark"
                 cut="lg"
@@ -1337,7 +1437,7 @@ export function PackOpeningStage({
                     </div>
 
                     {/* Compact Tilting Miniature Foil Pack + Pack Spec Card */}
-                    <div className="chamfer-sm bg-[#1B1F27]/95 border border-white/15 border-l-4 border-l-[#FFE600] p-3.5 flex items-center gap-4">
+                    <div className="chamfer-sm bg-[#1B1F27]/95 border border-[#FFE600]/40 p-3.5 flex items-center gap-4">
                       <div
                         onPointerMove={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
@@ -1628,7 +1728,8 @@ export function PackOpeningStage({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* STAGE 2 & 2.5: 3D WEBGL FOIL WRAPPER + INTERACTIVE TEAR + UNCLIPPED VOLUMETRIC GLOW */}
       {(stage === 'ready' || stage === 'tearing') && (() => {

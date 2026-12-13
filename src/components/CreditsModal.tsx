@@ -27,6 +27,7 @@ const SERIES_FILTERS: SeriesFilter[] = [
   'Ado',
   'Umamusume',
   'BioShock',
+  'Pokémon',
   'Prodigioso',
   'Especial',
   'Archivo Base',

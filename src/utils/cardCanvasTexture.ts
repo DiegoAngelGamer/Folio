@@ -48,6 +48,24 @@ function formatCustomProxyUrl(proxyTemplate: string, targetUrl: string): string 
   return `${proxyTemplate}${encoded}`;
 }
 
+function getLocalAssetCandidates(url: string): string[] {
+  if (typeof window === 'undefined' || !url.startsWith('/')) {
+    return [url];
+  }
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env ?? {};
+  const rawBase = typeof metaEnv.BASE_URL === 'string' ? metaEnv.BASE_URL : '/';
+  const baseNoTrail = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
+  const list: string[] = [];
+  if (baseNoTrail && baseNoTrail !== '/' && !url.startsWith(`${baseNoTrail}/`)) {
+    list.push(`${baseNoTrail}${url}`);
+  }
+  list.push(url);
+  if (url.startsWith('/Folio/')) {
+    list.push(url.replace(/^\/Folio/, ''));
+  }
+  return Array.from(new Set(list));
+}
+
 /**
  * Resolves ordered CORS-safe candidate URLs at full native resolution (no downscaling)
  * so external images (e.g. Safebooru) render at maximum sharpness in WebGL shaders on
@@ -55,7 +73,7 @@ function formatCustomProxyUrl(proxyTemplate: string, targetUrl: string): string 
  */
 export function getCardImageCandidates(url: string, options?: ProxyOptions): string[] {
   if (!/^https?:\/\//i.test(url)) {
-    return [url];
+    return getLocalAssetCandidates(url);
   }
 
   let parsed: URL;
@@ -78,19 +96,27 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
   const isSafebooru =
     parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
   const isGameTora = parsed.hostname === 'media.gametora.com';
+  const isPokemonHost =
+    parsed.hostname === 'textless-art.com' ||
+    parsed.hostname === 'assets.tcgdex.net' ||
+    parsed.hostname === 'images.pokemontcg.io' ||
+    parsed.hostname === 'www.serebii.net';
 
   if (isSafebooru) {
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i2.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
-  } else if (isGameTora) {
+  } else if (isGameTora || isPokemonHost) {
     if (isExpressHost) {
       candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
     }
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&q=95`);
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
+    if (parsed.hostname === 'assets.tcgdex.net') {
+      candidates.push(url);
+    }
   } else {
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
     const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
@@ -110,7 +136,7 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
  */
 export function getCardPreviewCandidates(url: string, options?: ProxyOptions): string[] {
   if (!/^https?:\/\//i.test(url)) {
-    return [url];
+    return getLocalAssetCandidates(url);
   }
   try {
     const parsed = new URL(url);
@@ -119,6 +145,11 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
     const isSafebooru =
       parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
     const isGameTora = parsed.hostname === 'media.gametora.com';
+    const isPokemonHost =
+      parsed.hostname === 'textless-art.com' ||
+      parsed.hostname === 'assets.tcgdex.net' ||
+      parsed.hostname === 'images.pokemontcg.io' ||
+      parsed.hostname === 'www.serebii.net';
     const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
     const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
@@ -131,15 +162,17 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
-    } else if (isGameTora) {
-      // GameTora throttles external CDN resizers like wsrv/Photon; on Express hosts
-      // /api/image-proxy matches the 360° Inspector's near-instant cached path first.
+    } else if (isGameTora || isPokemonHost) {
+      // On Express hosts /api/image-proxy serves cached full-res bytes fast; external resizers follow.
       if (isExpressHost) {
         previewList.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
       }
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&output=webp&q=85`);
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&output=jpg&q=88`);
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
+      if (parsed.hostname === 'assets.tcgdex.net') {
+        previewList.push(url);
+      }
     } else {
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
       const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
@@ -158,7 +191,7 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
  */
 export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions): string[] {
   if (!/^https?:\/\//i.test(url)) {
-    return [url];
+    return getLocalAssetCandidates(url);
   }
   try {
     const parsed = new URL(url);
@@ -226,7 +259,7 @@ export function getLoadedCardImageSrc(url?: string): string | null {
   if (hdSrc) return hdSrc;
   const prevSrc = resolvedSrcCache.get(`preview:${url}`);
   if (prevSrc) return prevSrc;
-  if (!/^https?:\/\//i.test(url)) return url;
+  if (!/^https?:\/\//i.test(url)) return getLocalAssetCandidates(url)[0] ?? url;
   return null;
 }
 

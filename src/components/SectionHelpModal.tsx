@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Archive,
   ArrowLeftRight,
@@ -6,6 +6,8 @@ import {
   Award,
   BookOpen,
   Check,
+  CloudLightning,
+  CloudRain,
   Coins,
   Compass,
   Crown,
@@ -19,11 +21,17 @@ import {
   PackageOpen,
   RotateCw,
   Scissors,
+  Shield,
   ShieldCheck,
   Sparkles,
+  Sun,
+  Swords,
+  Trophy,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
+import { PokemonStatColumn } from './PokemonStatColumn';
 import { ChamferPanel, DiamondPips, TacticalButton } from './TacticalUI';
 import {
   AUTO_HELP_SECTIONS,
@@ -121,17 +129,20 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
           {
             number: '03',
-            title: 'Barra lateral de salto rápido y Vitrina 3D',
+            title: 'Tres libros independientes y Vitrina 3D',
             description:
-              'Al desplazarte por el Libro Normal aparece la barra derecha para saltar al instante entre series y ver cuántas óptimas llevas. En la pestaña Vitrina 3D puedes exponer hasta 6 piezas en fundas One-Touch o Toploader.',
+              'Navega por separado entre el Libro Normal, el Libro Pokémon (6 categorías oficiales) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.',
             icon: <Layers className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
-              <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex items-center justify-between gap-2 text-[10px] font-mono-num text-white">
-                <div className="flex items-center gap-1.5">
+              <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-white">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="px-2 py-0.5 bg-[#FFE600] text-[#111316] font-bold">
-                    Libro Normal
+                    Normal
                   </span>
-                  <span className="px-2 py-0.5 bg-white/10 text-[#CBD2D9]">Vitrina 3D</span>
+                  <span className="px-2 py-0.5 bg-[#DC2626] text-white font-bold">
+                    Pokémon
+                  </span>
+                  <span className="px-2 py-0.5 bg-white/10 text-[#67E8F9]">Prodigioso</span>
                 </div>
                 <span className="text-[#FFE600]">◆ Salto rápido</span>
               </div>
@@ -193,10 +204,10 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
                 </p>
               </div>
               <div className="p-2.5 bg-white/5 border border-white/10 space-y-1">
-                <p className="font-semibold text-[#34D399]">3. Sobres o 25 copias</p>
+                <p className="font-semibold text-[#34D399]">3. Sobres o Fusión Prodigiosa</p>
                 <p className="text-[11px] text-[#CBD2D9] leading-relaxed">
                   Puedes conseguirlas por suerte al abrir sobres (Lenticular 3D) o fusionando{' '}
-                  <strong className="text-white">25 copias normales</strong> en Fusión Prodigiosa.
+                  <strong className="text-white">22, 25 o 50 copias normales</strong> en Fusión Prodigiosa.
                 </p>
               </div>
             </div>
@@ -250,7 +261,7 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
             number: '03',
             title: 'Vender solo Archivo Base vs Todas',
             description:
-              'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock), usa el filtro o botón «Vender solo Archivo Base».',
+              'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon), usa el filtro o botón «Vender solo Archivo Base».',
             icon: <Archive className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex flex-wrap items-center gap-2 text-[10px] font-mono-num">
@@ -297,9 +308,9 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
           {
             number: '02',
-            title: 'Fusión Prodigiosa (22–25 normales o logros → Lenticular)',
+            title: 'Fusión Prodigiosa (22–50 normales o logros → Lenticular)',
             description:
-              'Reúne 22 o 25 copias libres de las versiones compatibles (como Firefly, Silver Wolf o Siete de Marzo / Evernight), o alcanza los hitos de logros especiales para desbloquear su Lenticular Prodigiosa.',
+              'Reúne 22, 25 o 50 copias libres de las versiones compatibles (Firefly, Silver Wolf, Siete de Marzo / Evernight o Monolito Basalto), o alcanza los hitos de logros especiales para desbloquear su Lenticular Prodigiosa.',
             icon: <Sparkles className="w-4 h-4 text-[#67E8F9]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#0F131C] border border-[#67E8F9]/50 flex items-center justify-between gap-3">
@@ -364,7 +375,7 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
             number: '02',
             title: 'Forma un escuadrón con series externas',
             description:
-              'Las cartas de Archivo Base no pueden ir de expedición. Si asignas cartas de la serie recomendada y acabados altos, multiplicas la recompensa.',
+              'Las cartas de Archivo Base y Pokémon no pueden ir de expedición. Si asignas cartas de la serie recomendada y acabados altos, multiplicas la recompensa.',
             icon: <Users className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex items-center justify-between gap-2 text-[10px] font-mono-num">
@@ -574,7 +585,325 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
         ],
       };
+
+    case 'pokemon-arena':
+      return getArenaHelpTabGuide('combat');
   }
+}
+
+type ArenaHelpTabId = 'combat' | 'synergies' | 'cups' | 'pvp';
+
+const ARENA_HELP_TABS: { id: ArenaHelpTabId; label: string }[] = [
+  { id: 'combat', label: 'Combate y energía' },
+  { id: 'synergies', label: 'Sinergias y rarezas' },
+  { id: 'cups', label: 'Copas, climas y Torre' },
+  { id: 'pvp', label: 'Salas 1v1 PvP' },
+];
+
+function getArenaHelpTabGuide(tab: ArenaHelpTabId): HelpGuideSpec {
+  if (tab === 'combat') {
+    return {
+      badge: 'GUÍA ARENA PKM · APARTADO 1/4',
+      title: 'Miniguía de Combate Táctico 3v3',
+      subtitle:
+        'Aprende a leer la barra de vida, gestionar tus puntos de energía (⚡) y anticipar la intención del rival.',
+      steps: [
+        {
+          number: '01',
+          title: 'Vida (PS), Estadísticas y Energía (⚡)',
+          description:
+            'Quien tiene más VEL ataca primero. ATQ aumenta el daño y DEF lo mitiga. Empiezas con 2–3⚡ y el máximo es 5⚡.',
+          icon: <Zap className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#121721] border border-[#2E3644] space-y-2 text-[10px] font-mono-num text-white">
+              <div className="flex items-center justify-between">
+                <span className="font-bold">Vida y Energía</span>
+                <span className="px-1.5 py-0.5 bg-[#FFE600] text-[#111316] font-bold">⚡ 3/5</span>
+              </div>
+              <PokemonStatColumn
+                hp={112}
+                maxHp={140}
+                atk={46}
+                def={31}
+                spd={52}
+                tone="dark"
+                compact
+              />
+            </div>
+          ),
+        },
+        {
+          number: '02',
+          title: 'Tus 4 acciones en cada turno',
+          description:
+            'Usa Ataque Rápido (+1⚡) para cargar, Guardia (+2⚡) cuando veas que el rival prepara ataque fuerte, y tu Técnica Característica (-2/-3⚡) para rematar.',
+          icon: <Swords className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2 bg-[#121721] border border-[#2E3644] grid grid-cols-2 gap-1.5 text-[9px] font-mono-num">
+              <span className="px-2 py-1 bg-[#DC2626] text-white font-bold">
+                LUCHAR (+1⚡)
+              </span>
+              <span className="px-2 py-1 bg-[#FFE600] text-[#111316] font-bold">
+                Estrella (-2/-3⚡)
+              </span>
+              <span className="px-2 py-1 bg-[#0284C7] text-white font-bold inline-flex items-center gap-1">
+                <Shield className="w-2.5 h-2.5" aria-hidden="true" /> Guardia (+2⚡)
+              </span>
+              <span className="px-2 py-1 bg-[#16A34A] text-white font-bold">
+                Relevo (+12 Esc.)
+              </span>
+            </div>
+          ),
+        },
+        {
+          number: '03',
+          title: 'Contraataque, Relevo e Intención Rival',
+          description:
+            'En Solo puedes ver la intención del rival arriba. Hacer Relevo Táctico otorga +12 Escudo y +12% ATQ al Pokémon entrante.',
+          icon: <Shield className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#1C1216] border border-[#DC2626]/60 space-y-1.5 text-[10px] font-mono-num text-white">
+              <div className="flex items-center justify-between">
+                <span className="px-1.5 py-0.5 bg-[#DC2626] font-bold">INTENCIÓN RIVAL</span>
+                <span className="text-[#FFE600]">Técnica Fuerte</span>
+              </div>
+              <div className="text-[9px] text-[#CBD2D9]">
+                → Pulsa Guardia (+2⚡): mitigas 45% y contraatacas.
+              </div>
+            </div>
+          ),
+        },
+      ],
+      extraBanner: (
+        <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="p-4 space-y-2">
+          <p className="font-mono-num text-[11px] uppercase tracking-wider text-[#FFE600]">
+            Tabla rápida de efectividad elemental
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-[#CBD2D9]">
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-[#34D399]">Superefectivo (×1.35)</strong>: Fuego → Planta/Acero · Agua → Fuego/Tierra · Eléctrico → Agua · Tierra → Eléctrico/Fuego.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-[#FFE600]">Siniestro, Hada & Dragón</strong>: Siniestro → Psíquico · Hada → Dragón/Siniestro · Dragón → Dragón.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-[#F87171]">Resistido (×0.78)</strong>: Si pegas en desventaja, cambia con Relevo Táctico para darle la vuelta al cruce.
+            </div>
+          </div>
+        </ChamferPanel>
+      ),
+    };
+  }
+
+  if (tab === 'synergies') {
+    return {
+      badge: 'GUÍA ARENA PKM · APARTADO 2/4',
+      title: 'Rareza física, Óptimas y Sinergias de Equipo',
+      subtitle:
+        'Las copias más raras que saques en Sobres Pokémon luchan más fuerte y los tríos temáticos desbloquean bonos pasivos.',
+      steps: [
+        {
+          number: '01',
+          title: 'El acabado físico escala tus stats (hasta +28%)',
+          description:
+            'Una carta Holo, Starlight o Lenticular tiene más PS, ATQ, DEF y VEL que una Mate. El juego elige automáticamente tu mejor copia.',
+          icon: <Sparkles className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#121721] border border-[#2E3644] space-y-1 text-[10px] font-mono-num text-white">
+              <div className="flex justify-between">
+                <span className="text-[#94A3B8]">Mate / Satén</span>
+                <span>+0% a +2%</span>
+              </div>
+              <div className="flex justify-between text-[#67E8F9]">
+                <span>Holo / Refractor</span>
+                <span>+11% a +14%</span>
+              </div>
+              <div className="flex justify-between text-[#FFE600] font-bold">
+                <span>Starlight / Lenticular</span>
+                <span>+24% a +28%</span>
+              </div>
+            </div>
+          ),
+        },
+        {
+          number: '02',
+          title: 'Bono ★ Armonía Óptima (+8% extra)',
+          description:
+            'Si la carta tiene su acabado favorito (★ Óptima), suma +8% extra a sus estadísticas y desbloquea la sinergia grupal si llevas 2 o más.',
+          icon: <Crown className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#FFFBEB] dark:bg-[#241E0A] border border-[#D97706] flex items-center justify-between text-[10px] font-mono-num">
+              <span className="px-2 py-0.5 bg-[#FFE600] text-[#111316] font-bold">★ Óptima</span>
+              <span className="font-bold text-[#92400E] dark:text-[#FFE600]">+8% Estadísticas</span>
+            </div>
+          ),
+        },
+        {
+          number: '03',
+          title: 'Sinergias de Escuadrón (3 cartas)',
+          description:
+            'Juntar Pokémon temáticos o de 3 tipos distintos otorga energía inicial extra (+1⚡), más ataque, velocidad o defensa automática.',
+          icon: <Users className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2 bg-[#121721] border border-[#2E3644] space-y-1 text-[9px] font-mono-num text-[#FFE600]">
+              <div>◆ Camerino Pikachu → +1⚡ inicial y +15% VEL</div>
+              <div>◆ Tríada Elemental (3 tipos) → +10% ATQ</div>
+            </div>
+          ),
+        },
+      ],
+      extraBanner: (
+        <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="p-4 space-y-2.5">
+          <p className="font-mono-num text-[11px] uppercase tracking-wider text-[#FFE600]">
+            Las 7 Sinergias disponibles al formar equipo
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-[#CBD2D9]">
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Camerino Pikachu</strong> (2+ Pikachus): +1⚡ inicial y +15% VEL.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Vínculo Eeveelution</strong> (2+ Eevees): +14% ATQ y +10% VEL.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Trío Primordial Hoenn</strong> (2+ Groudon/Kyogre/Rayquaza): +16% ATQ y +12% PS.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Leyendas de Kanto 151</strong> (2+ Charizard/Gengar/Mew/etc.): +12% ATQ y +12% DEF.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Corona Paldea & Toxinas</strong> (Clodsire/Mareanie/Tyranitar/etc.): +15% DEF y +10% PS.
+            </div>
+            <div className="p-2 bg-white/5 border border-white/10">
+              <strong className="text-white">Tríada Elemental / Óptima</strong>: 3 tipos distintos (+10% ATQ) o 2+ Óptimas (+1⚡ y +8% stats).
+            </div>
+          </div>
+        </ChamferPanel>
+      ),
+    };
+  }
+
+  if (tab === 'cups') {
+    return {
+      badge: 'GUÍA ARENA PKM · APARTADO 3/4',
+      title: 'Copas Tácticas, Climas y Torre Infinita',
+      subtitle:
+        'Pon a prueba tu escuadrón contra 6 entrenadores temáticos o sube pisos infinitos por monedas crecientes.',
+      steps: [
+        {
+          number: '01',
+          title: 'Las 6 Copas Tácticas del Circuito',
+          description:
+            'Desde la Copa Kanto Inicial hasta la Cumbre Campeones. Cada copa otorga un gran bono de monedas la primera vez que la superas.',
+          icon: <Trophy className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] space-y-1.5 text-[10px] font-mono-num">
+              <div className="flex items-center justify-between">
+                <span className="px-1.5 py-0.5 bg-[#111316] text-[#FFE600] font-bold">COPA 01</span>
+                <DiamondPips filled={2} total={5} tone="dark" />
+              </div>
+              <div className="flex justify-between font-bold text-[#111316] dark:text-white">
+                <span>Copa Kanto</span>
+                <span className="text-[#B45309] dark:text-[#FFE600]">+145 monedas</span>
+              </div>
+            </div>
+          ),
+        },
+        {
+          number: '02',
+          title: 'Climas que potencian tipos (+20%)',
+          description:
+            'Cada copa y piso tiene clima propio (o un ataque característico lo cambia durante 3 turnos) dando +20% de daño a ciertos tipos.',
+          icon: <Sun className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2 bg-[#121721] border border-[#2E3644] grid grid-cols-2 gap-1.5 text-[9px] font-mono-num text-white">
+              <span className="inline-flex items-center gap-1">
+                <Sun className="w-3 h-3 text-[#EA580C]" aria-hidden="true" /> Sol: Fuego/Planta
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <CloudRain className="w-3 h-3 text-[#38BDF8]" aria-hidden="true" /> Lluvia: Agua/Tierra
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <CloudLightning className="w-3 h-3 text-[#FFE600]" aria-hidden="true" /> Eléc/Acero
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-[#A78BFA]" aria-hidden="true" /> Cosmos: Psi/Drag
+              </span>
+            </div>
+          ),
+        },
+        {
+          number: '03',
+          title: 'Torre Infinita sin techo',
+          description:
+            'Enfréntate a escuadrones aleatorios cada vez más fuertes. Cada piso superado registra tu récord personal y da más monedas.',
+          icon: <Crown className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+          uiPreview: (
+            <div className="p-2.5 bg-[#14171D] border border-[#FFE600]/60 flex items-center justify-between text-[10px] font-mono-num text-white">
+              <span className="px-2 py-0.5 bg-[#FFE600] text-[#111316] font-bold">PISO 05</span>
+              <span className="text-[#34D399] font-bold">Récord guardado</span>
+            </div>
+          ),
+        },
+      ],
+      extraBanner: (
+        <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#CBD2D9]">
+          <span>
+            <strong className="text-[#FFE600]">Consejo del Prof. DAG:</strong> Si completas las 6 copas y mejoras tus acabados con Fusión Óptica o abriendo más Sobres Pokémon, podrás escalar pisos altos en la Torre sin sudar.
+          </span>
+        </ChamferPanel>
+      ),
+    };
+  }
+
+  return {
+    badge: 'GUÍA ARENA PKM · APARTADO 4/4',
+    title: 'Salas Privadas 1v1 contra Amigos',
+    subtitle:
+      'Duelos amistosos en tiempo real usando el sistema de salas por código. Tus cartas nunca se apuestan ni se pierden.',
+    steps: [
+      {
+        number: '01',
+        title: 'Crea sala o únete con código de 6 letras',
+        description:
+          'El anfitrión genera el código (ej. A7X9K2) y lo comparte. Los dos equipos se sincronizan al instante al conectar.',
+        icon: <Users className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+        uiPreview: (
+          <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex items-center justify-between text-[10px] font-mono-num text-white">
+            <span className="px-2 py-0.5 bg-[#FFE600] text-[#111316] font-bold tracking-widest">
+              A7X9K2
+            </span>
+            <span className="text-[#34D399]">2/2 Listos</span>
+          </div>
+        ),
+      },
+      {
+        number: '02',
+        title: 'Órdenes simultáneas a ciegas',
+        description:
+          'Ambos jugadores eligen su jugada a la vez. Cuando los dos confirman, el turno se resuelve según velocidad (VEL) y prioridades.',
+        icon: <Swords className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+        uiPreview: (
+          <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex items-center justify-between text-[10px] font-mono-num">
+            <span className="text-[#047857] dark:text-[#34D399] font-bold">✓ Orden enviada</span>
+            <span className="text-[#64748B]">Resuelve por VEL</span>
+          </div>
+        ),
+      },
+      {
+        number: '03',
+        title: 'Recompensas y revancha rápida',
+        description:
+          'Tanto ganar (+95 monedas) como participar (+35 monedas) premia ambos entrenadores, con botón directo de revancha.',
+        icon: <Coins className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+        uiPreview: (
+          <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex items-center justify-between text-[10px] font-mono-num text-white">
+            <span className="text-[#FFE600] font-bold">Victoria +95 M.</span>
+            <span className="px-2 py-0.5 bg-white/10">Revancha</span>
+          </div>
+        ),
+      },
+    ],
+  };
 }
 
 interface SectionHelpModalProps {
@@ -583,6 +912,14 @@ interface SectionHelpModalProps {
 }
 
 export function SectionHelpModal({ section, onClose }: SectionHelpModalProps) {
+  const [arenaTab, setArenaTab] = useState<ArenaHelpTabId>('combat');
+
+  useEffect(() => {
+    if (section === 'pokemon-arena') {
+      setArenaTab('combat');
+    }
+  }, [section]);
+
   useEffect(() => {
     if (!section) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -593,7 +930,7 @@ export function SectionHelpModal({ section, onClose }: SectionHelpModalProps) {
   }, [section, onClose]);
 
   if (!section) return null;
-  const guide = getHelpGuide(section);
+  const guide = section === 'pokemon-arena' ? getArenaHelpTabGuide(arenaTab) : getHelpGuide(section);
 
   return (
     <div
@@ -634,8 +971,32 @@ export function SectionHelpModal({ section, onClose }: SectionHelpModalProps) {
             </button>
           </div>
 
+          {/* Interactive Sub-Tabs for Deep Arena PKM Help */}
+          {section === 'pokemon-arena' && (
+            <div className="px-5 sm:px-7 py-2.5 bg-[#1A1F29] border-b border-[#2D3440] flex flex-wrap items-center gap-1.5">
+              {ARENA_HELP_TABS.map((t) => {
+                const active = arenaTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setArenaTab(t.id)}
+                    data-testid={`arena-help-tab-${t.id}`}
+                    className={`px-3 py-1.5 text-xs font-mono-num font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#FFE600] text-[#111316]'
+                        : 'bg-white/5 text-[#CBD2D9] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Step-by-Step Cards + Mini Recreated UI */}
-          <div className="p-5 sm:p-7 space-y-5 max-h-[72vh] overflow-y-auto">
+          <div className="p-5 sm:p-7 space-y-5 max-h-[68vh] overflow-y-auto tactical-scroll">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {guide.steps.map((step) => (
                 <div

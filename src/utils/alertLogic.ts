@@ -90,6 +90,7 @@ export type HelpSectionId =
   | 'market'
   | 'fusion'
   | 'expedition'
+  | 'pokemon-arena'
   | 'trade';
 
 export const AUTO_HELP_SECTIONS: ReadonlySet<HelpSectionId> = new Set<HelpSectionId>([

@@ -10,6 +10,8 @@ import {
   DDLC_CARDS,
   GENERIC_CARDS,
   HSR_CARDS,
+  POKEMON_CARDS,
+  POKEMON_PIKACHU_COSTUME_IDS,
   PRODIGIOUS_CARDS,
   UMAMUSUME_CARDS,
   XENOBLADE3_CARDS,
@@ -100,10 +102,29 @@ export function pickCardForFinish(
 ): CardDefinition {
   const publicPool = ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret);
 
+  // Exclusive Pokémon pack rule:
+  // - Only Archivo Base or Pokémon cards can drop from the 'pokemon' pack.
+  // - Pokémon cards NEVER drop from any other pack.
+  if (packType === 'pokemon') {
+    if (finishId === 'lenticular') {
+      const rarePokemonPool = POKEMON_CARDS.filter((c) => {
+        const sig = FINISH_MAP[c.defaultFinishId];
+        return Boolean(sig && sig.order >= 12);
+      });
+      const pool = rarePokemonPool.length > 0 ? rarePokemonPool : POKEMON_CARDS;
+      return pool[Math.floor(rng() * pool.length)];
+    }
+    const roll = rng();
+    if (roll < 0.42) return pickFromPool(POKEMON_CARDS, finishId, rng);
+    return pickFromPool(GENERIC_CARDS, finishId, rng);
+  }
+
   // Lenticular drops strictly as an ultra-rare variant of special, non-common cards
   // (Normal counterparts of Prodigious cards are excluded; Prodigious cards only drop here)
   if (finishId === 'lenticular') {
-    const specialPool = publicPool.filter(isSpecialLenticularCandidate);
+    const specialPool = publicPool.filter(
+      (c) => isSpecialLenticularCandidate(c) && getEffectivePackSeries(c) !== 'Pokémon'
+    );
     const specialDdlc = specialPool.filter((c) => getEffectivePackSeries(c) === 'DDLC');
     const specialXb = specialPool.filter((c) => getEffectivePackSeries(c) === 'Xenoblade');
     const specialAa = specialPool.filter((c) => getEffectivePackSeries(c) === 'Ace Attorney');
@@ -432,6 +453,9 @@ export interface CollectionStats {
   totalCopies: number;
   uniqueCards: number;
   totalCatalogCards: number;
+  pokemonCount: number;
+  totalPokemonCatalogCards: number;
+  pokemonPikachuCount: number;
   uniqueFinishes: number;
   totalFinishes: number;
   xenobladeCount: number;
@@ -457,6 +481,9 @@ export interface CollectionStats {
 
 export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionStats {
   const uniqueCardSet = new Set<string>();
+  const pokemonSet = new Set<string>();
+  const pokemonPikachuSet = new Set<string>();
+  const pikachuCostumeSet = new Set<string>(POKEMON_PIKACHU_COSTUME_IDS);
   const uniqueFinishSet = new Set<FinishId>();
   const xenobladeSet = new Set<string>();
   const ddlcSet = new Set<string>();
@@ -479,7 +506,15 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   let estimatedValue = 0;
   let maxSameCardCopies = 0;
   for (const item of cards) {
-    uniqueCardSet.add(item.cardId);
+    const def = CARD_MAP[item.cardId];
+    if (def?.series === 'Pokémon') {
+      pokemonSet.add(item.cardId);
+      if (pikachuCostumeSet.has(item.cardId)) {
+        pokemonPikachuSet.add(item.cardId);
+      }
+    } else {
+      uniqueCardSet.add(item.cardId);
+    }
     uniqueFinishSet.add(item.finishId);
     const nextCopyCount = (copyCountsByCard.get(item.cardId) ?? 0) + 1;
     copyCountsByCard.set(item.cardId, nextCopyCount);
@@ -487,7 +522,6 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       maxSameCardCopies = nextCopyCount;
     }
 
-    const def = CARD_MAP[item.cardId];
     if (def?.isProdigious) {
       prodigiousSet.add(item.cardId);
     }
@@ -530,13 +564,17 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const sixFranchiseCount = fiveFranchiseCount + (umamusumeSet.size > 0 ? 1 : 0);
   const sevenFranchiseCount = sixFranchiseCount + (bioshockSet.size > 0 ? 1 : 0);
   const totalCatalogCards = ALL_COLLECTIBLE_CARDS.filter(
-    (c) => !c.isSecret || uniqueCardSet.has(c.id)
+    (c) => c.series !== 'Pokémon' && (!c.isSecret || uniqueCardSet.has(c.id))
   ).length;
+  const totalPokemonCatalogCards = POKEMON_CARDS.length;
 
   return {
     totalCopies: cards.length,
     uniqueCards: uniqueCardSet.size,
     totalCatalogCards,
+    pokemonCount: pokemonSet.size,
+    totalPokemonCatalogCards,
+    pokemonPikachuCount: pokemonPikachuSet.size,
     uniqueFinishes: uniqueFinishSet.size,
     totalFinishes: FINISHES.length,
     xenobladeCount: xenobladeSet.size,
@@ -584,6 +622,10 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.umamusumeCount;
     case 'bioshockCount':
       return stats.bioshockCount;
+    case 'pokemonCount':
+      return stats.pokemonCount;
+    case 'pokemonPikachuCount':
+      return stats.pokemonPikachuCount;
     case 'umaSpeedLegendCount':
       return stats.hasUmaSpeedLegend || state.unlockedAchievements.includes('ach-uma-bakushin') ? 1 : 0;
     case 'patientACount':
@@ -690,6 +732,12 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return state.unlockedAchievements.includes('ach-absolute-cinema')
         ? Math.max(1, stats.prodigiousCount)
         : stats.prodigiousCount;
+    case 'arenaWins':
+      return state.arenaWins ?? 0;
+    case 'arenaTowerRecord':
+      return state.arenaTowerRecord ?? 0;
+    case 'arenaCupWins':
+      return (state.arenaClaimedCups ?? []).length;
     default:
       return 0;
   }
@@ -816,5 +864,9 @@ export function createInitialCollectorState(): CollectorState {
     fusionsCompleted: 0,
     prodigiousFusionsCompleted: 0,
     grantedMilestoneCards: [],
+    arenaWins: 0,
+    arenaTowerRecord: 0,
+    arenaClaimedCups: [],
+    arenaTutorialCompleted: false,
   };
 }

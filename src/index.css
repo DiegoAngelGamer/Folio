@@ -893,6 +893,34 @@
   display: none;
 }
 
+.tactical-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #94A3B8 transparent;
+}
+.tactical-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tactical-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tactical-scroll::-webkit-scrollbar-thumb {
+  background-color: #94A3B8;
+  border-radius: 0;
+}
+.tactical-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #111316;
+}
+.dark .tactical-scroll {
+  scrollbar-color: #475569 transparent;
+}
+.dark .tactical-scroll::-webkit-scrollbar-thumb {
+  background-color: #3E4756;
+}
+.dark .tactical-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #FFE600;
+}
+
 .safe-area-pt {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -927,6 +955,127 @@ html.sw-render-mode .backdrop-blur-lg {
 html.sw-render-mode .blur-3xl,
 html.sw-render-mode .blur-2xl {
   filter: none !important;
+}
+
+/* ============================================================================
+   PROFESOR DAG TUTORIAL & ARENA PKM COMBAT ANIMATIONS (60fps GPU)
+   ============================================================================ */
+
+@keyframes arena-pointer-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.animate-arena-pointer {
+  animation: arena-pointer-bounce 1s ease-in-out infinite;
+}
+
+@keyframes vn-caret-bob {
+  0%, 100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.45;
+    transform: translate3d(0, 4px, 0);
+  }
+}
+
+.animate-vn-caret {
+  animation: vn-caret-bob 0.85s ease-in-out infinite;
+}
+
+@keyframes arena-combat-hit {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-7px, 2px, 0);
+  }
+  45% {
+    transform: translate3d(7px, -2px, 0);
+  }
+  70% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-arena-hit {
+  animation: arena-combat-hit 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-arena-pointer,
+  .animate-vn-caret,
+  .animate-arena-hit {
+    animation: none !important;
+  }
+}
+
+/* ============================================================================
+   ARENA PKM · POKÉMON DS × ENDFIELD CHAMFERED COMMAND CONSOLE GEOMETRY
+   ============================================================================ */
+
+.chamfer-octagon {
+  clip-path: polygon(
+    22px 0%,
+    calc(100% - 22px) 0%,
+    100% 22px,
+    100% calc(100% - 22px),
+    calc(100% - 22px) 100%,
+    22px 100%,
+    0% calc(100% - 22px),
+    0% 22px
+  );
+}
+
+.chamfer-wing-left {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 18px) 0,
+    100% 18px,
+    100% 100%,
+    12px 100%,
+    0 calc(100% - 12px)
+  );
+}
+
+.chamfer-wing-center {
+  clip-path: polygon(
+    18px 0,
+    calc(100% - 18px) 0,
+    100% 18px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 18px
+  );
+}
+
+.chamfer-wing-right {
+  clip-path: polygon(
+    18px 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%,
+    0 18px
+  );
+}
+
+.arena-console-mesh {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 100%);
+  background-size: 12px 12px, 100% 100%;
 }
 
 

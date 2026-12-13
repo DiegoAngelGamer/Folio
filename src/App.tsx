@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Gauge, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { Gauge, Lock, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
 import {
@@ -60,6 +60,7 @@ import {
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
 import { AlbumAndShowcase } from './components/AlbumAndShowcase';
+import { ArenaDagTutorial } from './components/ArenaDagTutorial';
 import { CardInspectorModal } from './components/CardInspectorModal';
 import { CardSvgFilters } from './components/CardSvgFilters';
 import { CollectibleCard } from './components/CollectibleCard';
@@ -71,6 +72,12 @@ import { ExpeditionCenter } from './components/ExpeditionCenter';
 import { FusionForge } from './components/FusionForge';
 import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
 import { PackOpeningStage } from './components/PackOpeningStage';
+import { PokemonArenaCenter } from './components/PokemonArenaCenter';
+import {
+  ARENA_UNLOCK_POKEMON_CARD_COUNT,
+  getOwnedPokemonCardCount,
+  isPokemonArenaUnlocked,
+} from './utils/pokemonArenaLogic';
 import {
   SectionHelpModal,
   shouldAutoOpenSectionHelp,
@@ -79,7 +86,7 @@ import {
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 import { TradeCenter } from './components/TradeCenter';
 
-type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'trade';
+type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'pokemon-arena' | 'trade';
 
 export default function App() {
   const [entered, setEntered] = useState<boolean>(() => {
@@ -113,6 +120,7 @@ export default function App() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
+  const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
   const [hwAccelStatus] = useState(() => detectHardwareAcceleration());
   const manualPerfMode = useManualPerformanceMode();
   const effectivePerfMode = usePerformanceMode();
@@ -405,6 +413,14 @@ export default function App() {
   }, []);
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
+  const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
+  const arenaUnlocked = useMemo(() => isPokemonArenaUnlocked(state.cards), [state.cards]);
+  const isArenaTutorialFullscreen =
+    entered &&
+    !isPackOpening &&
+    activeNav === 'pokemon-arena' &&
+    arenaUnlocked &&
+    (!state.arenaTutorialCompleted || replayingArenaTutorial);
   const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
   const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
   const ownedInstanceIds = useMemo(() => new Set(state.cards.map((c) => c.instanceId)), [state.cards]);
@@ -463,6 +479,13 @@ export default function App() {
 
   const handleSelectNav = useCallback(
     (nav: NavSection) => {
+      if (nav === 'pokemon-arena' && !arenaUnlocked) {
+        soundEngine.playUiSwitch('toggle');
+        showToast(
+          `Arena PKM bloqueada: necesitas al menos ${ARENA_UNLOCK_POKEMON_CARD_COUNT} cartas Pokémon (${ownedPokemonCardCount}/${ARENA_UNLOCK_POKEMON_CARD_COUNT}). Abre Sobres Pokémon.`
+        );
+        return;
+      }
       if (nav === 'market' || nav === 'fusion') {
         setSeenAlerts((prev) => {
           const next: SeenAlertsState = {
@@ -481,7 +504,7 @@ export default function App() {
       }
       setActiveNav(nav);
     },
-    [sellableDuplicateIds, readyFusionIds, ownedInstanceIds]
+    [arenaUnlocked, ownedPokemonCardCount, showToast, sellableDuplicateIds, readyFusionIds, ownedInstanceIds]
   );
 
   const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
@@ -792,6 +815,55 @@ export default function App() {
     [commitState, showToast, state.cards]
   );
 
+  const handleRecordSoloArenaResult = useCallback(
+    (params: {
+      won: boolean;
+      coinsEarned: number;
+      cupId?: string;
+      towerFloorCleared?: number;
+    }) => {
+      if (!params.won) return;
+      commitState((prev) => {
+        const prevCups = prev.arenaClaimedCups ?? [];
+        const nextCups =
+          params.cupId && !prevCups.includes(params.cupId)
+            ? [...prevCups, params.cupId]
+            : prevCups;
+        const nextTowerRecord =
+          typeof params.towerFloorCleared === 'number'
+            ? Math.max(prev.arenaTowerRecord ?? 0, params.towerFloorCleared)
+            : (prev.arenaTowerRecord ?? 0);
+        return {
+          ...prev,
+          coins: prev.coins + params.coinsEarned,
+          arenaWins: (prev.arenaWins ?? 0) + 1,
+          arenaTowerRecord: nextTowerRecord,
+          arenaClaimedCups: nextCups,
+        };
+      });
+      if (params.coinsEarned > 0) {
+        showToast(`Victoria en Arena PKM: +${params.coinsEarned} monedas`);
+      }
+    },
+    [commitState, showToast]
+  );
+
+  const handleRecordPvpArenaReward = useCallback(
+    (coinsEarned: number, won: boolean) => {
+      commitState((prev) => ({
+        ...prev,
+        coins: prev.coins + coinsEarned,
+        arenaWins: won ? (prev.arenaWins ?? 0) + 1 : (prev.arenaWins ?? 0),
+      }));
+      showToast(
+        won
+          ? `¡Victoria 1v1 en Arena PKM! +${coinsEarned} monedas`
+          : `Duelo 1v1 completado: +${coinsEarned} monedas`
+      );
+    },
+    [commitState, showToast]
+  );
+
   const openWildcardInspector = (finishId: FinishId = 'lenticular') => {
     setWildcardFinish(finishId);
     setInspectingCard(null);
@@ -1073,8 +1145,8 @@ export default function App() {
     <ErrorBoundary>
       <CardSvgFilters />
       <div className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col">
-        {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack) */}
-        {!isPackOpening && (
+        {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
+        {!isPackOpening && !isArenaTutorialFullscreen && (
         <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
@@ -1100,25 +1172,46 @@ export default function App() {
                   { id: 'market', label: 'Mercado' },
                   { id: 'fusion', label: 'Fusión' },
                   { id: 'expedition', label: 'Expedición' },
+                  { id: 'pokemon-arena', label: 'Arena PKM' },
                   { id: 'trade', label: 'Intercambio' },
                 ] as const
               ).map((item) => {
                 const isActive = activeNav === item.id;
+                const isArenaLocked = item.id === 'pokemon-arena' && !arenaUnlocked;
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    aria-disabled={isArenaLocked}
+                    title={
+                      isArenaLocked
+                        ? `Bloqueada: reúne ${ARENA_UNLOCK_POKEMON_CARD_COUNT} cartas Pokémon para desbloquear (${ownedPokemonCardCount}/${ARENA_UNLOCK_POKEMON_CARD_COUNT})`
+                        : undefined
+                    }
                     onClick={() => {
+                      if (isArenaLocked) {
+                        handleSelectNav(item.id);
+                        return;
+                      }
                       soundEngine.playUiSwitch('tab');
                       handleSelectNav(item.id);
                     }}
                     data-testid={`nav-${item.id}`}
-                    className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'text-[#111316] dark:text-[#FFE600] font-semibold'
-                        : 'text-[#525866] dark:text-[#94A3B8] hover:text-[#111316] dark:hover:text-white'
+                    className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 ${
+                      isArenaLocked
+                        ? 'text-[#94A3B8] dark:text-[#4B5563] opacity-65 cursor-not-allowed'
+                        : isActive
+                          ? 'text-[#111316] dark:text-[#FFE600] font-semibold cursor-pointer'
+                          : 'text-[#525866] dark:text-[#94A3B8] hover:text-[#111316] dark:hover:text-white cursor-pointer'
                     }`}
                   >
+                    {isArenaLocked && (
+                      <Lock
+                        className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#64748B] shrink-0"
+                        aria-hidden="true"
+                        data-testid="nav-pokemon-arena-lock"
+                      />
+                    )}
                     <span>{item.label}</span>
                     {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
                       <span
@@ -1194,24 +1287,37 @@ export default function App() {
                 { id: 'market', label: 'Mercado' },
                 { id: 'fusion', label: 'Fusión' },
                 { id: 'expedition', label: 'Expedición' },
+                { id: 'pokemon-arena', label: 'Arena PKM' },
                 { id: 'trade', label: 'Intercambio' },
               ] as const
-            ).map((item) => (
+            ).map((item) => {
+              const isArenaLocked = item.id === 'pokemon-arena' && !arenaUnlocked;
+              return (
               <button
                 key={item.id}
                 type="button"
+                aria-disabled={isArenaLocked}
                 onClick={(e) => {
+                  if (isArenaLocked) {
+                    handleSelectNav(item.id);
+                    return;
+                  }
                   soundEngine.playUiSwitch('tab');
                   handleSelectNav(item.id);
                   e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
                 data-testid={`mobile-nav-${item.id}`}
                 className={`min-h-[36px] py-1 px-2.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                  activeNav === item.id
-                    ? 'bg-[#FFE600] text-[#111316] font-semibold'
-                    : 'text-[#525866] dark:text-[#94A3B8]'
+                  isArenaLocked
+                    ? 'text-[#94A3B8] dark:text-[#4B5563] opacity-65 cursor-not-allowed'
+                    : activeNav === item.id
+                      ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                      : 'text-[#525866] dark:text-[#94A3B8]'
                 }`}
               >
+                {isArenaLocked && (
+                  <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
                 <span>{item.label}</span>
                 {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
                   <span
@@ -1240,13 +1346,14 @@ export default function App() {
                   </span>
                 )}
               </button>
-            ))}
+              );
+            })}
           </nav>
         </header>
         )}
 
-        {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack) */}
-        {!isPackOpening && (
+        {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
+        {!isPackOpening && !isArenaTutorialFullscreen && (
         <div className="border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
@@ -1468,6 +1575,38 @@ export default function App() {
             />
           )}
 
+          {activeNav === 'pokemon-arena' && (
+            isArenaTutorialFullscreen ? (
+              <ArenaDagTutorial
+                cards={state.cards}
+                onComplete={() => {
+                  commitState((prev) => ({
+                    ...prev,
+                    arenaTutorialCompleted: true,
+                  }));
+                  setReplayingArenaTutorial(false);
+                  setActiveHelpSection('pokemon-arena');
+                }}
+              />
+            ) : (
+              <PokemonArenaCenter
+                state={state}
+                onRecordSoloBattleResult={handleRecordSoloArenaResult}
+                onRecordPvpMatchReward={handleRecordPvpArenaReward}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onGoToPacks={() => setActiveNav('packs')}
+                onOpenHelp={() => openSectionHelp('pokemon-arena')}
+                onReplayTutorial={() => {
+                  soundEngine.playUiSwitch('tab');
+                  setReplayingArenaTutorial(true);
+                }}
+              />
+            )
+          )}
+
           {activeNav === 'trade' && (
             <TradeCenter
               state={state}
@@ -1482,8 +1621,8 @@ export default function App() {
           )}
         </main>
 
-        {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack) */}
-        {!isPackOpening && (
+        {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack or during tutorial) */}
+        {!isPackOpening && !isArenaTutorialFullscreen && (
         <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end gap-2.5 sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
           {achievementToast && (
             <div role="status" aria-live="polite" data-testid="achievement-toast" className="animate-tactical-enter w-full">

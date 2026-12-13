@@ -3,12 +3,21 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { attachArenaWebSocketServer } from './server/arenaRoomHub';
 import { attachTradeWebSocketServer } from './server/tradeRoomHub';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_IMAGE_HOSTS = new Set(['safebooru.org', 'media.gametora.com', 'i.imgur.com']);
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'safebooru.org',
+  'media.gametora.com',
+  'i.imgur.com',
+  'textless-art.com',
+  'assets.tcgdex.net',
+  'images.pokemontcg.io',
+  'www.serebii.net',
+]);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -73,6 +82,22 @@ function isAllowedImageUrl(raw: string): URL | null {
       }
     } else if (parsed.hostname === 'i.imgur.com') {
       if (!/^\/[a-zA-Z0-9]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'textless-art.com') {
+      if (!/^\/images\/sets\/textless\/[a-zA-Z0-9._/-]+\.(webp|png|jpe?g)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'assets.tcgdex.net') {
+      if (!/^\/en\/[a-zA-Z0-9._/-]+\.(png|webp|jpe?g)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'images.pokemontcg.io') {
+      if (!/^\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'www.serebii.net') {
+      if (!/^\/card\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/i.test(normalizedPathname)) {
         return null;
       }
     }
@@ -196,6 +221,9 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
   attachTradeWebSocketServer((handler) => {
+    httpServer.on('upgrade', handler);
+  });
+  attachArenaWebSocketServer((handler) => {
     httpServer.on('upgrade', handler);
   });
 

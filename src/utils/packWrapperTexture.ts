@@ -46,6 +46,8 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#93C5FD'
       : pack.id === 'umamusume'
       ? '#BBF7D0'
+      : pack.id === 'pokemon'
+      ? '#FEF08A'
       : pack.id === 'collector'
       ? '#BAE6FD'
       : '#E4E4E7';
@@ -62,6 +64,8 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#3B82F6'
       : pack.id === 'umamusume'
       ? '#FBBF24'
+      : pack.id === 'pokemon'
+      ? '#FACC15'
       : pack.id === 'collector'
       ? '#38BDF8'
       : '#A1A1AA';
@@ -199,6 +203,8 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'FOLIO · SERIE ADO'
       : pack.id === 'umamusume'
       ? 'FOLIO · SERIE UMAMUSUME'
+      : pack.id === 'pokemon'
+      ? 'FOLIO · SERIE POKÉMON'
       : 'FOLIO · ARCHIVO SERIE 01',
     cx,
     cy + 148

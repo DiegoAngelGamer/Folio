@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle, Layers, Sparkles, Sun } from 'lucide-react';
-import { BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS } from '../data/catalog';
+import { BookOpen, Check, HelpCircle, Layers, Sparkles, Sun, Zap } from 'lucide-react';
+import { CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
-import type { OwnedCardInstance, ShowcaseCaseType } from '../types/cards';
+import type { BookSeriesSpec, OwnedCardInstance, ShowcaseCaseType } from '../types/cards';
 import {
   BOOK_CATEGORY_REWARDS,
   BOOK_SERIES_REWARDS,
@@ -41,9 +41,9 @@ export function AlbumAndShowcase({
   onOpenHelp,
 }: AlbumAndShowcaseProps) {
   const [mode, setMode] = useState<'album' | 'showcase'>('album');
-  const [activeBook, setActiveBook] = useState<'normal' | 'prodigious'>('normal');
+  const [activeBook, setActiveBook] = useState<'normal' | 'pokemon' | 'prodigious'>('normal');
   const [bookOpeningNonce, setBookOpeningNonce] = useState(0);
-  const [openingCoverKind, setOpeningCoverKind] = useState<'normal' | 'prodigious' | null>(null);
+  const [openingCoverKind, setOpeningCoverKind] = useState<'normal' | 'pokemon' | 'prodigious' | null>(null);
   const openingTimerRef = useRef<number>(0);
   const [bookFilter, setBookFilter] = useState<'all' | 'ready'>('all');
   const [addingToShowcase, setAddingToShowcase] = useState(false);
@@ -60,10 +60,12 @@ export function AlbumAndShowcase({
     return () => clearTimeout(openingTimerRef.current);
   }, []);
 
-  const handleSelectBook = (targetBook: 'normal' | 'prodigious') => {
+  const handleSelectBook = (targetBook: 'normal' | 'pokemon' | 'prodigious') => {
     soundEngine.playPageTurn();
     if (targetBook === 'prodigious') {
       soundEngine.playLenticularShimmer();
+    } else if (targetBook === 'pokemon') {
+      soundEngine.playCardSnap();
     }
     setActiveBook(targetBook);
     setElevatedSlot(null);
@@ -104,19 +106,29 @@ export function AlbumAndShowcase({
     let placed = 0;
     let ready = 0;
     let optimal = 0;
-    for (const series of BOOK_SERIES) {
+    for (const series of NORMAL_BOOK_SERIES) {
       const s = getBookSeriesSummary(series, cards, albumSlots);
       total += s.total;
       placed += s.placed;
       ready += s.ready;
       optimal += s.optimal;
     }
-    return {
-      total,
-      placed,
-      ready,
-      optimal,
-    };
+    return { total, placed, ready, optimal };
+  }, [cards, albumSlots]);
+
+  const pokemonBookStats = useMemo(() => {
+    let total = 0;
+    let placed = 0;
+    let ready = 0;
+    let optimal = 0;
+    for (const series of POKEMON_BOOK_SERIES) {
+      const s = getBookSeriesSummary(series, cards, albumSlots);
+      total += s.total;
+      placed += s.placed;
+      ready += s.ready;
+      optimal += s.optimal;
+    }
+    return { total, placed, ready, optimal };
   }, [cards, albumSlots]);
 
   const prodigiousSlots = useMemo(
@@ -132,7 +144,12 @@ export function AlbumAndShowcase({
     return { total, placed, ready, optimal };
   }, [prodigiousSlots]);
 
-  const activeBookStats = activeBook === 'prodigious' ? prodigiousBookStats : normalBookStats;
+  const activeBookStats =
+    activeBook === 'prodigious'
+      ? prodigiousBookStats
+      : activeBook === 'pokemon'
+      ? pokemonBookStats
+      : normalBookStats;
 
   const showcaseEntries = useMemo(
     () =>
@@ -272,7 +289,11 @@ export function AlbumAndShowcase({
             <div className="flex flex-wrap items-center gap-3.5 text-xs">
               <div>
                 <span className="text-[#525866] dark:text-[#9AA3AF]">
-                  {activeBook === 'prodigious' ? 'Prodigiosas colocadas: ' : 'Colocadas en libro: '}
+                  {activeBook === 'prodigious'
+                    ? 'Prodigiosas colocadas: '
+                    : activeBook === 'pokemon'
+                    ? 'Pokémon colocadas: '
+                    : 'Colocadas en libro: '}
                 </span>
                 <strong className="font-mono-num text-[#111316] dark:text-[#F8FAFC]" data-testid="book-placed-count">
                   {activeBookStats.placed} / {activeBookStats.total}
@@ -307,7 +328,7 @@ export function AlbumAndShowcase({
             </div>
 
             <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
-              {/* Interactive Normal / Prodigioso Book Switcher */}
+              {/* Interactive Normal / Pokémon / Prodigioso Book Switcher */}
               <div
                 className="flex flex-wrap items-center gap-2"
                 role="tablist"
@@ -352,6 +373,55 @@ export function AlbumAndShowcase({
                   {normalBookStats.ready > 0 && (
                     <span
                       aria-label={`${normalBookStats.ready} cartas listas en Libro Normal`}
+                      className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none"
+                    >
+                      !
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeBook === 'pokemon'}
+                  data-testid="book-switch-pokemon"
+                  onClick={() => handleSelectBook('pokemon')}
+                  className={`group relative chamfer-sm px-3.5 py-2 text-left transition-all cursor-pointer flex items-center gap-2.5 border ${
+                    activeBook === 'pokemon'
+                      ? 'bg-[#7F1D1D] dark:bg-[#B91C1C] text-white border-[#FFE600] shadow-[0_6px_18px_-4px_rgba(220,38,38,0.45)]'
+                      : 'bg-[#EEF1F5] dark:bg-[#1B202A] text-[#111316] dark:text-[#E2E8F0] border-[#CBD2D9] dark:border-[#323A49] hover:border-[#DC2626] dark:hover:border-[#F87171]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-6 shrink-0"
+                    style={{
+                      background: 'linear-gradient(180deg, #DC2626 0%, #DC2626 48%, #F8FAFC 52%, #FFE600 100%)',
+                    }}
+                  />
+                  <Zap
+                    className={`w-4 h-4 shrink-0 ${
+                      activeBook === 'pokemon' ? 'text-[#FFE600]' : 'text-[#DC2626] dark:text-[#F87171]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="leading-tight">
+                    <span className="block font-display text-xs font-bold tracking-tight">
+                      Libro Pokémon
+                    </span>
+                    <span
+                      className={`block font-mono-num text-[10px] ${
+                        activeBook === 'pokemon'
+                          ? 'text-[#FEE2E2]'
+                          : 'text-[#525866] dark:text-[#94A3B8]'
+                      }`}
+                    >
+                      {pokemonBookStats.placed}/{pokemonBookStats.total} · {pokemonBookStats.optimal} ópt.
+                    </span>
+                  </div>
+                  {pokemonBookStats.ready > 0 && (
+                    <span
+                      aria-label={`${pokemonBookStats.ready} cartas listas en Libro Pokémon`}
                       className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none"
                     >
                       !
@@ -447,12 +517,18 @@ export function AlbumAndShowcase({
                 className={`animate-book-cover-swing pointer-events-none absolute inset-x-0 top-0 h-[420px] z-50 chamfer-lg border-2 flex flex-col justify-between p-8 shadow-2xl ${
                   openingCoverKind === 'prodigious'
                     ? 'bg-[#0F131C] border-[#67E8F9] text-white'
+                    : openingCoverKind === 'pokemon'
+                    ? 'bg-[#261114] border-[#DC2626] text-white'
                     : 'bg-[#1A1E26] border-[#FFE600] text-white'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-mono-num text-xs uppercase tracking-[0.16em] text-[#94A3B8]">
-                    {openingCoverKind === 'prodigious' ? 'EDICIÓN LIMITADA · LENTICULAR' : 'ARCHIVO GENERAL'}
+                    {openingCoverKind === 'prodigious'
+                      ? 'EDICIÓN LIMITADA · LENTICULAR'
+                      : openingCoverKind === 'pokemon'
+                      ? 'ARCHIVO POKÉMON TCG · 6 CATEGORÍAS'
+                      : 'ARCHIVO GENERAL'}
                   </span>
                   <span
                     className="w-24 h-1.5"
@@ -460,17 +536,25 @@ export function AlbumAndShowcase({
                       background:
                         openingCoverKind === 'prodigious'
                           ? 'linear-gradient(90deg, #F472B6, #FACC15, #34D399, #38BDF8, #A78BFA)'
+                          : openingCoverKind === 'pokemon'
+                          ? 'linear-gradient(90deg, #DC2626 0%, #DC2626 50%, #FFE600 100%)'
                           : '#FFE600',
                     }}
                   />
                 </div>
                 <div className="space-y-2">
                   <p className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-                    {openingCoverKind === 'prodigious' ? 'Libro Prodigioso' : 'Libro de Colección Normal'}
+                    {openingCoverKind === 'prodigious'
+                      ? 'Libro Prodigioso'
+                      : openingCoverKind === 'pokemon'
+                      ? 'Libro Pokémon TCG'
+                      : 'Libro de Colección Normal'}
                   </p>
                   <p className="text-sm text-[#CBD2D9]">
                     {openingCoverKind === 'prodigious'
                       ? 'Versiones lenticulares exclusivas · Sin serie ni categoría'
+                      : openingCoverKind === 'pokemon'
+                      ? 'Ilustraciones oficiales, Pikachus disfrazados y recompensas por subcategoría'
                       : 'Series completas, subcategorías y recompensas'}
                   </p>
                 </div>
@@ -482,11 +566,18 @@ export function AlbumAndShowcase({
               key={`book-spread-${activeBook}-${bookOpeningNonce}`}
               className={bookOpeningNonce > 0 ? 'animate-book-spread-open' : ''}
             >
-              {activeBook === 'normal' ? (
+              {activeBook === 'normal' || activeBook === 'pokemon' ? (() => {
+                const targetSeriesList: BookSeriesSpec[] =
+                  activeBook === 'pokemon' ? POKEMON_BOOK_SERIES : NORMAL_BOOK_SERIES;
+                const currentSummaryStats = activeBook === 'pokemon' ? pokemonBookStats : normalBookStats;
+                return (
                 /* Series Chapters (Ordered Vertical Scroll) + Sticky Endfield Right Progress Rail */
-                <div className="flex items-start gap-6 relative">
+                <div
+                  className="flex items-start gap-6 relative"
+                  data-testid={activeBook === 'pokemon' ? 'pokemon-book-view' : 'normal-book-view'}
+                >
                   <div className="flex-1 min-w-0 space-y-14 relative">
-                    {BOOK_SERIES.map((series) => {
+                    {targetSeriesList.map((series) => {
                       const summary = getBookSeriesSummary(series, cards, albumSlots);
                       const pct = summary.total > 0 ? Math.round((summary.placed / summary.total) * 100) : 0;
                       const isSeriesElevated = elevatedSlot?.seriesId === series.id;
@@ -728,27 +819,30 @@ export function AlbumAndShowcase({
                       );
                     })}
 
-                    {bookFilter === 'ready' && normalBookStats.ready === 0 && (
+                    {bookFilter === 'ready' && currentSummaryStats.ready === 0 && (
                       <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-12 text-center space-y-2">
                         <p className="text-sm font-medium text-[#111316] dark:text-[#F8FAFC]">
                           No tienes cartas pendientes de colocar en este momento.
                         </p>
                         <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                          Abre más sobres para descubrir nuevas piezas y recibir avisos con exclamación (!) en su hueco correspondiente.
+                          {activeBook === 'pokemon'
+                            ? 'Abre Sobres Pokémon para descubrir nuevas cartas de Pokémon y recibir avisos (!).'
+                            : 'Abre más sobres para descubrir nuevas piezas y recibir avisos con exclamación (!) en su hueco correspondiente.'}
                         </p>
                       </ChamferPanel>
                     )}
                   </div>
 
                   <BookScrollRail
-                    seriesList={BOOK_SERIES}
+                    seriesList={targetSeriesList}
                     cards={cards}
                     albumSlots={albumSlots}
                     bookFilter={bookFilter}
                     onJumpTo={scrollToSection}
                   />
                 </div>
-              ) : (
+                );
+              })() : (
                 /* PRODIGIOUS COLLECTION BOOK (No series, no categories, no completion rewards) */
                 <div className="space-y-6 relative" data-testid="prodigious-book-view">
                   <div className="border-t-2 border-[#38BDF8]/80 pt-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -767,7 +861,7 @@ export function AlbumAndShowcase({
                         Libro Prodigioso
                       </h3>
                       <p className="text-xs text-[#525866] dark:text-[#94A3B8] max-w-2xl">
-                        Ediciones lenticulares exclusivas sin serie, categoría ni recompensas de colección. Se consiguen en su formato lenticular, mediante Fusión Prodigiosa (22–25 copias) o por hitos especiales.
+                        Ediciones lenticulares exclusivas sin serie, categoría ni recompensas de colección. Se consiguen en su formato lenticular, mediante Fusión Prodigiosa (22–50 copias) o por hitos especiales.
                       </p>
                     </div>
                   </div>

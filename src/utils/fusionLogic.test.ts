@@ -299,3 +299,48 @@ test('Frontier 2029 appears in Fusión Prodigiosa with 0 fusion cost and unlocks
   assert.throws(() => executeProdigiousFusion([], 'prod-frontier-2029', []));
 });
 
+test('GIGAMONOLITO BASADO requires 50 unlocked copies of Monolito Basalto (gen-monolito)', () => {
+  const allowedIds = getProdigiousSourceCardIds(CARD_MAP['prod-gigamonolito-basado']);
+  assert.deepEqual(allowedIds, ['gen-monolito']);
+
+  const monolitoCopies = Array.from({ length: 50 }, (_, i) =>
+    createCardInstance('gen-monolito', i % 2 === 0 ? 'matte' : 'satin', () => (i + 1) / 100)
+  );
+
+  const notEnough = getProdigiousFusionCandidates(monolitoCopies.slice(0, 49), new Set(), 0);
+  const gigaBefore = notEnough.find((c) => c.prodigiousCard.id === 'prod-gigamonolito-basado');
+  assert.ok(gigaBefore);
+  assert.equal(gigaBefore.mode, 'fusion');
+  assert.equal(gigaBefore.requiredCopies, 50);
+  assert.equal(gigaBefore.eligibleCopies.length, 49);
+  assert.equal(gigaBefore.isReady, false);
+
+  assert.throws(() =>
+    executeProdigiousFusion(
+      monolitoCopies,
+      'prod-gigamonolito-basado',
+      monolitoCopies.slice(0, 49).map((c) => c.instanceId)
+    )
+  );
+
+  const ready = getProdigiousFusionCandidates(monolitoCopies, new Set(), 0);
+  const gigaReady = ready.find((c) => c.prodigiousCard.id === 'prod-gigamonolito-basado');
+  assert.ok(gigaReady);
+  assert.equal(gigaReady.requiredCopies, 50);
+  assert.equal(gigaReady.eligibleCopies.length, 50);
+  assert.equal(gigaReady.isReady, true);
+
+  const forged = executeProdigiousFusion(
+    monolitoCopies,
+    'prod-gigamonolito-basado',
+    monolitoCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.8
+  );
+  assert.equal(forged.consumedIds.length, 50);
+  assert.equal(forged.forgedCard.cardId, 'prod-gigamonolito-basado');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 1);
+});
+
+

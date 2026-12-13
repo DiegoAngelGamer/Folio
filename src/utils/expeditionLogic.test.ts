@@ -39,13 +39,15 @@ test('validateSquadForMission enforces 3-4 squad size, excludes Archivo Base, an
   const ddlc2 = createCardInstance('ddlc-sayori', 'linen', () => 0.35);
   const aa1 = createCardInstance('aa-phoenix', 'linen', () => 0.4);
   const base1 = createCardInstance('gen-monolito', 'linen', () => 0.5);
+  const pk1 = createCardInstance('pk-charizard-151', 'starlight', () => 0.55);
 
   // Too small (2 cards)
   assert.equal(validateSquadForMission('free-perimeter', [xb2, xb3]).valid, false);
   // 3 external-series cards valid on free mission
   assert.equal(validateSquadForMission('free-perimeter', [xb2, xb3, ddlc1]).valid, true);
-  // Rejects squad containing Archivo Base card even on free mission
+  // Rejects squad containing Archivo Base or Pokémon card even on free mission
   assert.equal(validateSquadForMission('free-perimeter', [xb2, xb3, base1]).valid, false);
+  assert.equal(validateSquadForMission('free-perimeter', [xb2, xb3, pk1]).valid, false);
 
   // 4 cards required on deep sweep
   assert.equal(validateSquadForMission('free-deep-sweep', [xb2, xb3, ddlc1]).valid, false);

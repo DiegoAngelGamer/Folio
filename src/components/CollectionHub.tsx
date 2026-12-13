@@ -17,7 +17,7 @@ interface CollectionHubProps {
 }
 
 const TIER_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Prodigioso'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -27,6 +27,7 @@ const TIER_FILTERS: Array<
   'Ado',
   'Umamusume',
   'BioShock',
+  'Pokémon',
   'Prodigioso',
   'Estándar',
   'Especial',
@@ -45,7 +46,7 @@ export function CollectionHub({
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
   const [filter, setFilter] = useState<
-    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Prodigioso'
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Prodigioso'
   >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
@@ -75,6 +76,9 @@ export function CollectionHub({
     }
     if (filter === 'BioShock') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'BioShock');
+    }
+    if (filter === 'Pokémon') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Pokémon');
     }
     if (filter === 'Prodigioso') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.isProdigious);
@@ -325,13 +329,21 @@ export function CollectionHub({
         <div className="space-y-8" data-testid="stats-and-achievements">
           {/* Dark Graphite Tabular KPI Strip */}
           <ChamferPanel variant="dark" cut="md" showMarks staggerIndex={0}>
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#3B414D]">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#3B414D]">
               <div className="p-5 space-y-1.5">
                 <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
                   Cartas únicas
                 </p>
                 <p className="font-mono-num text-2xl font-bold text-[#FFE600]">
                   {stats.uniqueCards} / {stats.totalCatalogCards}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5" data-testid="stats-pokemon-cards">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  Cartas de Pokémon
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-[#FFE600]">
+                  {stats.pokemonCount} / {stats.totalPokemonCatalogCards}
                 </p>
               </div>
               <div className="p-5 space-y-1.5">

@@ -770,7 +770,7 @@ export function ExpeditionCenter({
                     </span>
                   </div>
                   <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#F1F5F9] dark:bg-[#232A36] text-[#4B5563] dark:text-[#CBD2D9]">
-                    Sin Archivo Base
+                    Sin Base ni Pokémon
                   </span>
                 </div>
 
@@ -847,7 +847,7 @@ export function ExpeditionCenter({
 
                   {eligibleOwnedCards.length === 0 ? (
                     <p className="text-xs text-[#4B5563] dark:text-[#94A3B8] py-3 border border-dashed border-[#CBD2D9] dark:border-[#2E3644] px-3 text-center">
-                      Necesitas cartas de series externas (no pertenecientes a <strong>Archivo Base</strong>) para desplegar un escuadrón.
+                      Necesitas cartas de series externas (no pertenecientes a <strong>Archivo Base</strong> ni a <strong>Pokémon</strong>) para desplegar un escuadrón.
                     </p>
                   ) : (
                     <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">

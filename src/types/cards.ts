@@ -57,6 +57,7 @@ export type BookSeriesId =
   | 'ado'
   | 'umamusume'
   | 'bioshock'
+  | 'pokemon'
   | 'archivo-base'
   | 'especial';
 
@@ -93,7 +94,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -145,7 +146,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'pokemon';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -193,6 +194,8 @@ export interface AchievementDef {
     | 'adoCount'
     | 'umamusumeCount'
     | 'bioshockCount'
+    | 'pokemonCount'
+    | 'pokemonPikachuCount'
     | 'umaSpeedLegendCount'
     | 'patientACount'
     | 'deepInspectCount'
@@ -219,7 +222,10 @@ export interface AchievementDef {
     | 'expeditionsCompleted'
     | 'fusionsCompleted'
     | 'prodigiousFusionsCompleted'
-    | 'prodigiousCount';
+    | 'prodigiousCount'
+    | 'arenaWins'
+    | 'arenaTowerRecord'
+    | 'arenaCupWins';
 }
 
 export interface TradeCardSnapshot {
@@ -255,4 +261,8 @@ export interface CollectorState {
   fusionsCompleted?: number;
   prodigiousFusionsCompleted?: number;
   grantedMilestoneCards?: string[];
+  arenaWins?: number;
+  arenaTowerRecord?: number;
+  arenaClaimedCups?: string[];
+  arenaTutorialCompleted?: boolean;
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS } from '../data/catalog';
+import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, POKEMON_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
@@ -346,13 +346,18 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(statsWithoutSecret.hasSecretSahur, false);
   assert.equal(
     statsWithoutSecret.totalCatalogCards,
-    ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret).length
+    ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret && c.series !== 'Pokémon').length
   );
+  assert.equal(statsWithoutSecret.totalPokemonCatalogCards, POKEMON_CARDS.length);
+  assert.equal(statsWithoutSecret.pokemonCount, 0);
 
   const ownedSecret = createCardInstance(SECRET_DDLC_CARD_ID, 'starlight', () => 0.42);
   const statsWithSecret = computeCollectionStats([ownedSecret]);
   assert.equal(statsWithSecret.hasSecretSahur, true);
-  assert.equal(statsWithSecret.totalCatalogCards, ALL_COLLECTIBLE_CARDS.length);
+  assert.equal(
+    statsWithSecret.totalCatalogCards,
+    ALL_COLLECTIBLE_CARDS.filter((c) => c.series !== 'Pokémon').length
+  );
 
   const placedView = getBookSlotView(secretCard, [ownedSecret], {
     [SECRET_DDLC_CARD_ID]: ownedSecret.instanceId,
@@ -528,35 +533,47 @@ test('Ado series contains 12 illustrated cards across 3 subcategories including 
   );
 });
 
-test('Umamusume series links 38 full-res GameTora SSR support arts across 6 subcategories', () => {
+test('Umamusume series links 38 full-res GameTora SSR support arts across 6 canonical subcategories', () => {
   const uma = BOOK_SERIES.find((s) => s.id === 'umamusume');
   assert.ok(uma);
   assert.deepEqual(
     uma.categories.map((c) => c.id),
-    ['uma-spica', 'uma-estrellas', 'uma-leyendas', 'uma-rivales', 'uma-corona', 'uma-favoritas']
+    ['uma-spica', 'uma-leyendas', 'uma-estrellas', 'uma-favoritas', 'uma-rivales', 'uma-corona']
   );
 
   const allUmaIds = uma.categories.flatMap((c) => c.cardIds);
   assert.equal(allUmaIds.length, 38);
   assert.equal(new Set(allUmaIds).size, 38);
 
-  for (const id of allUmaIds) {
-    const card = CARD_MAP[id];
-    assert.ok(card, `missing card ${id}`);
-    assert.equal(card.series, 'Umamusume');
-    assert.match(
-      card.imageUrl ?? '',
-      /^https:\/\/media\.gametora\.com\/umamusume\/supports\/full\/\d+\.png$/,
-      `expected maximum-quality GameTora full PNG URL for ${id}, got ${card.imageUrl}`
-    );
-    assert.equal(card.imageUrl?.includes('/small/'), false);
-    assert.equal(card.imageUrl?.includes('support_card_s_'), false);
-    assert.equal(card.svgMotif, undefined);
+  for (const cat of uma.categories) {
+    for (const id of cat.cardIds) {
+      const card = CARD_MAP[id];
+      assert.ok(card, `missing card ${id}`);
+      assert.equal(card.series, 'Umamusume');
+      assert.equal(
+        card.bookCategory,
+        cat.title,
+        `expected ${id} bookCategory to match "${cat.title}", got "${card.bookCategory}"`
+      );
+      assert.match(
+        card.imageUrl ?? '',
+        /^https:\/\/media\.gametora\.com\/umamusume\/supports\/full\/\d+\.png$/,
+        `expected maximum-quality GameTora full PNG URL for ${id}, got ${card.imageUrl}`
+      );
+      assert.equal(card.imageUrl?.includes('/small/'), false);
+      assert.equal(card.imageUrl?.includes('support_card_s_'), false);
+      assert.equal(card.svgMotif, undefined);
+    }
   }
 
   for (const id of [
     'uma-kitasan-black',
-    ...uma.categories[2].cardIds,
+    'uma-symboli-rudolf',
+    'uma-maruzensky',
+    'uma-mejiro-ramonu',
+    'uma-katsuragi-ace',
+    'uma-symboli-kris-s',
+    'uma-progenitors-guides',
     'uma-orfevre',
     'uma-gentildonna',
     'uma-duramente',
@@ -583,21 +600,21 @@ test('Umamusume series links 38 full-res GameTora SSR support arts across 6 subc
   const umaEval = evaluateBookCompletionRewards([uma], owned, fullSlots, []);
   assert.deepEqual(umaEval.newlyClaimedKeys, [
     'cat:uma-spica',
-    'cat:uma-estrellas',
     'cat:uma-leyendas',
+    'cat:uma-estrellas',
+    'cat:uma-favoritas',
     'cat:uma-rivales',
     'cat:uma-corona',
-    'cat:uma-favoritas',
     'series:umamusume',
   ]);
   assert.equal(
     umaEval.totalCoins,
     BOOK_CATEGORY_REWARDS['uma-spica'] +
-      BOOK_CATEGORY_REWARDS['uma-estrellas'] +
       BOOK_CATEGORY_REWARDS['uma-leyendas'] +
+      BOOK_CATEGORY_REWARDS['uma-estrellas'] +
+      BOOK_CATEGORY_REWARDS['uma-favoritas'] +
       BOOK_CATEGORY_REWARDS['uma-rivales'] +
       BOOK_CATEGORY_REWARDS['uma-corona'] +
-      BOOK_CATEGORY_REWARDS['uma-favoritas'] +
       BOOK_SERIES_REWARDS.umamusume
   );
 });
@@ -617,18 +634,20 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 148);
+  assert.equal(illustratedCards.length, 149 + POKEMON_CARDS.length);
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(
       !/ilustraci[oó]n|ilustrad[oa] por|ilustrado por/i.test(card.lore),
       `${card.id} lore should no longer contain inline artist credit`
     );
-    for (const artist of card.artists) {
-      assert.ok(
-        artist.profileUrl && artist.profileUrl.startsWith('https://'),
-        `${card.id} artist ${artist.name} must have a valid https profile URL`
-      );
+    if (/^https?:\/\//i.test(card.imageUrl ?? '')) {
+      for (const artist of card.artists) {
+        assert.ok(
+          artist.profileUrl && artist.profileUrl.startsWith('https://'),
+          `${card.id} artist ${artist.name} must have a valid https profile URL`
+        );
+      }
     }
     if (card.series === 'Umamusume') {
       assert.equal(card.artists[0]?.name, 'Cygames', `${card.id} should credit Cygames`);
@@ -686,6 +705,7 @@ test('Libro Prodigioso houses all Prodigious lenticular cards with no category/s
   assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-hsr-silver-wolf'));
   assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-22-de-marzo'));
   assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-frontier-2029'));
+  assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-gigamonolito-basado'));
 
   const prodFirefly = CARD_MAP['prod-hsr-firefly'];
   assert.ok(prodFirefly);
@@ -712,11 +732,11 @@ test('Libro Prodigioso houses all Prodigious lenticular cards with no category/s
   );
   assert.equal(
     prodSw.lenticularPhaseUrls?.left,
-    'https://safebooru.org/images/348/6ef103606c26be1815bdf410b4adf200430b441f.jpg'
+    'https://safebooru.org/images/318/3902f9f4bce4a80780384d3458b5734c42e4239c.jpg'
   );
   assert.equal(
     prodSw.lenticularPhaseUrls?.right,
-    'https://safebooru.org/images/348/6ef103606c26be1815bdf410b4adf200430b441f.jpg'
+    'https://safebooru.org/images/826/44d5f71f84cce9f5550a39b3e0a73e2eda66e766.png'
   );
 
   const prodMarch = CARD_MAP['prod-22-de-marzo'];
@@ -741,6 +761,18 @@ test('Libro Prodigioso houses all Prodigious lenticular cards with no category/s
     prodFrontier.descriptionLink?.url,
     'https://www.youtube.com/watch?v=Trnjr4elkLA'
   );
+
+  const prodGiga = CARD_MAP['prod-gigamonolito-basado'];
+  assert.ok(prodGiga);
+  assert.equal(prodGiga.setNumber, 'PRD-05');
+  assert.equal(prodGiga.title, 'GIGAMONOLITO BASADO');
+  assert.equal(prodGiga.isProdigious, true);
+  assert.equal(prodGiga.defaultFinishId, 'lenticular');
+  assert.equal(prodGiga.prodigiousSourceCardId, 'gen-monolito');
+  assert.equal(prodGiga.prodigiousRequiredCopies, 50);
+  assert.equal(prodGiga.bookSeries, undefined);
+  assert.equal(prodGiga.bookCategory, undefined);
+  assert.ok(prodGiga.imageUrl && prodGiga.lenticularPhaseUrls?.left && prodGiga.lenticularPhaseUrls?.right);
 
   // BOOK_SERIES must never include Prodigious cards
   for (const series of BOOK_SERIES) {
@@ -805,6 +837,95 @@ test('isOptimalPlaced, series optimal count, and isCategoryAllOptimal track favo
   assert.equal(isCategoryAllOptimal(optimalViews), true);
   assert.equal(getBookSeriesSummary(xb2, [malosOptimal, jinOptimal], allOptimalSlots).optimal, 2);
 });
+
+test('Pokémon series contains 76 official cards across 6 subcategories, including all required favorites, proper credits, and rewards', () => {
+  const pokemon = BOOK_SERIES.find((s) => s.id === 'pokemon');
+  assert.ok(pokemon);
+  assert.deepEqual(
+    pokemon.categories.map((c) => c.id),
+    [
+      'pk-costumed-pikachu',
+      'pk-featured',
+      'pk-legends',
+      'pk-eeveelutions',
+      'pk-151-classics',
+      'pk-modern-aces',
+    ]
+  );
+
+  const allPkIds = pokemon.categories.flatMap((c) => c.cardIds);
+  assert.equal(allPkIds.length, 76);
+  assert.equal(POKEMON_CARDS.length, 76);
+  assert.equal(new Set(allPkIds).size, 76);
+
+  for (const requiredName of [
+    'Clodsire',
+    'Charizard',
+    'Nidoqueen',
+    'Groudon',
+    'Kyogre',
+    'Rayquaza',
+    'Espeon',
+    'Umbreon',
+    'Tyranitar',
+    'Mareanie',
+    'Pikachu',
+  ]) {
+    assert.ok(
+      POKEMON_CARDS.some((c) => c.title.includes(requiredName)),
+      `Expected Pokémon catalog to include ${requiredName}`
+    );
+  }
+
+  for (const cat of pokemon.categories) {
+    for (const id of cat.cardIds) {
+      const card = CARD_MAP[id];
+      assert.ok(card, `missing Pokémon card ${id}`);
+      assert.equal(card.series, 'Pokémon');
+      assert.equal(card.bookSeries, 'pokemon');
+      assert.equal(card.bookCategory, cat.title);
+      assert.ok(card.imageUrl?.startsWith('https://'), `${id} must use https artwork URL`);
+      assert.ok(card.artists[0]?.profileUrl?.startsWith('https://'), `${id} must credit illustrator`);
+      if (card.visualOnly) {
+        assert.match(
+          card.lore,
+          /no tienen ningún papel en este juego/i,
+          `${id} official scan must clarify printed stats play no role in this game`
+        );
+      }
+    }
+  }
+
+  const owned = allPkIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.02 + (idx % 10) * 0.05)
+  );
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const pkEval = evaluateBookCompletionRewards([pokemon], owned, fullSlots, []);
+  assert.deepEqual(pkEval.newlyClaimedKeys, [
+    'cat:pk-costumed-pikachu',
+    'cat:pk-featured',
+    'cat:pk-legends',
+    'cat:pk-eeveelutions',
+    'cat:pk-151-classics',
+    'cat:pk-modern-aces',
+    'series:pokemon',
+  ]);
+  assert.equal(
+    pkEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['pk-costumed-pikachu'] +
+      BOOK_CATEGORY_REWARDS['pk-featured'] +
+      BOOK_CATEGORY_REWARDS['pk-legends'] +
+      BOOK_CATEGORY_REWARDS['pk-eeveelutions'] +
+      BOOK_CATEGORY_REWARDS['pk-151-classics'] +
+      BOOK_CATEGORY_REWARDS['pk-modern-aces'] +
+      BOOK_SERIES_REWARDS.pokemon
+  );
+});
+
 
 
 

@@ -127,13 +127,16 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
       'prod-hsr-silver-wolf',
       'prod-22-de-marzo',
       'prod-frontier-2029',
+      'prod-gigamonolito-basado',
     ]
   );
 
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-firefly']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-silver-wolf']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['gen-monolito']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-firefly']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-silver-wolf']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-gigamonolito-basado']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
@@ -144,6 +147,7 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
     assert.notEqual(picked.series, 'Archivo Base');
     assert.notEqual(picked.id, 'hsr-firefly');
     assert.notEqual(picked.id, 'hsr-silver-wolf');
+    assert.notEqual(picked.id, 'gen-monolito');
     assert.notEqual(picked.id, 'prod-22-de-marzo');
     assert.notEqual(picked.id, 'prod-frontier-2029');
   }
@@ -739,4 +743,106 @@ test('all ACHIEVEMENTS have unique IDs and new meme achievements unlock accurate
   assert.equal(getAchievementProgress(strippedState, 'albumOptimalCategoryCount'), 1);
   assert.equal(getAchievementProgress(strippedState, 'inspectorLightFlickerCount'), 1);
 });
+
+test('Sobre Pokémon exclusively drops Pokémon or Archivo Base cards, and other packs never drop Pokémon', () => {
+  let seed = 424242;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  let pokemonSeenInPokemonPack = 0;
+  let baseSeenInPokemonPack = 0;
+  for (let i = 0; i < 160; i++) {
+    const rolled = rollPack('pokemon', detRng);
+    assert.equal(rolled.length, 5);
+    assert.ok(FINISH_MAP[rolled[4].finishId].order >= 9);
+    for (const c of rolled) {
+      const def = CARD_MAP[c.cardId];
+      assert.ok(
+        def.series === 'Pokémon' || def.series === 'Archivo Base',
+        `Sobre Pokémon must only drop Pokémon or Archivo Base, got ${def.series} (${def.id})`
+      );
+      if (def.series === 'Pokémon') pokemonSeenInPokemonPack += 1;
+      if (def.series === 'Archivo Base') baseSeenInPokemonPack += 1;
+    }
+  }
+  assert.ok(pokemonSeenInPokemonPack > 0);
+  assert.ok(baseSeenInPokemonPack > 0);
+
+  // Even lenticular finish inside Sobre Pokémon only yields Pokémon
+  for (let i = 0; i < 30; i++) {
+    const lent = pickCardForFinish('lenticular', 'pokemon', detRng);
+    assert.equal(lent.series, 'Pokémon');
+  }
+
+  // Other packs must NEVER drop Pokémon cards across all finishes including lenticular
+  const nonPokemonPacks = ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const;
+  for (const packType of nonPokemonPacks) {
+    for (let i = 0; i < 60; i++) {
+      const rolled = rollPack(packType, detRng);
+      for (const c of rolled) {
+        assert.notEqual(CARD_MAP[c.cardId]?.series, 'Pokémon', `${packType} dropped Pokémon card ${c.cardId}`);
+      }
+      const lent = pickCardForFinish('lenticular', packType, detRng);
+      assert.notEqual(lent.series, 'Pokémon', `${packType} lenticular dropped Pokémon card ${lent.id}`);
+    }
+  }
+});
+
+test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas and unlocks Pokémon achievements', () => {
+  const uniqueSample = [
+    createCardInstance('xb-pyra', 'holo', () => 0.1),
+    createCardInstance('gen-monolito', 'matte', () => 0.2),
+  ];
+  const pokemonSample = [
+    createCardInstance('pk-pika-mario', 'starlight', () => 0.31),
+    createCardInstance('pk-pika-luigi', 'starlight', () => 0.32),
+    createCardInstance('pk-pika-scream', 'blacklight-uv', () => 0.33),
+    createCardInstance('pk-clodsire-paldea', 'holo', () => 0.34),
+    createCardInstance('pk-charizard-151', 'starlight', () => 0.35),
+    createCardInstance('pk-nidoqueen-pocket', 'cosmos-holo', () => 0.36),
+    createCardInstance('pk-groudon-paradox', 'etched', () => 0.37),
+    createCardInstance('pk-kyogre-aqua', 'etched', () => 0.38),
+    createCardInstance('pk-rayquaza-v', 'cosmos-holo', () => 0.39),
+    createCardInstance('pk-espeon-vmax', 'starlight', () => 0.4),
+    createCardInstance('pk-umbreon-vmax', 'starlight', () => 0.41),
+    createCardInstance('pk-tyranitar-sleepy', 'holo', () => 0.42),
+    createCardInstance('pk-mareanie-silver', 'linen', () => 0.43),
+    createCardInstance('pk-pika-vangogh', 'starlight', () => 0.44),
+    createCardInstance('pk-pika-poncho-charx', 'etched', () => 0.45),
+    createCardInstance('pk-pika-poncho-chary', 'etched', () => 0.46),
+    createCardInstance('pk-pika-poncho-ray', 'starlight', () => 0.47),
+    createCardInstance('pk-pika-boss', 'blacklight-uv', () => 0.48),
+    createCardInstance('pk-mew-bubble', 'starlight', () => 0.49),
+    createCardInstance('pk-giratina-v', 'ghost-rare', () => 0.5),
+  ];
+
+  const stats = computeCollectionStats([...uniqueSample, ...pokemonSample]);
+  assert.equal(stats.uniqueCards, 2);
+  assert.equal(stats.pokemonCount, 20);
+  assert.equal(stats.totalPokemonCatalogCards, 76);
+  assert.equal(stats.pokemonPikachuCount, 8);
+
+  const unlocked = evaluateNewAchievements({
+    coins: 100,
+    packsOpened: 5,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-13',
+    cards: [...uniqueSample, ...pokemonSample],
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  });
+
+  assert.ok(unlocked.includes('ach-pokemon-5'));
+  assert.ok(unlocked.includes('ach-pokemon-20'));
+  assert.ok(unlocked.includes('ach-pokemon-pikachu'));
+});
+
 

@@ -370,4 +370,15 @@ export const PACKS: PackSpec[] = [
     guaranteedMinOrder: 9,
     rarityBoost: 2.1,
   },
+  {
+    id: 'pokemon',
+    name: 'Sobre Pokémon',
+    subtitle: '5 cartas · Exclusivo Pokémon TCG + Archivo Base y 1 Rara+ segura',
+    cost: 350,
+    cardCount: 5,
+    foilColor: '#B91C1C',
+    accentHex: '#FACC15',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
 ];

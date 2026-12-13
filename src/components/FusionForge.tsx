@@ -401,7 +401,7 @@ export function FusionForge({
 
         <span className="text-[11px] font-mono-num text-[#525866] dark:text-[#94A3B8] px-2">
           {forgeMode === 'prodigious'
-            ? '22–25 copias o logros → 1 Lenticular Prodigiosa'
+            ? '22–50 copias o logros → 1 Lenticular Prodigiosa'
             : '3 acabados inferiores → 1 acabado óptimo'}
         </span>
       </ChamferPanel>
@@ -1201,7 +1201,11 @@ export function FusionForge({
                       </div>
 
                       <div
-                        className="grid grid-cols-5 gap-1.5"
+                        className={`grid ${
+                          activeRequiredCopies >= 40
+                            ? 'grid-cols-10 gap-1'
+                            : 'grid-cols-5 gap-1.5'
+                        }`}
                         data-testid="prodigious-slot-matrix"
                       >
                         {Array.from({ length: activeRequiredCopies }).map((_, idx) => {
@@ -1215,7 +1219,9 @@ export function FusionForge({
                                   ? `${finish.name} #${String(copy.serial).padStart(4, '0')}`
                                   : `Ranura ${idx + 1}`
                               }
-                              className={`h-9 border flex flex-col items-center justify-center font-mono-num transition-all ${
+                              className={`${
+                                activeRequiredCopies >= 40 ? 'h-7' : 'h-9'
+                              } border flex flex-col items-center justify-center font-mono-num transition-all ${
                                 phase === 'converging'
                                   ? 'border-[#67E8F9] bg-[#38BDF8]/25 scale-95'
                                   : copy

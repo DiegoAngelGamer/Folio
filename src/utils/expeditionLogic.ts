@@ -76,7 +76,7 @@ export interface ExpeditionTelemetryEntry {
 const BOARD_ROTATION_MS = 12 * 60 * 1000; // 12 minutes automatic rotation
 
 export function isExpeditionEligibleDef(def: CardDefinition | undefined): def is CardDefinition {
-  return Boolean(def && def.series !== 'Archivo Base');
+  return Boolean(def && def.series !== 'Archivo Base' && def.series !== 'Pokémon');
 }
 
 export function formatMissionDuration(totalSec: number): string {
@@ -792,7 +792,7 @@ export function validateSquadForMission(
       ? [
           {
             id: 'no-archivo-base',
-            label: 'Solo se permiten cartas de series que no sean Archivo Base',
+            label: 'Solo se permiten cartas externas que no sean Archivo Base ni Pokémon',
             passed: false,
           },
         ]

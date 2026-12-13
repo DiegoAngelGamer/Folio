@@ -182,7 +182,7 @@ export function DuplicateMarket({
           </div>
 
           <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-            Conserva intactas tus series externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock) vendiendo solo Archivo Base.
+            Conserva intactas tus series externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon) vendiendo solo Archivo Base.
           </p>
         </ChamferPanel>
       )}

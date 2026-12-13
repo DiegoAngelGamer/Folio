@@ -1187,6 +1187,90 @@ class SoundEngine {
   playTradeCompleted() {
     this.playWavUrl(aceptarWavUrl, 0.92);
   }
+
+  playArenaHit(superEffective = false) {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.36, 0);
+
+    const osc = ctx.createOscillator();
+    osc.type = superEffective ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(superEffective ? 290 : 210, now);
+    osc.frequency.exponentialRampToValueAtTime(superEffective ? 68 : 54, now + 0.14);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(superEffective ? 0.2 : 0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.18);
+
+    if (superEffective) {
+      const spark = ctx.createOscillator();
+      spark.type = 'sine';
+      spark.frequency.setValueAtTime(880, now + 0.02);
+      spark.frequency.exponentialRampToValueAtTime(1320, now + 0.14);
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.07, now + 0.02);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      spark.connect(sGain);
+      sGain.connect(out);
+      spark.start(now + 0.02);
+      spark.stop(now + 0.17);
+    }
+  }
+
+  playArenaBlock() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.4, 0);
+
+    [440, 660].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.02);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.07, now + idx * 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + idx * 0.02);
+      osc.stop(now + 0.2);
+    });
+  }
+
+  playArenaSpecial() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.52, 0);
+
+    [330, 495, 660, 990].forEach((freq, idx) => {
+      const t0 = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, t0 + 0.18);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.085, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  playArenaVictory() {
+    this.playExpeditionClaim();
+  }
 }
 
 export const soundEngine = new SoundEngine();

@@ -170,6 +170,12 @@ export function loadLocalState(): CollectorState {
       grantedMilestoneCards: Array.isArray(parsed.grantedMilestoneCards)
         ? parsed.grantedMilestoneCards.map(String)
         : [],
+      arenaWins: typeof parsed.arenaWins === 'number' ? parsed.arenaWins : 0,
+      arenaTowerRecord: typeof parsed.arenaTowerRecord === 'number' ? parsed.arenaTowerRecord : 0,
+      arenaClaimedCups: Array.isArray(parsed.arenaClaimedCups)
+        ? parsed.arenaClaimedCups.map(String)
+        : [],
+      arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
     };
   } catch {
     return createInitialCollectorState();
