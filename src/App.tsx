@@ -95,6 +95,7 @@ export default function App() {
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
+  const [isPackOpening, setIsPackOpening] = useState(false);
 
   const prevClaimedBookRef = useRef<string[]>(state.claimedBookRewards);
   const skipNextBookToastRef = useRef(false);
@@ -104,10 +105,15 @@ export default function App() {
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? '' : prev));
-    }, 3400);
   }, []);
+
+  useEffect(() => {
+    if (!toastMessage || isPackOpening) return;
+    const timerId = window.setTimeout(() => {
+      setToastMessage((prev) => (prev === toastMessage ? '' : prev));
+    }, 3400);
+    return () => clearTimeout(timerId);
+  }, [toastMessage, isPackOpening]);
 
   // Sync body state attribute
   useEffect(() => {
@@ -201,8 +207,9 @@ export default function App() {
     []
   );
 
-  // Trigger audio/toast side effects cleanly outside React state updaters
+  // Trigger audio/toast side effects cleanly outside React state updaters (held while pack is opening)
   useEffect(() => {
+    if (isPackOpening) return;
     const prevKeys = new Set(prevClaimedBookRef.current);
     const current = state.claimedBookRewards;
     prevClaimedBookRef.current = current;
@@ -244,7 +251,7 @@ export default function App() {
     } else if (categoryTitles.length > 0) {
       showToast(`¡Sección completada (${categoryTitles.join(', ')})! +${totalCoins} monedas`);
     }
-  }, [state.claimedBookRewards, showToast]);
+  }, [state.claimedBookRewards, showToast, isPackOpening]);
 
   // Catch-up check if user enters with already completed sections/series from earlier saves
   useEffect(() => {
@@ -259,8 +266,9 @@ export default function App() {
     }
   }, [state.cards, state.albumSlots, state.claimedBookRewards, commitState]);
 
-  // Achievement unlock notification toast
+  // Achievement unlock notification toast (held until pack is completely opened)
   useEffect(() => {
+    if (isPackOpening) return;
     const prevSet = new Set(prevUnlockedAchRef.current);
     const current = state.unlockedAchievements;
     prevUnlockedAchRef.current = current;
@@ -290,7 +298,7 @@ export default function App() {
     achToastTimerRef.current = window.setTimeout(() => {
       setAchievementToast(null);
     }, 5200);
-  }, [state.unlockedAchievements]);
+  }, [state.unlockedAchievements, isPackOpening]);
 
   useEffect(() => {
     return () => clearTimeout(achToastTimerRef.current);
@@ -409,6 +417,7 @@ export default function App() {
     rolledCards: OwnedCardInstance[],
     tokenDrop: PackTokenDrop | null
   ) => {
+    setIsPackOpening(true);
     if (tokenDrop) {
       setPendingHiddenRefund(tokenDrop.refundCoins);
     } else {
@@ -789,7 +798,8 @@ export default function App() {
     <ErrorBoundary>
       <CardSvgFilters />
       <div className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col">
-        {/* Strict 3-Zone Top Bar */}
+        {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack) */}
+        {!isPackOpening && (
         <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
@@ -958,8 +968,10 @@ export default function App() {
             ))}
           </nav>
         </header>
+        )}
 
-        {/* Sub-Header Dark Graphite Collector Telemetry Ribbon */}
+        {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack) */}
+        {!isPackOpening && (
         <div className="border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
@@ -1026,9 +1038,16 @@ export default function App() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Main Active Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <main
+          className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 ${
+            isPackOpening
+              ? 'flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
+              : 'pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           {activeNav === 'packs' && (
             <PackOpeningStage
               coins={displayedCoins}
@@ -1036,6 +1055,7 @@ export default function App() {
               dailyStreak={state.dailyStreak}
               onClaimDaily={handleClaimDaily}
               onPackOpened={handlePackOpened}
+              onOpeningChange={setIsPackOpening}
               onTokenRevealed={handleTokenRevealed}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
@@ -1139,7 +1159,8 @@ export default function App() {
           )}
         </main>
 
-        {/* Achievement Unlock Toast + General Tactical Notification Stack */}
+        {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack) */}
+        {!isPackOpening && (
         <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end gap-2.5 sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
           {achievementToast && (
             <div role="status" aria-live="polite" data-testid="achievement-toast" className="animate-tactical-enter w-full">
@@ -1196,6 +1217,7 @@ export default function App() {
             </div>
           )}
         </div>
+        )}
 
         {/* 360° Inspector Modal (Regular Card or Wildcard 21-Finish Lab) */}
         <CardInspectorModal

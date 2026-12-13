@@ -178,9 +178,9 @@ export function renderPackFrontCanvas(pack: PackSpec): HTMLCanvasElement {
   ctx.setLineDash([]);
 
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.font = '600 22px "IBM Plex Mono", monospace';
+  ctx.font = '600 21px "IBM Plex Mono", monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('RASGAR POR LA LÍNEA SUPERIOR', cx, 174);
+  ctx.fillText('«  RASGAR POR LA LÍNEA SUPERIOR  »', cx, 174);
   ctx.restore();
 
   // Pack Typography

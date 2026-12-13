@@ -83,7 +83,8 @@ export const FINISHES: FinishSpec[] = [
     sellValue: 55,
     edgeColor: '#3F3F46',
     lightLeakColor: '#F4F4F5',
-    description: 'Contraste neto entre fondo mate apagado y trazos puntuales ultrabrillantes al paso de luz.',
+    description: 'Barniz acrílico en relieve sobre laminado mate terciopelo; filigrana invisible de frente que destella como cristal líquido al inclinar.',
+    interactiveTool: 'tilt',
   },
   {
     id: 'metallic-foil',

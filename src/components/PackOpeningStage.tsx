@@ -13,11 +13,14 @@ import type {
 import { loadCardImage } from '../utils/cardCanvasTexture';
 import { getDailyRewardStatus, rollPackOutcome } from '../utils/gameLogic';
 import {
+  clamp01,
   computeCardSwipePhysics,
   computePackTearingPhase,
   computeTearKinematics,
   getPackBurstProfile,
+  isPackOpeningFocusStage,
   type PackBurstPhase,
+  type PackRitualStage,
 } from '../utils/packPhysics';
 import { renderPackFrontCanvas } from '../utils/packWrapperTexture';
 import { haptics } from '../utils/haptics';
@@ -27,6 +30,7 @@ import { Pack3DWrapperCanvas } from './Pack3DWrapperCanvas';
 import {
   ChamferPanel,
   DiamondPips,
+  RegistrationMarks,
   TacticalButton,
 } from './TacticalUI';
 
@@ -36,12 +40,11 @@ interface PackOpeningStageProps {
   dailyStreak: number;
   onClaimDaily: () => void;
   onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[], tokenDrop: PackTokenDrop | null) => void;
+  onOpeningChange?: (isOpening: boolean) => void;
   onTokenRevealed?: (token: PackTokenDrop) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onPreviewCatalogCard?: (cardId: string, finishId: FinishId) => void;
 }
-
-type RitualStage = 'select' | 'ready' | 'tearing' | 'stack' | 'summary';
 
 interface ExitingCardFlight {
   item: PackStackItem;
@@ -529,6 +532,7 @@ export function PackOpeningStage({
   dailyStreak,
   onClaimDaily,
   onPackOpened,
+  onOpeningChange,
   onTokenRevealed,
   onInspectCard,
   onPreviewCatalogCard,
@@ -537,11 +541,13 @@ export function PackOpeningStage({
   const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
   const [selectPanelMode, setSelectPanelMode] = useState<'none' | 'preview' | 'details'>('none');
 
-  const [stage, setStage] = useState<RitualStage>('select');
+  const [stage, setStage] = useState<PackRitualStage>('select');
+  const isPackOpening = isPackOpeningFocusStage(stage);
   const [packFlipped, setPackFlipped] = useState(false);
   const [packTilt, setPackTilt] = useState({ x: 0, y: 0 });
   const [packDragRotY, setPackDragRotY] = useState(0);
   const [tearProgress, setTearProgress] = useState(0); // 0..100
+  const [tearDirection, setTearDirection] = useState<1 | -1>(1);
   const [tremorIntensity, setTremorIntensity] = useState(0);
   const [burstPhase, setBurstPhase] = useState<PackBurstPhase>(INITIAL_BURST_PHASE);
 
@@ -560,6 +566,7 @@ export function PackOpeningStage({
     lastTime: number;
     lastCrinkleX: number;
     velocityX: number;
+    direction: (1 | -1) | null;
   }>({
     active: false,
     startX: 0,
@@ -567,6 +574,7 @@ export function PackOpeningStage({
     lastTime: 0,
     lastCrinkleX: 0,
     velocityX: 0,
+    direction: null,
   });
 
   const bodyOrbitRef = useRef<{ active: boolean; startX: number }>({
@@ -620,6 +628,17 @@ export function PackOpeningStage({
   const isHeavyPull = topFinish.order >= 13;
   const burstProfile = useMemo(() => getPackBurstProfile(topFinish.tier), [topFinish.tier]);
 
+  // Sync pack-opening focus mode with parent shell and reset on unmount
+  useEffect(() => {
+    onOpeningChange?.(isPackOpening);
+  }, [isPackOpening, onOpeningChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpeningChange?.(false);
+    };
+  }, [onOpeningChange]);
+
   // Cleanup active RAFs/timers on unmount
   useEffect(() => {
     return () => {
@@ -652,6 +671,7 @@ export function PackOpeningStage({
     tokenAnnouncedRef.current = false;
     setCelebratingToken(null);
     setTearProgress(0);
+    setTearDirection(1);
     setTremorIntensity(0);
     setPackFlipped(false);
     setPackDragRotY(0);
@@ -661,6 +681,7 @@ export function PackOpeningStage({
     setExitingFlight(null);
     setRevealPulseKey(0);
     humPlayedRef.current = false;
+    onOpeningChange?.(true);
     setStage('ready');
     onPackOpened(pack, outcome.cards, outcome.tokenDrop);
   };
@@ -723,6 +744,7 @@ export function PackOpeningStage({
       current *= 0.8;
       if (current < 0.8) {
         setTearProgress(0);
+        setTearDirection(1);
         setTremorIntensity(0);
         return;
       }
@@ -777,6 +799,7 @@ export function PackOpeningStage({
       lastTime: now,
       lastCrinkleX: e.clientX,
       velocityX: 0,
+      direction: null,
     };
     soundEngine.playFoilCrinkle(0.65);
   };
@@ -792,14 +815,29 @@ export function PackOpeningStage({
     tearDraggingRef.current.velocityX = vel;
 
     const stripWidth = Math.max(160, e.currentTarget.getBoundingClientRect().width - 28);
-    const deltaX = Math.max(0, e.clientX - tearDraggingRef.current.startX);
+    const rawDeltaX = e.clientX - tearDraggingRef.current.startX;
+
+    if (tearDraggingRef.current.direction === null && Math.abs(rawDeltaX) >= 4) {
+      const lockedDir: 1 | -1 = rawDeltaX < 0 ? -1 : 1;
+      tearDraggingRef.current.direction = lockedDir;
+      setTearDirection(lockedDir);
+    } else if (
+      tearDraggingRef.current.direction !== null &&
+      rawDeltaX * tearDraggingRef.current.direction < -8 &&
+      tearProgress < 10
+    ) {
+      const flippedDir: 1 | -1 = rawDeltaX < 0 ? -1 : 1;
+      tearDraggingRef.current.direction = flippedDir;
+      setTearDirection(flippedDir);
+    }
 
     const kin = computeTearKinematics({
-      deltaX,
+      deltaX: rawDeltaX,
       stripWidth,
       velocityX: vel,
       prevProgress: tearProgress,
       isHeavyPull,
+      tearDirection: tearDraggingRef.current.direction ?? undefined,
     });
 
     setTearProgress(kin.progress);
@@ -825,7 +863,9 @@ export function PackOpeningStage({
     if (!tearDraggingRef.current.active || stage !== 'ready') return;
     e.stopPropagation();
     tearDraggingRef.current.active = false;
-    if (tearProgress >= 66 || (tearProgress >= 48 && tearDraggingRef.current.velocityX > 0.45)) {
+    const dir = tearDraggingRef.current.direction ?? tearDirection;
+    const directionalVel = tearDraggingRef.current.velocityX * dir;
+    if (tearProgress >= 66 || (tearProgress >= 48 && directionalVel > 0.45)) {
       completeTear();
     } else {
       springBackTear(tearProgress);
@@ -853,6 +893,7 @@ export function PackOpeningStage({
 
       if (stackIndex + 1 >= pendingItems.length) {
         soundEngine.playRarityChime(topFinish.tier);
+        onOpeningChange?.(false);
         setStage('summary');
       } else {
         const nextItem = pendingItems[stackIndex + 1];
@@ -871,7 +912,7 @@ export function PackOpeningStage({
         }
       }
     },
-    [stage, pendingItems, stackIndex, topFinish.tier]
+    [stage, pendingItems, stackIndex, topFinish.tier, onOpeningChange]
   );
 
   const revealRemainingCards = () => {
@@ -886,6 +927,7 @@ export function PackOpeningStage({
     soundEngine.playRarityChime(topFinish.tier);
     setCardDragX(0);
     setExitingFlight(null);
+    onOpeningChange?.(false);
     setStage('summary');
   };
 
@@ -1037,47 +1079,49 @@ export function PackOpeningStage({
   const selectedPackAffordable = coins >= selectedPack.cost;
 
   return (
-    <section className="space-y-6">
-      {/* Daily Streak & Reward Bar positioned cleanly ABOVE the gacha */}
-      <ChamferPanel
-        variant="light"
-        cut="md"
-        showMarks
-        innerClassName="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="w-7 h-7 bg-[#FFE600] border border-[#111316] flex items-center justify-center shrink-0">
-            <Gift className="w-4 h-4 text-[#111316]" aria-hidden="true" />
-          </span>
-          <div className="text-sm">
-            <span className="font-semibold text-[#111316] dark:text-[#F8FAFC]">Recompensa diaria</span>
-            <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
-            <span className="text-[#525866] dark:text-[#9AA3AF]">
-              Racha de <span className="font-mono-num font-semibold text-[#111316] dark:text-[#FFE600]">{dailyStreak}</span> días
-            </span>
-            <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
-            <span className="text-[#525866] dark:text-[#CBD2D9]">{dailyStatus.reward.label}</span>
-          </div>
-          <div className="hidden md:flex items-center pl-1">
-            <DiamondPips
-              filled={Math.max(1, dailyStreak % 7 || (dailyStreak > 0 ? 7 : 0))}
-              total={7}
-              tone="dark"
-            />
-          </div>
-        </div>
-        <TacticalButton
-          type="button"
-          variant={dailyStatus.canClaim ? 'hazard' : 'outline'}
-          size="sm"
-          onClick={onClaimDaily}
-          disabled={!dailyStatus.canClaim}
-          data-testid="claim-daily-btn"
-          className="shrink-0"
+    <section className={isPackOpening ? 'space-y-6 my-auto w-full' : 'space-y-6'}>
+      {/* Daily Streak & Reward Bar (hidden while pack opening ritual is active) */}
+      {!isPackOpening && (
+        <ChamferPanel
+          variant="light"
+          cut="md"
+          showMarks
+          innerClassName="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
-          {dailyStatus.canClaim ? 'Reclamar hoy' : 'Reclamada hoy'}
-        </TacticalButton>
-      </ChamferPanel>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="w-7 h-7 bg-[#FFE600] border border-[#111316] flex items-center justify-center shrink-0">
+              <Gift className="w-4 h-4 text-[#111316]" aria-hidden="true" />
+            </span>
+            <div className="text-sm">
+              <span className="font-semibold text-[#111316] dark:text-[#F8FAFC]">Recompensa diaria</span>
+              <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
+              <span className="text-[#525866] dark:text-[#9AA3AF]">
+                Racha de <span className="font-mono-num font-semibold text-[#111316] dark:text-[#FFE600]">{dailyStreak}</span> días
+              </span>
+              <span aria-hidden="true" className="text-[#9AA3AF]"> · </span>
+              <span className="text-[#525866] dark:text-[#CBD2D9]">{dailyStatus.reward.label}</span>
+            </div>
+            <div className="hidden md:flex items-center pl-1">
+              <DiamondPips
+                filled={Math.max(1, dailyStreak % 7 || (dailyStreak > 0 ? 7 : 0))}
+                total={7}
+                tone="dark"
+              />
+            </div>
+          </div>
+          <TacticalButton
+            type="button"
+            variant={dailyStatus.canClaim ? 'hazard' : 'outline'}
+            size="sm"
+            onClick={onClaimDaily}
+            disabled={!dailyStatus.canClaim}
+            data-testid="claim-daily-btn"
+            className="shrink-0"
+          >
+            {dailyStatus.canClaim ? 'Reclamar hoy' : 'Reclamada hoy'}
+          </TacticalButton>
+        </ChamferPanel>
+      )}
 
       {/* STAGE 1: ENDFIELD HEADHUNTING BANNER PACK SELECTION */}
       {stage === 'select' && (
@@ -1570,125 +1614,165 @@ export function PackOpeningStage({
         </div>
       )}
 
-      {/* STAGE 2 & 2.5: 3D WEBGL FOIL WRAPPER + INTERACTIVE TEAR + PARTICLE BURST */}
-      {(stage === 'ready' || stage === 'tearing') && (
-        <ChamferPanel
-          variant="light"
-          cut="lg"
-          showMarks
-          data-testid="pack-tear-stage"
-          className={stageTremorActive ? 'animate-pack-tremor' : ''}
-          innerClassName="p-6 md:p-10 flex flex-col items-center justify-between min-h-[590px] gap-6 relative overflow-hidden"
-        >
-          {/* Studio Spotlight Dim Layer during high-tier bursts (pure opacity, no backdrop-filter) */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-[#111316] pointer-events-none transition-opacity duration-200 z-10"
-            style={{ opacity: spotlightOpacity }}
-          />
+      {/* STAGE 2 & 2.5: 3D WEBGL FOIL WRAPPER + INTERACTIVE TEAR + UNCLIPPED VOLUMETRIC GLOW */}
+      {(stage === 'ready' || stage === 'tearing') && (() => {
+        const tearGlowFactor = clamp01((tearProgress - 10) / 80);
+        const burstGlowFactor =
+          stage === 'tearing' ? Math.sin(clamp01(burstPhase.slitFlashT) * Math.PI) : 0;
+        const stageGlowIntensity = Math.min(
+          1,
+          tearGlowFactor * 0.58 + burstGlowFactor * Math.min(1.25, burstProfile.lightRayScale)
+        );
+        const stageGlowScale = 0.72 + tearGlowFactor * 0.35 + burstGlowFactor * 0.65;
 
-          <div className="w-full flex flex-wrap items-center justify-between gap-4 relative z-20 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
-            <div className="flex items-center gap-3 flex-1 min-w-0">
-              <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316] shrink-0" aria-hidden="true" />
-              <strong className={`text-sm font-display font-semibold truncate ${spotlightOpacity > 0.2 ? 'text-white' : 'text-[#111316] dark:text-[#F8FAFC]'}`}>
-                {selectedPack.name}
-              </strong>
-              <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
-              <DiamondPips filled={3} total={5} tone={spotlightOpacity > 0.2 ? 'light' : 'dark'} />
-            </div>
-            <TacticalButton
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={stage === 'tearing'}
-              onClick={() => {
-                soundEngine.playUiSwitch('flip');
-                setPackFlipped((f) => !f);
-              }}
-              data-testid="flip-pack-btn"
-            >
-              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{packFlipped ? 'Ver frontal' : 'Girar sobre'}</span>
-            </TacticalButton>
-          </div>
-
-          {/* 3D WebGL Booster Pack Stage (wide canvas so spin, curl & burst never clip) */}
+        return (
           <div
-            onPointerMove={handlePackHoverMove}
-            onPointerLeave={() => {
-              setPackTilt({ x: 0, y: 0 });
-              handleBodyPointerUp();
-            }}
-            onPointerDown={handleBodyPointerDown}
-            onPointerUp={handleBodyPointerUp}
-            onPointerCancel={handleBodyPointerUp}
-            className="relative w-full max-w-[540px] h-[380px] sm:h-[470px] z-20 touch-none card-touch-guard cursor-grab active:cursor-grabbing select-none"
+            data-testid="pack-tear-stage"
+            className={`relative p-6 md:p-10 flex flex-col items-center justify-between min-h-[590px] gap-6 ${
+              stageTremorActive ? 'animate-pack-tremor' : ''
+            }`}
           >
-            <Pack3DWrapperCanvas
-              pack={selectedPack}
-              lightLeakColor={topFinish.lightLeakColor}
-              topCardEdgeColor={topFinish.edgeColor}
-              rarityTier={topFinish.tier}
-              tearProgress={tearProgress}
-              targetTiltX={packTilt.x}
-              targetTiltY={packTilt.y + packDragRotY}
-              flipped={packFlipped}
-              isTearingBurst={stage === 'tearing'}
-              slitFlashT={burstPhase.slitFlashT}
-              capFlyT={burstPhase.capFlyT}
-              wrapperDropT={burstPhase.wrapperDropT}
-              cardsRiseT={burstPhase.cardsRiseT}
-              hitstopActive={burstPhase.hitstopActive}
-              tremorIntensity={tremorIntensity}
+            {/* Architectural chamfered backdrop kept strictly behind z-10 so bloom & 3D burst overflow freely */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 p-[1px] chamfer-lg bg-[#C4CBD3] dark:bg-[#2F3744]"
+            >
+              <div className="relative w-full h-full chamfer-lg bg-[#FFFFFF] dark:bg-[#161A22] overflow-hidden">
+                <RegistrationMarks tone="dark" />
+                <div
+                  className="absolute inset-0 bg-[#111316] transition-opacity duration-200"
+                  style={{ opacity: spotlightOpacity }}
+                />
+              </div>
+            </div>
+
+            {/* Unclipped Ambient Stage Bloom radiating outside the panel border */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-[27%] z-10 w-[min(780px,96vw)] h-[min(780px,96vw)] rounded-full will-change-transform transition-opacity duration-100"
+              style={{
+                opacity: stageGlowIntensity,
+                transform: `translate(-50%, -50%) scale(${stageGlowScale})`,
+                background: `radial-gradient(circle, rgba(255,255,255,0.68) 0%, ${topFinish.lightLeakColor}66 24%, ${topFinish.lightLeakColor}28 48%, transparent 72%)`,
+              }}
             />
 
-            {/* Clean Transparent Interactive Tear Hitbox aligned over 3D perforation seam */}
-            {stage === 'ready' && !packFlipped && (
-              <div
-                onPointerDown={handleTearDown}
-                onPointerMove={handleTearMove}
-                onPointerUp={handleTearUp}
-                onPointerCancel={handleTearUp}
-                data-testid="pack-tear-strip"
-                role="slider"
-                aria-label="Rasgar sobre por el borde superior"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(tearProgress)}
-                className="absolute top-[11%] left-1/2 -translate-x-1/2 w-[268px] h-[78px] z-30 cursor-ew-resize touch-none"
-              />
-            )}
-          </div>
-
-          {/* Tear Progress Bar + Accessible Action */}
-          <div className="w-full max-w-xs flex flex-col items-center gap-3 relative z-20">
-            <div className="w-full flex items-center justify-between gap-3">
-              <div className="flex-1 h-2 tactical-ruler opacity-65" aria-hidden="true" />
-              <span className="font-mono-num text-[11px] font-semibold text-[#111316] dark:text-[#F8FAFC]">{Math.round(tearProgress)}%</span>
-            </div>
-            <div className="w-full h-2 bg-[#E2E6EC] dark:bg-[#222834] tactical-hatch overflow-hidden border border-[#CBD2D9] dark:border-[#343D4B]">
-              <div
-                className="h-full transition-all duration-75"
-                style={{
-                  width: `${tearProgress}%`,
-                  backgroundColor: tearProgress > 18 ? topFinish.lightLeakColor : '#FFE600',
+            <div className="w-full flex flex-wrap items-center justify-between gap-4 relative z-20 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316] shrink-0" aria-hidden="true" />
+                <strong
+                  className={`text-sm font-display font-semibold truncate ${
+                    spotlightOpacity > 0.2 ? 'text-white' : 'text-[#111316] dark:text-[#F8FAFC]'
+                  }`}
+                >
+                  {selectedPack.name}
+                </strong>
+                <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
+                <DiamondPips filled={3} total={5} tone={spotlightOpacity > 0.2 ? 'light' : 'dark'} />
+              </div>
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={stage === 'tearing'}
+                onClick={() => {
+                  soundEngine.playUiSwitch('flip');
+                  setPackFlipped((f) => !f);
                 }}
-              />
+                data-testid="flip-pack-btn"
+              >
+                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{packFlipped ? 'Ver frontal' : 'Girar sobre'}</span>
+              </TacticalButton>
             </div>
 
-            <TacticalButton
-              type="button"
-              variant="hazard"
-              disabled={stage === 'tearing'}
-              onClick={completeTear}
-              data-testid="tear-pack-btn"
+            {/* 3D WebGL Booster Pack Stage with oversized unclipped bleed canvas */}
+            <div
+              onPointerMove={handlePackHoverMove}
+              onPointerLeave={() => {
+                setPackTilt({ x: 0, y: 0 });
+                handleBodyPointerUp();
+              }}
+              onPointerDown={handleBodyPointerDown}
+              onPointerUp={handleBodyPointerUp}
+              onPointerCancel={handleBodyPointerUp}
+              className="relative w-full max-w-[540px] h-[380px] sm:h-[470px] z-30 touch-none card-touch-guard cursor-grab active:cursor-grabbing select-none"
             >
-              <Scissors className="w-4 h-4" aria-hidden="true" />
-              <span>{stage === 'tearing' ? 'Abriendo sobre...' : 'Rasgar sobre ahora'}</span>
-            </TacticalButton>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[172%] w-[min(920px,calc(100vw-8px))]"
+              >
+                <Pack3DWrapperCanvas
+                  pack={selectedPack}
+                  lightLeakColor={topFinish.lightLeakColor}
+                  topCardEdgeColor={topFinish.edgeColor}
+                  rarityTier={topFinish.tier}
+                  tearProgress={tearProgress}
+                  tearDirection={tearDirection}
+                  targetTiltX={packTilt.x}
+                  targetTiltY={packTilt.y + packDragRotY}
+                  flipped={packFlipped}
+                  isTearingBurst={stage === 'tearing'}
+                  slitFlashT={burstPhase.slitFlashT}
+                  capFlyT={burstPhase.capFlyT}
+                  wrapperDropT={burstPhase.wrapperDropT}
+                  cardsRiseT={burstPhase.cardsRiseT}
+                  hitstopActive={burstPhase.hitstopActive}
+                  tremorIntensity={tremorIntensity}
+                />
+              </div>
+
+              {/* Clean Transparent Interactive Tear Hitbox aligned over 3D perforation seam (bidirectional) */}
+              {stage === 'ready' && !packFlipped && (
+                <div
+                  onPointerDown={handleTearDown}
+                  onPointerMove={handleTearMove}
+                  onPointerUp={handleTearUp}
+                  onPointerCancel={handleTearUp}
+                  data-testid="pack-tear-strip"
+                  role="slider"
+                  aria-label="Rasgar sobre por el borde superior (desliza desde la izquierda o la derecha)"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(tearProgress)}
+                  className="absolute top-[11%] left-1/2 -translate-x-1/2 w-[268px] h-[78px] z-40 cursor-ew-resize touch-none"
+                />
+              )}
+            </div>
+
+            {/* Tear Progress Bar + Accessible Action */}
+            <div className="w-full max-w-xs flex flex-col items-center gap-3 relative z-40">
+              <div className="w-full flex items-center justify-between gap-3">
+                <div className="flex-1 h-2 tactical-ruler opacity-65" aria-hidden="true" />
+                <span className="font-mono-num text-[11px] font-semibold text-[#111316] dark:text-[#F8FAFC]">
+                  {Math.round(tearProgress)}%
+                </span>
+              </div>
+              <div className="w-full h-2 bg-[#E2E6EC] dark:bg-[#222834] tactical-hatch overflow-hidden border border-[#CBD2D9] dark:border-[#343D4B]">
+                <div
+                  className="h-full transition-all duration-75"
+                  style={{
+                    width: `${tearProgress}%`,
+                    marginLeft: tearDirection === -1 ? 'auto' : undefined,
+                    backgroundColor: tearProgress > 18 ? topFinish.lightLeakColor : '#FFE600',
+                  }}
+                />
+              </div>
+
+              <TacticalButton
+                type="button"
+                variant="hazard"
+                disabled={stage === 'tearing'}
+                onClick={completeTear}
+                data-testid="tear-pack-btn"
+              >
+                <Scissors className="w-4 h-4" aria-hidden="true" />
+                <span>{stage === 'tearing' ? 'Abriendo sobre...' : 'Rasgar sobre ahora'}</span>
+              </TacticalButton>
+            </div>
           </div>
-        </ChamferPanel>
-      )}
+        );
+      })()}
 
       {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + RARITY REVEAL CREST */}
       {stage === 'stack' && currentTopItem && (

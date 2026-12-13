@@ -22,11 +22,13 @@ interface Pack3DWrapperProps {
   cardsRiseT: number; // 0..1
   hitstopActive: boolean;
   tremorIntensity: number; // 0..1
+  tearDirection?: 1 | -1;
 }
 
 const FOIL_VERTEX_SHADER = `
   uniform float uTime;
   uniform float uTearProgress;
+  uniform float uTearDir;
   uniform float uIsCap;
   uniform float uIsBack;
   uniform float uCapFly;
@@ -74,8 +76,9 @@ const FOIL_VERTEX_SHADER = `
     float sideSign = uIsBack > 0.5 ? -1.0 : 1.0;
     pos.z += (0.008 + pillow + crease + crimpRibs + backSeamRidge) * sideSign;
 
-    // Progressive tear curl along seam using physical X so front & back layers peel in unison
-    float seamX = clamp((pos.x / 2.12) + 0.5, 0.0, 1.0);
+    // Progressive tear curl along seam using oriented X so either left-to-right or right-to-left tears peel cleanly
+    float rawSeamX = clamp((pos.x / 2.12) + 0.5, 0.0, 1.0);
+    float seamX = uTearDir < 0.0 ? (1.0 - rawSeamX) : rawSeamX;
     float tearSweep = clamp((uTearProgress * 1.24 - seamX) * 3.1, 0.0, 1.0);
     vTearLocal = tearSweep;
 
@@ -90,11 +93,11 @@ const FOIL_VERTEX_SHADER = `
       float crinkle = (hash(vec2(floor(u * 24.0), floor(uTime * 18.0))) - 0.5) * 0.025 * tearSweep * (1.0 - uCapFly);
       pos.z += crinkle;
 
-      // Launch torn cap upward & spin during burst phase
+      // Launch torn cap upward & spin in tear direction during burst phase
       if (uCapFly > 0.001) {
         float fly = uCapFly;
         pos.y += fly * 2.55;
-        pos.x += fly * 0.42;
+        pos.x += fly * 0.42 * uTearDir;
         pos.z += fly * 0.65 * sideSign;
         float spin = fly * 2.4;
         float cy = pos.y - 1.15;
@@ -133,6 +136,7 @@ const FOIL_FRAGMENT_SHADER = `
   uniform sampler2D uMap;
   uniform float uTime;
   uniform float uTearProgress;
+  uniform float uTearDir;
   uniform float uAlpha;
   uniform float uIsCap;
   uniform float uIsBack;
@@ -181,8 +185,9 @@ const FOIL_FRAGMENT_SHADER = `
     float seamGlow = exp(-distFromSeam * 28.0) * vTearLocal * clamp((uTearProgress - 0.08) * 1.4, 0.0, 1.0);
     finalCol += uLeakColor * seamGlow * 1.55;
 
-    // Crisp metallic white-hot rim right along the active tear point
-    float cutX = uIsBack > 0.5 ? 1.0 - vUv.x : vUv.x;
+    // Crisp metallic white-hot rim right along the active tear point (oriented left->right or right->left)
+    float rawFrontX = uIsBack > 0.5 ? 1.0 - vUv.x : vUv.x;
+    float cutX = uTearDir < 0.0 ? (1.0 - rawFrontX) : rawFrontX;
     float activeCutPos = uTearProgress * 1.1;
     float tearSpark = exp(-abs(cutX - activeCutPos) * 24.0) * exp(-distFromSeam * 42.0) * step(0.04, uTearProgress) * step(uTearProgress, 0.96);
     finalCol += mix(vec3(1.0), uLeakColor, 0.5) * tearSpark * 1.8;
@@ -202,26 +207,51 @@ const LEAK_VERTEX_SHADER = `
 const LEAK_FRAGMENT_SHADER = `
   uniform float uTime;
   uniform float uTearProgress;
+  uniform float uTearDir;
   uniform float uFlash;
   uniform vec3 uLeakColor;
   varying vec2 vUv;
 
   void main() {
-    float activeW = clamp(uTearProgress * 1.06, 0.0, 1.0);
-    float xMask = smoothstep(0.0, 0.06, vUv.x) * (1.0 - smoothstep(activeW - 0.08, activeW + 0.04, vUv.x));
+    // Orient coordinate along tear direction (left->right or right->left)
+    float seamUvX = uTearDir < 0.0 ? (1.0 - vUv.x) : vUv.x;
+    // Physical pack width (2.12 / 7.20) maps to 0.353 .. 0.647 inside this generous glow plane
+    float packStart = 0.353;
+    float packEnd = 0.647;
+    float activeEnd = mix(packStart, packEnd, clamp(uTearProgress * 1.06, 0.0, 1.0));
+
+    float xSlit = smoothstep(packStart - 0.028, packStart + 0.022, seamUvX)
+                * (1.0 - smoothstep(activeEnd - 0.04, activeEnd + 0.032, seamUvX));
+    float xHalo = smoothstep(0.04, 0.32, seamUvX)
+                * (1.0 - smoothstep(activeEnd + 0.06, 0.96, seamUvX));
     if (uFlash > 0.01) {
-      xMask = mix(xMask, smoothstep(0.0, 0.15, vUv.x) * smoothstep(1.0, 0.85, vUv.x), clamp(uFlash * 2.0, 0.0, 1.0));
+      float mixF = clamp(uFlash * 1.75, 0.0, 1.0);
+      float fullSlit = smoothstep(0.24, 0.38, vUv.x) * smoothstep(0.76, 0.62, vUv.x);
+      float fullHalo = smoothstep(0.04, 0.34, vUv.x) * smoothstep(0.96, 0.66, vUv.x);
+      xSlit = mix(xSlit, fullSlit, mixF);
+      xHalo = mix(xHalo, fullHalo, mixF);
     }
 
-    float dy = vUv.y - 0.38;
-    float slitCore = exp(-abs(dy) * (18.0 - uFlash * 10.0));
-    float rayAngle = atan(dy, vUv.x - max(0.25, activeW * 0.5));
-    float rays = 0.65 + 0.35 * sin(rayAngle * 14.0 + uTime * 3.0) * cos(rayAngle * 7.0 - uTime * 2.0);
-    float halo = exp(-abs(dy) * (4.8 - uFlash * 2.2)) * rays;
+    // Seam sits at vUv.y = 0.445 of the 7.2 x 6.4 plane (giving plenty of overhead bloom room)
+    float dy = (vUv.y - 0.445) * 2.0;
+    float dx = (vUv.x - 0.5) * 2.0;
+    float rad = length(vec2(dx * 0.92, dy));
 
-    float power = (clamp((uTearProgress - 0.08) * 1.35, 0.0, 1.0) * 0.95) + uFlash * 2.1;
-    vec3 col = mix(uLeakColor, vec3(1.0), clamp(slitCore * 0.72 + uFlash * 0.45, 0.0, 1.0));
-    float alpha = clamp((slitCore * 1.15 + halo * 0.7) * xMask * power, 0.0, 1.0);
+    float slitCore = exp(-abs(dy) * (24.0 - min(11.0, uFlash * 10.5))) * xSlit;
+    float rayOriginX = mix(packStart + 0.04, 0.5, clamp(uTearProgress * 0.85 + uFlash, 0.0, 1.0));
+    float rayAngle = atan(dy * 0.58, seamUvX - rayOriginX);
+    float rays = 0.68 + 0.32 * sin(rayAngle * 14.0 + uTime * 2.8) * cos(rayAngle * 7.0 - uTime * 1.9);
+
+    float radialHalo = exp(-rad * rad * (5.2 - min(3.0, uFlash * 2.1))) * rays * xHalo;
+    float outerMist = exp(-rad * (2.8 - min(1.3, uFlash * 0.95))) * (0.48 + 0.52 * rays);
+
+    // Guarantee smooth falloff to exact 0.000 before reaching any plane edge (zero box clip)
+    float edgeFade = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x)
+                   * smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.76, vUv.y);
+
+    float power = (clamp((uTearProgress - 0.06) * 1.35, 0.0, 1.0) * 0.98) + uFlash * 1.95;
+    vec3 col = mix(uLeakColor, vec3(1.0), clamp(slitCore * 0.75 + uFlash * 0.42, 0.0, 1.0));
+    float alpha = clamp((slitCore * 1.15 + radialHalo * 0.85 + outerMist * 0.44) * power * edgeFade, 0.0, 1.0);
 
     gl_FragColor = vec4(col, alpha);
   }
@@ -238,7 +268,7 @@ const PARTICLE_VERTEX_SHADER = `
     vAlpha = aAlpha;
     vPhase = aPhase;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = aSize * (160.0 / max(1.0, -mvPos.z));
+    gl_PointSize = aSize * (275.0 / max(1.0, -mvPos.z));
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -298,9 +328,10 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const BLEED_SCALE = 1.72;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
-    camera.position.set(0, 0, 6.5);
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 45);
+    camera.position.set(0, 0, 6.5 * BLEED_SCALE);
 
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
@@ -373,6 +404,7 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
           uMap: { value: tex },
           uTime: { value: 0 },
           uTearProgress: { value: 0 },
+          uTearDir: { value: 1 },
           uIsCap: { value: isCap },
           uIsBack: { value: isBack },
           uCapFly: { value: 0 },
@@ -480,13 +512,14 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     cardsGroup.add(deckMesh);
     rootGroup.add(cardsGroup);
 
-    // Volumetric light leak plane at tear seam (y ≈ +0.936)
+    // Oversized volumetric light leak plane at tear seam (zero edge cutoff)
     const seamWorldY = -totalH / 2 + totalH * seamFrac;
-    const leakGeo = new THREE.PlaneGeometry(3.2, 2.4);
+    const leakGeo = new THREE.PlaneGeometry(7.2, 6.4);
     const leakMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
         uTearProgress: { value: 0 },
+        uTearDir: { value: 1 },
         uFlash: { value: 0 },
         uLeakColor: { value: leakColor.clone() },
       },
@@ -498,7 +531,7 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       side: THREE.DoubleSide,
     });
     const leakMesh = new THREE.Mesh(leakGeo, leakMat);
-    leakMesh.position.set(0, seamWorldY + 0.16, 0.16);
+    leakMesh.position.set(0, seamWorldY + 0.35, 0.16);
     leakMesh.renderOrder = 8;
     leakMesh.visible = false;
     rootGroup.add(leakMesh);
@@ -639,12 +672,14 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
       // Update uniforms across front/back/cap
       const tearNorm = clamp01(p.tearProgress / 100);
+      const tearDirVal = p.tearDirection === -1 ? -1 : 1;
       const wrapperOpacity = 1 - clamp01(p.wrapperDropT * 1.15);
       const capOpacity = 1 - clamp01(p.capFlyT * 1.2);
 
       allFoilMats.forEach((mat) => {
         mat.uniforms.uTime.value = elapsedTotal;
         mat.uniforms.uTearProgress.value = tearNorm;
+        mat.uniforms.uTearDir.value = tearDirVal;
         mat.uniforms.uCapFly.value = p.capFlyT;
         mat.uniforms.uTremor.value = p.hitstopActive ? 1.3 : p.tremorIntensity;
         mat.uniforms.uPointer.value.set(curPointerX, curPointerY);
@@ -689,6 +724,7 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
         : 0;
       leakMat.uniforms.uTime.value = elapsedTotal;
       leakMat.uniforms.uTearProgress.value = tearNorm;
+      leakMat.uniforms.uTearDir.value = tearDirVal;
       leakMat.uniforms.uFlash.value = flashVal;
 
       // Trigger and simulate 3D particle burst when tear snaps

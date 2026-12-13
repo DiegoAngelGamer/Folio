@@ -5,6 +5,7 @@ import {
   computePackTearingPhase,
   computeTearKinematics,
   getPackBurstProfile,
+  isPackOpeningFocusStage,
 } from './packPhysics';
 
 test('computeTearKinematics scales light leak and snaps on full drag or fast flick', () => {
@@ -37,6 +38,30 @@ test('computeTearKinematics scales light leak and snaps on full drag or fast fli
     isHeavyPull: true,
   });
   assert.equal(fastFlick.shouldSnapOpen, true);
+  assert.equal(fastFlick.direction, 1);
+
+  const rightToLeftMid = computeTearKinematics({
+    deltaX: -120,
+    stripWidth: 240,
+    velocityX: -0.18,
+    prevProgress: 20,
+    isHeavyPull: false,
+  });
+  assert.equal(rightToLeftMid.direction, -1);
+  assert.ok(rightToLeftMid.progress > 45);
+  assert.ok(rightToLeftMid.lightLeakIntensity > 0.45);
+  assert.equal(rightToLeftMid.shouldSnapOpen, false);
+
+  const rightToLeftFlick = computeTearKinematics({
+    deltaX: -140,
+    stripWidth: 240,
+    velocityX: -0.88,
+    prevProgress: 50,
+    isHeavyPull: true,
+    tearDirection: -1,
+  });
+  assert.equal(rightToLeftFlick.direction, -1);
+  assert.equal(rightToLeftFlick.shouldSnapOpen, true);
 });
 
 test('computeCardSwipePhysics handles spring return vs threshold and velocity commits', () => {
@@ -81,4 +106,12 @@ test('computePackTearingPhase enforces hitstop then completes cap launch and car
   const end = computePackTearingPhase(mythic.hitstopMs + 820, mythic);
   assert.equal(end.isComplete, true);
   assert.equal(end.capFlyT, 1);
+});
+
+test('isPackOpeningFocusStage hides outer UI from purchase until full summary reveal', () => {
+  assert.equal(isPackOpeningFocusStage('select'), false);
+  assert.equal(isPackOpeningFocusStage('ready'), true);
+  assert.equal(isPackOpeningFocusStage('tearing'), true);
+  assert.equal(isPackOpeningFocusStage('stack'), true);
+  assert.equal(isPackOpeningFocusStage('summary'), false);
 });

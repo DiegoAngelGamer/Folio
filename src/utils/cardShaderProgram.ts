@@ -345,6 +345,33 @@ vec2 sampleSobelGradient(vec2 uv, float radiusScale) {
   return vec2(dX, dY);
 }
 
+// High-build Spot UV clearcoat pattern: chamfered hairline frame, corner L-brackets,
+// ghosted architectural diamond lattice watermark in quiet margins, and crest ring.
+float evalSpotUvPattern(vec2 uv, float edgeMetric) {
+  // 1. Raised chamfered perimeter varnish ribbon & crisp inner hairline fillet
+  float outerFrame = smoothstep(0.056, 0.044, edgeMetric) * smoothstep(0.012, 0.022, edgeMetric);
+  float innerHairline = smoothstep(0.088, 0.081, edgeMetric) * smoothstep(0.072, 0.078, edgeMetric);
+
+  // 2. Precision corner L-brackets & registration pips
+  vec2 cUv = min(uv, 1.0 - uv) * vec2(1.0, 1.38);
+  float bracketBarH = smoothstep(0.018, 0.008, abs(cUv.y - 0.115)) * step(0.095, cUv.x) * step(cUv.x, 0.215);
+  float bracketBarV = smoothstep(0.018, 0.008, abs(cUv.x - 0.095)) * step(0.115, cUv.y) * step(cUv.y, 0.235);
+  float cornerBrackets = max(bracketBarH, bracketBarV);
+
+  // 3. Ghosted architectural diamond lattice watermark (stronger around framing margin)
+  vec2 cardGeo = (uv - vec2(0.5, 0.52)) * vec2(1.0, 1.38);
+  float radialDist = length(cardGeo);
+  float marginWeight = smoothstep(0.18, 0.52, radialDist) * step(0.16, uv.y);
+  float diagA = 1.0 - smoothstep(0.0, 0.22, abs(sin((uv.x * 1.0 + uv.y * 1.38) * 32.0)));
+  float diagB = 1.0 - smoothstep(0.0, 0.22, abs(sin((uv.x * 1.0 - uv.y * 1.38) * 32.0)));
+  float lattice = max(diagA, diagB) * 0.62 * marginWeight;
+
+  // 4. Precision optical seal ring framing central composition
+  float crestRing = exp(-pow((radialDist - 0.34) * 34.0, 2.0)) * 0.78 * step(0.18, uv.y);
+
+  return clamp(max(max(outerFrame, innerHairline * 0.90), max(cornerBrackets, max(lattice, crestRing))), 0.0, 1.0);
+}
+
 void main() {
   vec2 pUv = vec2(uPointer.x, 1.0 - uPointer.y);
   vec2 pointerTilt = (pUv - 0.5) * 0.55;
@@ -564,13 +591,67 @@ void main() {
         + vec3(0.32) * ridgeMask * max(0.0, ridgeLit)
         - vec3(0.22) * ridgeMask * max(0.0, -ridgeLit);
   } else if (uFinishMode == 6) {
-    float drop = smoothstep(0.14, 0.125, length((vUv - vec2(0.5, 0.56)) * vec2(1.0, 1.38)))
-               + smoothstep(0.06, 0.048, length((vUv - vec2(0.3, 0.68)) * vec2(1.0, 1.38)))
-               + smoothstep(0.075, 0.06, length((vUv - vec2(0.71, 0.41)) * vec2(1.0, 1.38)));
-    float spotMask = clamp(max(drop, max(borderMask * 0.8, smoothstep(0.58, 0.85, baseL) * artEdge)), 0.0, 1.0);
-    float glossFlash = pow(max(dot(halfVec, normalize(vec3(artGrad * 1.8, 1.0))), 0.0), 56.0);
-    float glareLine = exp(-pow((vUv.x - pUv.x) * 4.5 + (vUv.y - pUv.y) * 3.0, 2.0));
-    col = mix(base * 0.94, base * 1.05 + vec3(0.85) * (glossFlash * 0.65 + glareLine * 0.24), spotMask);
+    // 6: BARNIZ SELECTIVO (High-Build Scodix Spot UV Clearcoat over Velvet Soft-Touch Matte)
+    // Pure math pattern + 2-tap analytical height gradient for crisp liquid meniscus edges (60fps, WebGL1/2 safe)
+    float artSpot = clamp(
+      smoothstep(0.24, 0.60, artEdge) * 0.66 + smoothstep(0.50, 0.86, baseL) * 0.88,
+      0.0,
+      1.0
+    ) * smoothstep(0.14, 0.21, vUv.y);
+
+    float patC = evalSpotUvPattern(vUv, minEdge);
+    vec2 eps = vec2(0.0026, 0.0026 / 1.38);
+    vec2 uvX = clamp(vUv + vec2(eps.x, 0.0), 0.001, 0.999);
+    vec2 uvY = clamp(vUv + vec2(0.0, eps.y), 0.001, 0.999);
+    vec2 edX = min(uvX, 1.0 - uvX);
+    vec2 edY = min(uvY, 1.0 - uvY);
+    float patX = evalSpotUvPattern(uvX, min(edX.x, edX.y));
+    float patY = evalSpotUvPattern(uvY, min(edY.x, edY.y));
+
+    float uvHeight = clamp(max(patC, artSpot), 0.0, 1.0);
+    float spotMask = smoothstep(0.18, 0.46, uvHeight);
+    float meniscus = smoothstep(0.10, 0.30, uvHeight) * (1.0 - smoothstep(0.44, 0.76, uvHeight));
+
+    vec2 patGrad = vec2(patC - patX, patC - patY) * 16.0;
+    vec2 totalGrad = patGrad * 0.85 + artGrad * 1.45;
+    vec3 N_lacquer = normalize(vec3(totalGrad, 1.0));
+
+    // Velvet soft-touch matte laminate base (calm micro-tooth, muted diffuse, zero glare)
+    float matteTooth = (noise2(vUv * 320.0) - 0.5) * 0.030;
+    vec3 matteCol = mix(vec3(baseL), base, 0.90) * (0.88 + 0.05 * dot(vec3(0.0, 0.0, 1.0), lightDir)) + matteTooth;
+
+    // Raised optical resin micro-refraction & deep wet-ink saturation boost under clearcoat
+    vec2 resinUv = clamp(vUv - totalGrad * 0.0011 * spotMask, 0.002, 0.998);
+    vec3 resinSample = sampleBaseSrgb(uMap, artUv(resinUv));
+    float resinL = luma(resinSample);
+    vec3 wetCol = mix(vec3(resinL), resinSample, 1.15) * 1.06;
+
+    // Dual studio softbox architectural reflection bands steered smoothly by card tilt
+    vec3 R_lac = reflect(-viewDir, N_lacquer);
+    float softboxA = smoothstep(0.24, 0.03, abs((R_lac.x * 0.84 + R_lac.y * 0.46) - (tiltNorm.x * 0.42 - tiltNorm.y * 0.24)))
+                   * smoothstep(0.62, 0.14, abs(R_lac.y - 0.16));
+    float softboxB = exp(-pow(((R_lac.x * 0.52 - R_lac.y * 0.80) + tiltNorm.x * 0.30 + 0.26) * 6.2, 2.0));
+
+    // Physically-based GGX clearcoat microfacet lobe + Schlick Fresnel (F0 = 0.04)
+    float ndhLac = max(dot(N_lacquer, halfVec), 0.0);
+    float ndvLac = max(dot(N_lacquer, viewDir), 0.0);
+    float a2 = 0.0019; // alpha = 0.044^2 for razor-crisp liquid UV specular
+    float denom = ndhLac * ndhLac * (a2 - 1.0) + 1.0;
+    float ggxD = a2 / max(3.14159 * denom * denom, 0.0005);
+    float ggxSpec = clamp(ggxD * 0.016, 0.0, 1.35);
+    float schlickF = 0.04 + 0.96 * pow(1.0 - ndvLac, 5.0);
+
+    // Subtle micron contact shadow cast onto matte cardstock along down-light meniscus
+    float rimShadow = clamp(dot(-patGrad, lightDir.xy), 0.0, 1.0) * meniscus * 0.20;
+
+    vec3 varnished = wetCol
+      + vec3(0.98, 0.99, 1.0) * (
+          ggxSpec * 0.62
+        + (softboxA * 0.30 + softboxB * 0.22) * (0.55 + schlickF * 3.4)
+        + meniscus * pow(ndhLac, 18.0) * 0.38
+      );
+
+    col = mix(matteCol * (1.0 - rimShadow), varnished, spotMask);
   } else if (uFinishMode == 7) {
     float brush = noise2(vec2(vUv.x * 16.0, vUv.y * 220.0));
     vec3 gold = mix(vec3(0.72, 0.44, 0.08), vec3(1.0, 0.93, 0.62), clamp(0.45 + 0.55 * sin(vUv.x * 8.0 - tiltNorm.x * 4.0 + brush), 0.0, 1.0));

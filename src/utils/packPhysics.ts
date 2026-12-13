@@ -1,11 +1,18 @@
 import type { RarityTier } from '../types/cards';
 
+export type PackRitualStage = 'select' | 'ready' | 'tearing' | 'stack' | 'summary';
+
+export function isPackOpeningFocusStage(stage: PackRitualStage): boolean {
+  return stage === 'ready' || stage === 'tearing' || stage === 'stack';
+}
+
 export interface TearKinematicsInput {
   deltaX: number;
   stripWidth: number;
   velocityX: number; // px/ms
   prevProgress: number; // 0..100
   isHeavyPull: boolean;
+  tearDirection?: 1 | -1;
 }
 
 export interface TearKinematicsResult {
@@ -14,6 +21,7 @@ export interface TearKinematicsResult {
   lightLeakIntensity: number; // 0..1
   tremorIntensity: number; // 0..1
   shouldSnapOpen: boolean;
+  direction: 1 | -1;
 }
 
 export interface SwipePhysicsResult {
@@ -63,7 +71,7 @@ function easeOutBack(t: number): number {
 
 /**
  * Computes progressive foil tear kinematics with subtle tactile resistance
- * in the middle of the seam and velocity-aware snap-open detection.
+ * in the middle of the seam and velocity-aware snap-open detection from either edge.
  */
 export function computeTearKinematics({
   deltaX,
@@ -71,9 +79,13 @@ export function computeTearKinematics({
   velocityX,
   prevProgress,
   isHeavyPull,
+  tearDirection,
 }: TearKinematicsInput): TearKinematicsResult {
   const effectiveWidth = Math.max(140, stripWidth);
-  const rawPct = Math.max(0, (deltaX / effectiveWidth) * 108);
+  const direction: 1 | -1 = tearDirection ?? (deltaX < 0 ? -1 : 1);
+  const effectiveDelta = tearDirection ? Math.max(0, deltaX * direction) : Math.abs(deltaX);
+  const effectiveVel = velocityX * direction;
+  const rawPct = Math.max(0, (effectiveDelta / effectiveWidth) * 108);
 
   // Subtle foil tension band around 35%..72% so heavy pulls feel physically taut
   let resistanceFactor = 0.12;
@@ -89,9 +101,9 @@ export function computeTearKinematics({
   const tremorIntensity =
     progress >= 24 ? clamp01((progress - 24) / 60) * (isHeavyPull ? 1.0 : 0.38) : 0;
 
-  // Snap open when torn nearly all the way or fast flick past midpoint
+  // Snap open when torn nearly all the way or fast flick past midpoint (either direction)
   const shouldSnapOpen =
-    progress >= 90 || (progress >= 54 && velocityX > 0.72);
+    progress >= 90 || (progress >= 54 && effectiveVel > 0.72);
 
   return {
     progress,
@@ -99,6 +111,7 @@ export function computeTearKinematics({
     lightLeakIntensity,
     tremorIntensity,
     shouldSnapOpen,
+    direction,
   };
 }
 
