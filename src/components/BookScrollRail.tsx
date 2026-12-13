@@ -17,8 +17,10 @@ interface BookRailRow {
   seriesId: string;
   label: string;
   placed: number;
+  optimal: number;
   total: number;
   completed: boolean;
+  allOptimal: boolean;
 }
 
 interface BookScrollRailProps {
@@ -36,13 +38,15 @@ export function BookScrollRail({
   bookFilter,
   onJumpTo,
 }: BookScrollRailProps) {
-  const { rows, totalPlaced, totalCards, completionPercent } = useMemo(() => {
+  const { rows, totalPlaced, totalOptimal, totalCards, completionPercent } = useMemo(() => {
     const out: BookRailRow[] = [];
     let grandPlaced = 0;
+    let grandOptimal = 0;
     let grandTotal = 0;
 
     for (const series of seriesList) {
       let seriesPlaced = 0;
+      let seriesOptimal = 0;
       let seriesTotal = 0;
       const catRows: BookRailRow[] = [];
 
@@ -58,10 +62,13 @@ export function BookScrollRail({
             : slotViews;
 
         const placed = slotViews.filter((s) => s.status === 'placed').length;
+        const optimal = slotViews.filter((s) => s.isOptimalPlaced).length;
         const total = slotViews.length;
         seriesPlaced += placed;
+        seriesOptimal += optimal;
         seriesTotal += total;
         grandPlaced += placed;
+        grandOptimal += optimal;
         grandTotal += total;
 
         if (bookFilter === 'ready' && visibleSlots.length === 0) {
@@ -75,8 +82,10 @@ export function BookScrollRail({
           seriesId: series.id,
           label: category.title,
           placed,
+          optimal,
           total,
           completed: total > 0 && placed === total,
+          allOptimal: total > 0 && optimal === total,
         });
       }
 
@@ -91,8 +100,10 @@ export function BookScrollRail({
         seriesId: series.id,
         label: series.title.replace(/^Serie\s+/i, ''),
         placed: seriesPlaced,
+        optimal: seriesOptimal,
         total: seriesTotal,
         completed: seriesTotal > 0 && seriesPlaced === seriesTotal,
+        allOptimal: seriesTotal > 0 && seriesOptimal === seriesTotal,
       });
       out.push(...catRows);
     }
@@ -100,6 +111,7 @@ export function BookScrollRail({
     return {
       rows: out,
       totalPlaced: grandPlaced,
+      totalOptimal: grandOptimal,
       totalCards: grandTotal,
       completionPercent: computeBookCompletionPercent(grandPlaced, grandTotal),
     };
@@ -201,9 +213,12 @@ export function BookScrollRail({
           </div>
 
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8]">
-              {totalPlaced}/{totalCards} cartas
-            </span>
+            <div className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8] leading-tight">
+              <div>{totalPlaced}/{totalCards} cartas</div>
+              <div className="text-[#B45309] dark:text-[#FFE600] font-semibold">
+                {totalOptimal}/{totalCards} óptimas
+              </div>
+            </div>
             <span
               data-testid="book-rail-completion"
               className="font-mono-num text-base font-bold tracking-tight text-[#111316] dark:text-[#FFE600]"
@@ -272,7 +287,9 @@ export function BookScrollRail({
                     className={`font-mono-num shrink-0 inline-flex items-center gap-0.5 ${
                       isSeries ? 'text-[10px]' : 'text-[9px]'
                     } ${
-                      row.completed
+                      row.allOptimal
+                        ? 'text-[#B45309] dark:text-[#FFE600] font-bold'
+                        : row.completed
                         ? 'text-[#047857] dark:text-[#34D399] font-semibold'
                         : isExactActive
                         ? 'text-[#111316] dark:text-[#FFE600] font-semibold'

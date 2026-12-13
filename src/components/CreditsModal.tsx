@@ -26,6 +26,8 @@ const SERIES_FILTERS: SeriesFilter[] = [
   'Honkai: Star Rail',
   'Ado',
   'Umamusume',
+  'BioShock',
+  'Prodigioso',
   'Especial',
   'Archivo Base',
   'Comodín',

@@ -686,6 +686,79 @@
   animation: trade-conduit-flash 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ============================================================================
+   COLLECTION BOOK OPENING & PRODIGIOUS RAINBOW AURA (60fps GPU)
+   ============================================================================ */
+
+@keyframes book-spread-open {
+  0% {
+    opacity: 0.25;
+    transform: perspective(1500px) rotateY(-14deg) translate3d(-18px, 6px, 0) scale3d(0.96, 0.98, 1);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(1500px) rotateY(2deg) translate3d(2px, 0, 0) scale3d(1.005, 1.005, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1500px) rotateY(0deg) translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-book-spread-open {
+  transform-origin: left center;
+  animation: book-spread-open 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes book-cover-swing {
+  0% {
+    opacity: 0.94;
+    transform: perspective(1500px) rotateY(0deg) scaleX(1);
+  }
+  65% {
+    opacity: 0.48;
+    transform: perspective(1500px) rotateY(-88deg) scaleX(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1500px) rotateY(-128deg) scaleX(0.84);
+  }
+}
+
+.animate-book-cover-swing {
+  transform-origin: left center;
+  backface-visibility: hidden;
+  animation: book-cover-swing 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes prodigious-aura-drift {
+  0%, 100% {
+    transform: translate3d(-50%, -50%, 0) rotate(0deg) scale3d(0.98, 0.98, 1);
+  }
+  50% {
+    transform: translate3d(-50%, -50%, 0) rotate(180deg) scale3d(1.05, 1.05, 1);
+  }
+}
+
+.animate-prodigious-aura {
+  animation: prodigious-aura-drift 18s linear infinite;
+}
+
+@keyframes prodigious-aura-pulse {
+  0%, 100% {
+    opacity: 0.48;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.96, 0.96, 1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.06, 1.06, 1);
+  }
+}
+
+.animate-prodigious-pulse {
+  animation: prodigious-aura-pulse 4.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pack-tremor,
   .animate-card-snap-enter,
@@ -712,7 +785,11 @@
   .animate-lenticular-ray,
   .animate-lenticular-mote,
   .animate-trade-materialize,
-  .animate-trade-conduit-flash {
+  .animate-trade-conduit-flash,
+  .animate-book-spread-open,
+  .animate-book-cover-swing,
+  .animate-prodigious-aura,
+  .animate-prodigious-pulse {
     animation: none !important;
   }
   .tactical-sweep::after {
@@ -765,9 +842,37 @@
   animation: inspect-btn-shimmer 2.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes gold-pocket-shimmer {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-24deg);
+  }
+  52%, 100% {
+    transform: translate3d(290%, 0, 0) skewX(-24deg);
+  }
+}
+
+.animate-gold-pocket-shimmer {
+  animation: gold-pocket-shimmer 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes gold-sheet-shimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  }
+  46%, 100% {
+    transform: translate3d(230%, 0, 0) skewX(-18deg);
+  }
+}
+
+.animate-gold-sheet-shimmer {
+  animation: gold-sheet-shimmer 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .inspect-shimmer-btn,
-  .inspect-shimmer-sweep {
+  .inspect-shimmer-sweep,
+  .animate-gold-pocket-shimmer,
+  .animate-gold-sheet-shimmer {
     animation: none !important;
   }
 }

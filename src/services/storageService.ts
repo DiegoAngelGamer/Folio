@@ -6,6 +6,7 @@ const LOCAL_STATE_KEY = 'folio_collector_state_v1';
 const THEME_MODE_KEY = 'folio_theme_mode_v1';
 const EXPEDITION_STATE_KEY = 'folio_expedition_state_v1';
 const SEEN_ALERTS_KEY = 'folio_seen_alerts_v1';
+const SEEN_HELP_KEY = 'folio_seen_help_v1';
 const TRADE_NAME_KEY = 'folio_trade_display_name_v1';
 const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
 
@@ -14,6 +15,25 @@ export type ThemeMode = 'light' | 'dark';
 export interface SeenAlertsState {
   marketIds: string[];
   fusionIds: string[];
+}
+
+export function loadSeenHelpSections(): string[] {
+  try {
+    const raw = localStorage.getItem(SEEN_HELP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSeenHelpSections(sections: string[]): void {
+  try {
+    localStorage.setItem(SEEN_HELP_KEY, JSON.stringify(sections));
+  } catch {
+    // Ignore storage issues
+  }
 }
 
 export function loadSeenAlerts(): SeenAlertsState {
@@ -139,6 +159,14 @@ export function loadLocalState(): CollectorState {
       deepInspectUsed: Boolean(parsed.deepInspectUsed),
       tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
       wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
+      inspectorLightFlickered: Boolean(parsed.inspectorLightFlickered),
+      forensicModeUsed: Boolean(parsed.forensicModeUsed),
+      inspectorFlipFidgetUsed: Boolean(parsed.inspectorFlipFidgetUsed),
+      expeditionsCompleted:
+        typeof parsed.expeditionsCompleted === 'number' ? parsed.expeditionsCompleted : 0,
+      fusionsCompleted: typeof parsed.fusionsCompleted === 'number' ? parsed.fusionsCompleted : 0,
+      prodigiousFusionsCompleted:
+        typeof parsed.prodigiousFusionsCompleted === 'number' ? parsed.prodigiousFusionsCompleted : 0,
     };
   } catch {
     return createInitialCollectorState();

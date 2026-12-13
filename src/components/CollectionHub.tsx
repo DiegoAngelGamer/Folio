@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, Check, Compass, Grid } from 'lucide-react';
+import { Award, Check, Compass, Grid, HelpCircle } from 'lucide-react';
 import { ACHIEVEMENTS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP } from '../data/finishes';
 import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
@@ -13,10 +13,11 @@ interface CollectionHubProps {
   onInspectCard: (card: OwnedCardInstance) => void;
   onInspectWildcard: (finishId: FinishId) => void;
   onClaimAchievement: (achievementId: string) => void;
+  onOpenHelp?: () => void;
 }
 
 const TIER_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -25,6 +26,8 @@ const TIER_FILTERS: Array<
   'Honkai: Star Rail',
   'Ado',
   'Umamusume',
+  'BioShock',
+  'Prodigioso',
   'Estándar',
   'Especial',
   'Rara',
@@ -38,10 +41,11 @@ export function CollectionHub({
   onInspectCard,
   onInspectWildcard,
   onClaimAchievement,
+  onOpenHelp,
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
   const [filter, setFilter] = useState<
-    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume'
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Prodigioso'
   >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
@@ -68,6 +72,12 @@ export function CollectionHub({
     }
     if (filter === 'Umamusume') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Umamusume');
+    }
+    if (filter === 'BioShock') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'BioShock');
+    }
+    if (filter === 'Prodigioso') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.isProdigious);
     }
     if (filter === 'Especial') {
       return sorted.filter(
@@ -98,57 +108,71 @@ export function CollectionHub({
       <TacticalSectionHeader
         title="Colección y Archivo"
         rightSlot={
-          <ChamferPanel variant="slate" cut="sm" innerClassName="p-1 inline-flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => setTab('cards')}
-              data-testid="subtab-cards"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                tab === 'cards'
-                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
-                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
-              }`}
-            >
-              <Grid className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Mis cartas ({state.cards.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('wildcard')}
-              data-testid="subtab-wildcard"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                tab === 'wildcard'
-                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
-                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Comodín (21 rarezas)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('stats')}
-              data-testid="subtab-stats"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                tab === 'stats'
-                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
-                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
-              }`}
-            >
-              <Award className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Estadísticas y Logros</span>
-              {unclaimedAchievementIds.length > 0 && (
-                <span
-                  data-testid="subtab-stats-alert"
-                  title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) por reclamar`}
-                  aria-label={`${unclaimedAchievementIds.length} logros pendientes`}
-                  className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none shrink-0"
-                >
-                  !
-                </span>
-              )}
-            </button>
-          </ChamferPanel>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenHelp && (
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenHelp}
+                data-testid="help-btn-collection"
+              >
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ayuda</span>
+              </TacticalButton>
+            )}
+            <ChamferPanel variant="slate" cut="sm" innerClassName="p-1 inline-flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setTab('cards')}
+                data-testid="subtab-cards"
+                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  tab === 'cards'
+                    ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                    : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
+                }`}
+              >
+                <Grid className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Mis cartas ({state.cards.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('wildcard')}
+                data-testid="subtab-wildcard"
+                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  tab === 'wildcard'
+                    ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                    : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
+                }`}
+              >
+                <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Comodín (21 rarezas)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('stats')}
+                data-testid="subtab-stats"
+                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  tab === 'stats'
+                    ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                    : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Estadísticas y Logros</span>
+                {unclaimedAchievementIds.length > 0 && (
+                  <span
+                    data-testid="subtab-stats-alert"
+                    title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) por reclamar`}
+                    aria-label={`${unclaimedAchievementIds.length} logros pendientes`}
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none shrink-0"
+                  >
+                    !
+                  </span>
+                )}
+              </button>
+            </ChamferPanel>
+          </div>
         }
       />
 

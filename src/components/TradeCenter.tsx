@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Eye,
+  HelpCircle,
   LogOut,
   Plus,
   RefreshCw,
@@ -43,10 +44,11 @@ interface TradeCenterProps {
     receivedCards: OwnedCardInstance[]
   ) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
+  onOpenHelp?: () => void;
 }
 
 const SELECTOR_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -55,6 +57,8 @@ const SELECTOR_FILTERS: Array<
   'Honkai: Star Rail',
   'Ado',
   'Umamusume',
+  'BioShock',
+  'Prodigioso',
   'Estándar',
   'Especial',
   'Rara',
@@ -77,6 +81,7 @@ export function TradeCenter({
   deployedCardIds,
   onCompleteTradeSwap,
   onInspectCard,
+  onOpenHelp,
 }: TradeCenterProps) {
   const {
     clientId,
@@ -217,7 +222,9 @@ export function TradeCenter({
           selectorFilter === 'Ace Attorney' ||
           selectorFilter === 'Honkai: Star Rail' ||
           selectorFilter === 'Ado' ||
-          selectorFilter === 'Umamusume'
+          selectorFilter === 'Umamusume' ||
+          selectorFilter === 'BioShock' ||
+          selectorFilter === 'Prodigioso'
         ) {
           if (def.series !== selectorFilter) return false;
         } else if (selectorFilter === 'Especial') {
@@ -304,9 +311,23 @@ export function TradeCenter({
         <TacticalSectionHeader
           title="Salas de intercambio 1 a 1"
           rightSlot={
-            <span className="font-mono-num text-xs px-3 py-1.5 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
-              Máx. {MAX_TRADE_TABLE_CARDS} cartas por mesa · {transportMode === 'p2p' ? 'P2P directo' : 'Tiempo real'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-num text-xs px-3 py-1.5 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
+                Máx. {MAX_TRADE_TABLE_CARDS} cartas por mesa · {transportMode === 'p2p' ? 'P2P directo' : 'Tiempo real'}
+              </span>
+              {onOpenHelp && (
+                <TacticalButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenHelp}
+                  data-testid="help-btn-trade"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ayuda</span>
+                </TacticalButton>
+              )}
+            </div>
           }
         />
 
@@ -512,6 +533,18 @@ export function TradeCenter({
           <div className="flex items-center gap-2">
             {socketStatus === 'reconnecting' && (
               <span className="text-xs font-mono-num text-[#FFE600]">Reconectando...</span>
+            )}
+            {onOpenHelp && (
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenHelp}
+                data-testid="help-btn-trade-room"
+              >
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ayuda</span>
+              </TacticalButton>
             )}
             <TacticalButton
               type="button"

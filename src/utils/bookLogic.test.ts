@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP } from '../data/catalog';
+import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS } from '../data/catalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
   getBookSlotView,
+  getProdigiousBookSlots,
+  isCategoryAllOptimal,
   isMaxRarityCard,
   migrateAlbumSlots,
 } from './bookLogic';
@@ -609,7 +611,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 132);
+  assert.equal(illustratedCards.length, 143);
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(
@@ -627,4 +629,131 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
     }
   }
 });
+
+test('BioShock 1 series configures 2 categories (10 cards), ArtStation credits, and book rewards', () => {
+  const bioshock = BOOK_SERIES.find((s) => s.id === 'bioshock');
+  assert.ok(bioshock);
+  assert.equal(bioshock.categories.length, 2);
+
+  const raptureIds = bioshock.categories[0].cardIds;
+  const abismoIds = bioshock.categories[1].cardIds;
+  assert.equal(raptureIds.length, 5);
+  assert.equal(abismoIds.length, 5);
+
+  const allBsIds = [...raptureIds, ...abismoIds];
+  assert.equal(allBsIds.length, 10);
+  for (const id of allBsIds) {
+    assert.ok(CARD_MAP[id], `Missing BioShock card ${id}`);
+    assert.equal(CARD_MAP[id].series, 'BioShock');
+    assert.equal(CARD_MAP[id].bookSeries, 'bioshock');
+    assert.ok(CARD_MAP[id].artists[0]?.profileUrl?.startsWith('https://www.artstation.com/'));
+  }
+
+  assert.equal(CARD_MAP['bs1-b4-kashmir'].visualOnly, true);
+  assert.equal(CARD_MAP['bs1-b5-solo-el-hombre'].visualOnly, true);
+  assert.equal(isMaxRarityCard(CARD_MAP['bs1-b4-kashmir']), true);
+  assert.equal(isMaxRarityCard(CARD_MAP['bs1-a1-bouncer']), false);
+  assert.equal(getBookSlotView(CARD_MAP['bs1-b5-solo-el-hombre'], [], {}).displayLabel, '???');
+
+  const owned = allBsIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.03));
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const bsEval = evaluateBookCompletionRewards([bioshock], owned, fullSlots, []);
+  assert.deepEqual(bsEval.newlyClaimedKeys, [
+    'cat:bs1-rapture',
+    'cat:bs1-abismo',
+    'series:bioshock',
+  ]);
+  assert.equal(
+    bsEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['bs1-rapture'] +
+      BOOK_CATEGORY_REWARDS['bs1-abismo'] +
+      BOOK_SERIES_REWARDS.bioshock
+  );
+});
+
+test('Libro Prodigioso houses prod-hsr-firefly with no category/series/rewards and tracks slots cleanly', () => {
+  assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-hsr-firefly'));
+  const prodFirefly = CARD_MAP['prod-hsr-firefly'];
+  assert.ok(prodFirefly);
+  assert.equal(prodFirefly.isProdigious, true);
+  assert.equal(prodFirefly.prodigiousSourceCardId, 'hsr-firefly');
+  assert.equal(prodFirefly.defaultFinishId, 'lenticular');
+  assert.equal(prodFirefly.bookSeries, undefined);
+  assert.equal(prodFirefly.bookCategory, undefined);
+  assert.equal(
+    prodFirefly.imageUrl,
+    'https://safebooru.org/images/3924/cf7994024c73aed039431b5f15d2f8c94cb27dd1.jpg'
+  );
+  assert.equal(
+    prodFirefly.lenticularPhaseUrls?.left,
+    'https://safebooru.org/images/551/4ad3e75699deaf3a1fe7cc1a41ad3c7c414dbdb4.jpg'
+  );
+
+  // BOOK_SERIES must never include Prodigious cards
+  for (const series of BOOK_SERIES) {
+    for (const cat of series.categories) {
+      assert.equal(cat.cardIds.includes('prod-hsr-firefly'), false);
+    }
+  }
+
+  // Missing -> ??? mask (max rarity), Ready -> unplaced, Placed -> placed
+  const missingSlots = getProdigiousBookSlots(PRODIGIOUS_CARDS, [], {});
+  assert.equal(missingSlots.length, PRODIGIOUS_CARDS.length);
+  assert.equal(missingSlots[0].status, 'missing');
+  assert.equal(missingSlots[0].displayLabel, '???');
+
+  const ownedFirefly = createCardInstance('prod-hsr-firefly', 'lenticular', () => 0.5);
+  const readySlots = getProdigiousBookSlots(PRODIGIOUS_CARDS, [ownedFirefly], {});
+  assert.equal(readySlots[0].status, 'ready');
+  assert.equal(readySlots[0].displayLabel, '???');
+
+  const placedMap = { 'prod-hsr-firefly': ownedFirefly.instanceId };
+  const placedSlots = getProdigiousBookSlots(PRODIGIOUS_CARDS, [ownedFirefly], placedMap);
+  assert.equal(placedSlots[0].status, 'placed');
+  assert.equal(placedSlots[0].displayLabel, 'Firefly');
+
+  // Placing Prodigious cards grants 0 book completion coins
+  const rewardEval = evaluateBookCompletionRewards(BOOK_SERIES, [ownedFirefly], placedMap, []);
+  assert.deepEqual(rewardEval.newlyClaimedKeys, []);
+  assert.equal(rewardEval.totalCoins, 0);
+});
+
+test('isOptimalPlaced, series optimal count, and isCategoryAllOptimal track favorite finishes accurately', () => {
+  const xb2 = BOOK_SERIES.find((s) => s.id === 'xenoblade-2');
+  assert.ok(xb2);
+  const torna = xb2.categories.find((c) => c.id === 'xb2-torna');
+  assert.ok(torna);
+
+  const malosOptimal = createCardInstance('xb-malos', CARD_MAP['xb-malos'].defaultFinishId, () => 0.1);
+  const jinNonOptimal = createCardInstance('xb-jin', 'matte', () => 0.2);
+
+  const partialSlots = {
+    'xb-malos': malosOptimal.instanceId,
+    'xb-jin': jinNonOptimal.instanceId,
+  };
+  const partialViews = torna.cardIds.map((id) =>
+    getBookSlotView(CARD_MAP[id], [malosOptimal, jinNonOptimal], partialSlots)
+  );
+  assert.equal(partialViews[0].isOptimalPlaced, true);
+  assert.equal(partialViews[1].isOptimalPlaced, false);
+  assert.equal(isCategoryAllOptimal(partialViews), false);
+  assert.equal(getBookSeriesSummary(xb2, [malosOptimal, jinNonOptimal], partialSlots).optimal, 1);
+
+  const jinOptimal = createCardInstance('xb-jin', CARD_MAP['xb-jin'].defaultFinishId, () => 0.3);
+  const allOptimalSlots = {
+    'xb-malos': malosOptimal.instanceId,
+    'xb-jin': jinOptimal.instanceId,
+  };
+  const optimalViews = torna.cardIds.map((id) =>
+    getBookSlotView(CARD_MAP[id], [malosOptimal, jinOptimal], allOptimalSlots)
+  );
+  assert.equal(isCategoryAllOptimal(optimalViews), true);
+  assert.equal(getBookSeriesSummary(xb2, [malosOptimal, jinOptimal], allOptimalSlots).optimal, 2);
+});
+
+
 

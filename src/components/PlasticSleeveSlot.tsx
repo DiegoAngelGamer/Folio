@@ -172,6 +172,7 @@ export function PlasticSleeveSlot({
       className={`flex flex-col items-center relative ${isElevated ? 'z-50' : 'z-10'}`}
       data-testid={`book-slot-${card.id}`}
       data-slot-status={status}
+      data-optimal={isPlacedOptimal ? 'true' : 'false'}
       data-pulled-out={isPulledOut ? 'true' : 'false'}
       data-elevated={isElevated ? 'true' : 'false'}
     >
@@ -185,8 +186,11 @@ export function PlasticSleeveSlot({
         {/* Crisp Elevated Binder Pocket Sheet Backing + Welded Perimeter Seams */}
         <div
           aria-hidden="true"
-          className={`absolute inset-x-1 top-2.5 bottom-0 border transition-colors duration-200 ${
-            status === 'placed'
+          data-testid={`book-sleeve-housing-${card.id}`}
+          className={`absolute inset-x-1 top-2.5 bottom-0 border overflow-hidden transition-colors duration-200 ${
+            status === 'placed' && isPlacedOptimal
+              ? 'bg-gradient-to-b from-[#FFF3C4]/95 via-[#FAF4DF] to-[#F4EFE0] dark:from-[#3A2C0A] dark:via-[#231D0F] dark:to-[#1B170F] border-[#D97706] dark:border-[#FFE600]'
+              : status === 'placed'
               ? 'bg-[#EEF1F5] dark:bg-[#222834] border-[#B4BDC9] dark:border-[#3E4756]'
               : status === 'ready'
               ? 'bg-[#F1F3F6] dark:bg-[#242B37] border-[#111316]/45 dark:border-[#FFE600]/65'
@@ -194,9 +198,29 @@ export function PlasticSleeveSlot({
           }`}
           style={{
             boxShadow:
-              '0 2px 6px rgba(17, 19, 22, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+              status === 'placed' && isPlacedOptimal
+                ? '0 4px 16px rgba(217, 119, 6, 0.24), inset 0 1px 0 rgba(255, 250, 210, 0.85)'
+                : '0 2px 6px rgba(17, 19, 22, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
           }}
-        />
+        >
+          {status === 'placed' && isPlacedOptimal && (
+            <div
+              data-testid={`book-sleeve-gold-top-${card.id}`}
+              className="relative inset-x-0 top-0 h-[15px] overflow-hidden border-b border-[#B45309]/55 dark:border-[#FFE600]/70 bg-gradient-to-r from-[#B45309] via-[#FFE600] via-55% to-[#D97706] flex items-center justify-center"
+              style={{
+                boxShadow: 'inset 0 1px 0 rgba(255, 252, 224, 0.85), 0 1px 6px rgba(250, 204, 21, 0.35)',
+              }}
+            >
+              <span className="relative z-10 font-mono-num text-[7.5px] font-bold uppercase tracking-[0.22em] text-[#451A03] select-none leading-none">
+                ★ ÓPTIMA
+              </span>
+              <span
+                aria-hidden="true"
+                className="animate-gold-pocket-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent"
+              />
+            </div>
+          )}
+        </div>
 
         {/* Heat-Welded Vertical Side & Bottom Pocket Seams */}
         <div
@@ -358,18 +382,35 @@ export function PlasticSleeveSlot({
           {/* Front Clear Vinyl Plastic Film Overlay (Covers pocket cavity below top open slit) */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-[-4px] top-[8px] bottom-[-4px] border-x border-b transition-opacity duration-200 ${
+            className={`pointer-events-none absolute inset-x-[-4px] top-[8px] bottom-[-4px] border-x border-b overflow-hidden transition-opacity duration-200 ${
               isPulledOut ? 'z-20 opacity-55' : 'z-20 opacity-100'
             }`}
             style={{
-              borderColor: 'rgba(255, 255, 255, 0.68)',
-              borderTop: '2px solid rgba(255, 255, 255, 0.92)',
+              borderColor:
+                status === 'placed' && isPlacedOptimal
+                  ? 'rgba(245, 196, 67, 0.72)'
+                  : 'rgba(255, 255, 255, 0.68)',
+              borderTop:
+                status === 'placed' && isPlacedOptimal
+                  ? '2px solid rgba(255, 230, 88, 0.98)'
+                  : '2px solid rgba(255, 255, 255, 0.92)',
               boxShadow:
-                '0 -1px 0 rgba(11, 11, 12, 0.16), inset 0 1px 5px rgba(255, 255, 255, 0.42), inset 0 -10px 18px rgba(11, 11, 12, 0.05)',
+                status === 'placed' && isPlacedOptimal
+                  ? '0 -1px 6px rgba(250, 204, 21, 0.42), inset 0 3px 8px rgba(255, 228, 102, 0.34), inset 0 -10px 18px rgba(180, 83, 9, 0.06)'
+                  : '0 -1px 0 rgba(11, 11, 12, 0.16), inset 0 1px 5px rgba(255, 255, 255, 0.42), inset 0 -10px 18px rgba(11, 11, 12, 0.05)',
               background:
-                'linear-gradient(128deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.05) 34%, transparent 56%, rgba(255,255,255,0.16) 86%, rgba(255,255,255,0.30) 100%)',
+                status === 'placed' && isPlacedOptimal
+                  ? 'linear-gradient(180deg, rgba(255, 226, 98, 0.32) 0px, rgba(255, 226, 98, 0.12) 14px, transparent 32px), linear-gradient(128deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.05) 34%, transparent 56%, rgba(255,255,255,0.16) 86%, rgba(255,255,255,0.30) 100%)'
+                  : 'linear-gradient(128deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.05) 34%, transparent 56%, rgba(255,255,255,0.16) 86%, rgba(255,255,255,0.30) 100%)',
             }}
-          />
+          >
+            {status === 'placed' && isPlacedOptimal && (
+              <div
+                aria-hidden="true"
+                className="animate-gold-pocket-shimmer absolute inset-x-0 top-0 h-[12px] w-1/2 bg-gradient-to-r from-transparent via-[#FFFDE4]/75 to-transparent"
+              />
+            )}
+          </div>
         </div>
 
         {/* Multi-Copy Finish Selector Popover (When user owns >1 finish of this card) */}

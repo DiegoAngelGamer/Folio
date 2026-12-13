@@ -4,6 +4,9 @@ import {
   computeCollectionStats,
   createCardInstance,
   evaluateNewAchievements,
+  filterDuplicateGroupsByScope,
+  getAchievementProgress,
+  getBaseArchiveDuplicateSummary,
   getDailyRewardStatus,
   getDuplicateGroups,
   getUnclaimedAchievements,
@@ -14,6 +17,7 @@ import {
   rollPackOutcome,
   SECRET_DDLC_CARD_ID,
 } from './gameLogic';
+import { shouldAutoOpenSectionHelp } from './alertLogic';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
 import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 
@@ -110,19 +114,56 @@ test('rollPack("ddlc") returns 5 cards with guaranteed minimum rarity order 9 an
   assert.ok(cards.some((c) => c.cardId.startsWith('ddlc-')));
 });
 
-test('only ddlc-sx4-monika has lenticular as favorite rarity and lenticular drops exclude common cards', () => {
+test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rarity and lenticular drops isolate prodigious counterparts', () => {
   const lenticularFavorites = ALL_COLLECTIBLE_CARDS.filter((c) => c.defaultFinishId === 'lenticular');
   assert.deepEqual(
     lenticularFavorites.map((c) => c.id),
-    ['ddlc-sx4-monika']
+    ['ddlc-sx4-monika', 'prod-hsr-firefly']
   );
+
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-firefly']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-firefly']), true);
 
   for (let i = 0; i < 60; i++) {
     const rng = () => ((i * 17) % 100) / 100;
     const picked = pickCardForFinish('lenticular', 'standard', rng);
     assert.equal(isSpecialLenticularCandidate(picked), true);
     assert.notEqual(picked.series, 'Archivo Base');
+    assert.notEqual(picked.id, 'hsr-firefly');
   }
+});
+
+test('Prodigious cards drop exclusively in lenticular finish while normal counterparts never drop as lenticular', () => {
+  let seed = 90210;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const seenNonLenticularIds = new Set<string>();
+  const nonLenticularFinishes = ['matte', 'holo', 'cosmos-holo', 'starlight', 'thermochromic'] as const;
+  for (const finishId of nonLenticularFinishes) {
+    for (const packType of ['standard', 'collector', 'hsr'] as const) {
+      for (let i = 0; i < 120; i++) {
+        const picked = pickCardForFinish(finishId, packType, detRng);
+        seenNonLenticularIds.add(picked.id);
+        assert.equal(Boolean(picked.isProdigious), false, `${picked.id} must not drop with finish ${finishId}`);
+      }
+    }
+  }
+  assert.equal(seenNonLenticularIds.has('prod-hsr-firefly'), false);
+
+  let foundProdigiousFirefly = false;
+  for (const packType of ['standard', 'collector', 'hsr'] as const) {
+    for (let i = 0; i < 300; i++) {
+      const picked = pickCardForFinish('lenticular', packType, detRng);
+      assert.notEqual(picked.id, 'hsr-firefly');
+      if (picked.id === 'prod-hsr-firefly') {
+        foundProdigiousFirefly = true;
+      }
+    }
+  }
+  assert.equal(foundProdigiousFirefly, true);
 });
 
 test('achievement coin rewards remain moderate after rebalance', () => {
@@ -286,7 +327,7 @@ test('Archivo Base drops with substantially higher probability than any franchis
   };
 
   for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const) {
-    const counts: Record<string, number> = {
+    const countsBySeries: Record<string, number> = {
       'Archivo Base': 0,
       Xenoblade: 0,
       DDLC: 0,
@@ -294,25 +335,27 @@ test('Archivo Base drops with substantially higher probability than any franchis
       'Honkai: Star Rail': 0,
       Ado: 0,
       Umamusume: 0,
+      BioShock: 0,
     };
     const totalPacks = 400;
     for (let i = 0; i < totalPacks; i++) {
       const cards = rollPack(packType, detRng);
       for (const c of cards) {
         const series = CARD_MAP[c.cardId]?.series;
-        if (series && series in counts) {
-          counts[series] += 1;
+        if (series && series in countsBySeries) {
+          countsBySeries[series] += 1;
         }
       }
     }
     assert.ok(
-      counts['Archivo Base'] > counts.Xenoblade &&
-        counts['Archivo Base'] > counts.DDLC &&
-        counts['Archivo Base'] > counts['Ace Attorney'] &&
-        counts['Archivo Base'] > counts['Honkai: Star Rail'] &&
-        counts['Archivo Base'] > counts.Ado &&
-        counts['Archivo Base'] > counts.Umamusume,
-      `Expected Archivo Base to outnumber every franchise series in ${packType}, got ${JSON.stringify(counts)}`
+      countsBySeries['Archivo Base'] > countsBySeries.Xenoblade &&
+        countsBySeries['Archivo Base'] > countsBySeries.DDLC &&
+        countsBySeries['Archivo Base'] > countsBySeries['Ace Attorney'] &&
+        countsBySeries['Archivo Base'] > countsBySeries['Honkai: Star Rail'] &&
+        countsBySeries['Archivo Base'] > countsBySeries.Ado &&
+        countsBySeries['Archivo Base'] > countsBySeries.Umamusume &&
+        countsBySeries['Archivo Base'] > countsBySeries.BioShock,
+      `Expected Archivo Base to outnumber every franchise series in ${packType}, got ${JSON.stringify(countsBySeries)}`
     );
   }
 });
@@ -464,3 +507,176 @@ test('rollPack("umamusume") returns 5 cards with guaranteed order 9+ and tracks 
   assert.ok(unlocked.includes('ach-uma-bakushin'));
   assert.ok(unlocked.includes('ach-hexa-crossover'));
 });
+
+test('BioShock 1 has no custom pack, drops inside existing packs, and tracks BioShock & hepta-crossover achievements', () => {
+  assert.equal(PACKS.some((p) => (p.id as string) === 'bioshock'), false);
+
+  let seed = 2007;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let droppedBioshock = 0;
+  for (let i = 0; i < 80; i++) {
+    const cards = rollPack('collector', detRng);
+    droppedBioshock += cards.filter((c) => CARD_MAP[c.cardId]?.series === 'BioShock').length;
+  }
+  assert.ok(droppedBioshock > 0, 'Expected BioShock 1 cards to drop inside existing collector packs');
+
+  const allBsIds = ALL_COLLECTIBLE_CARDS.filter((c) => c.series === 'BioShock').map((c) => c.id);
+  assert.equal(allBsIds.length, 10);
+
+  const bsCards = allBsIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.04 + idx * 0.05)
+  );
+  const crossDeck = [
+    ...bsCards,
+    createCardInstance('xb-pyra', 'holo'),
+    createCardInstance('ddlc-monika', 'holo'),
+    createCardInstance('aa-phoenix', 'holo'),
+    createCardInstance('hsr-firefly', 'thermochromic'),
+    createCardInstance('ado-grito-cobalto', 'cracked-ice'),
+    createCardInstance('uma-special-week', 'holo'),
+  ];
+
+  const stats = computeCollectionStats(crossDeck);
+  assert.equal(stats.bioshockCount, 10);
+  assert.equal(stats.sevenFranchiseCount, 7);
+
+  const unlocked = evaluateNewAchievements({
+    coins: 500,
+    packsOpened: 5,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-13',
+    cards: crossDeck,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  });
+
+  assert.ok(unlocked.includes('ach-bioshock-3'));
+  assert.ok(unlocked.includes('ach-bioshock-all'));
+  assert.ok(unlocked.includes('ach-hepta-crossover'));
+});
+
+test('getBaseArchiveDuplicateSummary isolates Archivo Base duplicates from external series', () => {
+  const base1 = createCardInstance('gen-monolito', 'matte', () => 0.1);
+  const base2 = createCardInstance('gen-monolito', 'matte', () => 0.2);
+  const base3 = createCardInstance('gen-monolito', 'matte', () => 0.3);
+  const ext1 = createCardInstance('xb-pyra', 'holo', () => 0.4);
+  const ext2 = createCardInstance('xb-pyra', 'holo', () => 0.5);
+  const bs1 = createCardInstance('bs1-a1-bouncer', 'etched', () => 0.6);
+  const bs2 = createCardInstance('bs1-a1-bouncer', 'etched', () => 0.7);
+
+  const pinned = new Set<string>([base1.instanceId]);
+  const allGroups = getDuplicateGroups([base1, base2, base3, ext1, ext2, bs1, bs2], pinned);
+
+  const baseGroups = filterDuplicateGroupsByScope(allGroups, 'base-archive');
+  const externalGroups = filterDuplicateGroupsByScope(allGroups, 'external');
+  assert.equal(baseGroups.length, 1);
+  assert.equal(baseGroups[0].cardId, 'gen-monolito');
+  assert.equal(externalGroups.length, 2);
+
+  const baseSummary = getBaseArchiveDuplicateSummary(allGroups);
+  assert.equal(baseSummary.count, 2);
+  assert.deepEqual(new Set(baseSummary.sellableIds), new Set([base2.instanceId, base3.instanceId]));
+  assert.equal(baseSummary.totalCoins, FINISH_MAP.matte.sellValue * 2);
+});
+
+test('shouldAutoOpenSectionHelp opens once on album, market, fusion, and expedition only while playing', () => {
+  assert.equal(shouldAutoOpenSectionHelp(false, false, 'album', []), false);
+  assert.equal(shouldAutoOpenSectionHelp(true, true, 'album', []), false);
+  assert.equal(shouldAutoOpenSectionHelp(true, false, 'packs', []), false);
+  assert.equal(shouldAutoOpenSectionHelp(true, false, 'collection', []), false);
+  assert.equal(shouldAutoOpenSectionHelp(true, false, 'trade', []), false);
+
+  for (const sec of ['album', 'market', 'fusion', 'expedition'] as const) {
+    assert.equal(shouldAutoOpenSectionHelp(true, false, sec, []), true);
+    assert.equal(shouldAutoOpenSectionHelp(true, false, sec, [sec]), false);
+  }
+});
+
+test('all ACHIEVEMENTS have unique IDs and new meme achievements unlock accurately', () => {
+  const uniqueIds = new Set(ACHIEVEMENTS.map((a) => a.id));
+  assert.equal(uniqueIds.size, ACHIEVEMENTS.length);
+
+  const optimalCards = [
+    createCardInstance('xb-malos', CARD_MAP['xb-malos'].defaultFinishId, () => 0.11),
+    createCardInstance('xb-jin', CARD_MAP['xb-jin'].defaultFinishId, () => 0.12),
+    createCardInstance('xb-poppi-alpha', CARD_MAP['xb-poppi-alpha'].defaultFinishId, () => 0.13),
+    createCardInstance('xb-poppi-beta', CARD_MAP['xb-poppi-beta'].defaultFinishId, () => 0.14),
+    createCardInstance('xb-poppi-gamma', CARD_MAP['xb-poppi-gamma'].defaultFinishId, () => 0.15),
+    createCardInstance('prod-hsr-firefly', 'lenticular', () => 0.16),
+    ...Array.from({ length: 10 }, (_, i) =>
+      createCardInstance('xb-pyra', 'starlight', () => 0.2 + i * 0.03)
+    ),
+  ];
+
+  const albumSlots: Record<string, string> = {
+    'xb-malos': optimalCards[0].instanceId,
+    'xb-jin': optimalCards[1].instanceId,
+    'xb-poppi-alpha': optimalCards[2].instanceId,
+    'xb-poppi-beta': optimalCards[3].instanceId,
+    'xb-poppi-gamma': optimalCards[4].instanceId,
+  };
+
+  const state = {
+    coins: 500,
+    packsOpened: 50,
+    tradesCompleted: 0,
+    duplicatesSold: 40,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-13',
+    cards: optimalCards,
+    albumSlots,
+    showcaseSlots: [],
+    unlockedAchievements: [] as string[],
+    claimedAchievements: [] as string[],
+    claimedBookRewards: [],
+    inspectedWildcard: true,
+    wildcardFinishesTested: FINISHES.map((f) => f.id),
+    inspectorLightFlickered: true,
+    forensicModeUsed: true,
+    inspectorFlipFidgetUsed: true,
+    expeditionsCompleted: 3,
+    fusionsCompleted: 1,
+    prodigiousFusionsCompleted: 1,
+  };
+
+  const unlocked = evaluateNewAchievements(state);
+  for (const expectedId of [
+    'ach-nosferatu',
+    'ach-forensic-lockin',
+    'ach-card-flip-fidget',
+    'ach-aura-farming',
+    'ach-antes-gta6',
+    'ach-expedition-33',
+    'ach-chicken-jockey',
+    'ach-absolute-cinema',
+    'ach-crash-out',
+    'ach-99-gamblers',
+    'ach-ram-crisis',
+    'ach-mismos-juegos',
+    'ach-no-cap-21',
+    'ach-frame-mogging',
+  ]) {
+    assert.ok(unlocked.includes(expectedId), `Expected ${expectedId} to unlock`);
+  }
+
+  // Verify sticky progress if album slots are later cleared after unlocking
+  const strippedState = {
+    ...state,
+    albumSlots: {},
+    cards: [],
+    unlockedAchievements: ['ach-aura-farming', 'ach-antes-gta6', 'ach-nosferatu'],
+  };
+  assert.equal(getAchievementProgress(strippedState, 'albumOptimalCount'), 5);
+  assert.equal(getAchievementProgress(strippedState, 'albumOptimalCategoryCount'), 1);
+  assert.equal(getAchievementProgress(strippedState, 'inspectorLightFlickerCount'), 1);
+});
+

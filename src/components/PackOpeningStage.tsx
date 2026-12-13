@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Gift, Info, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
+import { Eye, Gift, HelpCircle, Info, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
@@ -44,6 +44,7 @@ interface PackOpeningStageProps {
   onTokenRevealed?: (token: PackTokenDrop) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onPreviewCatalogCard?: (cardId: string, finishId: FinishId) => void;
+  onOpenHelp?: () => void;
 }
 
 interface ExitingCardFlight {
@@ -536,6 +537,7 @@ export function PackOpeningStage({
   onTokenRevealed,
   onInspectCard,
   onPreviewCatalogCard,
+  onOpenHelp,
 }: PackOpeningStageProps) {
   const [selectedPackId, setSelectedPackId] = useState<PackTypeId>('standard');
   const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
@@ -1109,17 +1111,31 @@ export function PackOpeningStage({
               />
             </div>
           </div>
-          <TacticalButton
-            type="button"
-            variant={dailyStatus.canClaim ? 'hazard' : 'outline'}
-            size="sm"
-            onClick={onClaimDaily}
-            disabled={!dailyStatus.canClaim}
-            data-testid="claim-daily-btn"
-            className="shrink-0"
-          >
-            {dailyStatus.canClaim ? 'Reclamar hoy' : 'Reclamada hoy'}
-          </TacticalButton>
+          <div className="flex items-center gap-2 shrink-0">
+            <TacticalButton
+              type="button"
+              variant={dailyStatus.canClaim ? 'hazard' : 'outline'}
+              size="sm"
+              onClick={onClaimDaily}
+              disabled={!dailyStatus.canClaim}
+              data-testid="claim-daily-btn"
+              className="shrink-0"
+            >
+              {dailyStatus.canClaim ? 'Reclamar hoy' : 'Reclamada hoy'}
+            </TacticalButton>
+            {onOpenHelp && (
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenHelp}
+                data-testid="help-btn-packs"
+              >
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ayuda</span>
+              </TacticalButton>
+            )}
+          </div>
         </ChamferPanel>
       )}
 

@@ -16,7 +16,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { BOOK_SERIES, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
+import { BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP } from '../data/finishes';
 import type { BookSeriesId, CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
@@ -55,6 +55,9 @@ interface CardInspectorModalProps {
   onChangeWildcardFinish?: (finishId: FinishId) => void;
   onWildcardFinishTested?: (finishId: FinishId) => void;
   onDeepInspect?: () => void;
+  onLightFlickerMaster?: () => void;
+  onForensicMode?: () => void;
+  onFlipFidgetMaster?: () => void;
 }
 
 type GyroStatus = 'idle' | 'active' | 'denied' | 'unsupported';
@@ -67,6 +70,9 @@ export function CardInspectorModal({
   onChangeWildcardFinish,
   onWildcardFinishTested,
   onDeepInspect,
+  onLightFlickerMaster,
+  onForensicMode,
+  onFlipFidgetMaster,
 }: CardInspectorModalProps) {
   const isMobile = useIsMobileViewport();
   const [rotY, setRotY] = useState(0);
@@ -179,6 +185,8 @@ export function CardInspectorModal({
   const gyroTargetRef = useRef<{ rotX: number; rotY: number; pointerX: number; pointerY: number } | null>(null);
   const gyroResumeAtRef = useRef<number>(0);
   const lastLenticularDetentRef = useRef<-1 | 0 | 1>(0);
+  const lightToggleCountRef = useRef(0);
+  const flipCountRef = useRef(0);
   const stagePointerRef = useRef(stagePointer);
   stagePointerRef.current = stagePointer;
   const activeFinishRef = useRef(activeFinishId);
@@ -255,6 +263,8 @@ export function CardInspectorModal({
     gyroCalibRef.current = null;
     gyroTargetRef.current = null;
     lastLenticularDetentRef.current = 0;
+    lightToggleCountRef.current = 0;
+    flipCountRef.current = 0;
     activePointersRef.current.clear();
     setRotY(0);
     setRotX(0);
@@ -299,6 +309,12 @@ export function CardInspectorModal({
       document.body.style.overflow = prevOverflow;
     };
   }, [instance, isWildcardMode]);
+
+  useEffect(() => {
+    if (uvLight && thermalActive && lightsOff) {
+      onForensicMode?.();
+    }
+  }, [uvLight, thermalActive, lightsOff, onForensicMode]);
 
   // Smooth 60fps sinusoidal optical sweep for inspecting lenticular phases & foil refraction
   useEffect(() => {
@@ -782,11 +798,25 @@ export function CardInspectorModal({
     setAutoSweep(false);
     haptics.flip();
     soundEngine.playCardSnap();
+    flipCountRef.current += 1;
+    if (flipCountRef.current >= 6) {
+      onFlipFidgetMaster?.();
+    }
     const nextTargetY = Math.abs(orbitPhysicsRef.current.rotY % 360) > 90 && Math.abs(orbitPhysicsRef.current.rotY % 360) < 270 ? 0 : 180;
     orbitPhysicsRef.current.rotY = nextTargetY;
     orbitPhysicsRef.current.velX = 0;
     orbitPhysicsRef.current.velY = 0;
     setRotY(nextTargetY);
+  };
+
+  const handleToggleLightsOff = () => {
+    haptics.effectToggle();
+    soundEngine.playUiSwitch('toggle');
+    lightToggleCountRef.current += 1;
+    if (lightToggleCountRef.current >= 10) {
+      onLightFlickerMaster?.();
+    }
+    setLightsOff((v) => !v);
   };
 
   const handleCenterCard = () => {
@@ -849,6 +879,7 @@ export function CardInspectorModal({
     'honkai-star-rail': 'Honkai: Star Rail',
     ado: 'Ado',
     umamusume: 'Umamusume',
+    bioshock: 'BioShock',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };
@@ -906,6 +937,20 @@ export function CardInspectorModal({
               });
             }
           }
+        }
+        const matchedProdigious = PRODIGIOUS_CARDS.filter((card) => {
+          if (!isVisibleCatalogCard(card)) return false;
+          const haystack = normalizeText(
+            `${card.setNumber} ${card.title} ${card.subtitle} ${card.series} prodigioso`
+          );
+          return haystack.includes(normalizedSearch);
+        });
+        if (matchedProdigious.length > 0) {
+          groups.push({
+            id: 'prodigious',
+            label: 'Libro Prodigioso',
+            cards: matchedProdigious,
+          });
         }
         return groups;
       })()
@@ -1200,7 +1245,35 @@ export function CardInspectorModal({
 
               return (
                 <>
-                  <div className="relative w-[260px] h-[363px] shrink-0">
+                  {cardDef.isProdigious && (
+                    <div
+                      aria-hidden="true"
+                      data-testid="prodigious-stage-aura"
+                      className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+                    >
+                      {/* Outer slow-drifting pastel prism corona (strictly outside/behind the card) */}
+                      <div
+                        className="animate-prodigious-aura absolute top-1/2 left-1/2 w-[380px] h-[470px] rounded-full blur-3xl"
+                        style={{
+                          opacity: lightsOff ? 0.34 : 0.24,
+                          marginLeft: `${(-rotY * 0.4).toFixed(1)}px`,
+                          marginTop: `${(rotX * 0.4).toFixed(1)}px`,
+                          background:
+                            'conic-gradient(from 40deg at 50% 50%, rgba(56, 189, 248, 0.55), rgba(168, 85, 247, 0.5), rgba(244, 114, 182, 0.52), rgba(250, 204, 21, 0.42), rgba(52, 211, 153, 0.48), rgba(56, 189, 248, 0.55))',
+                        }}
+                      />
+                      {/* Secondary soft spectral halo breathing around card silhouette */}
+                      <div
+                        className="animate-prodigious-pulse absolute top-1/2 left-1/2 w-[310px] h-[410px] rounded-full blur-2xl"
+                        style={{
+                          background:
+                            'radial-gradient(circle at 30% 25%, rgba(103, 232, 249, 0.22), transparent 55%), radial-gradient(circle at 72% 72%, rgba(244, 114, 182, 0.22), transparent 56%), radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0.12), transparent 65%)',
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="relative z-10 w-[260px] h-[363px] shrink-0">
                     <CollectibleCard
                       card={cardDef}
                       finishId={activeFinishId}
@@ -1397,11 +1470,7 @@ export function CardInspectorModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    haptics.effectToggle();
-                    soundEngine.playUiSwitch('toggle');
-                    setLightsOff((v) => !v);
-                  }}
+                  onClick={handleToggleLightsOff}
                   aria-pressed={lightsOff}
                   className={`chamfer-sm min-h-[48px] px-1.5 py-1.5 text-[10.5px] font-medium flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                     lightsOff
@@ -1486,11 +1555,7 @@ export function CardInspectorModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    haptics.effectToggle();
-                    soundEngine.playUiSwitch('toggle');
-                    setLightsOff((v) => !v);
-                  }}
+                  onClick={handleToggleLightsOff}
                   aria-pressed={lightsOff}
                   className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     lightsOff
@@ -1541,7 +1606,11 @@ export function CardInspectorModal({
               <div>
                 <div className="flex items-center gap-2.5">
                   <p className="text-xs text-[#9AA3AF]">
-                    {cardDef.series}
+                    {cardDef.isProdigious ? (
+                      <span className="text-[#67E8F9] font-medium">Libro Prodigioso</span>
+                    ) : (
+                      cardDef.series
+                    )}
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono-num">{cardDef.setNumber}</span>
                     <span aria-hidden="true"> · </span>
@@ -1567,9 +1636,55 @@ export function CardInspectorModal({
               </button>
             </div>
 
-            <p className="text-sm text-[#9AA3AF] leading-relaxed border-t border-[#2A2F3A] pt-4">
-              {cardDef.lore}
-            </p>
+            <div className="border-t border-[#2A2F3A] pt-4 space-y-3">
+              <p className="text-sm text-[#9AA3AF] leading-relaxed">
+                {cardDef.lore}
+              </p>
+
+              {cardDef.isProdigious && (() => {
+                const sourceCard = cardDef.prodigiousSourceCardId
+                  ? CARD_MAP[cardDef.prodigiousSourceCardId]
+                  : null;
+                return (
+                  <div
+                    data-testid="prodigious-inspector-signals"
+                    className="relative overflow-hidden border border-[#67E8F9]/35 bg-[#0D111A]"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="h-[2px] w-full bg-gradient-to-r from-[#38BDF8] via-[#C084FC] via-[#F472B6] to-[#FACC15]"
+                    />
+                    <div className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono-num text-[11px] font-bold uppercase tracking-[0.1em] text-transparent bg-clip-text bg-gradient-to-r from-[#67E8F9] via-[#E879F9] to-[#FDE047]">
+                          <Sparkles className="w-3.5 h-3.5 text-[#67E8F9] shrink-0" aria-hidden="true" />
+                          <span>Edición Prodigiosa · Lenticular Única</span>
+                        </span>
+                        <span className="font-mono-num text-[10px] text-[#67E8F9]/80">
+                          ✦ SINGULAR
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[#CBD2D9] leading-relaxed">
+                        Pieza del <strong>Libro Prodigioso</strong> sin categoría, serie ni acabado alternativo: el arte exclusivo de esta edición solo existe en <strong>Lenticular 3D</strong>.
+                      </p>
+
+                      {sourceCard && (
+                        <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
+                          <span className="text-[#94A3B8]">
+                            Contraparte normal:{' '}
+                            <strong className="text-white">
+                              {sourceCard.title} ({sourceCard.setNumber})
+                            </strong>
+                          </span>
+                          <span className="text-[#67E8F9]">Fusión: 25× copias</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
 
             {/* Finish Metadata */}
             <div className="border-t border-[#2A2F3A] pt-4 space-y-2">

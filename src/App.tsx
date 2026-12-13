@@ -6,10 +6,12 @@ import {
   loadExpeditionState,
   loadLocalState,
   loadSeenAlerts,
+  loadSeenHelpSections,
   loadThemeMode,
   saveExpeditionState,
   saveLocalState,
   saveSeenAlerts,
+  saveSeenHelpSections,
   saveThemeMode,
   type SeenAlertsState,
   type ThemeMode,
@@ -61,6 +63,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpeditionCenter } from './components/ExpeditionCenter';
 import { FusionForge } from './components/FusionForge';
 import { PackOpeningStage } from './components/PackOpeningStage';
+import {
+  SectionHelpModal,
+  shouldAutoOpenSectionHelp,
+  type HelpSectionId,
+} from './components/SectionHelpModal';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 import { TradeCenter } from './components/TradeCenter';
 
@@ -81,6 +88,8 @@ export default function App() {
     sanitizeExpeditionBoardState(loadExpeditionState(() => createInitialExpeditionState()))
   );
   const [seenAlerts, setSeenAlerts] = useState<SeenAlertsState>(() => loadSeenAlerts());
+  const [seenHelpSections, setSeenHelpSections] = useState<string[]>(() => loadSeenHelpSections());
+  const [activeHelpSection, setActiveHelpSection] = useState<HelpSectionId | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string>('');
   const [achievementToast, setAchievementToast] = useState<{
@@ -96,6 +105,21 @@ export default function App() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
+
+  const openSectionHelp = useCallback((section: HelpSectionId) => {
+    soundEngine.playUiSwitch('tab');
+    setActiveHelpSection(section);
+  }, []);
+
+  useEffect(() => {
+    if (!shouldAutoOpenSectionHelp(entered, isPackOpening, activeNav, seenHelpSections)) {
+      return;
+    }
+    const nextSeen = [...seenHelpSections, activeNav];
+    setSeenHelpSections(nextSeen);
+    saveSeenHelpSections(nextSeen);
+    setActiveHelpSection(activeNav);
+  }, [entered, isPackOpening, activeNav, seenHelpSections]);
 
   const prevClaimedBookRef = useRef<string[]>(state.claimedBookRewards);
   const skipNextBookToastRef = useRef(false);
@@ -253,7 +277,7 @@ export default function App() {
     }
   }, [state.claimedBookRewards, showToast, isPackOpening]);
 
-  // Catch-up check if user enters with already completed sections/series from earlier saves
+  // Catch-up check if user enters with already completed sections/series or expeditions from earlier saves
   useEffect(() => {
     const check = evaluateBookCompletionRewards(
       BOOK_SERIES,
@@ -261,10 +285,28 @@ export default function App() {
       state.albumSlots,
       state.claimedBookRewards
     );
-    if (check.newlyClaimedKeys.length > 0) {
-      commitState((prev) => prev);
+    const needsExpeditionSync = expeditionState.completedCount > (state.expeditionsCompleted ?? 0);
+    if (check.newlyClaimedKeys.length > 0 || needsExpeditionSync) {
+      commitState((prev) =>
+        needsExpeditionSync
+          ? {
+              ...prev,
+              expeditionsCompleted: Math.max(
+                prev.expeditionsCompleted ?? 0,
+                expeditionState.completedCount
+              ),
+            }
+          : prev
+      );
     }
-  }, [state.cards, state.albumSlots, state.claimedBookRewards, commitState]);
+  }, [
+    state.cards,
+    state.albumSlots,
+    state.claimedBookRewards,
+    state.expeditionsCompleted,
+    expeditionState.completedCount,
+    commitState,
+  ]);
 
   // Achievement unlock notification toast (held until pack is completely opened)
   useEffect(() => {
@@ -470,6 +512,36 @@ export default function App() {
     });
   }, [commitState]);
 
+  const handleLightFlickerMaster = useCallback(() => {
+    commitState((prev) => {
+      if (prev.inspectorLightFlickered) return prev;
+      return {
+        ...prev,
+        inspectorLightFlickered: true,
+      };
+    });
+  }, [commitState]);
+
+  const handleForensicMode = useCallback(() => {
+    commitState((prev) => {
+      if (prev.forensicModeUsed) return prev;
+      return {
+        ...prev,
+        forensicModeUsed: true,
+      };
+    });
+  }, [commitState]);
+
+  const handleFlipFidgetMaster = useCallback(() => {
+    commitState((prev) => {
+      if (prev.inspectorFlipFidgetUsed) return prev;
+      return {
+        ...prev,
+        inspectorFlipFidgetUsed: true,
+      };
+    });
+  }, [commitState]);
+
   const handleClaimDaily = () => {
     const status = getDailyRewardStatus(state.lastDailyClaim, state.dailyStreak);
     if (!status.canClaim) return;
@@ -516,8 +588,13 @@ export default function App() {
 
   const handleFuseCards = (consumedIds: string[], forgedCard: OwnedCardInstance) => {
     const consumedSet = new Set(consumedIds);
+    const isProdigiousFusion =
+      consumedIds.length >= 25 || Boolean(CARD_MAP[forgedCard.cardId]?.isProdigious);
     commitState((prev) => ({
       ...prev,
+      fusionsCompleted: (prev.fusionsCompleted ?? 0) + 1,
+      prodigiousFusionsCompleted:
+        (prev.prodigiousFusionsCompleted ?? 0) + (isProdigiousFusion ? 1 : 0),
       cards: [...prev.cards.filter((c) => !consumedSet.has(c.instanceId)), forgedCard],
     }));
     const def = CARD_MAP[forgedCard.cardId];
@@ -549,10 +626,15 @@ export default function App() {
     const active = expeditionState.activeExpedition;
     if (!active) return;
     const reward = active.rewardCoins;
+    const nextCompletedCount = Math.max(
+      (state.expeditionsCompleted ?? 0) + 1,
+      expeditionState.completedCount + 1
+    );
     soundEngine.playExpeditionClaim();
     commitState((prev) => ({
       ...prev,
       coins: prev.coins + reward,
+      expeditionsCompleted: Math.max((prev.expeditionsCompleted ?? 0) + 1, nextCompletedCount),
     }));
     setExpeditionState((prev) => {
       const nextBoard = generateMissionBoard(prev.missionIds, Date.now());
@@ -1057,6 +1139,7 @@ export default function App() {
               onPackOpened={handlePackOpened}
               onOpeningChange={setIsPackOpening}
               onTokenRevealed={handleTokenRevealed}
+              onOpenHelp={() => openSectionHelp('packs')}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
                 setInspectingCard(card);
@@ -1085,6 +1168,7 @@ export default function App() {
               }}
               onInspectWildcard={(fid) => openWildcardInspector(fid)}
               onClaimAchievement={handleClaimAchievement}
+              onOpenHelp={() => openSectionHelp('collection')}
             />
           )}
 
@@ -1104,6 +1188,7 @@ export default function App() {
                 setWildcardOpen(false);
                 setInspectingCard(card);
               }}
+              onOpenHelp={() => openSectionHelp('album')}
             />
           )}
 
@@ -1116,6 +1201,7 @@ export default function App() {
                 setWildcardOpen(false);
                 setInspectingCard(card);
               }}
+              onOpenHelp={() => openSectionHelp('market')}
             />
           )}
 
@@ -1129,6 +1215,7 @@ export default function App() {
                 setInspectingCard(card);
               }}
               onGoToPacks={() => setActiveNav('packs')}
+              onOpenHelp={() => openSectionHelp('fusion')}
             />
           )}
 
@@ -1143,6 +1230,7 @@ export default function App() {
                 setWildcardOpen(false);
                 setInspectingCard(card);
               }}
+              onOpenHelp={() => openSectionHelp('expedition')}
             />
           )}
 
@@ -1155,6 +1243,7 @@ export default function App() {
                 setWildcardOpen(false);
                 setInspectingCard(card);
               }}
+              onOpenHelp={() => openSectionHelp('trade')}
             />
           )}
         </main>
@@ -1237,10 +1326,19 @@ export default function App() {
           onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
           onWildcardFinishTested={handleWildcardFinishTested}
           onDeepInspect={handleDeepInspect}
+          onLightFlickerMaster={handleLightFlickerMaster}
+          onForensicMode={handleForensicMode}
+          onFlipFidgetMaster={handleFlipFidgetMaster}
           onClose={() => {
             setInspectingCard(null);
             setWildcardOpen(false);
           }}
+        />
+
+        {/* Section Interactive Help Modal */}
+        <SectionHelpModal
+          section={activeHelpSection}
+          onClose={() => setActiveHelpSection(null)}
         />
 
         {/* Credits Modal */}

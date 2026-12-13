@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Coins, Compass, Radio, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
+import { Check, Coins, Compass, HelpCircle, Radio, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
@@ -34,6 +34,7 @@ interface ExpeditionCenterProps {
   onClaimExpedition: () => void;
   onRotateMissions: () => void;
   onInspectCard?: (card: OwnedCardInstance) => void;
+  onOpenHelp?: () => void;
 }
 
 function formatCountdown(msRemaining: number): string {
@@ -54,6 +55,7 @@ export function ExpeditionCenter({
   onClaimExpedition,
   onRotateMissions,
   onInspectCard,
+  onOpenHelp,
 }: ExpeditionCenterProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [selectedMissionId, setSelectedMissionId] = useState<string>(
@@ -252,6 +254,18 @@ export function ExpeditionCenter({
                   <span>Rotar rutas</span>
                 </TacticalButton>
               </>
+            )}
+            {onOpenHelp && (
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenHelp}
+                data-testid="help-btn-expedition"
+              >
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ayuda</span>
+              </TacticalButton>
             )}
           </div>
         }

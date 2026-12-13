@@ -8,6 +8,7 @@ export interface BookSlotView {
   card: CardDefinition;
   status: BookSlotStatus;
   isMaxRarity: boolean;
+  isOptimalPlaced: boolean;
   displayLabel: string;
   placedInstance: OwnedCardInstance | null;
   availableCopies: OwnedCardInstance[];
@@ -18,6 +19,7 @@ export interface BookSeriesSummary {
   placed: number;
   ready: number;
   ownedUnique: number;
+  optimal: number;
 }
 
 export function isMaxRarityCard(card: CardDefinition): boolean {
@@ -82,6 +84,7 @@ export function getBookSlotView(
       card,
       status: 'placed',
       isMaxRarity: maxRarity,
+      isOptimalPlaced: placedInstance.finishId === card.defaultFinishId,
       displayLabel: card.title,
       placedInstance,
       availableCopies: copies,
@@ -93,6 +96,7 @@ export function getBookSlotView(
       card,
       status: 'ready',
       isMaxRarity: maxRarity,
+      isOptimalPlaced: false,
       displayLabel: maxRarity ? '???' : card.title,
       placedInstance: null,
       availableCopies: copies,
@@ -103,10 +107,52 @@ export function getBookSlotView(
     card,
     status: 'missing',
     isMaxRarity: maxRarity,
+    isOptimalPlaced: false,
     displayLabel: maxRarity ? '???' : card.title,
     placedInstance: null,
     availableCopies: [],
   };
+}
+
+export function isCategoryAllOptimal(slotViews: BookSlotView[]): boolean {
+  return slotViews.length > 0 && slotViews.every((slot) => slot.isOptimalPlaced);
+}
+
+export function getAlbumOptimalSummary(
+  seriesList: BookSeriesSpec[],
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): { optimalCardCount: number; optimalCategoryCount: number } {
+  let optimalCardCount = 0;
+  let optimalCategoryCount = 0;
+
+  for (const series of seriesList) {
+    for (const cat of series.categories) {
+      const slotViews: BookSlotView[] = [];
+      for (const cardId of cat.cardIds) {
+        const def = CARD_MAP[cardId];
+        if (!def || def.isProdigious) continue;
+        const view = getBookSlotView(def, cards, albumSlots);
+        slotViews.push(view);
+        if (view.isOptimalPlaced) {
+          optimalCardCount += 1;
+        }
+      }
+      if (isCategoryAllOptimal(slotViews)) {
+        optimalCategoryCount += 1;
+      }
+    }
+  }
+
+  return { optimalCardCount, optimalCategoryCount };
+}
+
+export function getProdigiousBookSlots(
+  prodigiousCards: CardDefinition[],
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): BookSlotView[] {
+  return prodigiousCards.map((def) => getBookSlotView(def, cards, albumSlots));
 }
 
 export function getBookSeriesSummary(
@@ -118,6 +164,7 @@ export function getBookSeriesSummary(
   let placed = 0;
   let ready = 0;
   let ownedUnique = 0;
+  let optimal = 0;
 
   for (const cat of series.categories) {
     for (const cardId of cat.cardIds) {
@@ -128,6 +175,9 @@ export function getBookSeriesSummary(
       if (view.status === 'placed') {
         placed += 1;
         ownedUnique += 1;
+        if (view.isOptimalPlaced) {
+          optimal += 1;
+        }
       } else if (view.status === 'ready') {
         ready += 1;
         ownedUnique += 1;
@@ -135,7 +185,7 @@ export function getBookSeriesSummary(
     }
   }
 
-  return { total, placed, ready, ownedUnique };
+  return { total, placed, ready, ownedUnique, optimal };
 }
 
 export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
@@ -166,6 +216,8 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'uma-rivales': 380,
   'uma-corona': 450,
   'uma-favoritas': 360,
+  'bs1-rapture': 360,
+  'bs1-abismo': 440,
   'ab-tactile': 320,
   'ab-refraction': 400,
   'ab-mythic': 550,
@@ -180,6 +232,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   'honkai-star-rail': 1050,
   ado: 1000,
   umamusume: 1500,
+  bioshock: 1050,
   'archivo-base': 1200,
   especial: 500,
 };
@@ -221,7 +274,7 @@ export function evaluateBookCompletionRewards(
 
       for (const cardId of cat.cardIds) {
         const def = CARD_MAP[cardId];
-        if (!def) continue;
+        if (!def || def.isProdigious) continue;
         catTotal += 1;
         seriesTotal += 1;
         const view = getBookSlotView(def, cards, albumSlots);

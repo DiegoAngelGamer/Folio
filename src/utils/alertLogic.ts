@@ -1,5 +1,5 @@
 import type { OwnedCardInstance } from '../types/cards';
-import { getFusionCandidates } from './fusionLogic';
+import { getFusionCandidates, getProdigiousFusionCandidates } from './fusionLogic';
 import { getDuplicateGroups } from './gameLogic';
 
 /**
@@ -16,17 +16,19 @@ export function getSellableDuplicateInstanceIds(
 
 /**
  * Returns sorted instanceIds of all eligible copies belonging to fusion
- * candidate groups that currently have >= 3 eligible copies ready to forge.
+ * candidate groups that currently have >= 3 eligible copies (or >= 25 for Fusión Prodigiosa).
  */
 export function getReadyFusionEligibleInstanceIds(
   cards: OwnedCardInstance[],
   lockedIds: Set<string>
 ): string[] {
-  const groups = getFusionCandidates(cards, lockedIds);
-  return groups
+  const standardIds = getFusionCandidates(cards, lockedIds)
     .filter((g) => g.isReady)
-    .flatMap((g) => g.eligibleCopies.map((c) => c.instanceId))
-    .sort();
+    .flatMap((g) => g.eligibleCopies.map((c) => c.instanceId));
+  const prodigiousIds = getProdigiousFusionCandidates(cards, lockedIds)
+    .filter((g) => g.isReady)
+    .flatMap((g) => g.eligibleCopies.map((c) => c.instanceId));
+  return Array.from(new Set([...standardIds, ...prodigiousIds])).sort();
 }
 
 /**
@@ -79,4 +81,31 @@ export function pruneSeenAlertIds(
     }
   }
   return Array.from(new Set(next)).sort();
+}
+
+export type HelpSectionId =
+  | 'packs'
+  | 'collection'
+  | 'album'
+  | 'market'
+  | 'fusion'
+  | 'expedition'
+  | 'trade';
+
+export const AUTO_HELP_SECTIONS: ReadonlySet<HelpSectionId> = new Set<HelpSectionId>([
+  'album',
+  'market',
+  'fusion',
+  'expedition',
+]);
+
+export function shouldAutoOpenSectionHelp(
+  entered: boolean,
+  isPackOpening: boolean,
+  section: HelpSectionId,
+  seenSections: string[]
+): boolean {
+  if (!entered || isPackOpening) return false;
+  if (!AUTO_HELP_SECTIONS.has(section)) return false;
+  return !seenSections.includes(section);
 }

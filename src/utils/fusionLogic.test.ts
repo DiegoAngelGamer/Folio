@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeCardFusion, getFusionCandidates, isCopyEligibleForFusion } from './fusionLogic';
+import {
+  PRODIGIOUS_FUSION_COST,
+  executeCardFusion,
+  executeProdigiousFusion,
+  getFusionCandidates,
+  getProdigiousFusionCandidates,
+  isCopyEligibleForFusion,
+} from './fusionLogic';
 import { CARD_MAP } from '../data/catalog';
 import { createCardInstance } from './gameLogic';
 
@@ -75,3 +82,78 @@ test('executeCardFusion rejects mixed cards, fewer than 3 copies, or optimal-fin
   );
   assert.throws(() => executeCardFusion([p1, p2], [p1.instanceId, p2.instanceId]));
 });
+
+test('Fusión Prodigiosa requires 25 unlocked copies of normal counterpart, excludes locked copies, and mints lenticular prodigious card', () => {
+  assert.equal(PRODIGIOUS_FUSION_COST, 25);
+
+  const prodCopy = createCardInstance('prod-hsr-firefly', 'lenticular', () => 0.12);
+  assert.equal(isCopyEligibleForFusion(prodCopy, CARD_MAP['prod-hsr-firefly'], new Set()), false);
+  assert.throws(() => executeCardFusion([prodCopy, prodCopy, prodCopy], [prodCopy.instanceId, 'a', 'b']));
+
+  const normalCopies = Array.from({ length: 26 }, (_, idx) =>
+    createCardInstance(
+      'hsr-firefly',
+      idx % 3 === 0 ? 'thermochromic' : idx % 2 === 0 ? 'holo' : 'matte',
+      () => (idx + 1) / 30
+    )
+  );
+  const lockedIds = new Set([normalCopies[25].instanceId]);
+  const allOwned = [...normalCopies, prodCopy];
+
+  const candidates = getProdigiousFusionCandidates(allOwned, lockedIds);
+  const fireflyRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-hsr-firefly');
+  assert.ok(fireflyRecipe);
+  assert.equal(fireflyRecipe.sourceCard.id, 'hsr-firefly');
+  assert.equal(fireflyRecipe.eligibleCopies.length, 25);
+  assert.equal(fireflyRecipe.lockedCount, 1);
+  assert.equal(fireflyRecipe.alreadyOwnedCount, 1);
+  assert.equal(fireflyRecipe.isReady, true);
+
+  // Rejects fewer than 25 copies
+  assert.throws(() =>
+    executeProdigiousFusion(
+      allOwned,
+      'prod-hsr-firefly',
+      normalCopies.slice(0, 24).map((c) => c.instanceId),
+      lockedIds
+    )
+  );
+
+  // Rejects locked copy
+  assert.throws(() =>
+    executeProdigiousFusion(
+      allOwned,
+      'prod-hsr-firefly',
+      [...normalCopies.slice(0, 24), normalCopies[25]].map((c) => c.instanceId),
+      lockedIds
+    )
+  );
+
+  // Rejects wrong source card
+  const pyraCopy = createCardInstance('xb-pyra', 'matte', () => 0.5);
+  assert.throws(() =>
+    executeProdigiousFusion(
+      [...allOwned, pyraCopy],
+      'prod-hsr-firefly',
+      [...normalCopies.slice(0, 24), pyraCopy].map((c) => c.instanceId),
+      lockedIds
+    )
+  );
+
+  // Succeeds with exact 25 unlocked copies of hsr-firefly
+  const result = executeProdigiousFusion(
+    allOwned,
+    'prod-hsr-firefly',
+    normalCopies.slice(0, 25).map((c) => c.instanceId),
+    lockedIds,
+    () => 0.75
+  );
+  assert.equal(result.consumedIds.length, 25);
+  assert.equal(result.forgedCard.cardId, 'prod-hsr-firefly');
+  assert.equal(result.forgedCard.finishId, 'lenticular');
+  // Remaining: 1 locked hsr-firefly + 1 existing prod-hsr-firefly + 1 newly forged prod-hsr-firefly
+  assert.equal(result.remainingCards.length, 3);
+  assert.ok(result.remainingCards.some((c) => c.instanceId === normalCopies[25].instanceId));
+  assert.ok(result.remainingCards.some((c) => c.instanceId === result.forgedCard.instanceId));
+});
+

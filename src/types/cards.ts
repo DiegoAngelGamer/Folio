@@ -56,6 +56,7 @@ export type BookSeriesId =
   | 'honkai-star-rail'
   | 'ado'
   | 'umamusume'
+  | 'bioshock'
   | 'archivo-base'
   | 'especial';
 
@@ -92,7 +93,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'Archivo Base' | 'Comodín' | 'Especial';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -114,6 +115,8 @@ export interface CardDefinition {
   frameTheme?: XC3FrameTheme;
   visualOnly?: boolean;
   isSecret?: boolean;
+  isProdigious?: boolean;
+  prodigiousSourceCardId?: string;
   svgMotif?: string;
   accentHex: string;
   paperHex: string;
@@ -180,11 +183,13 @@ export interface AchievementDef {
     | 'hsrCount'
     | 'adoCount'
     | 'umamusumeCount'
+    | 'bioshockCount'
     | 'umaSpeedLegendCount'
     | 'patientACount'
     | 'deepInspectCount'
     | 'fiveFranchiseCount'
     | 'sixFranchiseCount'
+    | 'sevenFranchiseCount'
     | 'favoriteFinishes'
     | 'mythicCount'
     | 'albumFilled'
@@ -196,7 +201,16 @@ export interface AchievementDef {
     | 'secretSahurCount'
     | 'totalCards'
     | 'maxSameCardCopies'
-    | 'tokensFound';
+    | 'tokensFound'
+    | 'inspectorLightFlickerCount'
+    | 'forensicModeCount'
+    | 'inspectorFlipFidgetCount'
+    | 'albumOptimalCount'
+    | 'albumOptimalCategoryCount'
+    | 'expeditionsCompleted'
+    | 'fusionsCompleted'
+    | 'prodigiousFusionsCompleted'
+    | 'prodigiousCount';
 }
 
 export interface TradeCardSnapshot {
@@ -225,4 +239,10 @@ export interface CollectorState {
   deepInspectUsed?: boolean;
   tokensFound?: number;
   wildcardFinishesTested?: FinishId[];
+  inspectorLightFlickered?: boolean;
+  forensicModeUsed?: boolean;
+  inspectorFlipFidgetUsed?: boolean;
+  expeditionsCompleted?: number;
+  fusionsCompleted?: number;
+  prodigiousFusionsCompleted?: number;
 }
