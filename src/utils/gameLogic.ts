@@ -3,6 +3,9 @@ import {
   ACHIEVEMENTS,
   ADO_CARDS,
   ALL_COLLECTIBLE_CARDS,
+  BALATRO_CARDS,
+  BALATRO_LEGENDARY_IDS,
+  BALATRO_RARITY_BY_ID,
   BIOSHOCK_CARDS,
   BOOK_SERIES,
   CARD_MAP,
@@ -24,17 +27,121 @@ import type {
   CollectorState,
   FinishId,
   OwnedCardInstance,
+  PackJimboDrop,
   PackRollOutcome,
   PackStackItem,
   PackTokenDrop,
   PackTypeId,
 } from '../types/cards';
+import { JIMBO_FALLBACK_SPRITE_URL, JIMBO_SPRITE_URL } from './jimboLogic';
 
 export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
 export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
+export const POKEMON_PACK_UNLOCK_OTHER_COUNT = 5;
+export const BALATRO_PACK_UNLOCK_OTHER_COUNT = 20;
+export const JIMBO_PACK_START_COUNT = 15;
+export const JIMBO_PACK_GUARANTEED_COUNT = 20;
+export const JIMBO_VETERAN_START_DELTA = 5;
+export const JIMBO_VETERAN_GUARANTEED_DELTA = 10;
 export const PRODIGIOUS_SOURCE_CARD_IDS = new Set<string>(
   PRODIGIOUS_CARDS.map((c) => c.prodigiousSourceCardId).filter((id): id is string => Boolean(id))
 );
+
+export interface PackUnlockStatus {
+  unlocked: boolean;
+  requiredOtherPacks: number;
+  currentOtherPacks: number;
+  remainingOtherPacks: number;
+}
+
+export function getOtherPacksOpenedCount(
+  state: Pick<CollectorState, 'packsOpened' | 'packsOpenedByType'>,
+  targetPackId: PackTypeId
+): number {
+  const byType = state.packsOpenedByType;
+  if (!byType || typeof byType !== 'object') {
+    return Math.max(0, state.packsOpened ?? 0);
+  }
+  let recordedTotal = 0;
+  let otherFromMap = 0;
+  for (const [packId, rawCount] of Object.entries(byType)) {
+    const count = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 0;
+    recordedTotal += count;
+    if (packId !== targetPackId) {
+      otherFromMap += count;
+    }
+  }
+  const legacyRemainder = Math.max(0, (state.packsOpened ?? 0) - recordedTotal);
+  return otherFromMap + legacyRemainder;
+}
+
+export function getJimboPackSpawnChance(
+  state: Pick<CollectorState, 'packsOpened' | 'balatroUnlocked' | 'jimboBaselinePacks'>,
+  packType: PackTypeId
+): number {
+  if (state.balatroUnlocked || packType === 'balatro') return 0;
+
+  if (typeof state.jimboBaselinePacks === 'number' && Number.isFinite(state.jimboBaselinePacks)) {
+    const delta = Math.max(0, (state.packsOpened ?? 0) - state.jimboBaselinePacks);
+    if (delta < JIMBO_VETERAN_START_DELTA) return 0;
+    const t = Math.min(
+      1,
+      (delta - JIMBO_VETERAN_START_DELTA) /
+        Math.max(1, JIMBO_VETERAN_GUARANTEED_DELTA - JIMBO_VETERAN_START_DELTA)
+    );
+    return 0.22 + t * 0.72;
+  }
+
+  const opened = Math.max(0, state.packsOpened ?? 0);
+  if (opened < JIMBO_PACK_START_COUNT) return 0;
+  const t = Math.min(
+    1,
+    (opened - JIMBO_PACK_START_COUNT) /
+      Math.max(1, JIMBO_PACK_GUARANTEED_COUNT - JIMBO_PACK_START_COUNT)
+  );
+  return 0.22 + t * 0.72;
+}
+
+export function getPackUnlockStatus(
+  state: Pick<CollectorState, 'packsOpened' | 'packsOpenedByType' | 'balatroUnlocked'>,
+  packId: PackTypeId
+): PackUnlockStatus {
+  if (packId === 'balatro') {
+    return {
+      unlocked: Boolean(state.balatroUnlocked),
+      requiredOtherPacks: 0,
+      currentOtherPacks: 0,
+      remainingOtherPacks: 0,
+    };
+  }
+  const requiredOtherPacks = packId === 'pokemon' ? POKEMON_PACK_UNLOCK_OTHER_COUNT : 0;
+  if (requiredOtherPacks <= 0) {
+    return {
+      unlocked: true,
+      requiredOtherPacks: 0,
+      currentOtherPacks: Math.max(0, state.packsOpened ?? 0),
+      remainingOtherPacks: 0,
+    };
+  }
+  const currentOtherPacks = getOtherPacksOpenedCount(state, packId);
+  const remainingOtherPacks = Math.max(0, requiredOtherPacks - currentOtherPacks);
+  return {
+    unlocked: remainingOtherPacks === 0,
+    requiredOtherPacks,
+    currentOtherPacks,
+    remainingOtherPacks,
+  };
+}
+
+export function incrementPacksOpenedByType(
+  current: Partial<Record<PackTypeId, number>> | undefined,
+  packId: PackTypeId
+): Partial<Record<PackTypeId, number>> {
+  return {
+    ...(current ?? {}),
+    [packId]: ((current?.[packId] ?? 0) + 1),
+  };
+}
 
 export function getLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -142,19 +249,84 @@ function pickPokemonForFinish(
   return safePool[safePool.length - 1];
 }
 
+function pickBalatroForFinish(
+  finishId: FinishId,
+  rng: () => number
+): CardDefinition {
+  const fOrder = FINISH_MAP[finishId]?.order ?? 1;
+  const weights = BALATRO_CARDS.map((card) => {
+    const rarity = BALATRO_RARITY_BY_ID[card.id] ?? 'Common';
+    const exactMatchBonus = card.defaultFinishId === finishId ? 4.5 : 0;
+
+    if (fOrder <= 4) {
+      // Estándar
+      const base =
+        rarity === 'Common' ? 10 : rarity === 'Uncommon' ? 3.5 : rarity === 'Rare' ? 0.65 : 0.08;
+      return base + exactMatchBonus;
+    }
+    if (fOrder <= 8) {
+      // Especial
+      const base =
+        rarity === 'Common' ? 7.5 : rarity === 'Uncommon' ? 6.5 : rarity === 'Rare' ? 1.4 : 0.16;
+      return base + exactMatchBonus;
+    }
+    if (fOrder <= 12) {
+      // Rara (guaranteed final slot minimum)
+      const base =
+        rarity === 'Common' ? 4.2 : rarity === 'Uncommon' ? 7.5 : rarity === 'Rare' ? 3.8 : 0.45;
+      return base + exactMatchBonus;
+    }
+    if (fOrder <= 17) {
+      // Ultra Rara
+      const base =
+        rarity === 'Common' ? 1.8 : rarity === 'Uncommon' ? 5.0 : rarity === 'Rare' ? 8.0 : 1.9;
+      return base + exactMatchBonus;
+    }
+    // Mítica (18..21 including Lenticular)
+    const base =
+      rarity === 'Common' ? 0.7 : rarity === 'Uncommon' ? 2.2 : rarity === 'Rare' ? 6.5 : 8.5;
+    return base + exactMatchBonus;
+  });
+
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  let r = rng() * totalWeight;
+  for (let i = 0; i < BALATRO_CARDS.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return BALATRO_CARDS[i];
+  }
+  return BALATRO_CARDS[BALATRO_CARDS.length - 1];
+}
+
+export function isSeriesPack(packType: PackTypeId): boolean {
+  return packType !== 'standard' && packType !== 'collector';
+}
+
+export interface PickCardOptions {
+  excludeBaseArchive?: boolean;
+}
+
 export function pickCardForFinish(
   finishId: FinishId,
   packType: PackTypeId,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options: PickCardOptions = {}
 ): CardDefinition {
   const publicPool = ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret);
+  const excludeBase = Boolean(options.excludeBaseArchive);
+
+  // Exclusive Balatro pack rule:
+  // - 100% of drops in 'balatro' pack are Balatro Jokers (no Archivo Base or other franchises).
+  // - Balatro Jokers NEVER drop from any other pack.
+  if (packType === 'balatro') {
+    return pickBalatroForFinish(finishId, rng);
+  }
 
   // Exclusive Pokémon pack rule:
   // - Only Archivo Base or Pokémon cards can drop from the 'pokemon' pack.
-  // - Pokémon cards drop ~82% of the time vs ~18% Archivo Base, and everyday Pokémon appear far more often than Legendaries.
+  // - Pokémon cards drop ~82% of the time vs ~18% Archivo Base, except on the final guaranteed card where Archivo Base is excluded.
   // - Pokémon cards NEVER drop from any other pack.
   if (packType === 'pokemon') {
-    if (finishId === 'lenticular') {
+    if (finishId === 'lenticular' || excludeBase) {
       return pickPokemonForFinish(finishId, rng);
     }
     const roll = rng();
@@ -166,7 +338,10 @@ export function pickCardForFinish(
   // (Normal counterparts of Prodigious cards are excluded; Prodigious cards only drop here)
   if (finishId === 'lenticular') {
     const specialPool = publicPool.filter(
-      (c) => isSpecialLenticularCandidate(c) && getEffectivePackSeries(c) !== 'Pokémon'
+      (c) =>
+        isSpecialLenticularCandidate(c) &&
+        getEffectivePackSeries(c) !== 'Pokémon' &&
+        getEffectivePackSeries(c) !== 'Balatro'
     );
     const specialDdlc = specialPool.filter((c) => getEffectivePackSeries(c) === 'DDLC');
     const specialXb = specialPool.filter((c) => getEffectivePackSeries(c) === 'Xenoblade');
@@ -203,72 +378,96 @@ export function pickCardForFinish(
   const allXenoblade = [...XENOBLADE_CARDS, ...XENOBLADE3_CARDS];
   const roll = rng();
 
-  // Archivo Base drops with substantially higher probability than any franchise series
-  // so pulling Xenoblade / DDLC / Ace Attorney / Honkai: Star Rail / Ado / Umamusume / BioShock cards feels special and rewarding.
+  const pickSeriesPackPool = (
+    featuredPool: CardDefinition[],
+    otherPools: CardDefinition[][]
+  ): CardDefinition => {
+    if (excludeBase) {
+      if (roll < 0.78) return pickFromPool(featuredPool, finishId, rng);
+      const otherSlice = 0.22 / otherPools.length;
+      for (let idx = 0; idx < otherPools.length - 1; idx++) {
+        if (roll < 0.78 + otherSlice * (idx + 1)) {
+          return pickFromPool(otherPools[idx], finishId, rng);
+        }
+      }
+      return pickFromPool(otherPools[otherPools.length - 1], finishId, rng);
+    }
+
+    if (roll < 0.25) return pickFromPool(featuredPool, finishId, rng);
+    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng); // 65% Archivo Base on non-final slots
+    const otherSlice = 0.10 / otherPools.length;
+    for (let idx = 0; idx < otherPools.length - 1; idx++) {
+      if (roll < 0.90 + otherSlice * (idx + 1)) {
+        return pickFromPool(otherPools[idx], finishId, rng);
+      }
+    }
+    return pickFromPool(otherPools[otherPools.length - 1], finishId, rng);
+  };
+
   if (packType === 'ddlc') {
-    if (roll < 0.36) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng); // 54% Archivo Base
-    if (roll < 0.917) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.934) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(DDLC_CARDS, [
+      allXenoblade,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'ace-attorney') {
-    if (roll < 0.36) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
-    if (roll < 0.917) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.934) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(ACE_ATTORNEY_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'hsr') {
-    if (roll < 0.36) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
-    if (roll < 0.917) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.934) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(HSR_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'ado') {
-    if (roll < 0.36) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
-    if (roll < 0.917) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.934) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(ADO_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'umamusume') {
-    if (roll < 0.36) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
-    if (roll < 0.917) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.934) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(ADO_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(UMAMUSUME_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'aegis') {
-    if (roll < 0.36) return pickFromPool(allXenoblade, finishId, rng);
-    if (roll < 0.90) return pickFromPool(GENERIC_CARDS, finishId, rng);
-    if (roll < 0.917) return pickFromPool(DDLC_CARDS, finishId, rng);
-    if (roll < 0.934) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-    if (roll < 0.951) return pickFromPool(HSR_CARDS, finishId, rng);
-    if (roll < 0.968) return pickFromPool(ADO_CARDS, finishId, rng);
-    if (roll < 0.984) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+    return pickSeriesPackPool(allXenoblade, [
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+    ]);
   }
 
   if (packType === 'collector') {
@@ -317,18 +516,44 @@ export function rollPack(
   now = new Date()
 ): OwnedCardInstance[] {
   const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
-  const pulled: OwnedCardInstance[] = [];
+  const seriesPack = isSeriesPack(packType);
+  const rolledEntries: Array<{ instance: OwnedCardInstance; isLastSlot: boolean }> = [];
 
   for (let i = 0; i < pack.cardCount; i++) {
     const isLast = i === pack.cardCount - 1;
     const minOrder = isLast ? pack.guaranteedMinOrder : 1;
     const finishId = pickWeightedFinish(minOrder, pack.rarityBoost, rng);
-    const cardDef = pickCardForFinish(finishId, packType, rng);
-    pulled.push(createCardInstance(cardDef.id, finishId, rng, now));
+    const cardDef = pickCardForFinish(finishId, packType, rng, {
+      excludeBaseArchive: seriesPack && isLast,
+    });
+    rolledEntries.push({
+      instance: createCardInstance(cardDef.id, finishId, rng, now),
+      isLastSlot: isLast,
+    });
   }
 
-  // Sort ascending so the highest rarity sits at the bottom of the stack (last revealed!)
-  pulled.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
+  // Sort ascending so the highest rarity sits at the bottom of the stack (last revealed!),
+  // breaking equal-order ties in favor of keeping the guaranteed final slot at the end.
+  rolledEntries.sort(
+    (a, b) =>
+      FINISH_MAP[a.instance.finishId].order - FINISH_MAP[b.instance.finishId].order ||
+      Number(a.isLastSlot) - Number(b.isLastSlot)
+  );
+  const pulled = rolledEntries.map((entry) => entry.instance);
+
+  // Guarantee the final revealed card of any Series pack never belongs to Archivo Base,
+  // even if an earlier slot rolled a strictly higher finish and sorted to the end.
+  if (seriesPack && pulled.length > 0) {
+    const lastIdx = pulled.length - 1;
+    const lastCard = pulled[lastIdx];
+    if (CARD_MAP[lastCard.cardId]?.series === 'Archivo Base') {
+      const replacementDef = pickCardForFinish(lastCard.finishId, packType, rng, {
+        excludeBaseArchive: true,
+      });
+      pulled[lastIdx] = createCardInstance(replacementDef.id, lastCard.finishId, rng, now);
+    }
+  }
+
   return pulled;
 }
 
@@ -337,12 +562,15 @@ export interface PackOutcomeOptions {
   now?: Date;
   secretRoll?: number;
   tokenRoll?: number;
+  jimboChance?: number;
+  jimboRoll?: number;
 }
 
 /**
  * Full pack roll including hidden unadvertised surprises:
  * - Secret "Tung Tung Tung Sahur Tsundere" card exclusively inside DDLC packs (~5.5%).
  * - Hidden "Pirate Shop Access [ T O K E N ]" replacing one non-guaranteed card (~4.5%) and refunding pack cost.
+ * - Hidden "Jimbo" event card replacing one non-guaranteed card (unlocking Balatro without granting a Joker card).
  */
 export function rollPackOutcome(
   packType: PackTypeId,
@@ -351,7 +579,7 @@ export function rollPackOutcome(
   const rng = options.rng ?? Math.random;
   const now = options.now ?? new Date();
   const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
-  const cards = rollPack(packType, rng, now);
+  let cards = rollPack(packType, rng, now);
 
   const secretChance = packType === 'ddlc' ? 0.055 : 0;
   const sRoll = options.secretRoll ?? rng();
@@ -361,13 +589,14 @@ export function rollPackOutcome(
     cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
   }
 
+  let tokenDrop: PackTokenDrop | null = null;
+  let tokenInsertIdx = -1;
   const tokenChance = pack.cost > 0 ? 0.045 : 0;
   const tRoll = options.tokenRoll ?? rng();
   if (tokenChance > 0 && tRoll < tokenChance && cards.length >= 2) {
-    // Replace a non-guaranteed slot (index 1, mid-pack) with the surprise refund token
-    const replaceIdx = Math.min(1, cards.length - 2);
-    const remainingCards = cards.filter((_, idx) => idx !== replaceIdx);
-    const tokenDrop: PackTokenDrop = {
+    tokenInsertIdx = Math.min(1, cards.length - 2);
+    cards = cards.filter((_, idx) => idx !== tokenInsertIdx);
+    tokenDrop = {
       id: `tok_${now.getTime().toString(36)}_${Math.floor(rng() * 1_000_000)
         .toString(36)
         .padStart(4, '0')}`,
@@ -375,21 +604,45 @@ export function rollPackOutcome(
       refundCoins: pack.cost,
       imageUrl: PIRATE_TOKEN_IMAGE_URL,
     };
+  }
 
-    const stackItems: PackStackItem[] = remainingCards.map((card) => ({ kind: 'card', card }));
-    stackItems.splice(replaceIdx, 0, { kind: 'token', token: tokenDrop });
-
-    return {
-      cards: remainingCards,
-      tokenDrop,
-      stackItems,
+  let jimboDrop: PackJimboDrop | null = null;
+  let jimboInsertIdx = -1;
+  const jChance = packType !== 'balatro' ? Math.max(0, Math.min(1, options.jimboChance ?? 0)) : 0;
+  const jRoll = options.jimboRoll ?? rng();
+  if (jChance > 0 && jRoll < jChance && cards.length >= 2) {
+    const replaceIdx = Math.min(1, cards.length - 2);
+    cards = cards.filter((_, idx) => idx !== replaceIdx);
+    jimboInsertIdx = tokenDrop ? Math.min(2, cards.length) : replaceIdx;
+    jimboDrop = {
+      id: `jimbo_${now.getTime().toString(36)}_${Math.floor(rng() * 1_000_000)
+        .toString(36)
+        .padStart(4, '0')}`,
+      name: 'Jimbo',
+      imageUrl: JIMBO_SPRITE_URL,
+      fallbackImageUrl: JIMBO_FALLBACK_SPRITE_URL,
     };
+  }
+
+  const stackItems: PackStackItem[] = cards.map((card) => ({ kind: 'card', card }));
+  if (tokenDrop && tokenInsertIdx >= 0) {
+    stackItems.splice(Math.min(tokenInsertIdx, stackItems.length), 0, {
+      kind: 'token',
+      token: tokenDrop,
+    });
+  }
+  if (jimboDrop && jimboInsertIdx >= 0) {
+    stackItems.splice(Math.min(jimboInsertIdx, stackItems.length), 0, {
+      kind: 'jimbo',
+      jimbo: jimboDrop,
+    });
   }
 
   return {
     cards,
-    tokenDrop: null,
-    stackItems: cards.map((card) => ({ kind: 'card', card })),
+    tokenDrop,
+    jimboDrop,
+    stackItems,
   };
 }
 
@@ -525,6 +778,9 @@ export interface CollectionStats {
   pokemonCount: number;
   totalPokemonCatalogCards: number;
   pokemonPikachuCount: number;
+  balatroCount: number;
+  totalBalatroCatalogCards: number;
+  balatroLegendaryCount: number;
   uniqueFinishes: number;
   totalFinishes: number;
   xenobladeCount: number;
@@ -553,6 +809,9 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const pokemonSet = new Set<string>();
   const pokemonPikachuSet = new Set<string>();
   const pikachuCostumeSet = new Set<string>(POKEMON_PIKACHU_COSTUME_IDS);
+  const balatroSet = new Set<string>();
+  const balatroLegendarySet = new Set<string>();
+  const balatroLegendaryIdSet = new Set<string>(BALATRO_LEGENDARY_IDS);
   const uniqueFinishSet = new Set<FinishId>();
   const xenobladeSet = new Set<string>();
   const ddlcSet = new Set<string>();
@@ -580,6 +839,11 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       pokemonSet.add(item.cardId);
       if (pikachuCostumeSet.has(item.cardId)) {
         pokemonPikachuSet.add(item.cardId);
+      }
+    } else if (def?.series === 'Balatro') {
+      balatroSet.add(item.cardId);
+      if (balatroLegendaryIdSet.has(item.cardId)) {
+        balatroLegendarySet.add(item.cardId);
       }
     } else {
       uniqueCardSet.add(item.cardId);
@@ -633,9 +897,13 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const sixFranchiseCount = fiveFranchiseCount + (umamusumeSet.size > 0 ? 1 : 0);
   const sevenFranchiseCount = sixFranchiseCount + (bioshockSet.size > 0 ? 1 : 0);
   const totalCatalogCards = ALL_COLLECTIBLE_CARDS.filter(
-    (c) => c.series !== 'Pokémon' && (!c.isSecret || uniqueCardSet.has(c.id))
+    (c) =>
+      c.series !== 'Pokémon' &&
+      c.series !== 'Balatro' &&
+      (!c.isSecret || uniqueCardSet.has(c.id))
   ).length;
   const totalPokemonCatalogCards = POKEMON_CARDS.length;
+  const totalBalatroCatalogCards = BALATRO_CARDS.length;
 
   return {
     totalCopies: cards.length,
@@ -644,6 +912,9 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     pokemonCount: pokemonSet.size,
     totalPokemonCatalogCards,
     pokemonPikachuCount: pokemonPikachuSet.size,
+    balatroCount: balatroSet.size,
+    totalBalatroCatalogCards,
+    balatroLegendaryCount: balatroLegendarySet.size,
     uniqueFinishes: uniqueFinishSet.size,
     totalFinishes: FINISHES.length,
     xenobladeCount: xenobladeSet.size,
@@ -693,6 +964,16 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.bioshockCount;
     case 'pokemonCount':
       return stats.pokemonCount;
+    case 'balatroCount':
+      return stats.balatroCount;
+    case 'balatroLegendaryCount':
+      return stats.balatroLegendaryCount;
+    case 'balatroUnlocked':
+      return state.balatroUnlocked ||
+        stats.balatroCount > 0 ||
+        state.unlockedAchievements.includes('ach-balatro-jimbo')
+        ? 1
+        : 0;
     case 'pokemonPikachuCount':
       return stats.pokemonPikachuCount;
     case 'umaSpeedLegendCount':
@@ -912,6 +1193,7 @@ export function createInitialCollectorState(): CollectorState {
   return {
     coins: 650,
     packsOpened: 0,
+    packsOpenedByType: {},
     tradesCompleted: 0,
     duplicatesSold: 0,
     dailyStreak: 0,
@@ -937,6 +1219,9 @@ export function createInitialCollectorState(): CollectorState {
     arenaTowerRecord: 0,
     arenaClaimedCups: [],
     arenaTutorialCompleted: false,
+    jimboBalatroIntroSeen: false,
+    balatroUnlocked: false,
+    jimboBaselinePacks: null,
     marketLockedKeys: [],
   };
 }

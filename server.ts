@@ -17,6 +17,8 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'assets.tcgdex.net',
   'images.pokemontcg.io',
   'www.serebii.net',
+  'balatrowiki.org',
+  'static.wikia.nocookie.net',
 ]);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -98,6 +100,14 @@ function isAllowedImageUrl(raw: string): URL | null {
       }
     } else if (parsed.hostname === 'www.serebii.net') {
       if (!/^\/card\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'balatrowiki.org') {
+      if (!/^\/images\/[a-zA-Z0-9._~()%-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'static.wikia.nocookie.net') {
+      if (!/^\/balatrogame\/images\/[a-zA-Z0-9._/-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
         return null;
       }
     }

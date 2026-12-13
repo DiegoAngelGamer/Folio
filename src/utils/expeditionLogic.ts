@@ -76,7 +76,12 @@ export interface ExpeditionTelemetryEntry {
 const BOARD_ROTATION_MS = 12 * 60 * 1000; // 12 minutes automatic rotation
 
 export function isExpeditionEligibleDef(def: CardDefinition | undefined): def is CardDefinition {
-  return Boolean(def && def.series !== 'Archivo Base' && def.series !== 'Pokémon');
+  return Boolean(
+    def &&
+      def.series !== 'Archivo Base' &&
+      def.series !== 'Pokémon' &&
+      def.series !== 'Balatro'
+  );
 }
 
 export function formatMissionDuration(totalSec: number): string {

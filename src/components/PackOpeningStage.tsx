@@ -1,28 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Gift, HelpCircle, Info, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
+import { Eye, Gift, HelpCircle, Info, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
+  CollectorState,
   FinishId,
   OwnedCardInstance,
+  PackJimboDrop,
   PackSpec,
   PackStackItem,
   PackTokenDrop,
   PackTypeId,
 } from '../types/cards';
 import { loadCardImage } from '../utils/cardCanvasTexture';
-import { getDailyRewardStatus, rollPackOutcome } from '../utils/gameLogic';
+import {
+  getDailyRewardStatus,
+  getJimboPackSpawnChance,
+  getPackUnlockStatus,
+  rollPackOutcome,
+} from '../utils/gameLogic';
 import {
   clamp01,
   computeCardSwipePhysics,
   computePackTearingPhase,
   computeTearKinematics,
   getPackBurstProfile,
+  getPackMaxRaritySummary,
+  getPackRarityGlow,
   isPackOpeningFocusStage,
   type PackBurstPhase,
   type PackRitualStage,
 } from '../utils/packPhysics';
-import { renderPackFrontCanvas } from '../utils/packWrapperTexture';
+import { renderPackFrontCanvas, subscribePackTextureRefresh } from '../utils/packWrapperTexture';
 import { haptics } from '../utils/haptics';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
@@ -38,6 +47,11 @@ interface PackOpeningStageProps {
   coins: number;
   lastDailyClaim: string;
   dailyStreak: number;
+  packUnlockState: Pick<
+    CollectorState,
+    'packsOpened' | 'packsOpenedByType' | 'balatroUnlocked' | 'jimboBaselinePacks'
+  >;
+  onJimboEncountered?: () => void;
   onClaimDaily: () => void;
   onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[], tokenDrop: PackTokenDrop | null) => void;
   onOpeningChange?: (isOpening: boolean) => void;
@@ -458,6 +472,83 @@ function PirateTokenCard({ token, compact = false }: { token: PackTokenDrop; com
   );
 }
 
+function JimboPackEventCard({ jimbo, compact = false }: { jimbo: PackJimboDrop; compact?: boolean }) {
+  const [src, setSrc] = useState(jimbo.imageUrl);
+
+  return (
+    <div
+      data-testid={compact ? 'summary-jimbo-event' : 'stack-jimbo-event'}
+      className={`relative select-none overflow-hidden rounded-[6px] border-2 border-[#FACC15] bg-gradient-to-br from-[#2B0913] via-[#120A10] to-[#1E0810] flex flex-col items-center justify-between text-center shadow-[0_20px_48px_rgba(225,29,72,0.5)] ${
+        compact ? 'w-[176px] p-3' : 'w-[260px] p-4'
+      } aspect-[63/88]`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 jimbo-vhs-scanlines opacity-55"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-65"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 50% 44%, rgba(250,204,21,0.28), transparent 64%), linear-gradient(135deg, transparent 22%, rgba(244,63,94,0.28) 50%, transparent 78%)',
+        }}
+      />
+
+      <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#FACC15] font-bold">
+        <span>VHS // REC</span>
+        <span>EVENTO</span>
+      </div>
+
+      {!compact && (
+        <div className="relative z-10 w-full bg-gradient-to-r from-transparent via-[#E11D48]/35 to-transparent border-y border-[#FACC15]/45 py-1 px-1">
+          <p className="font-balatro text-[10px] uppercase tracking-[0.14em] text-[#FEF08A] leading-tight">
+            SEÑAL INTERCEPTADA
+          </p>
+          <p className="font-balatro text-[12px] uppercase tracking-[0.08em] text-white leading-tight">
+            ¿UN COMODÍN AQUÍ?
+          </p>
+        </div>
+      )}
+
+      <div className="relative z-10 flex-1 flex items-center justify-center w-full">
+        <div className="relative flex items-center justify-center">
+          <div
+            aria-hidden="true"
+            className={`absolute rounded-full bg-[#E11D48]/40 blur-xl ${
+              compact ? 'w-20 h-20' : 'w-32 h-32'
+            }`}
+          />
+          <img
+            src={src}
+            alt={jimbo.name}
+            onError={() => {
+              if (src !== jimbo.fallbackImageUrl) {
+                setSrc(jimbo.fallbackImageUrl);
+              }
+            }}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className={`relative object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.75)] ${
+              compact ? 'w-20 h-24' : 'w-28 h-32'
+            }`}
+            style={{ imageRendering: 'pixelated' }}
+          />
+        </div>
+      </div>
+
+      <div className="relative z-10 w-full space-y-0.5 border-t border-[#FACC15]/40 pt-2">
+        <p className={`font-balatro font-bold tracking-wide text-[#FACC15] leading-tight ${compact ? 'text-xs' : 'text-sm'}`}>
+          JIMBO
+        </p>
+        <p className={`font-mono-num text-[#FDA4AF] font-semibold ${compact ? 'text-[9.5px]' : 'text-[11px]'}`}>
+          Encuentro especial · Sin carta
+        </p>
+      </div>
+    </div>
+  );
+}
+
 const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   standard: ['xb-pyra', 'ddlc-monika', 'aa-phoenix', 'uma-special-week', 'xc3-mio', 'aa-maya'],
   collector: ['xb-pneuma', 'ddlc-monika-e', 'aa-edgeworth', 'xc3-noah', 'ddlc-yuri-e', 'aa-godot'],
@@ -467,7 +558,8 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   hsr: ['hsr-acheron-nihilidad', 'hsr-firefly-e', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
   ado: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-comandante-rosa', 'ado-lirio-rosa', 'ado-patient-a'],
   umamusume: ['uma-eishin-flash', 'uma-mihono-bourbon', 'uma-mejiro-ramonu', 'uma-orfevre', 'uma-kitasan-black', 'uma-progenitors-guides'],
-  pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-clodsire-pocket', 'pk-groudon-paradox'],
+  pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-primarina-eevee-grove', 'pk-groudon-paradox'],
+  balatro: ['bal-001-joker', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-150-perkeo', 'bal-147-triboulet', 'bal-061-cavendish'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -499,13 +591,18 @@ function PackMiniFoilCanvas({ pack }: { pack: PackSpec }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const src = renderPackFrontCanvas(pack);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    const draw = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const src = renderPackFrontCanvas(pack);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    };
+
+    draw();
+    return subscribePackTextureRefresh(draw);
   }, [pack]);
 
   return (
@@ -532,6 +629,8 @@ export function PackOpeningStage({
   coins,
   lastDailyClaim,
   dailyStreak,
+  packUnlockState,
+  onJimboEncountered,
   onClaimDaily,
   onPackOpened,
   onOpeningChange,
@@ -561,7 +660,10 @@ export function PackOpeningStage({
   const [exitingFlight, setExitingFlight] = useState<ExitingCardFlight | null>(null);
   const [revealPulseKey, setRevealPulseKey] = useState(0);
   const [celebratingToken, setCelebratingToken] = useState<PackTokenDrop | null>(null);
+  const [vhsFlashActive, setVhsFlashActive] = useState(false);
   const tokenAnnouncedRef = useRef(false);
+  const jimboAnnouncedRef = useRef(false);
+  const vhsFlashTimerRef = useRef<number>(0);
 
   const tearDraggingRef = useRef<{
     active: boolean;
@@ -601,11 +703,16 @@ export function PackOpeningStage({
   });
 
   const humPlayedRef = useRef(false);
+  const buildupPlayedRef = useRef(false);
   const tearSpringRafRef = useRef<number>(0);
   const burstRafRef = useRef<number>(0);
   const exitTimeoutRef = useRef<number>(0);
 
   const selectedPack = PACKS.find((p) => p.id === selectedPackId) ?? PACKS[0];
+  const selectedPackUnlock = useMemo(
+    () => getPackUnlockStatus(packUnlockState, selectedPack.id),
+    [packUnlockState, selectedPack.id]
+  );
   const dailyStatus = useMemo(
     () => getDailyRewardStatus(lastDailyClaim, dailyStreak),
     [lastDailyClaim, dailyStreak]
@@ -626,11 +733,34 @@ export function PackOpeningStage({
     [pendingItems]
   );
 
-  // Highest rarity card in current pack drives light leak, tremor, and burst scale
-  const topCardInPack = pendingCards[pendingCards.length - 1];
-  const topFinish = topCardInPack ? FINISH_MAP[topCardInPack.finishId] : FINISH_MAP.matte;
-  const isHeavyPull = topFinish.order >= 13;
-  const burstProfile = useMemo(() => getPackBurstProfile(topFinish.tier), [topFinish.tier]);
+  const pendingJimbo = useMemo(
+    () =>
+      pendingItems.find((it): it is { kind: 'jimbo'; jimbo: PackJimboDrop } => it.kind === 'jimbo')
+        ?.jimbo ?? null,
+    [pendingItems]
+  );
+
+  // Highest rarity across ALL 5 tiers (and any Lenticular presence) drives light leak, tremor, and burst scale
+  const packRaritySummary = useMemo(
+    () => getPackMaxRaritySummary(pendingCards),
+    [pendingCards]
+  );
+  const topFinish = packRaritySummary.maxFinish;
+  const hasLenticularInPack = packRaritySummary.hasLenticular;
+  const rarityGlow = useMemo(
+    () => getPackRarityGlow(topFinish.tier, hasLenticularInPack),
+    [topFinish.tier, hasLenticularInPack]
+  );
+  const isHeavyPull = topFinish.order >= 13 || hasLenticularInPack;
+  const burstProfile = useMemo(
+    () => getPackBurstProfile(topFinish.tier, hasLenticularInPack),
+    [topFinish.tier, hasLenticularInPack]
+  );
+
+  const [lenticularAutoTilt, setLenticularAutoTilt] = useState<{ x: number; y: number } | undefined>(undefined);
+  const [lenticularAutoPointer, setLenticularAutoPointer] = useState<{ x: number; y: number } | undefined>(undefined);
+  const userTouchedTopCardRef = useRef(false);
+  const lenticularShowcaseRafRef = useRef<number>(0);
 
   // Sync pack-opening focus mode with parent shell and reset on unmount
   useEffect(() => {
@@ -643,22 +773,50 @@ export function PackOpeningStage({
     };
   }, [onOpeningChange]);
 
-  // Cleanup active RAFs/timers on unmount
+  // Cleanup active RAFs/timers/audio on unmount
   useEffect(() => {
     return () => {
       cancelAnimationFrame(tearSpringRafRef.current);
       cancelAnimationFrame(burstRafRef.current);
+      cancelAnimationFrame(lenticularShowcaseRafRef.current);
       clearTimeout(exitTimeoutRef.current);
+      clearTimeout(vhsFlashTimerRef.current);
+      soundEngine.stopPackExplosionBuildup();
     };
   }, []);
 
+  const triggerJimboReveal = useCallback(() => {
+    if (jimboAnnouncedRef.current) return;
+    jimboAnnouncedRef.current = true;
+    setVhsFlashActive(true);
+    clearTimeout(vhsFlashTimerRef.current);
+    vhsFlashTimerRef.current = window.setTimeout(() => {
+      setVhsFlashActive(false);
+    }, 850);
+    soundEngine.playJimboCrumple();
+    onJimboEncountered?.();
+  }, [onJimboEncountered]);
+
   const beginPackRitual = (pack: PackSpec) => {
-    if (coins < pack.cost) return;
+    const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
+    if (!unlockStatus.unlocked || coins < pack.cost) return;
     cancelAnimationFrame(tearSpringRafRef.current);
     cancelAnimationFrame(burstRafRef.current);
     clearTimeout(exitTimeoutRef.current);
+    clearTimeout(vhsFlashTimerRef.current);
+    soundEngine.stopPackExplosionBuildup();
+    if (pack.id === 'balatro') {
+      soundEngine.preloadPackExplosionSounds();
+    }
 
-    const outcome = rollPackOutcome(pack.id);
+    const jimboChance = getJimboPackSpawnChance(packUnlockState, pack.id);
+    const outcome = rollPackOutcome(pack.id, { jimboChance });
+    if (
+      pack.id === 'umamusume' ||
+      outcome.cards.some((inst) => CARD_MAP[inst.cardId]?.series === 'Umamusume')
+    ) {
+      soundEngine.preloadUmamusumeSounds();
+    }
     outcome.cards.forEach((inst) => {
       const def = CARD_MAP[inst.cardId];
       if (def?.imageUrl) {
@@ -669,10 +827,16 @@ export function PackOpeningStage({
       const img = new Image();
       img.src = outcome.tokenDrop.imageUrl;
     }
+    if (outcome.jimboDrop && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.src = outcome.jimboDrop.imageUrl;
+    }
 
     setSelectedPackId(pack.id);
     setPendingItems(outcome.stackItems);
     tokenAnnouncedRef.current = false;
+    jimboAnnouncedRef.current = false;
+    setVhsFlashActive(false);
     setCelebratingToken(null);
     setTearProgress(0);
     setTearDirection(1);
@@ -685,6 +849,7 @@ export function PackOpeningStage({
     setExitingFlight(null);
     setRevealPulseKey(0);
     humPlayedRef.current = false;
+    buildupPlayedRef.current = false;
     onOpeningChange?.(true);
     setStage('ready');
     onPackOpened(pack, outcome.cards, outcome.tokenDrop);
@@ -694,6 +859,10 @@ export function PackOpeningStage({
     if (stage !== 'ready') return;
     cancelAnimationFrame(tearSpringRafRef.current);
     tearDraggingRef.current.active = false;
+    if (selectedPackId === 'balatro' && !buildupPlayedRef.current) {
+      buildupPlayedRef.current = true;
+      soundEngine.playPackExplosionBuildup();
+    }
     soundEngine.playFoilTear();
     setTearProgress(100);
     setTremorIntensity(0);
@@ -705,12 +874,18 @@ export function PackOpeningStage({
 
     const stepBurst = (now: number) => {
       const elapsed = now - startTime;
-      const phase = computePackTearingPhase(elapsed, burstProfile);
+      const phase = computePackTearingPhase(elapsed, burstProfile, hasLenticularInPack);
       setBurstPhase(phase);
 
       if (!phase.hitstopActive && !snapSoundPlayed) {
         snapSoundPlayed = true;
+        if (selectedPackId === 'balatro') {
+          soundEngine.playPackExplosionRelease();
+        }
         soundEngine.playSnapImpact(topFinish.tier);
+        if (hasLenticularInPack) {
+          soundEngine.playLenticularGrandReveal();
+        }
       }
       if (phase.cardsRiseT > 0.08 && !riseSoundPlayed) {
         riseSoundPlayed = true;
@@ -723,12 +898,23 @@ export function PackOpeningStage({
         const firstItem = pendingItems[0];
         if (firstItem) {
           soundEngine.playCardSnap();
-          if (firstItem.kind === 'token') {
+          if (selectedPackId === 'balatro') {
+            if (firstItem.kind === 'token') {
+              soundEngine.playRarityChime('Ultra Rara');
+            } else if (firstItem.kind === 'card') {
+              soundEngine.playBalatroCardReveal(FINISH_MAP[firstItem.card.finishId].tier);
+            }
+          } else if (firstItem.kind === 'token') {
             soundEngine.playRarityChime('Ultra Rara');
-          } else {
-            soundEngine.playRarityChime(FINISH_MAP[firstItem.card.finishId].tier);
+          } else if (firstItem.kind === 'card') {
+            const firstTier = FINISH_MAP[firstItem.card.finishId].tier;
+            if (CARD_MAP[firstItem.card.cardId]?.series === 'Umamusume') {
+              soundEngine.playUmamusumeCardReveal(firstTier);
+            } else {
+              soundEngine.playRarityChime(firstTier);
+            }
             if (firstItem.card.finishId === 'lenticular') {
-              soundEngine.playLenticularShimmer();
+              soundEngine.playLenticularGrandReveal();
             }
           }
         }
@@ -738,11 +924,13 @@ export function PackOpeningStage({
     };
 
     burstRafRef.current = requestAnimationFrame(stepBurst);
-  }, [stage, burstProfile, topFinish.tier, pendingItems]);
+  }, [stage, burstProfile, hasLenticularInPack, topFinish.tier, pendingItems, selectedPackId]);
 
   // Smooth spring return if user releases tear strip before snap threshold
   const springBackTear = (startPct: number) => {
     cancelAnimationFrame(tearSpringRafRef.current);
+    buildupPlayedRef.current = false;
+    soundEngine.stopPackExplosionBuildup();
     let current = startPct;
     const step = () => {
       current *= 0.8;
@@ -853,6 +1041,11 @@ export function PackOpeningStage({
       soundEngine.playFoilCrinkle(kin.progress / 100);
     }
 
+    if (selectedPackId === 'balatro' && kin.progress >= 18 && !buildupPlayedRef.current) {
+      buildupPlayedRef.current = true;
+      soundEngine.playPackExplosionBuildup();
+    }
+
     if (kin.progress >= 26 && !humPlayedRef.current) {
       humPlayedRef.current = true;
       soundEngine.playLightHum(isHeavyPull);
@@ -896,7 +1089,16 @@ export function PackOpeningStage({
       setCardDragX(0);
 
       if (stackIndex + 1 >= pendingItems.length) {
-        soundEngine.playRarityChime(topFinish.tier);
+        const topCard = pendingCards.reduce<OwnedCardInstance | null>(
+          (best, c) => (!best || FINISH_MAP[c.finishId].order > FINISH_MAP[best.finishId].order ? c : best),
+          null
+        );
+        if (
+          selectedPackId !== 'balatro' &&
+          (!topCard || CARD_MAP[topCard.cardId]?.series !== 'Umamusume')
+        ) {
+          soundEngine.playRarityChime(topFinish.tier);
+        }
         onOpeningChange?.(false);
         setStage('summary');
       } else {
@@ -905,18 +1107,29 @@ export function PackOpeningStage({
         setRevealPulseKey((k) => k + 1);
         soundEngine.playCardSnap();
         if (nextItem) {
-          if (nextItem.kind === 'token') {
+          if (selectedPackId === 'balatro') {
+            if (nextItem.kind === 'token') {
+              soundEngine.playRarityChime('Mítica');
+            } else if (nextItem.kind === 'card') {
+              soundEngine.playBalatroCardReveal(FINISH_MAP[nextItem.card.finishId].tier);
+            }
+          } else if (nextItem.kind === 'token') {
             soundEngine.playRarityChime('Mítica');
-          } else {
-            soundEngine.playRarityChime(FINISH_MAP[nextItem.card.finishId].tier);
+          } else if (nextItem.kind === 'card') {
+            const nextTier = FINISH_MAP[nextItem.card.finishId].tier;
+            if (CARD_MAP[nextItem.card.cardId]?.series === 'Umamusume') {
+              soundEngine.playUmamusumeCardReveal(nextTier);
+            } else {
+              soundEngine.playRarityChime(nextTier);
+            }
             if (nextItem.card.finishId === 'lenticular') {
-              soundEngine.playLenticularShimmer();
+              soundEngine.playLenticularGrandReveal();
             }
           }
         }
       }
     },
-    [stage, pendingItems, stackIndex, topFinish.tier, onOpeningChange]
+    [stage, pendingItems, pendingCards, stackIndex, topFinish.tier, onOpeningChange, selectedPackId]
   );
 
   const revealRemainingCards = () => {
@@ -927,8 +1140,28 @@ export function PackOpeningStage({
       setCelebratingToken(pendingToken);
       onTokenRevealed?.(pendingToken);
     }
+    if (pendingJimbo && !jimboAnnouncedRef.current) {
+      triggerJimboReveal();
+    }
     soundEngine.playCardsRise();
-    soundEngine.playRarityChime(topFinish.tier);
+    const topRemainingUma = pendingItems
+      .slice(stackIndex + 1)
+      .filter(
+        (it): it is { kind: 'card'; card: OwnedCardInstance } =>
+          it.kind === 'card' && CARD_MAP[it.card.cardId]?.series === 'Umamusume'
+      )
+      .map((it) => it.card)
+      .reduce<OwnedCardInstance | null>(
+        (best, c) => (!best || FINISH_MAP[c.finishId].order > FINISH_MAP[best.finishId].order ? c : best),
+        null
+      );
+    if (selectedPackId === 'balatro') {
+      soundEngine.playBalatroCardReveal(topFinish.tier);
+    } else if (topRemainingUma) {
+      soundEngine.playUmamusumeCardReveal(FINISH_MAP[topRemainingUma.finishId].tier);
+    } else {
+      soundEngine.playRarityChime(topFinish.tier);
+    }
     setCardDragX(0);
     setExitingFlight(null);
     onOpeningChange?.(false);
@@ -1010,6 +1243,55 @@ export function PackOpeningStage({
     }
   }, [stage, currentTopItem, onTokenRevealed]);
 
+  useEffect(() => {
+    if (stage === 'stack' && currentTopItem?.kind === 'jimbo' && !jimboAnnouncedRef.current) {
+      triggerJimboReveal();
+    }
+  }, [stage, currentTopItem, triggerJimboReveal]);
+
+  // Showcase left-right-center auto-tilt whenever a Lenticular card lands on top of the stack
+  useEffect(() => {
+    cancelAnimationFrame(lenticularShowcaseRafRef.current);
+    if (stage !== 'stack' || currentTopCard?.finishId !== 'lenticular') {
+      setLenticularAutoTilt(undefined);
+      setLenticularAutoPointer(undefined);
+      return;
+    }
+
+    userTouchedTopCardRef.current = false;
+    const durationMs = 2200;
+    const start = performance.now();
+
+    const tick = (now: number) => {
+      if (userTouchedTopCardRef.current) {
+        setLenticularAutoTilt(undefined);
+        setLenticularAutoPointer(undefined);
+        return;
+      }
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / durationMs);
+      const envelope = Math.sin(t * Math.PI);
+      const wave = Math.sin(t * Math.PI * 2.5);
+      const tiltY = wave * 18.5 * envelope;
+      const tiltX = Math.cos(t * Math.PI * 2) * 5.5 * envelope;
+      setLenticularAutoTilt({ x: tiltX, y: tiltY });
+      setLenticularAutoPointer({
+        x: 50 + (tiltY / 20) * 34,
+        y: 48 - (tiltX / 10) * 14,
+      });
+
+      if (t < 1) {
+        lenticularShowcaseRafRef.current = requestAnimationFrame(tick);
+      } else {
+        setLenticularAutoTilt(undefined);
+        setLenticularAutoPointer(undefined);
+      }
+    };
+
+    lenticularShowcaseRafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(lenticularShowcaseRafRef.current);
+  }, [stage, currentTopCard?.finishId, revealPulseKey]);
+
   const bestSummaryCard = useMemo(() => {
     if (pendingCards.length === 0) return null;
     return pendingCards.reduce((best, c) =>
@@ -1037,7 +1319,8 @@ export function PackOpeningStage({
         selectedPack.id === 'hsr' ||
         selectedPack.id === 'ado' ||
         selectedPack.id === 'umamusume' ||
-        selectedPack.id === 'pokemon'
+        selectedPack.id === 'pokemon' ||
+        selectedPack.id === 'balatro'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -1082,6 +1365,7 @@ export function PackOpeningStage({
   );
 
   const selectedPackAffordable = coins >= selectedPack.cost;
+  const isSelectedSecretLocked = selectedPack.id === 'balatro' && !selectedPackUnlock.unlocked;
 
   return (
     <section className={isPackOpening ? 'space-y-6 my-auto w-full' : 'space-y-6'}>
@@ -1237,6 +1521,8 @@ export function PackOpeningStage({
                       <div className="flex lg:flex-col gap-2">
                         {group.packs.map((pack) => {
                           const isSelected = pack.id === selectedPack.id;
+                          const packUnlock = getPackUnlockStatus(packUnlockState, pack.id);
+                          const isSecretBalatro = pack.id === 'balatro' && !packUnlock.unlocked;
                           const tierPips =
                             pack.id === 'aegis'
                               ? 5
@@ -1245,7 +1531,8 @@ export function PackOpeningStage({
                                 pack.id === 'hsr' ||
                                 pack.id === 'ado' ||
                                 pack.id === 'umamusume' ||
-                                pack.id === 'pokemon'
+                                pack.id === 'pokemon' ||
+                                pack.id === 'balatro'
                               ? 4
                               : pack.id === 'collector'
                               ? 3
@@ -1258,8 +1545,12 @@ export function PackOpeningStage({
                               role="tab"
                               aria-selected={isSelected}
                               data-testid={`select-pack-${pack.id}`}
-                              onMouseEnter={() => preloadPackFeaturedPreviews(pack.id)}
-                              onFocus={() => preloadPackFeaturedPreviews(pack.id)}
+                              onMouseEnter={() => {
+                                if (!isSecretBalatro) preloadPackFeaturedPreviews(pack.id);
+                              }}
+                              onFocus={() => {
+                                if (!isSecretBalatro) preloadPackFeaturedPreviews(pack.id);
+                              }}
                               onClick={() => {
                                 soundEngine.playUiSwitch('select');
                                 setSelectedPackId(pack.id);
@@ -1276,11 +1567,11 @@ export function PackOpeningStage({
                                   isSelected
                                     ? 'bg-[#171A21] text-white'
                                     : 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#1E222B] group-hover:text-white'
-                                }`}
+                                } ${!packUnlock.unlocked ? 'opacity-80' : ''}`}
                               >
                                 <div
                                   className="relative w-8 h-11 chamfer-sm overflow-hidden border border-white/20 shrink-0"
-                                  style={{ backgroundColor: pack.foilColor }}
+                                  style={{ backgroundColor: isSecretBalatro ? '#14171D' : pack.foilColor }}
                                 >
                                   <div
                                     aria-hidden="true"
@@ -1289,32 +1580,56 @@ export function PackOpeningStage({
                                       backgroundImage: `linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.5) 48%, transparent 76%)`,
                                     }}
                                   />
+                                  {!packUnlock.unlocked && (
+                                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                                      <Lock className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                                    </div>
+                                  )}
                                   <div
                                     className="absolute inset-x-0 bottom-0 h-1"
-                                    style={{ backgroundColor: isSelected ? '#FFE600' : pack.accentHex }}
+                                    style={{
+                                      backgroundColor: isSecretBalatro
+                                        ? '#FACC15'
+                                        : isSelected
+                                        ? '#FFE600'
+                                        : pack.accentHex,
+                                    }}
                                   />
                                 </div>
 
                                 <div className="flex-1 min-w-0 space-y-0.5">
                                   <div className="flex items-center justify-between gap-1.5">
-                                    <DiamondPips filled={tierPips} total={5} tone={isSelected ? 'light' : 'dark'} />
+                                    <DiamondPips
+                                      filled={isSecretBalatro ? 0 : tierPips}
+                                      total={5}
+                                      tone={isSelected ? 'light' : 'dark'}
+                                    />
                                     <span
-                                      className={`font-mono-num text-[11px] font-semibold ${
+                                      className={`font-mono-num text-[11px] font-semibold inline-flex items-center gap-1 ${
                                         isSelected ? 'text-[#FFE600]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#FFE600]'
                                       }`}
                                     >
-                                      {pack.cost} M.
+                                      {!packUnlock.unlocked && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
+                                      <span>{isSecretBalatro ? '??? M.' : `${pack.cost} M.`}</span>
                                     </span>
                                   </div>
                                   <p className="font-display text-[13px] font-bold tracking-tight truncate">
-                                    {pack.name}
+                                    {isSecretBalatro ? '???' : pack.name}
                                   </p>
                                   <p
                                     className={`text-[10.5px] font-mono-num truncate ${
-                                      isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
+                                      !packUnlock.unlocked
+                                        ? 'text-[#F59E0B]'
+                                        : isSelected
+                                        ? 'text-[#CBD2D9]'
+                                        : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
                                     }`}
                                   >
-                                    {pack.cardCount} cartas · ×{pack.rarityBoost.toFixed(1)}
+                                    {isSecretBalatro
+                                      ? 'Bloqueado · ???'
+                                      : !packUnlock.unlocked
+                                      ? `Bloqueado · ${packUnlock.currentOtherPacks}/${packUnlock.requiredOtherPacks} sobres`
+                                      : `${pack.cardCount} cartas · ×${pack.rarityBoost.toFixed(1)}`}
                                   </p>
                                 </div>
                               </div>
@@ -1328,9 +1643,11 @@ export function PackOpeningStage({
 
                 {/* Compact Dock Footer */}
                 <div className="hidden lg:flex items-center justify-between gap-2 px-3.5 py-2 border-t border-[#DCE1E7] dark:border-[#2E3644] bg-[#F7F8FA] dark:bg-[#11151D] text-[10.5px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
-                  <span className="truncate">Seleccionado: {selectedPack.name}</span>
+                  <span className="truncate">
+                    Seleccionado: {isSelectedSecretLocked ? '???' : selectedPack.name}
+                  </span>
                   <span className="text-[#111316] dark:text-[#FFE600] font-semibold shrink-0">
-                    {selectedPack.cost} M.
+                    {isSelectedSecretLocked ? '??? M.' : `${selectedPack.cost} M.`}
                   </span>
                 </div>
               </ChamferPanel>
@@ -1378,25 +1695,57 @@ export function PackOpeningStage({
                         <span aria-hidden="true" className="w-2.5 border-y-2 border-l-2 border-white/60 shrink-0" />
                         <div className="py-0.5 min-w-0">
                           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white leading-none truncate">
-                            {selectedPack.name}
+                            {isSelectedSecretLocked ? '???' : selectedPack.name}
                           </h2>
                         </div>
                         <span aria-hidden="true" className="w-2.5 border-y-2 border-r-2 border-white/60 shrink-0" />
                       </div>
 
                       <p className="text-sm text-[#DCE1E7] leading-relaxed">
-                        {selectedPack.subtitle}
+                        {isSelectedSecretLocked
+                          ? 'Este sobre permanece sellado bajo estática. Sigue abriendo sobres y puede que alguien inesperado se cruce en tu camino.'
+                          : selectedPack.subtitle}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <DiamondPips filled={selectedPackTierPips} total={5} tone="light" />
+                        <DiamondPips
+                          filled={isSelectedSecretLocked ? 0 : selectedPackTierPips}
+                          total={5}
+                          tone="light"
+                        />
                         <span className="text-xs text-[#CBD2D9]">
                           Mínimo garantizado:{' '}
                           <strong className="text-[#FFE600] font-semibold">
-                            {guaranteedMinFinish.name} ({guaranteedMinFinish.tier})
+                            {isSelectedSecretLocked
+                              ? '??? (???)'
+                              : `${guaranteedMinFinish.name} (${guaranteedMinFinish.tier})`}
                           </strong>
                         </span>
                       </div>
+
+                      {!selectedPackUnlock.unlocked && (
+                        <div
+                          data-testid={`pack-lock-banner-${selectedPack.id}`}
+                          className="chamfer-sm bg-[#24160A]/90 border border-[#F59E0B]/70 px-3 py-2 flex items-center gap-2 text-xs text-[#FDE68A]"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                          {isSelectedSecretLocked ? (
+                            <span>Acceso bloqueado · ???</span>
+                          ) : (
+                            <span>
+                              Bloqueado · Abre{' '}
+                              <strong className="font-mono-num text-[#FFE600]">
+                                {selectedPackUnlock.remainingOtherPacks}
+                              </strong>{' '}
+                              sobre{selectedPackUnlock.remainingOtherPacks === 1 ? '' : 's'} más de otras fuentes (
+                              <span className="font-mono-num">
+                                {selectedPackUnlock.currentOtherPacks}/{selectedPackUnlock.requiredOtherPacks}
+                              </span>
+                              )
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Preview & Details Toggle Row */}
@@ -1404,35 +1753,41 @@ export function PackOpeningStage({
                       <button
                         type="button"
                         data-testid="pack-preview-toggle"
+                        disabled={isSelectedSecretLocked}
                         onClick={() => {
                           soundEngine.playUiSwitch('tab');
                           setSelectPanelMode((m) => (m === 'preview' ? 'none' : 'preview'));
                         }}
-                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
-                          selectPanelMode === 'preview'
-                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
-                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600]'
+                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap border transition-colors ${
+                          isSelectedSecretLocked
+                            ? 'bg-[#191D24] text-[#64748B] border-white/10 cursor-not-allowed opacity-60'
+                            : selectPanelMode === 'preview'
+                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600] cursor-pointer'
+                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600] cursor-pointer'
                         }`}
                       >
                         <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Vista previa de cartas</span>
+                        <span>{isSelectedSecretLocked ? 'Vista previa (???)' : 'Vista previa de cartas'}</span>
                       </button>
 
                       <button
                         type="button"
                         data-testid="pack-details-toggle"
+                        disabled={isSelectedSecretLocked}
                         onClick={() => {
                           soundEngine.playUiSwitch('tab');
                           setSelectPanelMode((m) => (m === 'details' ? 'none' : 'details'));
                         }}
-                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer border transition-colors ${
-                          selectPanelMode === 'details'
-                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
-                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600]'
+                        className={`chamfer-btn px-3.5 py-2 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap border transition-colors ${
+                          isSelectedSecretLocked
+                            ? 'bg-[#191D24] text-[#64748B] border-white/10 cursor-not-allowed opacity-60'
+                            : selectPanelMode === 'details'
+                            ? 'bg-[#FFE600] text-[#111316] border-[#FFE600] cursor-pointer'
+                            : 'bg-[#1E232B] text-white border-white/20 hover:border-[#FFE600] cursor-pointer'
                         }`}
                       >
                         <Info className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Probabilidades</span>
+                        <span>{isSelectedSecretLocked ? 'Probabilidades (???)' : 'Probabilidades'}</span>
                       </button>
                     </div>
 
@@ -1460,7 +1815,14 @@ export function PackOpeningStage({
                               : 'rotateX(0deg) rotateY(0deg)',
                           }}
                         >
-                          <PackMiniFoilCanvas pack={selectedPack} />
+                          {isSelectedSecretLocked ? (
+                            <div className="w-full h-full bg-gradient-to-br from-[#14171D] via-[#0B0D11] to-[#1F1016] flex flex-col items-center justify-center gap-1.5 text-[#FFE600]">
+                              <span className="font-mono-num text-xl font-bold tracking-widest">?</span>
+                              <Lock className="w-3.5 h-3.5 text-[#FFE600]/80" aria-hidden="true" />
+                            </div>
+                          ) : (
+                            <PackMiniFoilCanvas pack={selectedPack} />
+                          )}
                           <div
                             aria-hidden="true"
                             className="absolute inset-0 pointer-events-none opacity-45"
@@ -1475,19 +1837,24 @@ export function PackOpeningStage({
 
                       <div className="min-w-0 space-y-1.5 text-xs">
                         <p className="font-display text-sm font-bold text-white truncate">
-                          Especificaciones del sobre
+                          {isSelectedSecretLocked ? 'Sobre sellado · ???' : 'Especificaciones del sobre'}
                         </p>
                         <p className="text-[#CBD2D9]">
-                          <strong className="font-mono-num text-[#FFE600]">{selectedPack.cardCount}</strong> cartas coleccionables
+                          <strong className="font-mono-num text-[#FFE600]">
+                            {isSelectedSecretLocked ? '???' : selectedPack.cardCount}
+                          </strong>{' '}
+                          cartas coleccionables
                         </p>
                         <p className="text-[#CBD2D9]">
                           Multiplicador de rareza:{' '}
                           <strong className="font-mono-num text-white">
-                            ×{selectedPack.rarityBoost.toFixed(1)}
+                            {isSelectedSecretLocked ? '×?.?' : `×${selectedPack.rarityBoost.toFixed(1)}`}
                           </strong>
                         </p>
                         <p className="text-[#9AA3AF]">
-                          Haz clic en cualquier carta del collage para inspeccionar sus acabados en 360°.
+                          {isSelectedSecretLocked
+                            ? 'Archivo encriptado hasta su aparición.'
+                            : 'Haz clic en cualquier carta del collage para inspeccionar sus acabados en 360°.'}
                         </p>
                       </div>
                     </div>
@@ -1495,6 +1862,59 @@ export function PackOpeningStage({
 
                   {/* Right Column: Layered Tilted Collage of Obtainable Cards */}
                   <div className="xl:col-span-7 flex flex-col items-center justify-center">
+                    {isSelectedSecretLocked ? (
+                      <div
+                        data-testid="locked-balatro-mystery-collage"
+                        className="w-full flex flex-col items-center justify-center py-4"
+                      >
+                        <div className="relative hidden md:block w-full h-[410px]">
+                          {(
+                            [
+                              { idx: 0, pos: 'left-[3%] top-[3%] z-10 -rotate-[10deg]', width: 'w-[120px]' },
+                              { idx: 1, pos: 'left-[36%] top-[1%] z-20 rotate-[6deg]', width: 'w-[124px]' },
+                              { idx: 2, pos: 'right-[4%] top-[4%] z-10 rotate-[11deg]', width: 'w-[120px]' },
+                              { idx: 3, pos: 'left-[15%] bottom-[4%] z-30 -rotate-[5deg]', width: 'w-[130px]' },
+                              { idx: 4, pos: 'right-[15%] bottom-[3%] z-30 rotate-[4deg]', width: 'w-[130px]' },
+                            ] as const
+                          ).map((slot) => (
+                            <div
+                              key={`mystery-slot-${slot.idx}`}
+                              className={`absolute ${slot.pos} ${slot.width}`}
+                            >
+                              <div className="aspect-[63/88] rounded-[6px] border border-white/20 bg-gradient-to-br from-[#181C24] via-[#101319] to-[#1D1219] shadow-[0_16px_34px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center gap-2 relative overflow-hidden">
+                                <div className="absolute inset-0 jimbo-vhs-scanlines opacity-35" aria-hidden="true" />
+                                <span className="font-mono-num text-3xl font-bold text-[#FFE600]/80">?</span>
+                                <Lock className="w-3.5 h-3.5 text-white/45" aria-hidden="true" />
+                              </div>
+                              <div className="mt-1.5 w-full chamfer-sm bg-[#111316]/95 border border-white/15 px-2 py-1 text-left">
+                                <p className="text-[11px] font-mono-num font-semibold text-white/80 truncate">
+                                  ???
+                                </p>
+                                <p className="text-[9.5px] font-mono-num text-[#FFE600]/75 truncate">
+                                  Bloqueado
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid md:hidden grid-cols-2 sm:grid-cols-3 gap-4 py-2 w-full">
+                          {[0, 1, 2, 3, 4].map((idx) => (
+                            <div
+                              key={`mystery-mobile-${idx}`}
+                              className={`flex flex-col items-center gap-1.5 ${idx % 2 === 0 ? '-rotate-2' : 'rotate-2'}`}
+                            >
+                              <div className="w-full max-w-[126px] aspect-[63/88] rounded-[6px] border border-white/20 bg-gradient-to-br from-[#181C24] via-[#101319] to-[#1D1219] shadow-[0_12px_24px_rgba(0,0,0,0.5)] flex flex-col items-center justify-center gap-1.5">
+                                <span className="font-mono-num text-2xl font-bold text-[#FFE600]/80">?</span>
+                                <Lock className="w-3 h-3 text-white/45" aria-hidden="true" />
+                              </div>
+                              <div className="w-full max-w-[126px] chamfer-sm bg-[#111316]/95 border border-white/15 px-2 py-1 text-left">
+                                <p className="text-[11px] font-mono-num font-semibold text-white/80">???</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
                     <div className="w-full">
                       {/* Desktop / Tablet Freeform Tilted Collage */}
                       <div className="relative hidden md:block w-full h-[410px]">
@@ -1610,11 +2030,12 @@ export function PackOpeningStage({
                         })}
                       </div>
                     </div>
+                    )}
                   </div>
                 </div>
 
                 {/* Expandable Inline Drawer: Featured Card Preview OR Drop-Rate Details */}
-                {selectPanelMode !== 'none' && (
+                {selectPanelMode !== 'none' && !isSelectedSecretLocked && (
                   <div className="relative z-10 mx-5 sm:mx-7 mb-4 chamfer-md bg-[#111316]/95 border border-white/20 p-4 sm:p-5 space-y-4 animate-tactical-enter">
                     <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-2.5">
                       <h3 className="font-display text-sm font-bold text-[#FFE600]">
@@ -1701,9 +2122,16 @@ export function PackOpeningStage({
                 {/* Bottom Action Bar */}
                 <div className="relative z-10 border-t border-white/15 bg-[#101318]/95 px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-3 text-xs text-[#CBD2D9]">
-                    <DiamondPips filled={selectedPackTierPips} total={5} tone="light" />
+                    <DiamondPips
+                      filled={isSelectedSecretLocked ? 0 : selectedPackTierPips}
+                      total={5}
+                      tone="light"
+                    />
                     <span>
-                      Contenido: <strong className="text-white font-mono-num">{selectedPack.cardCount} cartas</strong>
+                      Contenido:{' '}
+                      <strong className="text-white font-mono-num">
+                        {isSelectedSecretLocked ? '???' : selectedPack.cardCount} cartas
+                      </strong>
                     </span>
                     <span aria-hidden="true" className="text-white/30">/</span>
                     <span>
@@ -1713,13 +2141,17 @@ export function PackOpeningStage({
 
                   <TacticalButton
                     type="button"
-                    variant={selectedPackAffordable ? 'hazard' : 'outline'}
-                    disabled={!selectedPackAffordable}
+                    variant={selectedPackUnlock.unlocked && selectedPackAffordable ? 'hazard' : 'outline'}
+                    disabled={!selectedPackUnlock.unlocked || !selectedPackAffordable}
                     onClick={() => beginPackRitual(selectedPack)}
                     data-testid={`buy-pack-${selectedPack.id}`}
                     className="sm:min-w-[230px]"
                   >
-                    {selectedPackAffordable
+                    {isSelectedSecretLocked
+                      ? 'Bloqueado (???)'
+                      : !selectedPackUnlock.unlocked
+                      ? `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
+                      : selectedPackAffordable
                       ? `Preparar sobre (${selectedPack.cost})`
                       : `Saldo insuficiente (${selectedPack.cost})`}
                   </TacticalButton>
@@ -1731,20 +2163,28 @@ export function PackOpeningStage({
         );
       })()}
 
-      {/* STAGE 2 & 2.5: 3D WEBGL FOIL WRAPPER + INTERACTIVE TEAR + UNCLIPPED VOLUMETRIC GLOW */}
+      {/* STAGE 2 & 2.5: 3D WEBGL FOIL WRAPPER + INTERACTIVE TEAR + 5-TIER VOLUMETRIC GLOW */}
       {(stage === 'ready' || stage === 'tearing') && (() => {
-        const tearGlowFactor = clamp01((tearProgress - 10) / 80);
+        const tearGlowFactor = clamp01((tearProgress - 8) / 78);
         const burstGlowFactor =
           stage === 'tearing' ? Math.sin(clamp01(burstPhase.slitFlashT) * Math.PI) : 0;
-        const stageGlowIntensity = Math.min(
+        const baseGlowOpacity = Math.min(
           1,
-          tearGlowFactor * 0.58 + burstGlowFactor * Math.min(1.25, burstProfile.lightRayScale)
+          (tearGlowFactor * 0.64 + burstGlowFactor * Math.min(1.35, burstProfile.lightRayScale)) *
+            rarityGlow.ambientOpacity
         );
-        const stageGlowScale = 0.72 + tearGlowFactor * 0.35 + burstGlowFactor * 0.65;
+        const stageGlowScale =
+          (0.76 + tearGlowFactor * 0.34 + burstGlowFactor * 0.62) * rarityGlow.ambientScale;
+
+        const bloomBackground = rarityGlow.isPrismatic
+          ? 'radial-gradient(circle, rgba(255,255,255,0.88) 0%, rgba(103,232,249,0.72) 18%, rgba(236,72,153,0.52) 38%, rgba(253,224,71,0.34) 56%, transparent 74%)'
+          : `radial-gradient(circle, rgba(255,255,255,0.74) 0%, ${rarityGlow.primaryHex}88 22%, ${rarityGlow.secondaryHex}44 46%, transparent 72%)`;
 
         return (
           <div
             data-testid="pack-tear-stage"
+            data-pack-rarity-tier={rarityGlow.tier}
+            data-pack-lenticular={rarityGlow.isPrismatic ? 'true' : 'false'}
             className={`relative p-6 md:p-10 flex flex-col items-center justify-between min-h-[590px] gap-6 ${
               stageTremorActive ? 'animate-pack-tremor' : ''
             }`}
@@ -1763,16 +2203,67 @@ export function PackOpeningStage({
               </div>
             </div>
 
-            {/* Unclipped Ambient Stage Bloom radiating outside the panel border */}
+            {/* Unclipped Ambient Stage Bloom radiating outside the panel border — scaled across all 5 rarity tiers */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-[27%] z-10 w-[min(780px,96vw)] h-[min(780px,96vw)] rounded-full will-change-transform transition-opacity duration-100"
+              data-testid="pack-rarity-bloom"
+              className="pointer-events-none absolute left-1/2 top-[27%] z-10 w-[min(820px,98vw)] h-[min(820px,98vw)] rounded-full will-change-transform transition-opacity duration-100"
               style={{
-                opacity: stageGlowIntensity,
+                opacity: baseGlowOpacity,
                 transform: `translate(-50%, -50%) scale(${stageGlowScale})`,
-                background: `radial-gradient(circle, rgba(255,255,255,0.68) 0%, ${topFinish.lightLeakColor}66 24%, ${topFinish.lightLeakColor}28 48%, transparent 72%)`,
+                background: bloomBackground,
               }}
             />
+
+            {/* Rarity-scaled Volumetric Rings & Conic Prismatic Sunburst on Burst */}
+            {stage === 'tearing' && (rarityGlow.isPrismatic || rarityGlow.tierRank >= 3) && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-[34%] z-10 w-0 h-0"
+              >
+                {rarityGlow.isPrismatic && (
+                  <>
+                    <div
+                      className="animate-lenticular-sunburst absolute left-0 top-0 w-[680px] h-[680px] rounded-full opacity-75"
+                      style={{
+                        background:
+                          'repeating-conic-gradient(from 0deg, rgba(103,232,249,0.42) 0deg 9deg, transparent 9deg 22deg, rgba(236,72,153,0.44) 22deg 31deg, transparent 31deg 44deg, rgba(253,224,71,0.38) 44deg 52deg, transparent 52deg 66deg)',
+                      }}
+                    />
+                    <div
+                      className="animate-lenticular-sunburst-reverse absolute left-0 top-0 w-[620px] h-[620px] rounded-full opacity-55"
+                      style={{
+                        background:
+                          'repeating-conic-gradient(from 16deg, rgba(244,114,182,0.36) 0deg 6deg, transparent 6deg 26deg, rgba(103,232,249,0.34) 26deg 34deg, transparent 34deg 54deg)',
+                      }}
+                    />
+                  </>
+                )}
+
+                {Array.from({ length: rarityGlow.ringCount }).map((_, idx) => (
+                  <div
+                    key={`tear-ring-${idx}`}
+                    className="animate-lenticular-shock-ring absolute left-0 top-0 w-[260px] h-[260px] rounded-full border-2"
+                    style={
+                      {
+                        borderColor:
+                          rarityGlow.isPrismatic
+                            ? idx === 0
+                              ? '#67E8F9'
+                              : idx === 1
+                              ? '#EC4899'
+                              : '#FDE047'
+                            : idx % 2 === 0
+                            ? rarityGlow.primaryHex
+                            : rarityGlow.secondaryHex,
+                        boxShadow: `0 0 24px ${rarityGlow.primaryHex}`,
+                        '--delay': `${idx * 0.14}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
 
             <div className="w-full flex flex-wrap items-center justify-between gap-4 relative z-20 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
               <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -1821,7 +2312,10 @@ export function PackOpeningStage({
               >
                 <Pack3DWrapperCanvas
                   pack={selectedPack}
-                  lightLeakColor={topFinish.lightLeakColor}
+                  lightLeakColor={rarityGlow.primaryHex}
+                  lightLeakSecondaryColor={rarityGlow.secondaryHex}
+                  isPrismaticLeak={rarityGlow.isPrismatic}
+                  rarityRank={rarityGlow.tierRank}
                   topCardEdgeColor={topFinish.edgeColor}
                   rarityTier={topFinish.tier}
                   tearProgress={tearProgress}
@@ -1861,7 +2355,11 @@ export function PackOpeningStage({
             <div className="w-full max-w-xs flex flex-col items-center gap-3 relative z-40">
               <div className="w-full flex items-center justify-between gap-3">
                 <div className="flex-1 h-2 tactical-ruler opacity-65" aria-hidden="true" />
-                <span className="font-mono-num text-[11px] font-semibold text-[#111316] dark:text-[#F8FAFC]">
+                <span
+                  className={`font-mono-num text-[11px] font-semibold ${
+                    spotlightOpacity > 0.2 ? 'text-white' : 'text-[#111316] dark:text-[#F8FAFC]'
+                  }`}
+                >
                   {Math.round(tearProgress)}%
                 </span>
               </div>
@@ -1871,7 +2369,12 @@ export function PackOpeningStage({
                   style={{
                     width: `${tearProgress}%`,
                     marginLeft: tearDirection === -1 ? 'auto' : undefined,
-                    backgroundColor: tearProgress > 18 ? topFinish.lightLeakColor : '#FFE600',
+                    background:
+                      tearProgress > 18
+                        ? rarityGlow.isPrismatic
+                          ? 'linear-gradient(90deg, #67E8F9 0%, #FDE047 50%, #EC4899 100%)'
+                          : rarityGlow.primaryHex
+                        : '#FFE600',
                   }}
                 />
               </div>
@@ -1891,273 +2394,451 @@ export function PackOpeningStage({
         );
       })()}
 
-      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + RARITY REVEAL CREST */}
-      {stage === 'stack' && currentTopItem && (
-        <ChamferPanel
-          variant="light"
-          cut="lg"
-          showMarks
-          data-testid="pack-stack-stage"
-          innerClassName="p-6 md:p-10 flex flex-col items-center gap-8 min-h-[590px] relative overflow-hidden"
-        >
-          <div className="w-full flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-4">
-            <div className="flex items-center gap-3 flex-1 min-w-0">
-              <DiamondPips filled={stackIndex + 1} total={pendingItems.length} tone="dark" />
-              <span className="font-mono-num text-xs font-semibold text-[#111316] dark:text-[#F8FAFC]">
-                {stackIndex + 1} / {pendingItems.length}
-              </span>
-              <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch" aria-hidden="true" />
-            </div>
-            <div className="flex items-center gap-2">
-              {stackIndex + 1 < pendingItems.length && (
-                <TacticalButton type="button" variant="outline" size="sm" onClick={revealRemainingCards}>
-                  Revelar restantes
-                </TacticalButton>
-              )}
-              <TacticalButton
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => advanceStackCard(1, 0.75)}
-                data-testid="next-card-btn"
-              >
-                {stackIndex + 1 === pendingItems.length ? 'Finalizar apertura' : 'Deslizar siguiente'}
-              </TacticalButton>
-            </div>
-          </div>
+      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + GRAND LENTICULAR SPOTLIGHT */}
+      {stage === 'stack' && currentTopItem && (() => {
+        const isLenticularReveal = currentTopCard?.finishId === 'lenticular';
+        const hasRarityRing =
+          currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9);
+        const topItemGlow = currentTopFinish
+          ? getPackRarityGlow(currentTopFinish.tier, isLenticularReveal)
+          : null;
 
-          <div className="relative h-[400px] w-full flex items-center justify-center">
-            {/* Architectural Shockwave Ring + Lenticular Prismatic Chamber Aura */}
-            {(currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9)) && (
+        return (
+          <ChamferPanel
+            variant={isLenticularReveal ? 'dark' : 'light'}
+            cut="lg"
+            showMarks
+            data-testid="pack-stack-stage"
+            data-lenticular-reveal={isLenticularReveal ? 'true' : 'false'}
+            innerClassName={`p-6 md:p-10 flex flex-col items-center gap-8 min-h-[590px] relative overflow-hidden transition-colors duration-300 ${
+              isLenticularReveal ? 'bg-[#090B10] text-white' : ''
+            }`}
+          >
+            {isLenticularReveal && (
               <div
-                key={`shock-${revealPulseKey}`}
                 aria-hidden="true"
-                className="animate-card-shockwave absolute left-1/2 top-1/2 w-[300px] h-[410px] border-2 pointer-events-none z-0"
+                className="pointer-events-none absolute inset-0 z-0"
                 style={{
-                  borderColor:
-                    currentTopItem.kind === 'token'
-                      ? '#F59E0B'
-                      : currentTopFinish?.lightLeakColor ?? '#FFE600',
+                  background:
+                    'radial-gradient(circle at 50% 48%, rgba(103,232,249,0.16) 0%, rgba(236,72,153,0.12) 32%, rgba(9,11,16,0.96) 72%)',
                 }}
               />
             )}
 
-            {currentTopItem.kind === 'card' && currentTopItem.card.finishId === 'lenticular' && (
-              <div key={`lent-aura-${revealPulseKey}`} aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-                <div
-                  className="animate-lenticular-prism-ring absolute left-1/2 top-1/2 w-[320px] h-[430px] border-2"
-                  style={{
-                    borderImage: 'linear-gradient(135deg, #67E8F9, #FDE047, #EC4899) 1',
-                  }}
-                />
-                <div
-                  className="animate-lenticular-ray absolute left-1/2 top-1/2 w-[420px] h-[420px] rounded-full opacity-35 blur-[1px]"
-                  style={{
-                    background:
-                      'conic-gradient(from 0deg, transparent 0deg, rgba(103,232,249,0.45) 24deg, transparent 58deg, rgba(253,224,71,0.42) 115deg, transparent 152deg, rgba(236,72,153,0.48) 215deg, transparent 255deg, rgba(103,232,249,0.42) 320deg, transparent 360deg)',
-                  }}
-                />
-                {[
-                  { left: 'calc(50% - 154px)', top: '18%', color: '#67E8F9', dur: '2.1s', delay: '0s' },
-                  { left: 'calc(50% + 148px)', top: '22%', color: '#EC4899', dur: '2.5s', delay: '0.35s' },
-                  { left: 'calc(50% - 166px)', top: '62%', color: '#FDE047', dur: '2.3s', delay: '0.6s' },
-                  { left: 'calc(50% + 162px)', top: '68%', color: '#67E8F9', dur: '1.9s', delay: '0.2s' },
-                  { left: 'calc(50% - 90px)', top: '6%', color: '#F472B6', dur: '2.4s', delay: '0.45s' },
-                  { left: 'calc(50% + 92px)', top: '88%', color: '#FDE047', dur: '2.2s', delay: '0.15s' },
-                ].map((mote, idx) => (
-                  <span
-                    key={idx}
-                    className="animate-lenticular-mote absolute w-2.5 h-2.5 rotate-45"
-                    style={
-                      {
-                        left: mote.left,
-                        top: mote.top,
-                        backgroundColor: mote.color,
-                        boxShadow: `0 0 12px ${mote.color}`,
-                        '--dur': mote.dur,
-                        '--delay': mote.delay,
-                      } as React.CSSProperties
-                    }
-                  />
-                ))}
-              </div>
-            )}
-
-            {/* Physical Underlying Stack Layers */}
-            {upcomingStack
-              .slice()
-              .reverse()
-              .map((item, revIdx) => {
-                const depth = upcomingStack.length - revIdx;
-                const isNext = depth === 1;
-                const isNextLenticular = isNext && item.kind === 'card' && item.card.finishId === 'lenticular';
-                const peekShift = isNext ? swipePhysics.nextCardProgress : 0;
-                const edgeColor =
-                  item.kind === 'token' ? '#F59E0B' : FINISH_MAP[item.card.finishId].edgeColor;
-                const tierLabel =
-                  item.kind === 'token'
-                    ? 'TOKEN'
-                    : isNextLenticular
-                    ? 'LENTICULAR'
-                    : FINISH_MAP[item.card.finishId].tier;
-                const baseOffsetX = depth * 7 - peekShift * 7;
-                const baseOffsetY = depth * 5 - peekShift * 5;
-                const baseScale = 1 - depth * 0.025 + peekShift * 0.025;
-                const itemKey = item.kind === 'token' ? item.token.id : item.card.instanceId;
-
-                return (
-                  <div
-                    key={itemKey}
-                    aria-hidden="true"
-                    className="absolute transition-transform duration-150 ease-out"
-                    style={{
-                      zIndex: 10 - depth,
-                      transform: `translate3d(${baseOffsetX}px, ${baseOffsetY}px, 0) scale(${baseScale})`,
-                    }}
-                  >
-                    <div
-                      className="w-[260px] aspect-[63/88] rounded-[4px] border-2 bg-[#141416] flex items-center justify-end pr-2"
-                      style={{
-                        borderColor: isNext ? edgeColor : '#27272A',
-                        boxShadow: isNextLenticular
-                          ? '6px 0 22px -2px rgba(103, 232, 249, 0.72), 2px 0 14px rgba(236, 72, 153, 0.65)'
-                          : isNext
-                          ? `4px 0 18px -4px ${edgeColor}`
-                          : 'none',
-                      }}
-                    >
-                      {isNext && (
-                        <span
-                          className="font-mono-num text-[10px] tracking-widest uppercase [writing-mode:vertical-rl]"
-                          style={{ color: isNextLenticular ? '#67E8F9' : edgeColor }}
-                        >
-                          {tierLabel}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-
-            {/* Active Top Item in Stack */}
             <div
-              key={`top-${currentTopItem.kind === 'token' ? currentTopItem.token.id : currentTopItem.card.instanceId}-${revealPulseKey}`}
-              onPointerDown={handleTopCardPointerDown}
-              onPointerMove={handleTopCardPointerMove}
-              onPointerUp={handleTopCardPointerUp}
-              onPointerCancel={handleTopCardPointerUp}
-              className="relative z-20 touch-none cursor-grab active:cursor-grabbing"
-              style={{
-                transform: `translate3d(${swipePhysics.translateX}px, ${swipePhysics.translateY}px, 0) rotate(${swipePhysics.rotateDeg}deg) scale(${swipePhysics.scale})`,
-                transition: cardDragRef.current.active ? 'none' : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
+              className={`relative z-20 w-full flex flex-wrap items-center justify-between gap-4 pb-4 border-b ${
+                isLenticularReveal
+                  ? 'border-white/15'
+                  : 'border-[#DCE1E7] dark:border-[#2E3644]'
+              }`}
             >
-              <div className="animate-card-snap-enter">
-                {currentTopItem.kind === 'token' ? (
-                  <PirateTokenCard token={currentTopItem.token} />
-                ) : (
-                  <CollectibleCard
-                    card={CARD_MAP[currentTopItem.card.cardId]}
-                    finishId={currentTopItem.card.finishId}
-                    serial={currentTopItem.card.serial}
-                    pulledAt={currentTopItem.card.pulledAt}
-                    size="lg"
-                    enableWebGL={true}
-                    eager={true}
-                    onClick={() => {
-                      if (Math.abs(cardDragX) < 10) {
-                        onInspectCard(currentTopItem.card);
-                      }
-                    }}
-                  />
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <DiamondPips
+                  filled={stackIndex + 1}
+                  total={pendingItems.length}
+                  tone={isLenticularReveal ? 'light' : 'dark'}
+                />
+                <span
+                  className={`font-mono-num text-xs font-semibold ${
+                    isLenticularReveal ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
+                  }`}
+                >
+                  {stackIndex + 1} / {pendingItems.length}
+                </span>
+                <div className="hidden sm:block flex-1 max-w-xs h-1.5 tactical-hatch opacity-70" aria-hidden="true" />
+              </div>
+              <div className="flex items-center gap-2">
+                {stackIndex + 1 < pendingItems.length && (
+                  <TacticalButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={isLenticularReveal ? '!text-white !border-white/30 hover:!bg-white/10' : ''}
+                    onClick={revealRemainingCards}
+                  >
+                    Revelar restantes
+                  </TacticalButton>
                 )}
+                <TacticalButton
+                  type="button"
+                  variant={isLenticularReveal ? 'hazard' : 'primary'}
+                  size="sm"
+                  onClick={() => advanceStackCard(1, 0.75)}
+                  data-testid="next-card-btn"
+                >
+                  {stackIndex + 1 === pendingItems.length ? 'Finalizar apertura' : 'Deslizar siguiente'}
+                </TacticalButton>
               </div>
             </div>
 
-            {/* Kinetic Outgoing Card/Token Fling Layer */}
-            {exitingFlight && (
+            <div className="relative h-[400px] w-full flex items-center justify-center z-10">
+              {/* Architectural Shockwave Ring scaled to card tier */}
+              {hasRarityRing && !isLenticularReveal && (
+                <div
+                  key={`shock-${revealPulseKey}`}
+                  aria-hidden="true"
+                  className="animate-card-shockwave absolute left-1/2 top-1/2 w-[300px] h-[410px] border-2 pointer-events-none z-0"
+                  style={{
+                    borderColor:
+                      currentTopItem.kind === 'token'
+                        ? '#F59E0B'
+                        : topItemGlow?.primaryHex ?? currentTopFinish?.lightLeakColor ?? '#FFE600',
+                  }}
+                />
+              )}
+
+              {/* Grand Lenticular Prismatic Spectacle */}
+              {isLenticularReveal && (
+                <div
+                  key={`lent-aura-${revealPulseKey}`}
+                  data-testid="lenticular-grand-spectacle"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-0"
+                >
+                  {/* Layer 1: Twin counter-rotating prismatic conic sunbursts */}
+                  <div
+                    className="animate-lenticular-sunburst absolute left-1/2 top-1/2 w-[780px] h-[780px] rounded-full opacity-75"
+                    style={{
+                      background:
+                        'repeating-conic-gradient(from 0deg, rgba(103,232,249,0.34) 0deg 8deg, transparent 8deg 22deg, rgba(236,72,153,0.38) 22deg 30deg, transparent 30deg 44deg, rgba(253,224,71,0.32) 44deg 52deg, transparent 52deg 66deg)',
+                    }}
+                  />
+                  <div
+                    className="animate-lenticular-sunburst-reverse absolute left-1/2 top-1/2 w-[660px] h-[660px] rounded-full opacity-55"
+                    style={{
+                      background:
+                        'repeating-conic-gradient(from 14deg, rgba(244,114,182,0.32) 0deg 6deg, transparent 6deg 26deg, rgba(56,189,248,0.32) 26deg 34deg, transparent 34deg 54deg)',
+                    }}
+                  />
+
+                  {/* Layer 2: Horizontal & vertical optical cross-flare */}
+                  <div
+                    className="animate-lenticular-crossflare absolute left-1/2 top-1/2 w-[560px] h-[3px]"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, #67E8F9 25%, #FFFFFF 50%, #EC4899 75%, transparent 100%)',
+                      boxShadow: '0 0 24px rgba(103,232,249,0.9)',
+                    }}
+                  />
+                  <div
+                    className="animate-lenticular-crossflare absolute left-1/2 top-1/2 w-[3px] h-[440px]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 0%, #FDE047 25%, #FFFFFF 50%, #67E8F9 75%, transparent 100%)',
+                      boxShadow: '0 0 24px rgba(253,224,71,0.9)',
+                    }}
+                  />
+
+                  {/* Layer 3: Three staggered prismatic shockwave rings */}
+                  {[
+                    { delay: '0s', border: '#67E8F9' },
+                    { delay: '0.15s', border: '#EC4899' },
+                    { delay: '0.3s', border: '#FDE047' },
+                  ].map((ring, rIdx) => (
+                    <div
+                      key={`lent-shock-${rIdx}`}
+                      className="animate-lenticular-shock-ring absolute left-1/2 top-1/2 w-[280px] h-[390px] border-2"
+                      style={
+                        {
+                          borderColor: ring.border,
+                          boxShadow: `0 0 22px ${ring.border}`,
+                          '--delay': ring.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+
+                  {/* Layer 4: 14 Floating prismatic diamond star motes */}
+                  {[
+                    { left: 'calc(50% - 178px)', top: '14%', color: '#67E8F9', dur: '2.0s', delay: '0s', size: 11 },
+                    { left: 'calc(50% + 172px)', top: '18%', color: '#EC4899', dur: '2.4s', delay: '0.25s', size: 12 },
+                    { left: 'calc(50% - 196px)', top: '44%', color: '#FDE047', dur: '2.2s', delay: '0.4s', size: 10 },
+                    { left: 'calc(50% + 194px)', top: '48%', color: '#67E8F9', dur: '1.9s', delay: '0.1s', size: 10 },
+                    { left: 'calc(50% - 172px)', top: '72%', color: '#F472B6', dur: '2.3s', delay: '0.55s', size: 12 },
+                    { left: 'calc(50% + 176px)', top: '74%', color: '#FDE047', dur: '2.1s', delay: '0.2s', size: 11 },
+                    { left: 'calc(50% - 104px)', top: '4%', color: '#F8FAFC', dur: '1.8s', delay: '0.35s', size: 9 },
+                    { left: 'calc(50% + 106px)', top: '6%', color: '#67E8F9', dur: '2.5s', delay: '0.15s', size: 10 },
+                    { left: 'calc(50% - 112px)', top: '90%', color: '#EC4899', dur: '2.2s', delay: '0.5s', size: 9 },
+                    { left: 'calc(50% + 114px)', top: '91%', color: '#FDE047', dur: '2.0s', delay: '0.3s', size: 10 },
+                    { left: 'calc(50% - 236px)', top: '28%', color: '#38BDF8', dur: '2.6s', delay: '0.45s', size: 8 },
+                    { left: 'calc(50% + 236px)', top: '32%', color: '#F472B6', dur: '2.3s', delay: '0.2s', size: 8 },
+                    { left: 'calc(50% - 232px)', top: '64%', color: '#FDE047', dur: '2.4s', delay: '0.6s', size: 8 },
+                    { left: 'calc(50% + 230px)', top: '62%', color: '#67E8F9', dur: '2.1s', delay: '0.12s', size: 8 },
+                  ].map((mote, idx) => (
+                    <span
+                      key={idx}
+                      className="animate-lenticular-mote absolute rotate-45"
+                      style={
+                        {
+                          left: mote.left,
+                          top: mote.top,
+                          width: `${mote.size}px`,
+                          height: `${mote.size}px`,
+                          backgroundColor: mote.color,
+                          boxShadow: `0 0 14px ${mote.color}`,
+                          '--dur': mote.dur,
+                          '--delay': mote.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Physical Underlying Stack Layers */}
+              {upcomingStack
+                .slice()
+                .reverse()
+                .map((item, revIdx) => {
+                  const depth = upcomingStack.length - revIdx;
+                  const isNext = depth === 1;
+                  const isNextLenticular = isNext && item.kind === 'card' && item.card.finishId === 'lenticular';
+                  const peekShift = isNext ? swipePhysics.nextCardProgress : 0;
+                  const edgeColor =
+                    item.kind === 'token'
+                      ? '#F59E0B'
+                      : item.kind === 'jimbo'
+                      ? '#E11D48'
+                      : FINISH_MAP[item.card.finishId].edgeColor;
+                  const tierLabel =
+                    item.kind === 'token'
+                      ? 'TOKEN'
+                      : item.kind === 'jimbo'
+                      ? 'EVENTO'
+                      : isNextLenticular
+                      ? 'LENTICULAR'
+                      : FINISH_MAP[item.card.finishId].tier;
+                  const baseOffsetX = depth * 7 - peekShift * 7;
+                  const baseOffsetY = depth * 5 - peekShift * 5;
+                  const baseScale = 1 - depth * 0.025 + peekShift * 0.025;
+                  const itemKey =
+                    item.kind === 'token'
+                      ? item.token.id
+                      : item.kind === 'jimbo'
+                      ? item.jimbo.id
+                      : item.card.instanceId;
+
+                  return (
+                    <div
+                      key={itemKey}
+                      aria-hidden="true"
+                      className="absolute transition-transform duration-150 ease-out"
+                      style={{
+                        zIndex: 10 - depth,
+                        transform: `translate3d(${baseOffsetX}px, ${baseOffsetY}px, 0) scale(${baseScale})`,
+                      }}
+                    >
+                      <div
+                        className="w-[260px] aspect-[63/88] rounded-[4px] border-2 bg-[#141416] flex items-center justify-end pr-2"
+                        style={{
+                          borderColor: isNext ? edgeColor : '#27272A',
+                          boxShadow: isNextLenticular
+                            ? '6px 0 24px -2px rgba(103, 232, 249, 0.8), 2px 0 16px rgba(236, 72, 153, 0.7)'
+                            : isNext
+                            ? `4px 0 18px -4px ${edgeColor}`
+                            : 'none',
+                        }}
+                      >
+                        {isNext && (
+                          <span
+                            className="font-mono-num text-[10px] tracking-widest uppercase [writing-mode:vertical-rl]"
+                            style={{ color: isNextLenticular ? '#67E8F9' : edgeColor }}
+                          >
+                            {tierLabel}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {/* Active Top Item in Stack */}
               <div
-                aria-hidden="true"
-                className="absolute z-30 pointer-events-none"
+                key={`top-${
+                  currentTopItem.kind === 'token'
+                    ? currentTopItem.token.id
+                    : currentTopItem.kind === 'jimbo'
+                    ? currentTopItem.jimbo.id
+                    : currentTopItem.card.instanceId
+                }-${revealPulseKey}`}
+                onPointerEnter={() => {
+                  userTouchedTopCardRef.current = true;
+                }}
+                onPointerDown={(e) => {
+                  userTouchedTopCardRef.current = true;
+                  handleTopCardPointerDown(e);
+                }}
+                onPointerMove={handleTopCardPointerMove}
+                onPointerUp={handleTopCardPointerUp}
+                onPointerCancel={handleTopCardPointerUp}
+                className="relative z-20 touch-none cursor-grab active:cursor-grabbing"
                 style={{
-                  transform: exitingFlight.active
-                    ? `translate3d(${exitingFlight.direction * 340}px, -26px, 0) rotate(${
-                        exitingFlight.direction * 20
-                      }deg) scale(0.92)`
-                    : 'translate3d(0, 0, 0) rotate(0deg) scale(1)',
-                  opacity: exitingFlight.active ? 0 : 1,
-                  transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease-out',
+                  transform: `translate3d(${swipePhysics.translateX}px, ${swipePhysics.translateY}px, 0) rotate(${swipePhysics.rotateDeg}deg) scale(${swipePhysics.scale})`,
+                  transition: cardDragRef.current.active ? 'none' : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
                 }}
               >
-                {exitingFlight.item.kind === 'token' ? (
-                  <PirateTokenCard token={exitingFlight.item.token} />
-                ) : (
-                  <CollectibleCard
-                    card={CARD_MAP[exitingFlight.item.card.cardId]}
-                    finishId={exitingFlight.item.card.finishId}
-                    serial={exitingFlight.item.card.serial}
-                    pulledAt={exitingFlight.item.card.pulledAt}
-                    size="lg"
-                    enableWebGL={false}
-                    eager={true}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-
-          {currentTopItem.kind === 'token' ? (
-            <div className="text-center space-y-1">
-              <p className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
-                {currentTopItem.token.name}
-              </p>
-              <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                Sorpresa oculta
-                <span aria-hidden="true"> · </span>
-                <span className="font-mono-num font-semibold text-[#B45309] dark:text-[#FFE600]">
-                  Te devuelve +{currentTopItem.token.refundCoins} monedas del sobre
-                </span>
-              </p>
-            </div>
-          ) : (
-            currentTopCard &&
-            currentTopFinish && (
-              <div className="text-center space-y-1">
-                <p className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
-                  {CARD_MAP[currentTopCard.cardId].title}
-                </p>
-                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                  {currentTopFinish.name}
-                  <span aria-hidden="true"> · </span>
-                  {currentTopFinish.tier}
-                  <span aria-hidden="true"> · </span>
-                  <span className="font-mono-num text-[#111316] dark:text-[#F8FAFC]">{currentTopFinish.sellValue} monedas</span>
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
-                  {currentTopCard.finishId === 'lenticular' && (
-                    <p
-                      className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
-                      style={{
-                        background: 'linear-gradient(90deg, #67E8F9 0%, #F8FAFC 45%, #FDE047 75%, #F472B6 100%)',
+                <div
+                  className={
+                    isLenticularReveal
+                      ? 'animate-lenticular-grand-enter relative'
+                      : currentTopItem.kind === 'jimbo'
+                      ? 'animate-jimbo-vhs-burst relative'
+                      : 'animate-card-snap-enter'
+                  }
+                >
+                  {currentTopItem.kind === 'token' ? (
+                    <PirateTokenCard token={currentTopItem.token} />
+                  ) : currentTopItem.kind === 'jimbo' ? (
+                    <JimboPackEventCard jimbo={currentTopItem.jimbo} />
+                  ) : (
+                    <CollectibleCard
+                      card={CARD_MAP[currentTopItem.card.cardId]}
+                      finishId={currentTopItem.card.finishId}
+                      serial={currentTopItem.card.serial}
+                      pulledAt={currentTopItem.card.pulledAt}
+                      size="lg"
+                      enableWebGL={true}
+                      eager={true}
+                      externalTilt={isLenticularReveal ? lenticularAutoTilt : undefined}
+                      externalPointer={isLenticularReveal ? lenticularAutoPointer : undefined}
+                      onClick={() => {
+                        if (Math.abs(cardDragX) < 10) {
+                          onInspectCard(currentTopItem.card);
+                        }
                       }}
-                    >
-                      ◆ Óptica Lenticular 3D
-                    </p>
+                    />
                   )}
-                  {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
-                    <p
-                      data-testid="stack-favorite-rarity"
-                      className="inline-block chamfer-sm bg-[#FFE600] border border-[#111316]/30 px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                  {isLenticularReveal && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[6px] z-30"
                     >
-                      ★ Rareza predilecta
-                    </p>
+                      <div
+                        className="animate-lenticular-glass-sweep absolute inset-y-0 left-0 w-1/2"
+                        style={{
+                          background:
+                            'linear-gradient(90deg, transparent 0%, rgba(103,232,249,0.52) 32%, rgba(255,255,255,0.82) 50%, rgba(236,72,153,0.48) 68%, transparent 100%)',
+                        }}
+                      />
+                    </div>
                   )}
                 </div>
               </div>
-            )
-          )}
-        </ChamferPanel>
-      )}
+
+              {/* Kinetic Outgoing Card/Token/Event Fling Layer */}
+              {exitingFlight && (
+                <div
+                  aria-hidden="true"
+                  className="absolute z-30 pointer-events-none"
+                  style={{
+                    transform: exitingFlight.active
+                      ? `translate3d(${exitingFlight.direction * 340}px, -26px, 0) rotate(${
+                          exitingFlight.direction * 20
+                        }deg) scale(0.92)`
+                      : 'translate3d(0, 0, 0) rotate(0deg) scale(1)',
+                    opacity: exitingFlight.active ? 0 : 1,
+                    transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 210ms ease-out',
+                  }}
+                >
+                  {exitingFlight.item.kind === 'token' ? (
+                    <PirateTokenCard token={exitingFlight.item.token} />
+                  ) : exitingFlight.item.kind === 'jimbo' ? (
+                    <JimboPackEventCard jimbo={exitingFlight.item.jimbo} />
+                  ) : (
+                    <CollectibleCard
+                      card={CARD_MAP[exitingFlight.item.card.cardId]}
+                      finishId={exitingFlight.item.card.finishId}
+                      serial={exitingFlight.item.card.serial}
+                      pulledAt={exitingFlight.item.card.pulledAt}
+                      size="lg"
+                      enableWebGL={false}
+                      eager={true}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {currentTopItem.kind === 'token' ? (
+              <div className="relative z-20 text-center space-y-1">
+                <p className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
+                  {currentTopItem.token.name}
+                </p>
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
+                  Sorpresa oculta
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono-num font-semibold text-[#B45309] dark:text-[#FFE600]">
+                    Te devuelve +{currentTopItem.token.refundCoins} monedas del sobre
+                  </span>
+                </p>
+              </div>
+            ) : currentTopItem.kind === 'jimbo' ? (
+              <div className="relative z-20 text-center space-y-1">
+                <p className="font-balatro text-lg font-bold text-[#DC2626] dark:text-[#FACC15]">
+                  Jimbo · Encuentro VHS
+                </p>
+                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
+                  Evento sorpresa
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono-num font-semibold text-[#DC2626] dark:text-[#FDA4AF]">
+                    Señal desbloqueada en el catálogo de sobres
+                  </span>
+                </p>
+              </div>
+            ) : (
+              currentTopCard &&
+              currentTopFinish && (
+                <div className="relative z-20 text-center space-y-1">
+                  <p
+                    className={`font-display text-lg font-semibold ${
+                      isLenticularReveal ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
+                    }`}
+                  >
+                    {CARD_MAP[currentTopCard.cardId].title}
+                  </p>
+                  <p
+                    className={`text-xs ${
+                      isLenticularReveal ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF]'
+                    }`}
+                  >
+                    {currentTopFinish.name}
+                    <span aria-hidden="true"> · </span>
+                    {currentTopFinish.tier}
+                    <span aria-hidden="true"> · </span>
+                    <span
+                      className={`font-mono-num ${
+                        isLenticularReveal ? 'text-[#FFE600] font-semibold' : 'text-[#111316] dark:text-[#F8FAFC]'
+                      }`}
+                    >
+                      {currentTopFinish.sellValue} monedas
+                    </span>
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                    {currentTopCard.finishId === 'lenticular' && (
+                      <p
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                        style={{
+                          background: 'linear-gradient(90deg, #67E8F9 0%, #F8FAFC 45%, #FDE047 75%, #F472B6 100%)',
+                        }}
+                      >
+                        ◆ Óptica Lenticular 3D
+                      </p>
+                    )}
+                    {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
+                      <p
+                        data-testid="stack-favorite-rarity"
+                        className="inline-block chamfer-sm bg-[#FFE600] border border-[#111316]/30 px-2.5 py-0.5 text-[11px] font-mono-num font-semibold uppercase tracking-[0.08em] text-[#111316]"
+                      >
+                        ★ Rareza predilecta
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )
+            )}
+          </ChamferPanel>
+        );
+      })()}
 
       {/* STAGE 4: GRAND SUMMARY GALLERY BENCH */}
       {(stage === 'summary' || (stage === 'stack' && revealedItems.length > 0)) && (
@@ -2235,6 +2916,30 @@ export function PackOpeningStage({
                 );
               }
 
+              if (item.kind === 'jimbo') {
+                return (
+                  <div
+                    key={item.jimbo.id}
+                    style={{ animationDelay: stage === 'summary' ? `${idx * 55}ms` : '0ms' }}
+                    className={stage === 'summary' ? 'animate-bench-card-in' : ''}
+                  >
+                    <ChamferPanel
+                      variant="slate"
+                      cut="sm"
+                      innerClassName="p-2.5 space-y-2 text-center ring-1 ring-[#E11D48] ring-inset"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.12em] bg-[#111316] text-[#FACC15] px-2 py-0.5">
+                        <span>EVENTO</span>
+                        <span>VHS</span>
+                      </div>
+                      <JimboPackEventCard jimbo={item.jimbo} compact />
+                      <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC]">Jimbo</p>
+                      <p className="text-[11px] font-mono-num text-[#BE123C] dark:text-[#FDA4AF]">Encuentro especial</p>
+                    </ChamferPanel>
+                  </div>
+                );
+              }
+
               const card = item.card;
               const isBest = stage === 'summary' && bestSummaryCard?.instanceId === card.instanceId;
               const isFavoriteRarity = card.finishId === CARD_MAP[card.cardId]?.defaultFinishId;
@@ -2280,6 +2985,16 @@ export function PackOpeningStage({
             })}
           </div>
         </ChamferPanel>
+      )}
+      {vhsFlashActive && (
+        <div
+          aria-hidden="true"
+          data-testid="jimbo-vhs-flash"
+          className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
+        >
+          <div className="absolute inset-0 bg-[#E11D48]/18 jimbo-vhs-scanlines" />
+          <div className="animate-jimbo-vhs-tape-bar absolute inset-x-0 h-14 bg-gradient-to-b from-transparent via-white/30 to-transparent" />
+        </div>
       )}
       {celebratingToken && (
         <PirateTokenGrandReveal

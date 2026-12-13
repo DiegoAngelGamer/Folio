@@ -233,6 +233,12 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'ab-refraction': 400,
   'ab-mythic': 550,
   'esp-secret': 250,
+  'bal-common-1': 520,
+  'bal-common-2': 520,
+  'bal-uncommon-1': 580,
+  'bal-uncommon-2': 580,
+  'bal-rare': 720,
+  'bal-legendary': 950,
 };
 
 export const BOOK_SERIES_REWARDS: Record<string, number> = {
@@ -245,6 +251,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   umamusume: 1500,
   bioshock: 1050,
   pokemon: 2400,
+  balatro: 3600,
   'archivo-base': 1200,
   especial: 500,
 };

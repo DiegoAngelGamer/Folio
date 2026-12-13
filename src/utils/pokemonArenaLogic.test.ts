@@ -34,8 +34,10 @@ import {
   resolveForcedPlayerSwitch,
 } from './pokemonArenaLogic';
 
-test('all 167 POKEMON_CARDS have valid combat stats in POKEMON_CARD_STATS and all ARENA_CUPS enemies exist', () => {
-  assert.equal(POKEMON_CARDS.length, 167);
+test('all 169 POKEMON_CARDS have valid combat stats in POKEMON_CARD_STATS and all ARENA_CUPS enemies exist', () => {
+  assert.equal(POKEMON_CARDS.length, 169);
+  assert.ok(POKEMON_CARD_STATS['pk-primarina-pitch-black']);
+  assert.ok(POKEMON_CARD_STATS['pk-primarina-eevee-grove']);
   for (const card of POKEMON_CARDS) {
     const profile = POKEMON_CARD_STATS[card.id];
     assert.ok(profile, `Missing stats for ${card.id}`);

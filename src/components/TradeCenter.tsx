@@ -38,6 +38,7 @@ import {
 
 interface TradeCenterProps {
   state: CollectorState;
+  balatroUnlocked?: boolean;
   deployedCardIds?: Set<string>;
   onCompleteTradeSwap: (
     givenCards: OwnedCardInstance[],
@@ -48,7 +49,7 @@ interface TradeCenterProps {
 }
 
 const SELECTOR_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Prodigioso'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -59,6 +60,7 @@ const SELECTOR_FILTERS: Array<
   'Umamusume',
   'BioShock',
   'Pokémon',
+  'Balatro',
   'Prodigioso',
   'Estándar',
   'Especial',
@@ -79,11 +81,13 @@ function snapshotToOwnedInstance(snap: TradeCardSnapshot): OwnedCardInstance {
 
 export function TradeCenter({
   state,
+  balatroUnlocked = false,
   deployedCardIds,
   onCompleteTradeSwap,
   onInspectCard,
   onOpenHelp,
 }: TradeCenterProps) {
+  const isBalatroUnlocked = balatroUnlocked || Boolean(state.balatroUnlocked);
   const {
     clientId,
     displayName,
@@ -226,6 +230,7 @@ export function TradeCenter({
           selectorFilter === 'Umamusume' ||
           selectorFilter === 'BioShock' ||
           selectorFilter === 'Pokémon' ||
+          selectorFilter === 'Balatro' ||
           selectorFilter === 'Prodigioso'
         ) {
           if (def.series !== selectorFilter) return false;
@@ -934,7 +939,7 @@ export function TradeCenter({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {SELECTOR_FILTERS.map((item) => (
+            {SELECTOR_FILTERS.filter((item) => item !== 'Balatro' || isBalatroUnlocked).map((item) => (
               <button
                 key={item}
                 type="button"

@@ -14,6 +14,7 @@ import {
   getMarketBulkSellSummary,
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
+  isSeriesPack,
   isSpecialLenticularCandidate,
   pickCardForFinish,
   PIRATE_TOKEN_IMAGE_URL,
@@ -863,8 +864,10 @@ test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas an
   const stats = computeCollectionStats([...uniqueSample, ...pokemonSample]);
   assert.equal(stats.uniqueCards, 2);
   assert.equal(stats.pokemonCount, 20);
-  assert.equal(stats.totalPokemonCatalogCards, 167);
+  assert.equal(stats.totalPokemonCatalogCards, 169);
   assert.equal(stats.pokemonPikachuCount, 8);
+  assert.equal(CARD_MAP['pk-primarina-pitch-black']?.series, 'Pokémon');
+  assert.equal(CARD_MAP['pk-primarina-eevee-grove']?.series, 'Pokémon');
 
   const unlocked = evaluateNewAchievements({
     coins: 100,
@@ -885,6 +888,57 @@ test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas an
   assert.ok(unlocked.includes('ach-pokemon-5'));
   assert.ok(unlocked.includes('ach-pokemon-20'));
   assert.ok(unlocked.includes('ach-pokemon-pikachu'));
+});
+
+test('last card of every Series pack is NEVER from Archivo Base while Base packs remain eligible', () => {
+  const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
+  assert.deepEqual(
+    seriesPacks,
+    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'pokemon', 'balatro']
+  );
+
+  let seed = 777123;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (const packId of seriesPacks) {
+    for (let i = 0; i < 300; i++) {
+      const cards = rollPack(packId, detRng);
+      const lastCard = cards[cards.length - 1];
+      const def = CARD_MAP[lastCard.cardId];
+      assert.ok(def, `Missing card def for ${lastCard.cardId}`);
+      assert.notEqual(
+        def.series,
+        'Archivo Base',
+        `Last card of Series pack ${packId} must never be Archivo Base (got ${def.id})`
+      );
+      if (packId === 'pokemon') {
+        assert.equal(def.series, 'Pokémon');
+      }
+      if (packId === 'balatro') {
+        assert.equal(def.series, 'Balatro');
+      }
+
+      const outcome = rollPackOutcome(packId, { rng: detRng, tokenRoll: 0.01 });
+      const lastOutcomeCard = outcome.cards[outcome.cards.length - 1];
+      assert.notEqual(
+        CARD_MAP[lastOutcomeCard.cardId]?.series,
+        'Archivo Base',
+        `Last card of Series pack ${packId} with token drop must never be Archivo Base`
+      );
+    }
+  }
+
+  let standardLastBaseCount = 0;
+  for (let i = 0; i < 150; i++) {
+    const cards = rollPack('standard', detRng);
+    if (CARD_MAP[cards[cards.length - 1].cardId]?.series === 'Archivo Base') {
+      standardLastBaseCount += 1;
+    }
+  }
+  assert.ok(standardLastBaseCount > 0, 'Base packs should still allow Archivo Base in final slot');
 });
 
 

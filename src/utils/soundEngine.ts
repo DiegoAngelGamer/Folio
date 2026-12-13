@@ -1,6 +1,24 @@
 import aceptarWavUrl from '../assets/sounds/aceptar.wav';
+import explosionBuildupOggUrl from '../assets/sounds/explosion_buildup1.ogg';
+import explosionReleaseOggUrl from '../assets/sounds/explosion_release1.ogg';
+import foil1OggUrl from '../assets/sounds/foil1.ogg';
+import foil2OggUrl from '../assets/sounds/foil2.ogg';
+import generic1OggUrl from '../assets/sounds/generic1.ogg';
+import holo1OggUrl from '../assets/sounds/holo1.ogg';
+import magicCrumpleOggUrl from '../assets/sounds/magic_crumple3.ogg';
+import negativeOggUrl from '../assets/sounds/negative.ogg';
+import polychrome1OggUrl from '../assets/sounds/polychrome1.ogg';
 import seguroWavUrl from '../assets/sounds/seguro.wav';
+import umaCardWavUrl from '../assets/sounds/umacard.wav';
+import umaRareWavUrl from '../assets/sounds/umarare.wav';
 import type { FinishId, RarityTier } from '../types/cards';
+import {
+  getBalatroRevealSoundKey,
+  getUmamusumeRevealSoundKey,
+  JIMBO_SPEECH_URLS,
+  type BalatroCardSoundKey,
+  type JimboSpeechClipKind,
+} from './balatroAudioMap';
 import {
   MODAL_METALLIC_RATIOS,
   RARITY_CHIME_PROFILES,
@@ -13,6 +31,15 @@ import {
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
 } from './soundPresets';
+
+const BALATRO_CARD_OGG_URLS: Record<BalatroCardSoundKey, string> = {
+  negative: negativeOggUrl,
+  holo1: holo1OggUrl,
+  polychrome1: polychrome1OggUrl,
+  foil1: foil1OggUrl,
+  foil2: foil2OggUrl,
+  generic1: generic1OggUrl,
+};
 
 interface MasterAudioBus {
   ctx: AudioContext;
@@ -30,9 +57,16 @@ class SoundEngine {
   private lastSleevePullTime = 0;
   private lastUiSwitchTime = 0;
   private brushRoundRobin = 0;
+  private balatroFoilRoundRobin = false;
+  private activeJimboAudio: HTMLAudioElement | null = null;
+  private activeBuildupStopper: (() => void) | null = null;
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    if (muted) {
+      this.stopJimboSpeech();
+      this.stopPackExplosionBuildup();
+    }
   }
 
   private getAudioBus(): MasterAudioBus | null {
@@ -652,6 +686,50 @@ class SoundEngine {
     });
   }
 
+  playLenticularGrandReveal() {
+    this.playLenticularShimmer();
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    // Warm sub harmonic swell + ascending crystalline octave arpeggio
+    const subOut = this.createVoiceRouter(bus, 0.48, 0);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(196.0, now);
+    sub.frequency.exponentialRampToValueAtTime(293.66, now + 0.52);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.11, now + 0.08);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.68);
+    sub.connect(subGain);
+    subGain.connect(subOut);
+    sub.start(now);
+    sub.stop(now + 0.72);
+
+    const sparkleNotes = [1046.5, 1318.51, 1567.98, 1975.53, 2349.32, 3135.96];
+    sparkleNotes.forEach((freq, idx) => {
+      const t0 = now + 0.09 + idx * 0.048;
+      const pan = ((idx / (sparkleNotes.length - 1)) * 2 - 1) * 0.42;
+      const out = this.createVoiceRouter(bus, 0.64, pan);
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.012, t0 + 0.45);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0006, t0);
+      gain.gain.linearRampToValueAtTime(0.042, t0 + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.56);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+  }
+
   playRarityChime(tier: RarityTier) {
     const profile = RARITY_CHIME_PROFILES[tier];
     if (!profile || profile.notesHz.length === 0) return;
@@ -1186,6 +1264,141 @@ class SoundEngine {
 
   playTradeCompleted() {
     this.playWavUrl(aceptarWavUrl, 0.92);
+  }
+
+  playBalatroCardReveal(tier: RarityTier) {
+    if (this.muted) return;
+    const key = getBalatroRevealSoundKey(tier, this.balatroFoilRoundRobin);
+    if (tier === 'Especial') {
+      this.balatroFoilRoundRobin = !this.balatroFoilRoundRobin;
+    }
+    const url = BALATRO_CARD_OGG_URLS[key];
+    this.playWavUrl(url, 0.9);
+  }
+
+  preloadUmamusumeSounds() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    void this.loadWavBuffer(bus.ctx, umaCardWavUrl);
+    void this.loadWavBuffer(bus.ctx, umaRareWavUrl);
+  }
+
+  playUmamusumeCardReveal(tier: RarityTier) {
+    if (this.muted) return;
+    const key = getUmamusumeRevealSoundKey(tier);
+    this.playWavUrl(key === 'umarare' ? umaRareWavUrl : umaCardWavUrl, 0.9);
+  }
+
+  preloadPackExplosionSounds() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    void this.loadWavBuffer(bus.ctx, explosionBuildupOggUrl);
+    void this.loadWavBuffer(bus.ctx, explosionReleaseOggUrl);
+  }
+
+  stopPackExplosionBuildup() {
+    if (this.activeBuildupStopper) {
+      this.activeBuildupStopper();
+      this.activeBuildupStopper = null;
+    }
+  }
+
+  playPackExplosionBuildup() {
+    if (this.muted || typeof window === 'undefined') return;
+    this.stopPackExplosionBuildup();
+    const bus = this.getAudioBus();
+    if (!bus) return;
+
+    let cancelled = false;
+    let activeSrc: AudioBufferSourceNode | null = null;
+    let activeGain: GainNode | null = null;
+
+    const startBuffer = (decoded: AudioBuffer) => {
+      if (cancelled || this.muted || !this.ctx || !this.bus) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = decoded;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.78, now + 0.08);
+      src.connect(gain);
+      gain.connect(this.bus.dryInput);
+      src.start(now);
+      activeSrc = src;
+      activeGain = gain;
+      src.onended = () => {
+        if (this.activeBuildupStopper === stopper) {
+          this.activeBuildupStopper = null;
+        }
+      };
+    };
+
+    const stopper = () => {
+      cancelled = true;
+      if (activeGain && this.ctx) {
+        const now = this.ctx.currentTime;
+        activeGain.gain.cancelScheduledValues(now);
+        activeGain.gain.setValueAtTime(activeGain.gain.value, now);
+        activeGain.gain.linearRampToValueAtTime(0.0001, now + 0.09);
+      }
+      if (activeSrc) {
+        try {
+          activeSrc.stop((this.ctx?.currentTime ?? 0) + 0.1);
+        } catch {
+          // Ignore stop errors if already ended
+        }
+      }
+    };
+
+    this.activeBuildupStopper = stopper;
+
+    const cached = this.wavBufferCache.get(explosionBuildupOggUrl);
+    if (cached) {
+      startBuffer(cached);
+    } else {
+      void this.loadWavBuffer(bus.ctx, explosionBuildupOggUrl).then((decoded) => {
+        if (decoded) startBuffer(decoded);
+      });
+    }
+  }
+
+  playPackExplosionRelease() {
+    if (this.muted) return;
+    this.stopPackExplosionBuildup();
+    this.playWavUrl(explosionReleaseOggUrl, 0.92);
+  }
+
+  playJimboCrumple() {
+    if (this.muted) return;
+    this.playWavUrl(magicCrumpleOggUrl, 0.92);
+  }
+
+  stopJimboSpeech() {
+    if (this.activeJimboAudio) {
+      try {
+        this.activeJimboAudio.pause();
+        this.activeJimboAudio.currentTime = 0;
+      } catch {
+        // Ignore media reset errors
+      }
+      this.activeJimboAudio = null;
+    }
+  }
+
+  playJimboSpeech(kind: JimboSpeechClipKind) {
+    if (this.muted || typeof window === 'undefined') return;
+    this.stopJimboSpeech();
+    const url = JIMBO_SPEECH_URLS[kind];
+    try {
+      const audio = new Audio(url);
+      audio.volume = kind === 'sonido' ? 0.78 : 0.85;
+      this.activeJimboAudio = audio;
+      void audio.play().catch(() => {
+        // Ignore browser autoplay or network errors gracefully
+      });
+    } catch {
+      // Ignore Audio errors
+    }
   }
 
   playArenaHit(superEffective = false) {

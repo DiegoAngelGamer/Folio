@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, POKEMON_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
+import { ALL_COLLECTIBLE_CARDS, BALATRO_CARDS, BOOK_SERIES, CARD_MAP, POKEMON_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
@@ -346,17 +346,19 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(statsWithoutSecret.hasSecretSahur, false);
   assert.equal(
     statsWithoutSecret.totalCatalogCards,
-    ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret && c.series !== 'Pokémon').length
+    ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret && c.series !== 'Pokémon' && c.series !== 'Balatro').length
   );
   assert.equal(statsWithoutSecret.totalPokemonCatalogCards, POKEMON_CARDS.length);
   assert.equal(statsWithoutSecret.pokemonCount, 0);
+  assert.equal(statsWithoutSecret.totalBalatroCatalogCards, BALATRO_CARDS.length);
+  assert.equal(statsWithoutSecret.balatroCount, 0);
 
   const ownedSecret = createCardInstance(SECRET_DDLC_CARD_ID, 'starlight', () => 0.42);
   const statsWithSecret = computeCollectionStats([ownedSecret]);
   assert.equal(statsWithSecret.hasSecretSahur, true);
   assert.equal(
     statsWithSecret.totalCatalogCards,
-    ALL_COLLECTIBLE_CARDS.filter((c) => c.series !== 'Pokémon').length
+    ALL_COLLECTIBLE_CARDS.filter((c) => c.series !== 'Pokémon' && c.series !== 'Balatro').length
   );
 
   const placedView = getBookSlotView(secretCard, [ownedSecret], {
@@ -634,7 +636,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 149 + POKEMON_CARDS.length);
+  assert.equal(illustratedCards.length, 149 + POKEMON_CARDS.length + BALATRO_CARDS.length);
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(
@@ -838,7 +840,7 @@ test('isOptimalPlaced, series optimal count, and isCategoryAllOptimal track favo
   assert.equal(getBookSeriesSummary(xb2, [malosOptimal, jinOptimal], allOptimalSlots).optimal, 2);
 });
 
-test('Pokémon series contains 167 official cards across 11 subcategories, including classic everyday Pokémon, proper credits, and rewards', () => {
+test('Pokémon series contains 169 official cards across 11 subcategories, including classic everyday Pokémon, proper credits, and rewards', () => {
   const pokemon = BOOK_SERIES.find((s) => s.id === 'pokemon');
   assert.ok(pokemon);
   assert.deepEqual(
@@ -859,9 +861,9 @@ test('Pokémon series contains 167 official cards across 11 subcategories, inclu
   );
 
   const allPkIds = pokemon.categories.flatMap((c) => c.cardIds);
-  assert.equal(allPkIds.length, 167);
-  assert.equal(POKEMON_CARDS.length, 167);
-  assert.equal(new Set(allPkIds).size, 167);
+  assert.equal(allPkIds.length, 169);
+  assert.equal(POKEMON_CARDS.length, 169);
+  assert.equal(new Set(allPkIds).size, 169);
 
   for (const requiredName of [
     'Clodsire',
@@ -879,6 +881,7 @@ test('Pokémon series contains 167 official cards across 11 subcategories, inclu
     'Bidoof',
     'Gyarados',
     'Tinkaton',
+    'Primarina',
   ]) {
     assert.ok(
       POKEMON_CARDS.some((c) => c.title.includes(requiredName)),

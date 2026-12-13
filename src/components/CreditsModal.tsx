@@ -5,6 +5,7 @@ import type { CardArtistCredit, CardDefinition } from '../types/cards';
 
 interface CreditsModalProps {
   open: boolean;
+  balatroUnlocked?: boolean;
   onClose: () => void;
 }
 
@@ -28,6 +29,7 @@ const SERIES_FILTERS: SeriesFilter[] = [
   'Umamusume',
   'BioShock',
   'Pokémon',
+  'Balatro',
   'Prodigioso',
   'Especial',
   'Archivo Base',
@@ -48,7 +50,11 @@ function formatProfileHost(url: string): string {
   }
 }
 
-export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose }) => {
+export const CreditsModal: React.FC<CreditsModalProps> = ({
+  open,
+  balatroUnlocked = false,
+  onClose,
+}) => {
   const [seriesFilter, setSeriesFilter] = useState<SeriesFilter>('Todas');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -61,9 +67,14 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose }) => 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  const visibleCatalogCards = useMemo(
+    () => ALL_CATALOG_CARDS.filter((card) => balatroUnlocked || card.series !== 'Balatro'),
+    [balatroUnlocked]
+  );
+
   const allContributions = useMemo<ContributionRow[]>(() => {
     const rows: ContributionRow[] = [];
-    for (const card of ALL_CATALOG_CARDS) {
+    for (const card of visibleCatalogCards) {
       for (let i = 0; i < card.artists.length; i++) {
         rows.push({
           key: `${card.id}-${i}`,
@@ -73,7 +84,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose }) => 
       }
     }
     return rows;
-  }, []);
+  }, [visibleCatalogCards]);
 
   const filteredContributions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -115,7 +126,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose }) => 
               Créditos
             </h2>
             <p className="text-xs text-[#525866] dark:text-[#94A3B8] mt-0.5 tabular-nums">
-              {ALL_CATALOG_CARDS.length} cartas en archivo · {allContributions.length} contribuciones registradas
+              {visibleCatalogCards.length} cartas en archivo · {allContributions.length} contribuciones registradas
             </p>
           </div>
           <button
@@ -183,7 +194,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ open, onClose }) => 
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por serie">
-              {SERIES_FILTERS.map((series) => {
+              {SERIES_FILTERS.filter((s) => s !== 'Balatro' || balatroUnlocked).map((series) => {
                 const active = seriesFilter === series;
                 return (
                   <button

@@ -1,7 +1,20 @@
 import type { AchievementDef, BookSeriesSpec, CardDefinition } from '../types/cards';
+import {
+  BALATRO_CARDS,
+  BALATRO_CATEGORY_CARD_IDS,
+  BALATRO_LEGENDARY_IDS,
+  BALATRO_RARITY_BY_ID,
+} from './balatroCatalog';
 import { POKEMON_CARDS, POKEMON_PIKACHU_COSTUME_IDS } from './pokemonCatalog';
 
-export { POKEMON_CARDS, POKEMON_PIKACHU_COSTUME_IDS };
+export {
+  BALATRO_CARDS,
+  BALATRO_CATEGORY_CARD_IDS,
+  BALATRO_LEGENDARY_IDS,
+  BALATRO_RARITY_BY_ID,
+  POKEMON_CARDS,
+  POKEMON_PIKACHU_COSTUME_IDS,
+};
 
 export const XENOBLADE_CARDS: CardDefinition[] = [
   {
@@ -3899,7 +3912,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-featured',
         title: 'Favoritos Destacados',
-        subtitle: 'Clodsire, Charizard, Nidoqueen, Groudon, Kyogre, Tyranitar y Mareanie.',
+        subtitle: 'Clodsire, Charizard, Nidoqueen, Groudon, Kyogre, Tyranitar, Mareanie y Primarina.',
         cardIds: [
           'pk-clodsire-paldea',
           'pk-clodsire-pocket',
@@ -3916,6 +3929,8 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
           'pk-tyranitar-paldea',
           'pk-mareanie-silver',
           'pk-mareanie-celestial',
+          'pk-primarina-pitch-black',
+          'pk-primarina-eevee-grove',
         ],
       },
       {
@@ -4120,14 +4135,62 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       },
     ],
   },
+  {
+    id: 'balatro',
+    code: 'BAL',
+    title: 'Balatro · 150 Comodines',
+    subtitle: 'Compendio exclusivo de los 150 Jokers originales ordenados por rareza de Balatro',
+    categories: [
+      {
+        id: 'bal-common-1',
+        title: 'Comodines Comunes I',
+        subtitle: 'Primer bloque de comodines comunes del conjunto base (31 cartas).',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-common-1'],
+      },
+      {
+        id: 'bal-common-2',
+        title: 'Comodines Comunes II',
+        subtitle: 'Segundo bloque de comodines comunes del conjunto base (30 cartas).',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-common-2'],
+      },
+      {
+        id: 'bal-uncommon-1',
+        title: 'Comodines Poco Comunes I',
+        subtitle: 'Sinergias tácticas, multiplicadores y reactivaciones (32 cartas).',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-uncommon-1'],
+      },
+      {
+        id: 'bal-uncommon-2',
+        title: 'Comodines Poco Comunes II',
+        subtitle: 'Economía, sellos, palos y comodines escalables (32 cartas).',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-uncommon-2'],
+      },
+      {
+        id: 'bal-rare',
+        title: 'Comodines Raros',
+        subtitle: 'Piezas de alto impacto: Blueprint, Brainstorm, Baron, DNA y más (20 cartas).',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-rare'],
+      },
+      {
+        id: 'bal-legendary',
+        title: 'Comodines Legendarios (El Alma)',
+        subtitle: 'Los 5 bufones míticos de Balatro: Canio, Triboulet, Yorick, Chicot y Perkeo.',
+        cardIds: BALATRO_CATEGORY_CARD_IDS['bal-legendary'],
+      },
+    ],
+  },
 ];
 
 export const NORMAL_BOOK_SERIES: BookSeriesSpec[] = BOOK_SERIES.filter(
-  (series) => series.id !== 'pokemon'
+  (series) => series.id !== 'pokemon' && series.id !== 'balatro'
 );
 
 export const POKEMON_BOOK_SERIES: BookSeriesSpec[] = BOOK_SERIES.filter(
   (series) => series.id === 'pokemon'
+);
+
+export const BALATRO_BOOK_SERIES: BookSeriesSpec[] = BOOK_SERIES.filter(
+  (series) => series.id === 'balatro'
 );
 
 export const PRODIGIOUS_CARDS: CardDefinition[] = [
@@ -4342,6 +4405,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
   ...UMAMUSUME_CARDS,
   ...BIOSHOCK_CARDS,
   ...POKEMON_CARDS,
+  ...BALATRO_CARDS,
   ...GENERIC_CARDS,
   ...SECRET_ESPECIAL_CARDS,
   ...PRODIGIOUS_CARDS,
@@ -4923,6 +4987,46 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardCoins: 210,
     target: 5,
     metric: 'arenaTowerRecord',
+  },
+  {
+    id: 'ach-balatro-jimbo',
+    title: '¿Un Comodín en la Baraja?',
+    description: 'Encuentra a Jimbo colándose en un sobre y desbloquea la colección de Balatro.',
+    rewardCoins: 150,
+    target: 1,
+    metric: 'balatroUnlocked',
+  },
+  {
+    id: 'ach-balatro-15',
+    title: 'Nope! Primer Ante',
+    description: 'Reúne 15 comodines distintos abriendo Sobres Balatro.',
+    rewardCoins: 120,
+    target: 15,
+    metric: 'balatroCount',
+  },
+  {
+    id: 'ach-balatro-75',
+    title: 'Ante 8 Superado',
+    description: 'Colecciona 75 comodines distintos en el Libro Balatro.',
+    rewardCoins: 180,
+    target: 75,
+    metric: 'balatroCount',
+  },
+  {
+    id: 'ach-balatro-150',
+    title: 'C++ · Maestro de los 150',
+    description: 'Consigue los 150 comodines completos de Balatro en tu archivo.',
+    rewardCoins: 240,
+    target: 150,
+    metric: 'balatroCount',
+  },
+  {
+    id: 'ach-balatro-legendary',
+    title: 'Alma de Bufón',
+    description: 'Obtén al menos 1 Comodín Legendario de Balatro (Canio, Triboulet, Yorick, Chicot o Perkeo).',
+    rewardCoins: 200,
+    target: 1,
+    metric: 'balatroLegendaryCount',
   },
 ];
 

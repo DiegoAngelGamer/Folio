@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   computeBookCompletionPercent,
+  computeDocScrollYForRailPercent,
+  computePanelScrollTopForRailPercent,
+  computeRailPercentFromTrackPointer,
   computeScrollRailState,
   type ScrollRailAnchor,
 } from './bookScrollRail';
@@ -37,5 +40,26 @@ describe('bookScrollRail pure interpolation', () => {
     assert.equal(computeBookCompletionPercent(25, 100), 25);
     assert.equal(computeBookCompletionPercent(1, 3), 33);
     assert.equal(computeBookCompletionPercent(120, 100), 100);
+  });
+
+  it('maps track pointer positions and scrubs document scrollY as an exact inverse of computeScrollRailState', () => {
+    assert.equal(computeRailPercentFromTrackPointer(100, 100, 500), 0);
+    assert.equal(computeRailPercentFromTrackPointer(300, 100, 500), 50);
+    assert.equal(computeRailPercentFromTrackPointer(700, 100, 500), 100);
+
+    const viewportH = 1000;
+    const targetPct = 49.95;
+    const scrollY = computeDocScrollYForRailPercent(SAMPLE_ANCHORS, targetPct, viewportH, 0.28);
+    // focalDocY = scrollY + 280 should yield ~600 and activeId cat:aegis
+    const roundTrip = computeScrollRailState(SAMPLE_ANCHORS, scrollY + viewportH * 0.28);
+    assert.equal(roundTrip.activeId, 'cat:aegis');
+    assert.ok(Math.abs(roundTrip.diamondPercent - targetPct) < 0.15);
+  });
+
+  it('auto-scrolls sidebar panel proportionally so lower categories become visible as diamond descends', () => {
+    assert.equal(computePanelScrollTopForRailPercent(50, 600, 700), 0);
+    assert.equal(computePanelScrollTopForRailPercent(0, 1200, 700), 0);
+    assert.equal(computePanelScrollTopForRailPercent(50, 1200, 700), 250);
+    assert.equal(computePanelScrollTopForRailPercent(100, 1200, 700), 500);
   });
 });

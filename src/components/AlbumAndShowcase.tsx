@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle, Layers, Sparkles, Sun, Zap } from 'lucide-react';
-import { CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
+import { BookOpen, Check, HelpCircle, Layers, Lock, Spade, Sparkles, Sun, Zap } from 'lucide-react';
+import { BALATRO_BOOK_SERIES, CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { BookSeriesSpec, OwnedCardInstance, ShowcaseCaseType } from '../types/cards';
 import {
@@ -28,6 +28,7 @@ interface AlbumAndShowcaseProps {
   onUpdateShowcaseSlots: (nextShowcase: string[]) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onOpenHelp?: () => void;
+  balatroUnlocked?: boolean;
 }
 
 export function AlbumAndShowcase({
@@ -39,11 +40,12 @@ export function AlbumAndShowcase({
   onUpdateShowcaseSlots,
   onInspectCard,
   onOpenHelp,
+  balatroUnlocked = false,
 }: AlbumAndShowcaseProps) {
   const [mode, setMode] = useState<'album' | 'showcase'>('album');
-  const [activeBook, setActiveBook] = useState<'normal' | 'pokemon' | 'prodigious'>('normal');
+  const [activeBook, setActiveBook] = useState<'normal' | 'pokemon' | 'balatro' | 'prodigious'>('normal');
   const [bookOpeningNonce, setBookOpeningNonce] = useState(0);
-  const [openingCoverKind, setOpeningCoverKind] = useState<'normal' | 'pokemon' | 'prodigious' | null>(null);
+  const [openingCoverKind, setOpeningCoverKind] = useState<'normal' | 'pokemon' | 'balatro' | 'prodigious' | null>(null);
   const openingTimerRef = useRef<number>(0);
   const [bookFilter, setBookFilter] = useState<'all' | 'ready'>('all');
   const [addingToShowcase, setAddingToShowcase] = useState(false);
@@ -60,11 +62,11 @@ export function AlbumAndShowcase({
     return () => clearTimeout(openingTimerRef.current);
   }, []);
 
-  const handleSelectBook = (targetBook: 'normal' | 'pokemon' | 'prodigious') => {
+  const handleSelectBook = (targetBook: 'normal' | 'pokemon' | 'balatro' | 'prodigious') => {
     soundEngine.playPageTurn();
     if (targetBook === 'prodigious') {
       soundEngine.playLenticularShimmer();
-    } else if (targetBook === 'pokemon') {
+    } else if (targetBook === 'pokemon' || targetBook === 'balatro') {
       soundEngine.playCardSnap();
     }
     setActiveBook(targetBook);
@@ -131,6 +133,24 @@ export function AlbumAndShowcase({
     return { total, placed, ready, optimal };
   }, [cards, albumSlots]);
 
+  const balatroBookStats = useMemo(() => {
+    let total = 0;
+    let placed = 0;
+    let ready = 0;
+    let optimal = 0;
+    for (const series of BALATRO_BOOK_SERIES) {
+      const s = getBookSeriesSummary(series, cards, albumSlots);
+      total += s.total;
+      placed += s.placed;
+      ready += s.ready;
+      optimal += s.optimal;
+    }
+    return { total, placed, ready, optimal };
+  }, [cards, albumSlots]);
+
+  const isBalatroBookUnlocked =
+    balatroUnlocked || balatroBookStats.placed > 0 || balatroBookStats.ready > 0;
+
   const prodigiousSlots = useMemo(
     () => getProdigiousBookSlots(PRODIGIOUS_CARDS, cards, albumSlots),
     [cards, albumSlots]
@@ -149,6 +169,8 @@ export function AlbumAndShowcase({
       ? prodigiousBookStats
       : activeBook === 'pokemon'
       ? pokemonBookStats
+      : activeBook === 'balatro'
+      ? balatroBookStats
       : normalBookStats;
 
   const showcaseEntries = useMemo(
@@ -293,10 +315,16 @@ export function AlbumAndShowcase({
                     ? 'Prodigiosas colocadas: '
                     : activeBook === 'pokemon'
                     ? 'Pokémon colocadas: '
+                    : activeBook === 'balatro'
+                    ? isBalatroBookUnlocked
+                      ? 'Comodines colocados: '
+                      : 'Archivo ???: '
                     : 'Colocadas en libro: '}
                 </span>
                 <strong className="font-mono-num text-[#111316] dark:text-[#F8FAFC]" data-testid="book-placed-count">
-                  {activeBookStats.placed} / {activeBookStats.total}
+                  {activeBook === 'balatro' && !isBalatroBookUnlocked
+                    ? '??? / ???'
+                    : `${activeBookStats.placed} / ${activeBookStats.total}`}
                 </strong>
               </div>
               <span aria-hidden="true" className="text-[#CBD2D9] dark:text-[#343D4B]">/</span>
@@ -304,13 +332,15 @@ export function AlbumAndShowcase({
                 <span className="text-[#525866] dark:text-[#9AA3AF]">Óptimas: </span>
                 <strong
                   className={`font-mono-num ${
-                    activeBookStats.optimal > 0
+                    activeBookStats.optimal > 0 && (activeBook !== 'balatro' || isBalatroBookUnlocked)
                       ? 'text-[#B45309] dark:text-[#FFE600]'
                       : 'text-[#111316] dark:text-[#F8FAFC]'
                   }`}
                   data-testid="book-optimal-count"
                 >
-                  {activeBookStats.optimal} / {activeBookStats.total}
+                  {activeBook === 'balatro' && !isBalatroBookUnlocked
+                    ? '??? / ???'
+                    : `${activeBookStats.optimal} / ${activeBookStats.total}`}
                 </strong>
               </div>
               <span aria-hidden="true" className="text-[#CBD2D9] dark:text-[#343D4B]">/</span>
@@ -318,11 +348,13 @@ export function AlbumAndShowcase({
                 <span className="text-[#525866] dark:text-[#9AA3AF]">Pendientes de colocar (!): </span>
                 <strong
                   className={`font-mono-num ${
-                    activeBookStats.ready > 0 ? 'text-[#B91C1C] dark:text-[#F87171]' : 'text-[#111316] dark:text-[#F8FAFC]'
+                    activeBookStats.ready > 0 && (activeBook !== 'balatro' || isBalatroBookUnlocked)
+                      ? 'text-[#B91C1C] dark:text-[#F87171]'
+                      : 'text-[#111316] dark:text-[#F8FAFC]'
                   }`}
                   data-testid="book-ready-count"
                 >
-                  {activeBookStats.ready}
+                  {activeBook === 'balatro' && !isBalatroBookUnlocked ? '?' : activeBookStats.ready}
                 </strong>
               </div>
             </div>
@@ -432,6 +464,72 @@ export function AlbumAndShowcase({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={activeBook === 'balatro'}
+                  data-testid="book-switch-balatro"
+                  onClick={() => handleSelectBook('balatro')}
+                  className={`group relative chamfer-sm px-3.5 py-2 text-left transition-all cursor-pointer flex items-center gap-2.5 border ${
+                    activeBook === 'balatro'
+                      ? isBalatroBookUnlocked
+                        ? 'bg-[#881337] dark:bg-[#9F1239] text-white border-[#FACC15] shadow-[0_6px_18px_-4px_rgba(225,29,72,0.45)]'
+                        : 'bg-[#141821] text-white border-[#475569] shadow-md'
+                      : 'bg-[#EEF1F5] dark:bg-[#1B202A] text-[#111316] dark:text-[#E2E8F0] border-[#CBD2D9] dark:border-[#323A49] hover:border-[#BE123C] dark:hover:border-[#FACC15]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-6 shrink-0"
+                    style={{
+                      background: isBalatroBookUnlocked
+                        ? 'linear-gradient(180deg, #9F1239 0%, #DC2626 50%, #FACC15 100%)'
+                        : 'linear-gradient(180deg, #475569 0%, #1E293B 100%)',
+                    }}
+                  />
+                  {isBalatroBookUnlocked ? (
+                    <Spade
+                      className={`w-4 h-4 shrink-0 ${
+                        activeBook === 'balatro' ? 'text-[#FACC15]' : 'text-[#9F1239] dark:text-[#FB7185]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Lock
+                      className={`w-4 h-4 shrink-0 ${
+                        activeBook === 'balatro' ? 'text-[#94A3B8]' : 'text-[#64748B] dark:text-[#94A3B8]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="leading-tight">
+                    <span className="block font-display text-xs font-bold tracking-tight">
+                      {isBalatroBookUnlocked ? 'Libro Balatro' : 'Libro ???'}
+                    </span>
+                    <span
+                      className={`block font-mono-num text-[10px] ${
+                        activeBook === 'balatro'
+                          ? isBalatroBookUnlocked
+                            ? 'text-[#FDE68A]'
+                            : 'text-[#94A3B8]'
+                          : 'text-[#525866] dark:text-[#94A3B8]'
+                      }`}
+                    >
+                      {isBalatroBookUnlocked
+                        ? `${balatroBookStats.placed}/${balatroBookStats.total} · ${balatroBookStats.optimal} ópt.`
+                        : '??? / ??? · Bloqueado'}
+                    </span>
+                  </div>
+                  {isBalatroBookUnlocked && balatroBookStats.ready > 0 && (
+                    <span
+                      aria-label={`${balatroBookStats.ready} comodines listos en Libro Balatro`}
+                      className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFE600] text-[#111316] border border-[#111316] font-mono-num text-[10px] font-bold leading-none"
+                    >
+                      !
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={activeBook === 'prodigious'}
                   data-testid="book-switch-prodigious"
                   onClick={() => handleSelectBook('prodigious')}
@@ -519,6 +617,8 @@ export function AlbumAndShowcase({
                     ? 'bg-[#0F131C] border-[#67E8F9] text-white'
                     : openingCoverKind === 'pokemon'
                     ? 'bg-[#261114] border-[#DC2626] text-white'
+                    : openingCoverKind === 'balatro'
+                    ? 'bg-[#240B14] border-[#FACC15] text-white'
                     : 'bg-[#1A1E26] border-[#FFE600] text-white'
                 }`}
               >
@@ -528,6 +628,10 @@ export function AlbumAndShowcase({
                       ? 'EDICIÓN LIMITADA · LENTICULAR'
                       : openingCoverKind === 'pokemon'
                       ? 'ARCHIVO POKÉMON TCG · 6 CATEGORÍAS'
+                      : openingCoverKind === 'balatro'
+                      ? isBalatroBookUnlocked
+                        ? 'ARCHIVO BALATRO · 150 COMODINES'
+                        : 'ARCHIVO SELLADO · ???'
                       : 'ARCHIVO GENERAL'}
                   </span>
                   <span
@@ -538,6 +642,10 @@ export function AlbumAndShowcase({
                           ? 'linear-gradient(90deg, #F472B6, #FACC15, #34D399, #38BDF8, #A78BFA)'
                           : openingCoverKind === 'pokemon'
                           ? 'linear-gradient(90deg, #DC2626 0%, #DC2626 50%, #FFE600 100%)'
+                          : openingCoverKind === 'balatro'
+                          ? isBalatroBookUnlocked
+                            ? 'linear-gradient(90deg, #881337 0%, #DC2626 50%, #FACC15 100%)'
+                            : 'linear-gradient(90deg, #334155 0%, #64748B 100%)'
                           : '#FFE600',
                     }}
                   />
@@ -548,6 +656,10 @@ export function AlbumAndShowcase({
                       ? 'Libro Prodigioso'
                       : openingCoverKind === 'pokemon'
                       ? 'Libro Pokémon TCG'
+                      : openingCoverKind === 'balatro'
+                      ? isBalatroBookUnlocked
+                        ? 'Libro Balatro'
+                        : 'Libro ???'
                       : 'Libro de Colección Normal'}
                   </p>
                   <p className="text-sm text-[#CBD2D9]">
@@ -555,6 +667,10 @@ export function AlbumAndShowcase({
                       ? 'Versiones lenticulares exclusivas · Sin serie ni categoría'
                       : openingCoverKind === 'pokemon'
                       ? 'Ilustraciones oficiales, Pikachus disfrazados y recompensas por subcategoría'
+                      : openingCoverKind === 'balatro'
+                      ? isBalatroBookUnlocked
+                        ? 'Los 150 comodines oficiales por rareza y sus recompensas por sección'
+                        : 'Señal oculta · Sigue abriendo sobres para descubrir este archivo.'
                       : 'Series completas, subcategorías y recompensas'}
                   </p>
                 </div>
@@ -566,15 +682,59 @@ export function AlbumAndShowcase({
               key={`book-spread-${activeBook}-${bookOpeningNonce}`}
               className={bookOpeningNonce > 0 ? 'animate-book-spread-open' : ''}
             >
-              {activeBook === 'normal' || activeBook === 'pokemon' ? (() => {
+              {activeBook === 'balatro' && !isBalatroBookUnlocked ? (
+                <ChamferPanel
+                  variant="dark"
+                  cut="lg"
+                  showMarks
+                  innerClassName="p-8 sm:p-14 text-center space-y-5 relative overflow-hidden"
+                >
+                  <div
+                    data-testid="balatro-book-locked"
+                    className="relative z-10 max-w-xl mx-auto space-y-4"
+                  >
+                    <div className="w-14 h-14 mx-auto chamfer-sm bg-[#1E2430] border border-[#475569] flex items-center justify-center">
+                      <Lock className="w-7 h-7 text-[#94A3B8]" aria-hidden="true" />
+                    </div>
+                    <p className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-[#94A3B8]">
+                      ARCHIVO CLASIFICADO · ??? / ???
+                    </p>
+                    <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                      Libro ??? — Acceso bloqueado
+                    </h3>
+                    <p className="text-sm text-[#CBD2D9] leading-relaxed">
+                      Este volumen permanece sellado. Solo se revelará cuando encuentres cierta presencia inesperada mientras abres sobres.
+                    </p>
+                    <div className="pt-2 flex items-center justify-center gap-2 font-mono-num text-xs text-[#94A3B8]">
+                      <span className="px-2.5 py-1 bg-white/5 border border-white/10">??? · Bloqueado</span>
+                      <span className="px-2.5 py-1 bg-white/5 border border-white/10">Sin registros</span>
+                    </div>
+                  </div>
+                </ChamferPanel>
+              ) : activeBook === 'normal' || activeBook === 'pokemon' || activeBook === 'balatro' ? (() => {
                 const targetSeriesList: BookSeriesSpec[] =
-                  activeBook === 'pokemon' ? POKEMON_BOOK_SERIES : NORMAL_BOOK_SERIES;
-                const currentSummaryStats = activeBook === 'pokemon' ? pokemonBookStats : normalBookStats;
+                  activeBook === 'balatro'
+                    ? BALATRO_BOOK_SERIES
+                    : activeBook === 'pokemon'
+                    ? POKEMON_BOOK_SERIES
+                    : NORMAL_BOOK_SERIES;
+                const currentSummaryStats =
+                  activeBook === 'balatro'
+                    ? balatroBookStats
+                    : activeBook === 'pokemon'
+                    ? pokemonBookStats
+                    : normalBookStats;
                 return (
                 /* Series Chapters (Ordered Vertical Scroll) + Sticky Endfield Right Progress Rail */
                 <div
                   className="flex items-start gap-6 relative"
-                  data-testid={activeBook === 'pokemon' ? 'pokemon-book-view' : 'normal-book-view'}
+                  data-testid={
+                    activeBook === 'balatro'
+                      ? 'balatro-book-view'
+                      : activeBook === 'pokemon'
+                      ? 'pokemon-book-view'
+                      : 'normal-book-view'
+                  }
                 >
                   <div className="flex-1 min-w-0 space-y-14 relative">
                     {targetSeriesList.map((series) => {
@@ -825,7 +985,9 @@ export function AlbumAndShowcase({
                           No tienes cartas pendientes de colocar en este momento.
                         </p>
                         <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                          {activeBook === 'pokemon'
+                          {activeBook === 'balatro'
+                            ? 'Abre Sobres Balatro para descubrir los 150 comodines y recibir avisos (!).'
+                            : activeBook === 'pokemon'
                             ? 'Abre Sobres Pokémon para descubrir nuevas cartas de Pokémon y recibir avisos (!).'
                             : 'Abre más sobres para descubrir nuevas piezas y recibir avisos con exclamación (!) en su hueco correspondiente.'}
                         </p>

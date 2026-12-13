@@ -57,7 +57,7 @@ interface HelpGuideSpec {
   extraBanner?: ReactNode;
 }
 
-function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
+function getHelpGuide(section: HelpSectionId, balatroUnlocked = false): HelpGuideSpec {
   switch (section) {
     case 'album':
       return {
@@ -129,9 +129,10 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
           {
             number: '03',
-            title: 'Tres libros independientes y Vitrina 3D',
-            description:
-              'Navega por separado entre el Libro Normal, el Libro Pokémon (11 categorías oficiales) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.',
+            title: 'Cuatro libros independientes y Vitrina 3D',
+            description: balatroUnlocked
+              ? 'Navega por separado entre el Libro Normal, el Libro Pokémon, el Libro Balatro (150 comodines) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.'
+              : 'Navega por separado entre el Libro Normal, el Libro Pokémon, el Libro ??? (sellado) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.',
             icon: <Layers className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-white">
@@ -141,6 +142,15 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
                   </span>
                   <span className="px-2 py-0.5 bg-[#DC2626] text-white font-bold">
                     Pokémon
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 font-bold ${
+                      balatroUnlocked
+                        ? 'bg-[#9F1239] text-[#FACC15]'
+                        : 'bg-[#1E293B] text-[#94A3B8] border border-white/15'
+                    }`}
+                  >
+                    {balatroUnlocked ? 'Balatro' : '???'}
                   </span>
                   <span className="px-2 py-0.5 bg-white/10 text-[#67E8F9]">Prodigioso</span>
                 </div>
@@ -260,8 +270,9 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           {
             number: '03',
             title: 'Vender solo Archivo Base vs Todas',
-            description:
-              'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon), usa el filtro o botón «Vender solo Archivo Base».',
+            description: balatroUnlocked
+              ? 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon, Balatro), usa el filtro o botón «Vender solo Archivo Base».'
+              : 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon), usa el filtro o botón «Vender solo Archivo Base».',
             icon: <Archive className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex flex-wrap items-center gap-2 text-[10px] font-mono-num">
@@ -374,8 +385,9 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           {
             number: '02',
             title: 'Forma un escuadrón con series externas',
-            description:
-              'Las cartas de Archivo Base y Pokémon no pueden ir de expedición. Si asignas cartas de la serie recomendada y acabados altos, multiplicas la recompensa.',
+            description: balatroUnlocked
+              ? 'Las cartas de Archivo Base, Pokémon y Balatro no pueden ir de expedición. Si asignas cartas de la serie recomendada y acabados altos, multiplicas la recompensa.'
+              : 'Las cartas de Archivo Base y Pokémon no pueden ir de expedición. Si asignas cartas de la serie recomendada y acabados altos, multiplicas la recompensa.',
             icon: <Users className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex items-center justify-between gap-2 text-[10px] font-mono-num">
@@ -908,10 +920,15 @@ function getArenaHelpTabGuide(tab: ArenaHelpTabId): HelpGuideSpec {
 
 interface SectionHelpModalProps {
   section: HelpSectionId | null;
+  balatroUnlocked?: boolean;
   onClose: () => void;
 }
 
-export function SectionHelpModal({ section, onClose }: SectionHelpModalProps) {
+export function SectionHelpModal({
+  section,
+  balatroUnlocked = false,
+  onClose,
+}: SectionHelpModalProps) {
   const [arenaTab, setArenaTab] = useState<ArenaHelpTabId>('combat');
 
   useEffect(() => {
@@ -930,7 +947,10 @@ export function SectionHelpModal({ section, onClose }: SectionHelpModalProps) {
   }, [section, onClose]);
 
   if (!section) return null;
-  const guide = section === 'pokemon-arena' ? getArenaHelpTabGuide(arenaTab) : getHelpGuide(section);
+  const guide =
+    section === 'pokemon-arena'
+      ? getArenaHelpTabGuide(arenaTab)
+      : getHelpGuide(section, balatroUnlocked);
 
   return (
     <div

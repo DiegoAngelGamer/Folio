@@ -58,6 +58,7 @@ export type BookSeriesId =
   | 'umamusume'
   | 'bioshock'
   | 'pokemon'
+  | 'balatro'
   | 'archivo-base'
   | 'especial';
 
@@ -94,7 +95,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -146,7 +147,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'pokemon';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'pokemon' | 'balatro';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -167,13 +168,22 @@ export interface PackTokenDrop {
   imageUrl: string;
 }
 
+export interface PackJimboDrop {
+  id: string;
+  name: 'Jimbo';
+  imageUrl: string;
+  fallbackImageUrl: string;
+}
+
 export type PackStackItem =
   | { kind: 'card'; card: OwnedCardInstance }
-  | { kind: 'token'; token: PackTokenDrop };
+  | { kind: 'token'; token: PackTokenDrop }
+  | { kind: 'jimbo'; jimbo: PackJimboDrop };
 
 export interface PackRollOutcome {
   cards: OwnedCardInstance[];
   tokenDrop: PackTokenDrop | null;
+  jimboDrop: PackJimboDrop | null;
   stackItems: PackStackItem[];
 }
 
@@ -195,6 +205,9 @@ export interface AchievementDef {
     | 'umamusumeCount'
     | 'bioshockCount'
     | 'pokemonCount'
+    | 'balatroCount'
+    | 'balatroLegendaryCount'
+    | 'balatroUnlocked'
     | 'pokemonPikachuCount'
     | 'umaSpeedLegendCount'
     | 'patientACount'
@@ -240,6 +253,7 @@ export type ShowcaseCaseType = 'toploader' | 'onetouch';
 export interface CollectorState {
   coins: number;
   packsOpened: number;
+  packsOpenedByType?: Partial<Record<PackTypeId, number>>;
   tradesCompleted: number;
   duplicatesSold: number;
   dailyStreak: number;
@@ -265,5 +279,8 @@ export interface CollectorState {
   arenaTowerRecord?: number;
   arenaClaimedCups?: string[];
   arenaTutorialCompleted?: boolean;
+  jimboBalatroIntroSeen?: boolean;
+  balatroUnlocked?: boolean;
+  jimboBaselinePacks?: number | null;
   marketLockedKeys?: string[];
 }

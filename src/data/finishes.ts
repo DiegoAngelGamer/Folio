@@ -381,4 +381,15 @@ export const PACKS: PackSpec[] = [
     guaranteedMinOrder: 9,
     rarityBoost: 2.1,
   },
+  {
+    id: 'balatro',
+    name: 'Sobre Balatro',
+    subtitle: '5 cartas · 100% Comodines de Balatro (150 Jokers) y 1 Rara+ segura',
+    cost: 350,
+    cardCount: 5,
+    foilColor: '#881337',
+    accentHex: '#FACC15',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
 ];

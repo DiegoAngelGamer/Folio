@@ -1,3 +1,4 @@
+import { CARD_MAP } from '../data/catalog';
 import type { CollectorState } from '../types/cards';
 import { migrateAlbumSlots } from '../utils/bookLogic';
 import { createInitialCollectorState } from '../utils/gameLogic';
@@ -147,6 +148,22 @@ export function loadLocalState(): CollectorState {
       parsed.albumSlots && typeof parsed.albumSlots === 'object'
         ? parsed.albumSlots
         : fallback.albumSlots;
+    const parsedPacksOpened =
+      typeof parsed.packsOpened === 'number' && Number.isFinite(parsed.packsOpened)
+        ? Math.max(0, parsed.packsOpened)
+        : 0;
+    const hasOwnedBalatro = resolvedCards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
+    const balatroUnlocked =
+      typeof parsed.balatroUnlocked === 'boolean'
+        ? parsed.balatroUnlocked || hasOwnedBalatro
+        : hasOwnedBalatro;
+    const jimboBaselinePacks =
+      typeof parsed.jimboBaselinePacks === 'number' && Number.isFinite(parsed.jimboBaselinePacks)
+        ? Math.max(0, parsed.jimboBaselinePacks)
+        : !balatroUnlocked && parsed.balatroUnlocked === undefined && parsedPacksOpened >= 20
+        ? parsedPacksOpened
+        : null;
+
     return {
       ...fallback,
       ...parsed,
@@ -176,6 +193,13 @@ export function loadLocalState(): CollectorState {
         ? parsed.arenaClaimedCups.map(String)
         : [],
       arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
+      jimboBalatroIntroSeen: Boolean(parsed.jimboBalatroIntroSeen),
+      balatroUnlocked,
+      jimboBaselinePacks,
+      packsOpenedByType:
+        parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object'
+          ? parsed.packsOpenedByType
+          : {},
       marketLockedKeys: Array.isArray(parsed.marketLockedKeys)
         ? Array.from(new Set(parsed.marketLockedKeys.map(String)))
         : [],

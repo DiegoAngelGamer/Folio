@@ -1,4 +1,5 @@
-import type { RarityTier } from '../types/cards';
+import { FINISH_MAP } from '../data/finishes';
+import type { FinishSpec, OwnedCardInstance, RarityTier } from '../types/cards';
 
 export type PackRitualStage = 'select' | 'ready' | 'tearing' | 'stack' | 'summary';
 
@@ -41,7 +42,27 @@ export interface PackBurstProfile {
   shockwaveScale: number;
   hitstopMs: number;
   tremorPx: number;
-  spotlightDim: number; // 0..0.45
+  spotlightDim: number; // 0..0.55
+}
+
+export interface PackRarityGlowSpec {
+  tier: RarityTier;
+  tierRank: 1 | 2 | 3 | 4 | 5;
+  label: string;
+  primaryHex: string;
+  secondaryHex: string;
+  tertiaryHex: string;
+  beamCount: number;
+  ringCount: number;
+  ambientScale: number;
+  ambientOpacity: number;
+  isPrismatic: boolean;
+}
+
+export interface PackMaxRaritySummary {
+  maxFinish: FinishSpec;
+  maxTier: RarityTier;
+  hasLenticular: boolean;
 }
 
 export interface PackBurstPhase {
@@ -67,6 +88,133 @@ function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+}
+
+/**
+ * Evaluates all cards inside an opened pack (regardless of stack order) to determine
+ * the maximum rarity tier and whether any Lenticular finish is present.
+ */
+export function getPackMaxRaritySummary(
+  cards: ReadonlyArray<Pick<OwnedCardInstance, 'finishId'>>
+): PackMaxRaritySummary {
+  let maxFinish: FinishSpec = FINISH_MAP.matte;
+  let hasLenticular = false;
+
+  for (const card of cards) {
+    const spec = FINISH_MAP[card.finishId];
+    if (!spec) continue;
+    if (card.finishId === 'lenticular') {
+      hasLenticular = true;
+    }
+    if (spec.order > maxFinish.order) {
+      maxFinish = spec;
+    }
+  }
+
+  return {
+    maxFinish,
+    maxTier: maxFinish.tier,
+    hasLenticular,
+  };
+}
+
+/**
+ * Maps each of the 5 rarity tiers (Estándar -> Mítica) to a distinct, unmistakable
+ * pack-opening glow signature, plus a full prismatic spectrum override for Lenticular pulls.
+ */
+export function getPackRarityGlow(
+  tier: RarityTier,
+  hasLenticular = false
+): PackRarityGlowSpec {
+  if (hasLenticular) {
+    return {
+      tier: 'Mítica',
+      tierRank: 5,
+      label: 'Lenticular Prismática',
+      primaryHex: '#67E8F9',
+      secondaryHex: '#EC4899',
+      tertiaryHex: '#FDE047',
+      beamCount: 16,
+      ringCount: 3,
+      ambientScale: 1.62,
+      ambientOpacity: 1.0,
+      isPrismatic: true,
+    };
+  }
+
+  switch (tier) {
+    case 'Mítica':
+      return {
+        tier: 'Mítica',
+        tierRank: 5,
+        label: 'Mítica',
+        primaryHex: '#FACC15',
+        secondaryHex: '#F59E0B',
+        tertiaryHex: '#FEF08A',
+        beamCount: 14,
+        ringCount: 3,
+        ambientScale: 1.46,
+        ambientOpacity: 1.0,
+        isPrismatic: false,
+      };
+    case 'Ultra Rara':
+      return {
+        tier: 'Ultra Rara',
+        tierRank: 4,
+        label: 'Ultra Rara',
+        primaryHex: '#A855F7',
+        secondaryHex: '#F472B6',
+        tertiaryHex: '#E9D5FF',
+        beamCount: 10,
+        ringCount: 2,
+        ambientScale: 1.3,
+        ambientOpacity: 0.96,
+        isPrismatic: false,
+      };
+    case 'Rara':
+      return {
+        tier: 'Rara',
+        tierRank: 3,
+        label: 'Rara',
+        primaryHex: '#0EA5E9',
+        secondaryHex: '#38BDF8',
+        tertiaryHex: '#BAE6FD',
+        beamCount: 6,
+        ringCount: 1,
+        ambientScale: 1.12,
+        ambientOpacity: 0.84,
+        isPrismatic: false,
+      };
+    case 'Especial':
+      return {
+        tier: 'Especial',
+        tierRank: 2,
+        label: 'Especial',
+        primaryHex: '#10B981',
+        secondaryHex: '#6EE7B7',
+        tertiaryHex: '#A7F3D0',
+        beamCount: 4,
+        ringCount: 1,
+        ambientScale: 0.94,
+        ambientOpacity: 0.68,
+        isPrismatic: false,
+      };
+    case 'Estándar':
+    default:
+      return {
+        tier: 'Estándar',
+        tierRank: 1,
+        label: 'Estándar',
+        primaryHex: '#CBD5E1',
+        secondaryHex: '#F8FAFC',
+        tertiaryHex: '#94A3B8',
+        beamCount: 0,
+        ringCount: 0,
+        ambientScale: 0.72,
+        ambientOpacity: 0.42,
+        isPrismatic: false,
+      };
+  }
 }
 
 /**
@@ -149,57 +297,72 @@ export function computeCardSwipePhysics(
 
 /**
  * Returns rarity-calibrated post-tear burst parameters so standard packs feel crisp
- * while Ultra Rara & Mítica pulls command genuine anticipation & spectacle.
+ * while Ultra Rara, Mítica, and Lenticular pulls command genuine anticipation & spectacle.
  */
-export function getPackBurstProfile(tier: RarityTier): PackBurstProfile {
+export function getPackBurstProfile(
+  tier: RarityTier,
+  hasLenticular = false
+): PackBurstProfile {
+  if (hasLenticular) {
+    return {
+      particleCount: 280,
+      burstSpeed: 1.56,
+      lightRayScale: 1.85,
+      shockwaveScale: 1.75,
+      hitstopMs: 135,
+      tremorPx: 6.5,
+      spotlightDim: 0.52,
+    };
+  }
+
   switch (tier) {
     case 'Mítica':
       return {
         particleCount: 240,
-        burstSpeed: 1.42,
-        lightRayScale: 1.45,
-        shockwaveScale: 1.5,
-        hitstopMs: 85,
-        tremorPx: 5,
-        spotlightDim: 0.36,
+        burstSpeed: 1.44,
+        lightRayScale: 1.62,
+        shockwaveScale: 1.55,
+        hitstopMs: 95,
+        tremorPx: 5.5,
+        spotlightDim: 0.42,
       };
     case 'Ultra Rara':
       return {
-        particleCount: 185,
-        burstSpeed: 1.24,
-        lightRayScale: 1.22,
-        shockwaveScale: 1.25,
-        hitstopMs: 68,
-        tremorPx: 3.5,
-        spotlightDim: 0.24,
+        particleCount: 195,
+        burstSpeed: 1.26,
+        lightRayScale: 1.38,
+        shockwaveScale: 1.3,
+        hitstopMs: 74,
+        tremorPx: 3.8,
+        spotlightDim: 0.3,
       };
     case 'Rara':
       return {
-        particleCount: 135,
-        burstSpeed: 1.05,
-        lightRayScale: 1.0,
-        shockwaveScale: 1.0,
-        hitstopMs: 45,
-        tremorPx: 2,
-        spotlightDim: 0.12,
+        particleCount: 140,
+        burstSpeed: 1.08,
+        lightRayScale: 1.12,
+        shockwaveScale: 1.05,
+        hitstopMs: 48,
+        tremorPx: 2.2,
+        spotlightDim: 0.16,
       };
     case 'Especial':
       return {
         particleCount: 95,
-        burstSpeed: 0.9,
-        lightRayScale: 0.78,
-        shockwaveScale: 0.75,
+        burstSpeed: 0.92,
+        lightRayScale: 0.85,
+        shockwaveScale: 0.82,
         hitstopMs: 28,
-        tremorPx: 1,
-        spotlightDim: 0.05,
+        tremorPx: 1.2,
+        spotlightDim: 0.08,
       };
     case 'Estándar':
     default:
       return {
-        particleCount: 70,
-        burstSpeed: 0.78,
-        lightRayScale: 0.6,
-        shockwaveScale: 0.55,
+        particleCount: 55,
+        burstSpeed: 0.72,
+        lightRayScale: 0.52,
+        shockwaveScale: 0.5,
         hitstopMs: 0,
         tremorPx: 0,
         spotlightDim: 0,
@@ -208,21 +371,23 @@ export function getPackBurstProfile(tier: RarityTier): PackBurstProfile {
 }
 
 /**
- * Deterministic timeline evaluator for the ~760ms post-tear opening sequence:
+ * Deterministic timeline evaluator for the post-tear opening sequence:
  * Hitstop -> Slit Flash & Torn Cap Launch -> Wrapper Drop -> Stack Rise.
+ * Lenticular pulls extend the dramatic prismatic eruption cleanly to ~1415ms.
  */
 export function computePackTearingPhase(
   elapsedMs: number,
-  profile: PackBurstProfile
+  profile: PackBurstProfile,
+  hasLenticular = false
 ): PackBurstPhase {
-  const totalMs = 760 + profile.hitstopMs;
+  const totalMs = (hasLenticular ? 1280 : 760) + profile.hitstopMs;
   const hitstopActive = elapsedMs < profile.hitstopMs;
   const activeMs = Math.max(0, elapsedMs - profile.hitstopMs);
 
-  const slitFlashT = clamp01(activeMs / 340);
-  const capFlyT = easeOutCubic(activeMs / 460);
-  const wrapperDropT = easeOutCubic((activeMs - 140) / 480);
-  const cardsRiseT = easeOutBack((activeMs - 180) / 520);
+  const slitFlashT = clamp01(activeMs / (hasLenticular ? 560 : 340));
+  const capFlyT = easeOutCubic(activeMs / (hasLenticular ? 620 : 460));
+  const wrapperDropT = easeOutCubic((activeMs - (hasLenticular ? 340 : 140)) / (hasLenticular ? 620 : 480));
+  const cardsRiseT = easeOutBack((activeMs - (hasLenticular ? 420 : 180)) / (hasLenticular ? 760 : 520));
   const isComplete = elapsedMs >= totalMs;
 
   return {

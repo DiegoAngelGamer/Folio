@@ -44,9 +44,12 @@ import {
   getLocalDateKey,
   getPinnedInstanceIds,
   getUnclaimedAchievements,
+  incrementPacksOpenedByType,
   rollPack,
   toggleMarketLockKey,
 } from './utils/gameLogic';
+import { JimboProvider, useJimbo } from './context/JimboContext';
+import { BALATRO_PACK_EVENT_SCRIPT } from './utils/jimboLogic';
 import {
   createInitialExpeditionState,
   generateMissionBoard,
@@ -89,7 +92,8 @@ import { TradeCenter } from './components/TradeCenter';
 
 type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'pokemon-arena' | 'trade';
 
-export default function App() {
+function FolioStudioApp() {
+  const { isOpen: isJimboOpen, summonJimbo } = useJimbo();
   const [entered, setEntered] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -572,9 +576,41 @@ export default function App() {
       ...prev,
       coins: Math.max(0, prev.coins + netCoinDelta),
       packsOpened: prev.packsOpened + 1,
+      packsOpenedByType: incrementPacksOpenedByType(prev.packsOpenedByType, pack.id),
       cards: [...prev.cards, ...rolledCards],
     }));
   };
+
+  const isBalatroRevealed = useMemo(
+    () =>
+      Boolean(
+        state.balatroUnlocked ||
+          state.unlockedAchievements.includes('ach-balatro-jimbo') ||
+          state.cards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro')
+      ),
+    [state.balatroUnlocked, state.unlockedAchievements, state.cards]
+  );
+
+  const handleJimboEncountered = useCallback(() => {
+    commitState((prev) => ({
+      ...prev,
+      balatroUnlocked: true,
+      jimboBalatroIntroSeen: true,
+    }));
+    if (!isJimboOpen) {
+      const ensureUnlocked = () => {
+        commitState((prev) =>
+          prev.balatroUnlocked && prev.jimboBalatroIntroSeen
+            ? prev
+            : { ...prev, balatroUnlocked: true, jimboBalatroIntroSeen: true }
+        );
+      };
+      summonJimbo(BALATRO_PACK_EVENT_SCRIPT, {
+        onComplete: ensureUnlocked,
+        onDismiss: ensureUnlocked,
+      });
+    }
+  }, [isJimboOpen, summonJimbo, commitState]);
 
   const handleTokenRevealed = useCallback(
     (token: PackTokenDrop) => {
@@ -647,9 +683,13 @@ export default function App() {
   const handleClaimDaily = () => {
     const status = getDailyRewardStatus(state.lastDailyClaim, state.dailyStreak);
     if (!status.canClaim) return;
-    const bonusCards = status.reward.bonusPack
-      ? rollPack(status.nextStreak % 7 === 0 ? 'aegis' : status.nextStreak % 7 === 6 ? 'collector' : 'standard')
-      : [];
+    const bonusPackType =
+      status.nextStreak % 7 === 0
+        ? 'aegis'
+        : status.nextStreak % 7 === 6
+        ? 'collector'
+        : 'standard';
+    const bonusCards = status.reward.bonusPack ? rollPack(bonusPackType) : [];
 
     soundEngine.playRarityChime(bonusCards.length > 0 ? 'Ultra Rara' : 'Especial');
     const today = getLocalDateKey();
@@ -659,6 +699,10 @@ export default function App() {
       dailyStreak: status.nextStreak,
       lastDailyClaim: today,
       packsOpened: prev.packsOpened + (bonusCards.length > 0 ? 1 : 0),
+      packsOpenedByType:
+        bonusCards.length > 0
+          ? incrementPacksOpenedByType(prev.packsOpenedByType, bonusPackType)
+          : prev.packsOpenedByType,
       cards: [...prev.cards, ...bonusCards],
     }));
     showToast(`Recompensa diaria reclamada: ${status.reward.label}`);
@@ -1492,6 +1536,13 @@ export default function App() {
               coins={displayedCoins}
               lastDailyClaim={state.lastDailyClaim}
               dailyStreak={state.dailyStreak}
+              packUnlockState={{
+                packsOpened: state.packsOpened,
+                packsOpenedByType: state.packsOpenedByType,
+                balatroUnlocked: state.balatroUnlocked,
+                jimboBaselinePacks: state.jimboBaselinePacks,
+              }}
+              onJimboEncountered={handleJimboEncountered}
               onClaimDaily={handleClaimDaily}
               onPackOpened={handlePackOpened}
               onOpeningChange={setIsPackOpening}
@@ -1535,6 +1586,7 @@ export default function App() {
               albumSlots={state.albumSlots}
               showcaseSlots={state.showcaseSlots}
               claimedBookRewards={state.claimedBookRewards}
+              balatroUnlocked={isBalatroRevealed}
               onUpdateAlbumSlots={(nextSlots) =>
                 commitState((prev) => ({ ...prev, albumSlots: nextSlots }))
               }
@@ -1628,6 +1680,7 @@ export default function App() {
           {activeNav === 'trade' && (
             <TradeCenter
               state={state}
+              balatroUnlocked={isBalatroRevealed}
               deployedCardIds={deployedCardIds}
               onCompleteTradeSwap={handleCompleteTradeSwap}
               onInspectCard={(card) => {
@@ -1705,12 +1758,27 @@ export default function App() {
         {/* Section Interactive Help Modal */}
         <SectionHelpModal
           section={activeHelpSection}
+          balatroUnlocked={isBalatroRevealed}
           onClose={() => setActiveHelpSection(null)}
         />
 
         {/* Credits Modal */}
-        <CreditsModal open={creditsOpen} onClose={() => setCreditsOpen(false)} />
+        <CreditsModal
+          open={creditsOpen}
+          balatroUnlocked={isBalatroRevealed}
+          onClose={() => setCreditsOpen(false)}
+        />
       </div>
+    </ErrorBoundary>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <JimboProvider>
+        <FolioStudioApp />
+      </JimboProvider>
     </ErrorBoundary>
   );
 }

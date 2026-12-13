@@ -17,7 +17,7 @@ interface CollectionHubProps {
 }
 
 const TIER_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Prodigioso'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -28,6 +28,7 @@ const TIER_FILTERS: Array<
   'Umamusume',
   'BioShock',
   'Pokémon',
+  'Balatro',
   'Prodigioso',
   'Estándar',
   'Especial',
@@ -46,10 +47,19 @@ export function CollectionHub({
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
   const [filter, setFilter] = useState<
-    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Prodigioso'
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Prodigioso'
   >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
+  const isBalatroUnlocked = useMemo(
+    () =>
+      Boolean(
+        state.balatroUnlocked ||
+          stats.balatroCount > 0 ||
+          state.unlockedAchievements.includes('ach-balatro-jimbo')
+      ),
+    [state.balatroUnlocked, stats.balatroCount, state.unlockedAchievements]
+  );
 
   const filteredCards = useMemo(() => {
     const sorted = [...state.cards].sort(
@@ -79,6 +89,9 @@ export function CollectionHub({
     }
     if (filter === 'Pokémon') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Pokémon');
+    }
+    if (filter === 'Balatro') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
     }
     if (filter === 'Prodigioso') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.isProdigious);
@@ -184,7 +197,7 @@ export function CollectionHub({
       {tab === 'cards' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-1.5">
-            {TIER_FILTERS.map((item) => (
+            {TIER_FILTERS.filter((item) => item !== 'Balatro' || isBalatroUnlocked).map((item) => (
               <button
                 key={item}
                 type="button"
@@ -329,7 +342,7 @@ export function CollectionHub({
         <div className="space-y-8" data-testid="stats-and-achievements">
           {/* Dark Graphite Tabular KPI Strip */}
           <ChamferPanel variant="dark" cut="md" showMarks staggerIndex={0}>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#3B414D]">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[#3B414D]">
               <div className="p-5 space-y-1.5">
                 <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
                   Cartas únicas
@@ -344,6 +357,16 @@ export function CollectionHub({
                 </p>
                 <p className="font-mono-num text-2xl font-bold text-[#FFE600]">
                   {stats.pokemonCount} / {stats.totalPokemonCatalogCards}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5" data-testid="stats-balatro-cards">
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#9AA3AF]">
+                  {isBalatroUnlocked ? 'Comodines Balatro' : 'Archivo ???'}
+                </p>
+                <p className="font-mono-num text-2xl font-bold text-[#FFE600]">
+                  {isBalatroUnlocked
+                    ? `${stats.balatroCount} / ${stats.totalBalatroCatalogCards}`
+                    : '??? / ???'}
                 </p>
               </div>
               <div className="p-5 space-y-1.5">
@@ -415,7 +438,9 @@ export function CollectionHub({
                 const isUnlocked = state.unlockedAchievements.includes(ach.id) || progress >= ach.target;
                 const isClaimed = state.claimedAchievements.includes(ach.id);
                 const canClaim = isUnlocked && !isClaimed;
-                const pct = Math.round((progress / ach.target) * 100);
+                const isHiddenBalatroAch =
+                  ach.id.startsWith('ach-balatro-') && !isBalatroUnlocked && !isUnlocked;
+                const pct = isHiddenBalatroAch ? 0 : Math.round((progress / ach.target) * 100);
 
                 return (
                   <ChamferPanel
@@ -438,15 +463,17 @@ export function CollectionHub({
                             </span>
                           )}
                           <h4 className="font-display text-sm font-semibold text-[#111316] dark:text-[#F8FAFC] truncate">
-                            {ach.title}
+                            {isHiddenBalatroAch ? '???' : ach.title}
                           </h4>
                         </div>
                         <span className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF] shrink-0">
-                          {progress}/{ach.target}
+                          {isHiddenBalatroAch ? '?/???' : `${progress}/${ach.target}`}
                         </span>
                       </div>
                       <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                        {ach.id === 'ach-triple-baka' && isUnlocked
+                        {isHiddenBalatroAch
+                          ? 'Logro oculto. Sigue explorando y abriendo sobres para descubrir su origen.'
+                          : ach.id === 'ach-triple-baka' && isUnlocked
                           ? 'Descubriste la aparición secreta de Tung Tung Tung Sahur Tsundere.'
                           : ach.description}
                       </p>

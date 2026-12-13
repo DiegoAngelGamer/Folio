@@ -5,6 +5,8 @@ import {
   computePackTearingPhase,
   computeTearKinematics,
   getPackBurstProfile,
+  getPackMaxRaritySummary,
+  getPackRarityGlow,
   isPackOpeningFocusStage,
 } from './packPhysics';
 
@@ -114,4 +116,57 @@ test('isPackOpeningFocusStage hides outer UI from purchase until full summary re
   assert.equal(isPackOpeningFocusStage('tearing'), true);
   assert.equal(isPackOpeningFocusStage('stack'), true);
   assert.equal(isPackOpeningFocusStage('summary'), false);
+});
+
+test('getPackMaxRaritySummary finds max tier across all pack slots regardless of order and flags Lenticular', () => {
+  const mixedSummary = getPackMaxRaritySummary([
+    { finishId: 'matte' },
+    { finishId: 'starlight' },
+    { finishId: 'holo' },
+    { finishId: 'die-cut' },
+    { finishId: 'satin' },
+  ]);
+  assert.equal(mixedSummary.maxTier, 'Mítica');
+  assert.equal(mixedSummary.maxFinish.id, 'die-cut');
+  assert.equal(mixedSummary.hasLenticular, false);
+
+  const lenticularSummary = getPackMaxRaritySummary([
+    { finishId: 'lenticular' },
+    { finishId: 'matte' },
+    { finishId: 'satin' },
+    { finishId: 'glossy' },
+    { finishId: 'linen' },
+  ]);
+  assert.equal(lenticularSummary.maxTier, 'Mítica');
+  assert.equal(lenticularSummary.maxFinish.id, 'lenticular');
+  assert.equal(lenticularSummary.hasLenticular, true);
+});
+
+test('getPackRarityGlow assigns distinct glow signatures across all 5 rarity tiers plus Lenticular prismatic boost', () => {
+  const tiers = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
+  const glows = tiers.map((t) => getPackRarityGlow(t, false));
+
+  assert.equal(new Set(glows.map((g) => g.primaryHex)).size, 5);
+  assert.deepEqual(glows.map((g) => g.tierRank), [1, 2, 3, 4, 5]);
+  for (let i = 1; i < glows.length; i++) {
+    assert.ok(glows[i].beamCount >= glows[i - 1].beamCount);
+    assert.ok(glows[i].ambientScale > glows[i - 1].ambientScale);
+    assert.ok(glows[i].ambientOpacity >= glows[i - 1].ambientOpacity);
+    assert.equal(glows[i].isPrismatic, false);
+  }
+
+  const lenticularGlow = getPackRarityGlow('Mítica', true);
+  assert.equal(lenticularGlow.isPrismatic, true);
+  assert.ok(lenticularGlow.beamCount > glows[4].beamCount);
+  assert.ok(lenticularGlow.ambientScale > glows[4].ambientScale);
+
+  const mythicBurst = getPackBurstProfile('Mítica', false);
+  const lenticularBurst = getPackBurstProfile('Mítica', true);
+  assert.ok(lenticularBurst.particleCount > mythicBurst.particleCount);
+  assert.ok(lenticularBurst.hitstopMs > mythicBurst.hitstopMs);
+
+  const lenticularDone = computePackTearingPhase(lenticularBurst.hitstopMs + 1300, lenticularBurst, true);
+  assert.equal(lenticularDone.isComplete, true);
+  const lenticularNotYetDone = computePackTearingPhase(lenticularBurst.hitstopMs + 900, lenticularBurst, true);
+  assert.equal(lenticularNotYetDone.isComplete, false);
 });

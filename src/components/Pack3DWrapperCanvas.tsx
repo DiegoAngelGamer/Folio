@@ -8,12 +8,19 @@ import {
   subscribePerformanceMode,
 } from '../utils/hardwareAcceleration';
 import { clamp01, getPackBurstProfile } from '../utils/packPhysics';
-import { renderPackBackCanvas, renderPackFrontCanvas } from '../utils/packWrapperTexture';
+import {
+  renderPackBackCanvas,
+  renderPackFrontCanvas,
+  subscribePackTextureRefresh,
+} from '../utils/packWrapperTexture';
 import { dampValue } from '../utils/shaderMath';
 
 interface Pack3DWrapperProps {
   pack: PackSpec;
   lightLeakColor: string;
+  lightLeakSecondaryColor?: string;
+  isPrismaticLeak?: boolean;
+  rarityRank?: number; // 1..5
   topCardEdgeColor: string;
   rarityTier: RarityTier;
   tearProgress: number; // 0..100
@@ -146,6 +153,9 @@ const FOIL_FRAGMENT_SHADER = `
   uniform float uIsCap;
   uniform float uIsBack;
   uniform vec3 uLeakColor;
+  uniform vec3 uLeakColor2;
+  uniform float uIsPrismatic;
+  uniform float uRarityIntensity;
   uniform vec2 uPointer;
 
   varying vec2 vUv;
@@ -185,17 +195,22 @@ const FOIL_FRAGMENT_SHADER = `
 
     vec3 finalCol = baseCol + specular * (0.55 + tex.r * 0.35) + rimCol;
 
-    // Internal volumetric light leak bleeding onto the tear lip
+    // Internal volumetric light leak bleeding onto the tear lip scaled by max pack rarity
     float distFromSeam = abs(vUv.y - 0.80);
-    float seamGlow = exp(-distFromSeam * 28.0) * vTearLocal * clamp((uTearProgress - 0.08) * 1.4, 0.0, 1.0);
-    finalCol += uLeakColor * seamGlow * 1.55;
-
-    // Crisp metallic white-hot rim right along the active tear point (oriented left->right or right->left)
     float rawFrontX = uIsBack > 0.5 ? 1.0 - vUv.x : vUv.x;
     float cutX = uTearDir < 0.0 ? (1.0 - rawFrontX) : rawFrontX;
+    vec3 prismSeam = 0.56 + 0.44 * cos(6.28318 * (cutX * 1.9 - uTime * 0.85 + vec3(0.0, 0.33, 0.67)));
+    vec3 activeLeakCol = uIsPrismatic > 0.5
+      ? prismSeam
+      : mix(uLeakColor, uLeakColor2, clamp(sin(cutX * 6.28318 + uTime * 1.4) * 0.5 + 0.5, 0.0, 1.0));
+
+    float seamGlow = exp(-distFromSeam * 28.0) * vTearLocal * clamp((uTearProgress - 0.08) * 1.4, 0.0, 1.0);
+    finalCol += activeLeakCol * seamGlow * (0.95 + uRarityIntensity * 0.58);
+
+    // Crisp metallic white-hot rim right along the active tear point (oriented left->right or right->left)
     float activeCutPos = uTearProgress * 1.1;
     float tearSpark = exp(-abs(cutX - activeCutPos) * 24.0) * exp(-distFromSeam * 42.0) * step(0.04, uTearProgress) * step(uTearProgress, 0.96);
-    finalCol += mix(vec3(1.0), uLeakColor, 0.5) * tearSpark * 1.8;
+    finalCol += mix(vec3(1.0), activeLeakCol, 0.55) * tearSpark * (1.35 + uRarityIntensity * 0.55);
 
     gl_FragColor = vec4(finalCol, tex.a * uAlpha);
   }
@@ -215,6 +230,9 @@ const LEAK_FRAGMENT_SHADER = `
   uniform float uTearDir;
   uniform float uFlash;
   uniform vec3 uLeakColor;
+  uniform vec3 uLeakColor2;
+  uniform float uIsPrismatic;
+  uniform float uRarityIntensity;
   varying vec2 vUv;
 
   void main() {
@@ -245,18 +263,25 @@ const LEAK_FRAGMENT_SHADER = `
     float slitCore = exp(-abs(dy) * (24.0 - min(11.0, uFlash * 10.5))) * xSlit;
     float rayOriginX = mix(packStart + 0.04, 0.5, clamp(uTearProgress * 0.85 + uFlash, 0.0, 1.0));
     float rayAngle = atan(dy * 0.58, seamUvX - rayOriginX);
-    float rays = 0.68 + 0.32 * sin(rayAngle * 14.0 + uTime * 2.8) * cos(rayAngle * 7.0 - uTime * 1.9);
+    float rayFreq = uIsPrismatic > 0.5 ? 18.0 : (8.0 + uRarityIntensity * 6.0);
+    float rays = 0.62 + 0.38 * sin(rayAngle * rayFreq + uTime * 3.1) * cos(rayAngle * (rayFreq * 0.5) - uTime * 2.1);
 
-    float radialHalo = exp(-rad * rad * (5.2 - min(3.0, uFlash * 2.1))) * rays * xHalo;
-    float outerMist = exp(-rad * (2.8 - min(1.3, uFlash * 0.95))) * (0.48 + 0.52 * rays);
+    float radialHalo = exp(-rad * rad * (5.2 - min(3.2, uFlash * 2.2))) * rays * xHalo;
+    float outerMist = exp(-rad * (2.8 - min(1.4, uFlash * 0.98))) * (0.45 + 0.55 * rays);
 
     // Guarantee smooth falloff to exact 0.000 before reaching any plane edge (zero box clip)
     float edgeFade = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x)
                    * smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.76, vUv.y);
 
-    float power = (clamp((uTearProgress - 0.06) * 1.35, 0.0, 1.0) * 0.98) + uFlash * 1.95;
-    vec3 col = mix(uLeakColor, vec3(1.0), clamp(slitCore * 0.75 + uFlash * 0.42, 0.0, 1.0));
-    float alpha = clamp((slitCore * 1.15 + radialHalo * 0.85 + outerMist * 0.44) * power * edgeFade, 0.0, 1.0);
+    float rarityBoost = mix(0.45, 1.48, clamp((uRarityIntensity - 0.4) / 1.1, 0.0, 1.0));
+    float power = (clamp((uTearProgress - 0.06) * 1.35, 0.0, 1.0) * 0.92 * rarityBoost) + uFlash * 1.95;
+
+    vec3 baseMix = mix(uLeakColor, uLeakColor2, clamp(rays * 0.65 + (1.0 - slitCore) * 0.35, 0.0, 1.0));
+    vec3 prismRainbow = 0.55 + 0.45 * cos(6.28318 * (rayAngle * 0.48 + rad * 0.85 - uTime * 0.7 + vec3(0.0, 0.33, 0.67)));
+    vec3 chosenLeak = uIsPrismatic > 0.5 ? prismRainbow : baseMix;
+
+    vec3 col = mix(chosenLeak, vec3(1.0), clamp(slitCore * 0.72 + uFlash * 0.38, 0.0, 1.0));
+    float alpha = clamp((slitCore * 1.15 + radialHalo * 0.88 + outerMist * 0.46) * power * edgeFade, 0.0, 1.0);
 
     gl_FragColor = vec4(col, alpha);
   }
@@ -280,6 +305,8 @@ const PARTICLE_VERTEX_SHADER = `
 
 const PARTICLE_FRAGMENT_SHADER = `
   uniform vec3 uColor;
+  uniform vec3 uColor2;
+  uniform float uIsPrismatic;
   uniform float uTime;
   varying float vAlpha;
   varying float vPhase;
@@ -292,12 +319,14 @@ const PARTICLE_FRAGMENT_SHADER = `
     float star = exp(-abs(p.x) * 10.0) * exp(-abs(p.y) * 2.6) + exp(-abs(p.y) * 10.0) * exp(-abs(p.x) * 2.6);
     float core = smoothstep(0.45, 0.0, d);
     float twinkle = 0.65 + 0.35 * sin(uTime * 11.0 + vPhase);
-    vec3 col = mix(uColor, vec3(1.0), core * 0.7);
-    gl_FragColor = vec4(col, clamp((core * 0.8 + star * 0.75) * vAlpha * twinkle, 0.0, 1.0));
+    vec3 prismCol = 0.55 + 0.45 * cos(6.28318 * (vPhase * 0.35 + uTime * 0.55 + vec3(0.0, 0.33, 0.67)));
+    vec3 tierCol = mix(uColor, uColor2, 0.5 + 0.5 * sin(vPhase * 2.3));
+    vec3 col = mix(uIsPrismatic > 0.5 ? prismCol : tierCol, vec3(1.0), core * 0.65);
+    gl_FragColor = vec4(col, clamp((core * 0.8 + star * 0.78) * vAlpha * twinkle, 0.0, 1.0));
   }
 `;
 
-const MAX_PARTICLES = 240;
+const MAX_PARTICLES = 280;
 
 export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -344,6 +373,21 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
         ctx.clearRect(0, 0, fallbackCanvas.width, fallbackCanvas.height);
         ctx.globalAlpha = 1 - clamp01(p.wrapperDropT * 1.15);
         ctx.drawImage(src, 110, 120, 260, 400);
+        const leakAmt = clamp01((p.tearProgress - 8) / 82) + (p.isTearingBurst ? p.slitFlashT * 0.8 : 0);
+        if (leakAmt > 0.02) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(0.95, leakAmt);
+          const seamY = 198;
+          const grad = ctx.createRadialGradient(240, seamY, 8, 240, seamY, 190);
+          grad.addColorStop(0, '#FFFFFF');
+          grad.addColorStop(0.28, p.lightLeakColor);
+          grad.addColorStop(0.65, p.lightLeakSecondaryColor ?? p.lightLeakColor);
+          grad.addColorStop(1, 'transparent');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, fallbackCanvas.width, fallbackCanvas.height);
+          ctx.restore();
+        }
         ctx.globalAlpha = 1;
       };
       let fallbackRaf = 0;
@@ -439,6 +483,9 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const capCenterY = totalH / 2 - capH / 2;
 
     const leakColor = new THREE.Color(propsRef.current.lightLeakColor);
+    const leakColor2 = new THREE.Color(
+      propsRef.current.lightLeakSecondaryColor || propsRef.current.lightLeakColor
+    );
 
     const makeFoilMaterial = (
       tex: THREE.Texture,
@@ -457,6 +504,9 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
           uTremor: { value: 0 },
           uAlpha: { value: 1 },
           uLeakColor: { value: leakColor.clone() },
+          uLeakColor2: { value: leakColor2.clone() },
+          uIsPrismatic: { value: propsRef.current.isPrismaticLeak ? 1 : 0 },
+          uRarityIntensity: { value: 0.4 + ((propsRef.current.rarityRank ?? 1) - 1) * 0.28 },
           uPointer: { value: new THREE.Vector2(0.5, 0.5) },
         },
         vertexShader: FOIL_VERTEX_SHADER,
@@ -574,6 +624,9 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
         uTearDir: { value: 1 },
         uFlash: { value: 0 },
         uLeakColor: { value: leakColor.clone() },
+        uLeakColor2: { value: leakColor2.clone() },
+        uIsPrismatic: { value: propsRef.current.isPrismaticLeak ? 1 : 0 },
+        uRarityIntensity: { value: 0.4 + ((propsRef.current.rarityRank ?? 1) - 1) * 0.28 },
       },
       vertexShader: LEAK_VERTEX_SHADER,
       fragmentShader: LEAK_FRAGMENT_SHADER,
@@ -626,6 +679,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const particleMat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: leakColor.clone() },
+        uColor2: { value: leakColor2.clone() },
+        uIsPrismatic: { value: propsRef.current.isPrismaticLeak ? 1 : 0 },
         uTime: { value: 0 },
       },
       vertexShader: PARTICLE_VERTEX_SHADER,
@@ -679,10 +734,24 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       }
 
       // Sync rarity leak & edge colors cleanly without allocating
+      const isPrismVal = p.isPrismaticLeak ? 1 : 0;
+      const rarityIntensityVal = 0.4 + ((p.rarityRank ?? 1) - 1) * 0.28;
       _colorHelper.set(p.lightLeakColor);
       leakMat.uniforms.uLeakColor.value.copy(_colorHelper);
       particleMat.uniforms.uColor.value.copy(_colorHelper);
       allFoilMats.forEach((m) => m.uniforms.uLeakColor.value.copy(_colorHelper));
+
+      _colorHelper.set(p.lightLeakSecondaryColor || p.lightLeakColor);
+      leakMat.uniforms.uLeakColor2.value.copy(_colorHelper);
+      particleMat.uniforms.uColor2.value.copy(_colorHelper);
+      allFoilMats.forEach((m) => {
+        m.uniforms.uLeakColor2.value.copy(_colorHelper);
+        m.uniforms.uIsPrismatic.value = isPrismVal;
+        m.uniforms.uRarityIntensity.value = rarityIntensityVal;
+      });
+      leakMat.uniforms.uIsPrismatic.value = isPrismVal;
+      leakMat.uniforms.uRarityIntensity.value = rarityIntensityVal;
+      particleMat.uniforms.uIsPrismatic.value = isPrismVal;
       deckEdgeMat.color.set(p.topCardEdgeColor || '#E4E4E7');
 
       // Smooth damped rotation + subtle breathing float
@@ -747,8 +816,9 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       cardsGroup.scale.set(deckScale, deckScale, 1);
 
       // Slit light leak + burst flash
+      const burstProfile = getPackBurstProfile(p.rarityTier, Boolean(p.isPrismaticLeak));
       const flashVal = p.isTearingBurst
-        ? Math.sin(clamp01(p.slitFlashT) * Math.PI) * getPackBurstProfile(p.rarityTier).lightRayScale
+        ? Math.sin(clamp01(p.slitFlashT) * Math.PI) * burstProfile.lightRayScale
         : 0;
       leakMat.uniforms.uTime.value = elapsedTotal;
       leakMat.uniforms.uTearProgress.value = tearNorm;
@@ -756,9 +826,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       leakMat.uniforms.uFlash.value = flashVal;
 
       // Trigger and simulate 3D particle burst when tear snaps
-      const burstProfile = getPackBurstProfile(p.rarityTier);
       const activeCount = isPerfMode
-        ? Math.min(burstProfile.particleCount, 48)
+        ? Math.min(burstProfile.particleCount, 54)
         : burstProfile.particleCount;
       if (p.isTearingBurst && !p.hitstopActive) {
         if (!burstSeeded) {
@@ -801,6 +870,12 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       renderer.setSize(w, h, false);
     });
 
+    const unsubTexRefresh = subscribePackTextureRefresh(() => {
+      if (texturesRef.current.front) {
+        texturesRef.current.front.needsUpdate = true;
+      }
+    });
+
     const handleResize = () => {
       if (disposed || !container) return;
       const w = Math.max(260, container.clientWidth || 340);
@@ -814,6 +889,7 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     return () => {
       disposed = true;
       unsubPerf();
+      unsubTexRefresh();
       cancelAnimationFrame(frameId);
       window.removeEventListener('resize', handleResize);
       texturesRef.current.front?.dispose();

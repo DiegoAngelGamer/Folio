@@ -101,8 +101,13 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
     parsed.hostname === 'assets.tcgdex.net' ||
     parsed.hostname === 'images.pokemontcg.io' ||
     parsed.hostname === 'www.serebii.net';
+  const isBalatroHost = parsed.hostname === 'balatrowiki.org';
 
-  if (isSafebooru) {
+  if (isBalatroHost) {
+    candidates.push(url);
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+    candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
+  } else if (isSafebooru) {
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i2.wp.com/${hostAndPath}?ssl=1`);
@@ -150,6 +155,7 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       parsed.hostname === 'assets.tcgdex.net' ||
       parsed.hostname === 'images.pokemontcg.io' ||
       parsed.hostname === 'www.serebii.net';
+    const isBalatroHost = parsed.hostname === 'balatrowiki.org';
     const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
     const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
@@ -158,7 +164,10 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       previewList.push(formatCustomProxyUrl(customProxy, url));
     }
 
-    if (isSafebooru) {
+    if (isBalatroHost) {
+      previewList.push(url);
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+    } else if (isSafebooru) {
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);

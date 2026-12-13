@@ -883,6 +883,7 @@ export function CardInspectorModal({
     umamusume: 'Umamusume',
     bioshock: 'BioShock',
     pokemon: 'Pokémon',
+    balatro: 'Balatro',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };
