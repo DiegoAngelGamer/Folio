@@ -95,6 +95,53 @@ function pickFromPool(
   return activePool[Math.floor(rng() * activePool.length)];
 }
 
+const POKEMON_ELITE_CATEGORIES = new Set([
+  'Pikachus Disfrazados',
+  'Legendarios e Iconos',
+  'Fuerzas Modernas y Megas',
+]);
+
+function pickPokemonForFinish(
+  finishId: FinishId,
+  rng: () => number
+): CardDefinition {
+  const safePool = finishId === 'lenticular'
+    ? POKEMON_CARDS
+    : POKEMON_CARDS.filter((c) => !c.isProdigious);
+  const fOrder = FINISH_MAP[finishId]?.order ?? 1;
+
+  if (finishId === 'lenticular') {
+    const rarePool = safePool.filter((c) => (FINISH_MAP[c.defaultFinishId]?.order ?? 1) >= 12);
+    const pool = rarePool.length > 0 ? rarePool : safePool;
+    return pool[Math.floor(rng() * pool.length)];
+  }
+
+  const weights = safePool.map((card) => {
+    const cOrder = FINISH_MAP[card.defaultFinishId]?.order ?? 1;
+    const isElite = cOrder >= 12 || POKEMON_ELITE_CATEGORIES.has(card.bookCategory ?? '');
+    const exactBonus = cOrder === fOrder ? 10 : Math.abs(cOrder - fOrder) <= 2 ? 3.5 : 0;
+
+    if (fOrder <= 8) {
+      // Common & Special slots strongly favor ordinary/classic Pokémon
+      return isElite ? 0.65 + (cOrder === fOrder ? 1.5 : 0) : 10 + exactBonus;
+    }
+    if (fOrder <= 12) {
+      // Rare / guaranteed slots still yield mostly everyday Pokémon with a fair shot at icons
+      return isElite ? 2.1 + (cOrder === fOrder ? 3.5 : 0) : 7.5 + exactBonus;
+    }
+    // Ultra Rare & Mythic finishes highlight high-tier Pokémon while still allowing classics
+    return isElite ? 5.5 + (cOrder === fOrder ? 8 : 0) : 2.0 + (cOrder === fOrder ? 2 : 0);
+  });
+
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  let r = rng() * totalWeight;
+  for (let i = 0; i < safePool.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return safePool[i];
+  }
+  return safePool[safePool.length - 1];
+}
+
 export function pickCardForFinish(
   finishId: FinishId,
   packType: PackTypeId,
@@ -104,18 +151,14 @@ export function pickCardForFinish(
 
   // Exclusive Pokémon pack rule:
   // - Only Archivo Base or Pokémon cards can drop from the 'pokemon' pack.
+  // - Pokémon cards drop ~82% of the time vs ~18% Archivo Base, and everyday Pokémon appear far more often than Legendaries.
   // - Pokémon cards NEVER drop from any other pack.
   if (packType === 'pokemon') {
     if (finishId === 'lenticular') {
-      const rarePokemonPool = POKEMON_CARDS.filter((c) => {
-        const sig = FINISH_MAP[c.defaultFinishId];
-        return Boolean(sig && sig.order >= 12);
-      });
-      const pool = rarePokemonPool.length > 0 ? rarePokemonPool : POKEMON_CARDS;
-      return pool[Math.floor(rng() * pool.length)];
+      return pickPokemonForFinish(finishId, rng);
     }
     const roll = rng();
-    if (roll < 0.42) return pickFromPool(POKEMON_CARDS, finishId, rng);
+    if (roll < 0.82) return pickPokemonForFinish(finishId, rng);
     return pickFromPool(GENERIC_CARDS, finishId, rng);
   }
 
@@ -410,15 +453,30 @@ export function getDuplicateGroups(
   return results.sort((a, b) => b.unitValue - a.unitValue);
 }
 
-export type DuplicateMarketScope = 'all' | 'base-archive' | 'external';
+export type DuplicateMarketScope = 'all' | 'base-archive' | 'external' | 'locked';
+
+export function toggleMarketLockKey(currentKeys: string[], groupKey: string): string[] {
+  const next = new Set(currentKeys);
+  if (next.has(groupKey)) {
+    next.delete(groupKey);
+  } else {
+    next.add(groupKey);
+  }
+  return Array.from(next);
+}
 
 export function filterDuplicateGroupsByScope(
   groups: DuplicateGroup[],
-  scope: DuplicateMarketScope
+  scope: DuplicateMarketScope,
+  lockedKeys: Iterable<string> = []
 ): DuplicateGroup[] {
   if (scope === 'all') return groups;
   if (scope === 'base-archive') {
     return groups.filter((g) => CARD_MAP[g.cardId]?.series === 'Archivo Base');
+  }
+  if (scope === 'locked') {
+    const lockedSet = lockedKeys instanceof Set ? lockedKeys : new Set(lockedKeys);
+    return groups.filter((g) => lockedSet.has(g.key));
   }
   return groups.filter((g) => CARD_MAP[g.cardId]?.series !== 'Archivo Base');
 }
@@ -430,23 +488,34 @@ export interface DuplicateBulkSellSummary {
   totalCoins: number;
 }
 
-export function getBaseArchiveDuplicateSummary(
-  groups: DuplicateGroup[]
+export function getMarketBulkSellSummary(
+  groups: DuplicateGroup[],
+  lockedKeys: Iterable<string> = [],
+  scope: 'all' | 'base-archive' = 'all'
 ): DuplicateBulkSellSummary {
-  const baseGroups = filterDuplicateGroupsByScope(groups, 'base-archive');
-  const sellableIds = baseGroups.flatMap((g) =>
+  const lockedSet = lockedKeys instanceof Set ? lockedKeys : new Set(lockedKeys);
+  const scopedGroups = filterDuplicateGroupsByScope(groups, scope);
+  const unlockedGroups = scopedGroups.filter((g) => !lockedSet.has(g.key));
+  const sellableIds = unlockedGroups.flatMap((g) =>
     g.sellableInstances.map((instance) => instance.instanceId)
   );
-  const totalCoins = baseGroups.reduce(
+  const totalCoins = unlockedGroups.reduce(
     (sum, g) => sum + g.sellableInstances.length * g.unitValue,
     0
   );
   return {
-    groups: baseGroups,
+    groups: unlockedGroups,
     sellableIds,
     count: sellableIds.length,
     totalCoins,
   };
+}
+
+export function getBaseArchiveDuplicateSummary(
+  groups: DuplicateGroup[],
+  lockedKeys: Iterable<string> = []
+): DuplicateBulkSellSummary {
+  return getMarketBulkSellSummary(groups, lockedKeys, 'base-archive');
 }
 
 export interface CollectionStats {
@@ -868,5 +937,6 @@ export function createInitialCollectorState(): CollectorState {
     arenaTowerRecord: 0,
     arenaClaimedCups: [],
     arenaTutorialCompleted: false,
+    marketLockedKeys: [],
   };
 }

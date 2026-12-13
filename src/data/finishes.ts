@@ -373,7 +373,7 @@ export const PACKS: PackSpec[] = [
   {
     id: 'pokemon',
     name: 'Sobre Pokémon',
-    subtitle: '5 cartas · Exclusivo Pokémon TCG + Archivo Base y 1 Rara+ segura',
+    subtitle: '5 cartas · 82% Pokémon TCG + Archivo Base y 1 Rara+ segura',
     cost: 350,
     cardCount: 5,
     foilColor: '#B91C1C',

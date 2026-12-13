@@ -11,6 +11,7 @@ import {
   getBaseArchiveDuplicateSummary,
   getDailyRewardStatus,
   getDuplicateGroups,
+  getMarketBulkSellSummary,
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
   isSpecialLenticularCandidate,
@@ -19,6 +20,7 @@ import {
   rollPack,
   rollPackOutcome,
   SECRET_DDLC_CARD_ID,
+  toggleMarketLockKey,
 } from './gameLogic';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
@@ -650,6 +652,23 @@ test('getBaseArchiveDuplicateSummary isolates Archivo Base duplicates from exter
   assert.equal(baseSummary.count, 2);
   assert.deepEqual(new Set(baseSummary.sellableIds), new Set([base2.instanceId, base3.instanceId]));
   assert.equal(baseSummary.totalCoins, FINISH_MAP.matte.sellValue * 2);
+
+  // Locking a group excludes it from both 'all' and 'base-archive' bulk-sell summaries while keeping it in 'locked' filter
+  let lockedKeys = toggleMarketLockKey([], 'gen-monolito::matte');
+  assert.deepEqual(lockedKeys, ['gen-monolito::matte']);
+  assert.equal(filterDuplicateGroupsByScope(allGroups, 'locked', lockedKeys).length, 1);
+
+  const unlockedBaseSummary = getBaseArchiveDuplicateSummary(allGroups, lockedKeys);
+  assert.equal(unlockedBaseSummary.count, 0);
+  assert.equal(unlockedBaseSummary.totalCoins, 0);
+
+  const unlockedAllSummary = getMarketBulkSellSummary(allGroups, lockedKeys, 'all');
+  assert.equal(unlockedAllSummary.count, 2);
+  assert.deepEqual(new Set(unlockedAllSummary.sellableIds), new Set([ext2.instanceId, bs2.instanceId]));
+  assert.equal(unlockedAllSummary.totalCoins, FINISH_MAP.holo.sellValue + FINISH_MAP.etched.sellValue);
+
+  lockedKeys = toggleMarketLockKey(lockedKeys, 'gen-monolito::matte');
+  assert.deepEqual(lockedKeys, []);
 });
 
 test('shouldAutoOpenSectionHelp opens once on album, market, fusion, and expedition only while playing', () => {
@@ -753,7 +772,14 @@ test('Sobre Pokémon exclusively drops Pokémon or Archivo Base cards, and other
 
   let pokemonSeenInPokemonPack = 0;
   let baseSeenInPokemonPack = 0;
-  for (let i = 0; i < 160; i++) {
+  let normalPokemonSeen = 0;
+  let elitePokemonSeen = 0;
+  const eliteCategories = new Set([
+    'Pikachus Disfrazados',
+    'Legendarios e Iconos',
+    'Fuerzas Modernas y Megas',
+  ]);
+  for (let i = 0; i < 400; i++) {
     const rolled = rollPack('pokemon', detRng);
     assert.equal(rolled.length, 5);
     assert.ok(FINISH_MAP[rolled[4].finishId].order >= 9);
@@ -763,12 +789,28 @@ test('Sobre Pokémon exclusively drops Pokémon or Archivo Base cards, and other
         def.series === 'Pokémon' || def.series === 'Archivo Base',
         `Sobre Pokémon must only drop Pokémon or Archivo Base, got ${def.series} (${def.id})`
       );
-      if (def.series === 'Pokémon') pokemonSeenInPokemonPack += 1;
+      if (def.series === 'Pokémon') {
+        pokemonSeenInPokemonPack += 1;
+        const cOrder = FINISH_MAP[def.defaultFinishId]?.order ?? 1;
+        if (cOrder >= 12 || eliteCategories.has(def.bookCategory ?? '')) {
+          elitePokemonSeen += 1;
+        } else {
+          normalPokemonSeen += 1;
+        }
+      }
       if (def.series === 'Archivo Base') baseSeenInPokemonPack += 1;
     }
   }
   assert.ok(pokemonSeenInPokemonPack > 0);
   assert.ok(baseSeenInPokemonPack > 0);
+  assert.ok(
+    pokemonSeenInPokemonPack > baseSeenInPokemonPack * 3,
+    `Expected Pokémon cards (${pokemonSeenInPokemonPack}) to far outnumber Archivo Base (${baseSeenInPokemonPack}) in Sobre Pokémon`
+  );
+  assert.ok(
+    normalPokemonSeen > elitePokemonSeen * 2,
+    `Expected normal/classic Pokémon (${normalPokemonSeen}) to drop much more often than Legendaries/Megas (${elitePokemonSeen})`
+  );
 
   // Even lenticular finish inside Sobre Pokémon only yields Pokémon
   for (let i = 0; i < 30; i++) {
@@ -821,7 +863,7 @@ test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas an
   const stats = computeCollectionStats([...uniqueSample, ...pokemonSample]);
   assert.equal(stats.uniqueCards, 2);
   assert.equal(stats.pokemonCount, 20);
-  assert.equal(stats.totalPokemonCatalogCards, 76);
+  assert.equal(stats.totalPokemonCatalogCards, 167);
   assert.equal(stats.pokemonPikachuCount, 8);
 
   const unlocked = evaluateNewAchievements({

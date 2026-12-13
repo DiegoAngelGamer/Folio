@@ -34,8 +34,8 @@ import {
   resolveForcedPlayerSwitch,
 } from './pokemonArenaLogic';
 
-test('all 76 POKEMON_CARDS have valid combat stats in POKEMON_CARD_STATS', () => {
-  assert.equal(POKEMON_CARDS.length, 76);
+test('all 167 POKEMON_CARDS have valid combat stats in POKEMON_CARD_STATS and all ARENA_CUPS enemies exist', () => {
+  assert.equal(POKEMON_CARDS.length, 167);
   for (const card of POKEMON_CARDS) {
     const profile = POKEMON_CARD_STATS[card.id];
     assert.ok(profile, `Missing stats for ${card.id}`);
@@ -46,13 +46,19 @@ test('all 76 POKEMON_CARDS have valid combat stats in POKEMON_CARD_STATS', () =>
     assert.ok(profile.moveName.length > 0);
     assert.ok(profile.traitName.length > 0);
   }
+  for (const cup of ARENA_CUPS) {
+    for (const enemy of cup.enemyTeam) {
+      assert.ok(CARD_MAP[enemy.cardId], `Missing cup card ${enemy.cardId} in ${cup.id}`);
+      assert.ok(POKEMON_CARD_STATS[enemy.cardId], `Missing cup stats ${enemy.cardId} in ${cup.id}`);
+    }
+  }
 });
 
-test('NORMAL_BOOK_SERIES excludes Pokémon and POKEMON_BOOK_SERIES isolates the 6 Pokémon categories', () => {
+test('NORMAL_BOOK_SERIES excludes Pokémon and POKEMON_BOOK_SERIES isolates the 11 Pokémon categories', () => {
   assert.equal(NORMAL_BOOK_SERIES.some((s) => s.id === 'pokemon'), false);
   assert.equal(POKEMON_BOOK_SERIES.length, 1);
   assert.equal(POKEMON_BOOK_SERIES[0].id, 'pokemon');
-  assert.equal(POKEMON_BOOK_SERIES[0].categories.length, 6);
+  assert.equal(POKEMON_BOOK_SERIES[0].categories.length, 11);
 });
 
 test('computePokemonFighterStats scales with finish rarity, optimal harmony, and loaner penalty', () => {
@@ -91,6 +97,13 @@ test('evaluateTeamSynergies detects thematic synergies and Armonía Física Ópt
     { instanceId: 'h3', cardId: 'pk-rayquaza-v', finishId: 'holo' as const, isLoaner: false },
   ];
   assert.ok(evaluateTeamSynergies(hoennSquad).some((s) => s.id === 'syn-hoenn-primal'));
+
+  const everydayKantoPaldeaSquad = [
+    { instanceId: 'k1', cardId: 'pk-ivysaur-151', finishId: 'linen' as const, isLoaner: false },
+    { instanceId: 'k2', cardId: 'pk-psyduck-151', finishId: 'linen' as const, isLoaner: false },
+    { instanceId: 'p1', cardId: 'pk-tinkatink-paldea', finishId: 'matte' as const, isLoaner: false },
+  ];
+  assert.ok(evaluateTeamSynergies(everydayKantoPaldeaSquad).some((s) => s.id === 'syn-kanto-151'));
 });
 
 test('elemental effectiveness calculates Super Effective, Neutral, and Resisted accurately', () => {
@@ -237,10 +250,10 @@ test('Arena Pokémon achievements unlock accurately from Arena wins, cups, and t
   assert.ok(unlocked.includes('ach-arena-tower-5'));
 });
 
-test('Arena PKM stays locked below 10 Pokémon cards (ignoring non-Pokémon cards) and unlocks at 10+', () => {
-  assert.equal(ARENA_UNLOCK_POKEMON_CARD_COUNT, 10);
+test('Arena PKM stays locked below 6 Pokémon cards (ignoring non-Pokémon cards) and unlocks at 6+', () => {
+  assert.equal(ARENA_UNLOCK_POKEMON_CARD_COUNT, 6);
 
-  const ninePokemonPlusXenoblade = [
+  const fivePokemonPlusXenoblade = [
     ...Array.from({ length: 5 }, (_, i) => ({
       instanceId: `xb-${i}`,
       cardId: 'xb-pyra',
@@ -248,7 +261,7 @@ test('Arena PKM stays locked below 10 Pokémon cards (ignoring non-Pokémon card
       serial: i + 1,
       pulledAt: '2026-12-13',
     })),
-    ...Array.from({ length: 9 }, (_, i) => ({
+    ...Array.from({ length: 5 }, (_, i) => ({
       instanceId: `pk-${i}`,
       cardId: POKEMON_CARDS[i].id,
       finishId: 'matte' as const,
@@ -257,22 +270,22 @@ test('Arena PKM stays locked below 10 Pokémon cards (ignoring non-Pokémon card
     })),
   ];
 
-  assert.equal(getOwnedPokemonCardCount(ninePokemonPlusXenoblade), 9);
-  assert.equal(isPokemonArenaUnlocked(ninePokemonPlusXenoblade), false);
+  assert.equal(getOwnedPokemonCardCount(fivePokemonPlusXenoblade), 5);
+  assert.equal(isPokemonArenaUnlocked(fivePokemonPlusXenoblade), false);
 
-  const tenPokemon = [
-    ...ninePokemonPlusXenoblade,
+  const sixPokemon = [
+    ...fivePokemonPlusXenoblade,
     {
-      instanceId: 'pk-9',
-      cardId: POKEMON_CARDS[9].id,
+      instanceId: 'pk-5',
+      cardId: POKEMON_CARDS[5].id,
       finishId: 'holo' as const,
-      serial: 109,
+      serial: 105,
       pulledAt: '2026-12-13',
     },
   ];
 
-  assert.equal(getOwnedPokemonCardCount(tenPokemon), 10);
-  assert.equal(isPokemonArenaUnlocked(tenPokemon), true);
+  assert.equal(getOwnedPokemonCardCount(sixPokemon), 6);
+  assert.equal(isPokemonArenaUnlocked(sixPokemon), true);
 });
 
 test('createTutorialArenaFighters builds calibrated player and Profesor DAG fighters with real catalog assets', () => {

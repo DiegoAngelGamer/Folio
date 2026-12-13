@@ -25,7 +25,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { CARD_MAP } from '../data/catalog';
+import { CARD_MAP, POKEMON_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import { LOANER_POKEMON_IDS } from '../data/pokemonStats';
 import { useArenaRoom } from '../hooks/useArenaRoom';
@@ -572,7 +572,7 @@ export function PokemonArenaCenter({
                 Arena PKM · Coliseo Táctico 3v3
               </h1>
               <p className="text-xs font-mono-num text-[#CBD2D9] flex flex-wrap items-center gap-2">
-                <span>{bestOwnedPokemon.length}/76 Pokémon</span>
+                <span>{bestOwnedPokemon.length}/{POKEMON_CARDS.length} Pokémon</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#FFE600]">
                   {claimedCups.size}/{ARENA_CUPS.length} Copas

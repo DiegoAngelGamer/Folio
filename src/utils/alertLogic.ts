@@ -8,9 +8,11 @@ import { getDuplicateGroups } from './gameLogic';
  */
 export function getSellableDuplicateInstanceIds(
   cards: OwnedCardInstance[],
-  lockedIds: Set<string>
+  lockedIds: Set<string>,
+  marketLockedKeys: Iterable<string> = []
 ): string[] {
-  const groups = getDuplicateGroups(cards, lockedIds);
+  const lockedKeySet = marketLockedKeys instanceof Set ? marketLockedKeys : new Set(marketLockedKeys);
+  const groups = getDuplicateGroups(cards, lockedIds).filter((g) => !lockedKeySet.has(g.key));
   return groups.flatMap((g) => g.sellableInstances.map((c) => c.instanceId)).sort();
 }
 

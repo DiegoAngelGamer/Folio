@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Archive, Coins, HelpCircle } from 'lucide-react';
+import { Archive, Coins, HelpCircle, Lock, Unlock } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
@@ -8,6 +8,7 @@ import {
   filterDuplicateGroupsByScope,
   getBaseArchiveDuplicateSummary,
   getDuplicateGroups,
+  getMarketBulkSellSummary,
   getPinnedInstanceIds,
 } from '../utils/gameLogic';
 import { CollectibleCard } from './CollectibleCard';
@@ -17,6 +18,7 @@ interface DuplicateMarketProps {
   state: CollectorState;
   deployedCardIds?: Set<string>;
   onSellInstances: (instanceIds: string[], totalCoins: number) => void;
+  onToggleLockGroup: (groupKey: string) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onOpenHelp?: () => void;
 }
@@ -25,6 +27,7 @@ export function DuplicateMarket({
   state,
   deployedCardIds,
   onSellInstances,
+  onToggleLockGroup,
   onInspectCard,
   onOpenHelp,
 }: DuplicateMarketProps) {
@@ -36,13 +39,28 @@ export function DuplicateMarket({
     return pinned;
   }, [state, deployedCardIds]);
 
+  const marketLockedKeySet = useMemo(
+    () => new Set(state.marketLockedKeys ?? []),
+    [state.marketLockedKeys]
+  );
+
   const duplicateGroups = useMemo(
     () => getDuplicateGroups(state.cards, lockedIds),
     [state.cards, lockedIds]
   );
 
+  const allBulkSummary = useMemo(
+    () => getMarketBulkSellSummary(duplicateGroups, marketLockedKeySet, 'all'),
+    [duplicateGroups, marketLockedKeySet]
+  );
+
   const baseArchiveSummary = useMemo(
-    () => getBaseArchiveDuplicateSummary(duplicateGroups),
+    () => getBaseArchiveDuplicateSummary(duplicateGroups, marketLockedKeySet),
+    [duplicateGroups, marketLockedKeySet]
+  );
+
+  const totalBaseArchiveGroups = useMemo(
+    () => filterDuplicateGroupsByScope(duplicateGroups, 'base-archive'),
     [duplicateGroups]
   );
 
@@ -51,26 +69,29 @@ export function DuplicateMarket({
     [duplicateGroups]
   );
 
+  const lockedGroups = useMemo(
+    () => filterDuplicateGroupsByScope(duplicateGroups, 'locked', marketLockedKeySet),
+    [duplicateGroups, marketLockedKeySet]
+  );
+
+  const totalSellableCount = duplicateGroups.reduce((s, g) => s + g.sellableInstances.length, 0);
   const externalSellableCount = useMemo(
     () => externalGroups.reduce((s, g) => s + g.sellableInstances.length, 0),
     [externalGroups]
   );
-
-  const visibleGroups = useMemo(
-    () => filterDuplicateGroupsByScope(duplicateGroups, scope),
-    [duplicateGroups, scope]
+  const lockedSellableCount = useMemo(
+    () => lockedGroups.reduce((s, g) => s + g.sellableInstances.length, 0),
+    [lockedGroups]
   );
 
-  const totalSellableCount = duplicateGroups.reduce((s, g) => s + g.sellableInstances.length, 0);
-  const totalPayout = duplicateGroups.reduce(
-    (s, g) => s + g.sellableInstances.length * g.unitValue,
-    0
+  const visibleGroups = useMemo(
+    () => filterDuplicateGroupsByScope(duplicateGroups, scope, marketLockedKeySet),
+    [duplicateGroups, scope, marketLockedKeySet]
   );
 
   const handleSellAll = () => {
-    if (totalSellableCount === 0) return;
-    const allIds = duplicateGroups.flatMap((g) => g.sellableInstances.map((c) => c.instanceId));
-    onSellInstances(allIds, totalPayout);
+    if (allBulkSummary.count === 0) return;
+    onSellInstances(allBulkSummary.sellableIds, allBulkSummary.totalCoins);
   };
 
   const handleSellBaseArchive = () => {
@@ -108,21 +129,25 @@ export function DuplicateMarket({
               <span>
                 {baseArchiveSummary.count > 0
                   ? `Vender solo Archivo Base (${baseArchiveSummary.count}) por +${baseArchiveSummary.totalCoins}`
+                  : totalBaseArchiveGroups.length > 0
+                  ? 'Archivo Base bloqueado'
                   : 'Sin repetidas de Archivo Base'}
               </span>
             </TacticalButton>
             <TacticalButton
               type="button"
-              variant={totalSellableCount > 0 ? 'hazard' : 'outline'}
+              variant={allBulkSummary.count > 0 ? 'hazard' : 'outline'}
               size="sm"
-              disabled={totalSellableCount === 0}
+              disabled={allBulkSummary.count === 0}
               onClick={handleSellAll}
               data-testid="sell-all-duplicates-btn"
             >
               <Coins className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {totalSellableCount > 0
-                  ? `Vender todas (${totalSellableCount}) por +${totalPayout}`
+                {allBulkSummary.count > 0
+                  ? `Vender todas (${allBulkSummary.count}) por +${allBulkSummary.totalCoins}`
+                  : duplicateGroups.length > 0
+                  ? 'Todas bloqueadas (0 vendibles)'
                   : 'Sin copias repetidas'}
               </span>
             </TacticalButton>
@@ -134,7 +159,7 @@ export function DuplicateMarket({
         <ChamferPanel
           variant="slate"
           cut="sm"
-          innerClassName="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3"
+          innerClassName="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
         >
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filtrar repetidas por serie">
             <button
@@ -179,10 +204,25 @@ export function DuplicateMarket({
             >
               Series externas ({externalSellableCount})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'locked'}
+              onClick={() => setScope('locked')}
+              data-testid="market-scope-locked"
+              className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                scope === 'locked'
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                  : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#272F3D]'
+              }`}
+            >
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>Bloqueadas ({lockedSellableCount})</span>
+            </button>
           </div>
 
           <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-            Conserva intactas tus series externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon) vendiendo solo Archivo Base.
+            Activa el candado en cualquier carta para protegerla de «Vender todas» y «Vender solo Archivo Base».
           </p>
         </ChamferPanel>
       )}
@@ -201,10 +241,14 @@ export function DuplicateMarket({
           <p className="text-sm font-medium text-[#111316] dark:text-[#F8FAFC]">
             {scope === 'base-archive'
               ? 'No tienes repetidas de Archivo Base en este momento'
+              : scope === 'locked'
+              ? 'No tienes cartas bloqueadas en el mercado'
               : 'No tienes repetidas de series externas en este momento'}
           </p>
           <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-            Cambia el filtro superior a «Todas» para revisar el resto de tus copias repetidas.
+            {scope === 'locked'
+              ? 'Pulsa «Bloquear» en cualquier carta repetida para evitar que se venda al usar «Vender todas».'
+              : 'Cambia el filtro superior a «Todas» para revisar el resto de tus copias repetidas.'}
           </p>
         </ChamferPanel>
       ) : (
@@ -216,6 +260,7 @@ export function DuplicateMarket({
             const firstSellable = group.sellableInstances[0];
             const groupTotal = group.sellableInstances.length * group.unitValue;
             const isBaseArchive = def.series === 'Archivo Base';
+            const isLocked = marketLockedKeySet.has(group.key);
 
             return (
               <ChamferPanel
@@ -225,6 +270,7 @@ export function DuplicateMarket({
                 showMarks
                 staggerIndex={Math.min(idx, 10)}
                 innerClassName="p-5 flex items-center gap-5"
+                data-testid={`market-card-${group.cardId}-${group.finishId}`}
               >
                 <CollectibleCard
                   card={def}
@@ -261,9 +307,15 @@ export function DuplicateMarket({
                     <p className="text-xs text-[#525866] dark:text-[#9AA3AF] font-mono-num">
                       {group.sellableInstances.length} vendibles · {group.unitValue} m./u
                     </p>
+                    {isLocked && (
+                      <p className="text-[11px] font-medium text-[#92400E] dark:text-[#FFE600] flex items-center gap-1.5 pt-0.5">
+                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Protegida de venta masiva</span>
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <TacticalButton
                       type="button"
                       variant="primary"
@@ -287,6 +339,34 @@ export function DuplicateMarket({
                         Vender {group.sellableInstances.length} (+{groupTotal})
                       </TacticalButton>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleLockGroup(group.key)}
+                      aria-pressed={isLocked}
+                      aria-label={
+                        isLocked
+                          ? `Desbloquear ${def.title} (${finish.name}) para Vender todas`
+                          : `Bloquear ${def.title} (${finish.name}) contra Vender todas`
+                      }
+                      data-testid={`market-lock-${group.cardId}-${group.finishId}`}
+                      className={`chamfer-btn px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                        isLocked
+                          ? 'bg-[#FEF3C7] dark:bg-[#FFE600]/20 text-[#92400E] dark:text-[#FFE600] border-[#D97706] dark:border-[#FFE600] hover:bg-[#FDE68A] dark:hover:bg-[#FFE600]/30 font-semibold'
+                          : 'bg-white dark:bg-[#1A1F29] text-[#3F4652] dark:text-[#E2E8F0] border-[#B4BDC7] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600]'
+                      }`}
+                    >
+                      {isLocked ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Bloqueada</span>
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Bloquear</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               </ChamferPanel>

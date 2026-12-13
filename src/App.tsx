@@ -45,6 +45,7 @@ import {
   getPinnedInstanceIds,
   getUnclaimedAchievements,
   rollPack,
+  toggleMarketLockKey,
 } from './utils/gameLogic';
 import {
   createInitialExpeditionState,
@@ -434,9 +435,14 @@ export default function App() {
     return pinned;
   }, [state, deployedCardIds]);
 
+  const marketLockedKeySet = useMemo(
+    () => new Set(state.marketLockedKeys ?? []),
+    [state.marketLockedKeys]
+  );
+
   const sellableDuplicateIds = useMemo(
-    () => getSellableDuplicateInstanceIds(state.cards, lockedInstanceIds),
-    [state.cards, lockedInstanceIds]
+    () => getSellableDuplicateInstanceIds(state.cards, lockedInstanceIds, marketLockedKeySet),
+    [state.cards, lockedInstanceIds, marketLockedKeySet]
   );
   const readyFusionIds = useMemo(
     () => getReadyFusionEligibleInstanceIds(state.cards, lockedInstanceIds),
@@ -669,6 +675,17 @@ export default function App() {
     }));
     showToast(`Vendidas ${instanceIds.length} cartas por ${totalCoins} monedas`);
   };
+
+  const handleToggleMarketLock = useCallback(
+    (groupKey: string) => {
+      soundEngine.playUiSwitch('toggle');
+      commitState((prev) => ({
+        ...prev,
+        marketLockedKeys: toggleMarketLockKey(prev.marketLockedKeys ?? [], groupKey),
+      }));
+    },
+    [commitState]
+  );
 
   const handleClaimAchievement = (achievementId: string) => {
     const def = ACHIEVEMENTS.find((a) => a.id === achievementId);
@@ -1537,6 +1554,7 @@ export default function App() {
               state={state}
               deployedCardIds={deployedCardIds}
               onSellInstances={handleSellDuplicates}
+              onToggleLockGroup={handleToggleMarketLock}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
                 setInspectingCard(card);

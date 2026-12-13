@@ -131,7 +131,7 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
             number: '03',
             title: 'Tres libros independientes y Vitrina 3D',
             description:
-              'Navega por separado entre el Libro Normal, el Libro Pokémon (6 categorías oficiales) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.',
+              'Navega por separado entre el Libro Normal, el Libro Pokémon (11 categorías oficiales) y el Libro Prodigioso con barra de salto rápido. En Vitrina 3D expón hasta 6 piezas en One-Touch o Toploader.',
             icon: <Layers className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-white">
@@ -239,9 +239,9 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
           {
             number: '02',
-            title: 'Las piezas fijadas quedan bloqueadas',
+            title: 'Las piezas fijadas o con candado quedan protegidas',
             description:
-              'Las cartas colocadas en el Libro, expuestas en la Vitrina 3D o desplegadas en una Expedición activa quedan protegidas automáticamente.',
+              'Las cartas en el Libro, Vitrina 3D o Expedición quedan protegidas automáticamente. Además, puedes activar el candado en cualquier carta del mercado para que no se venda al pulsar «Vender todas».',
             icon: <Lock className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-[#CBD2D9]">

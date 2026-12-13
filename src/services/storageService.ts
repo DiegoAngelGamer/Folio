@@ -176,6 +176,9 @@ export function loadLocalState(): CollectorState {
         ? parsed.arenaClaimedCups.map(String)
         : [],
       arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
+      marketLockedKeys: Array.isArray(parsed.marketLockedKeys)
+        ? Array.from(new Set(parsed.marketLockedKeys.map(String)))
+        : [],
     };
   } catch {
     return createInitialCollectorState();

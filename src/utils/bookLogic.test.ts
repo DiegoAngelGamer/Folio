@@ -838,7 +838,7 @@ test('isOptimalPlaced, series optimal count, and isCategoryAllOptimal track favo
   assert.equal(getBookSeriesSummary(xb2, [malosOptimal, jinOptimal], allOptimalSlots).optimal, 2);
 });
 
-test('Pokémon series contains 76 official cards across 6 subcategories, including all required favorites, proper credits, and rewards', () => {
+test('Pokémon series contains 167 official cards across 11 subcategories, including classic everyday Pokémon, proper credits, and rewards', () => {
   const pokemon = BOOK_SERIES.find((s) => s.id === 'pokemon');
   assert.ok(pokemon);
   assert.deepEqual(
@@ -850,13 +850,18 @@ test('Pokémon series contains 76 official cards across 6 subcategories, includi
       'pk-eeveelutions',
       'pk-151-classics',
       'pk-modern-aces',
+      'pk-kanto-everyday',
+      'pk-retro-classics',
+      'pk-johto-hoenn',
+      'pk-trainer-gallery',
+      'pk-modern-neighbors',
     ]
   );
 
   const allPkIds = pokemon.categories.flatMap((c) => c.cardIds);
-  assert.equal(allPkIds.length, 76);
-  assert.equal(POKEMON_CARDS.length, 76);
-  assert.equal(new Set(allPkIds).size, 76);
+  assert.equal(allPkIds.length, 167);
+  assert.equal(POKEMON_CARDS.length, 167);
+  assert.equal(new Set(allPkIds).size, 167);
 
   for (const requiredName of [
     'Clodsire',
@@ -870,6 +875,10 @@ test('Pokémon series contains 76 official cards across 6 subcategories, includi
     'Tyranitar',
     'Mareanie',
     'Pikachu',
+    'Psyduck',
+    'Bidoof',
+    'Gyarados',
+    'Tinkaton',
   ]) {
     assert.ok(
       POKEMON_CARDS.some((c) => c.title.includes(requiredName)),
@@ -912,6 +921,11 @@ test('Pokémon series contains 76 official cards across 6 subcategories, includi
     'cat:pk-eeveelutions',
     'cat:pk-151-classics',
     'cat:pk-modern-aces',
+    'cat:pk-kanto-everyday',
+    'cat:pk-retro-classics',
+    'cat:pk-johto-hoenn',
+    'cat:pk-trainer-gallery',
+    'cat:pk-modern-neighbors',
     'series:pokemon',
   ]);
   assert.equal(
@@ -922,6 +936,11 @@ test('Pokémon series contains 76 official cards across 6 subcategories, includi
       BOOK_CATEGORY_REWARDS['pk-eeveelutions'] +
       BOOK_CATEGORY_REWARDS['pk-151-classics'] +
       BOOK_CATEGORY_REWARDS['pk-modern-aces'] +
+      BOOK_CATEGORY_REWARDS['pk-kanto-everyday'] +
+      BOOK_CATEGORY_REWARDS['pk-retro-classics'] +
+      BOOK_CATEGORY_REWARDS['pk-johto-hoenn'] +
+      BOOK_CATEGORY_REWARDS['pk-trainer-gallery'] +
+      BOOK_CATEGORY_REWARDS['pk-modern-neighbors'] +
       BOOK_SERIES_REWARDS.pokemon
   );
 });

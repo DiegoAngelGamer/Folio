@@ -42,6 +42,13 @@ test('Mercado alert triggers on new sellable duplicates and stays dismissed if p
   const cardsWithNew = [...cards, makeCard('m3', 'gen-monolito', 'matte', 3)];
   const sellable2 = getSellableDuplicateInstanceIds(cardsWithNew, locked);
   assert.equal(hasUnseenAlertIds(sellable2, seenAfterClick), true);
+
+  const sellableWhileMarketLocked = getSellableDuplicateInstanceIds(
+    cardsWithNew,
+    locked,
+    ['gen-monolito::matte']
+  );
+  assert.deepEqual(sellableWhileMarketLocked, []);
 });
 
 test('Fusión alert triggers when a card reaches 3 eligible copies, stays off if kept, and re-triggers on new ready copies', () => {

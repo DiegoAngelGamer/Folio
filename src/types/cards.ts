@@ -265,4 +265,5 @@ export interface CollectorState {
   arenaTowerRecord?: number;
   arenaClaimedCups?: string[];
   arenaTutorialCompleted?: boolean;
+  marketLockedKeys?: string[];
 }
