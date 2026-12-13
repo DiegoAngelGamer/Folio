@@ -16,12 +16,33 @@ export interface FusionCandidateGroup {
 
 export interface ProdigiousFusionCandidate {
   prodigiousCard: CardDefinition;
-  sourceCard: CardDefinition;
+  mode: 'fusion' | 'achievement';
+  sourceCard: CardDefinition | null;
+  sourceCards: CardDefinition[];
+  sourceLabel: string;
   requiredCopies: number;
   eligibleCopies: OwnedCardInstance[];
   lockedCount: number;
   alreadyOwnedCount: number;
+  achievementTarget?: number;
+  achievementProgress?: number;
   isReady: boolean;
+}
+
+export function getProdigiousSourceCardIds(prodigiousCard: CardDefinition | undefined): string[] {
+  if (!prodigiousCard || !prodigiousCard.isProdigious) return [];
+  const rawIds =
+    prodigiousCard.prodigiousSourceCardIds && prodigiousCard.prodigiousSourceCardIds.length > 0
+      ? prodigiousCard.prodigiousSourceCardIds
+      : prodigiousCard.prodigiousSourceCardId
+      ? [prodigiousCard.prodigiousSourceCardId]
+      : [];
+  const uniqueValid: string[] = [];
+  for (const id of rawIds) {
+    if (!id || id === prodigiousCard.id || !CARD_MAP[id] || uniqueValid.includes(id)) continue;
+    uniqueValid.push(id);
+  }
+  return uniqueValid;
 }
 
 export interface FusionExecutionResult {
@@ -159,14 +180,43 @@ export function executeCardFusion(
 
 export function getProdigiousFusionCandidates(
   cards: OwnedCardInstance[],
-  lockedIds: Set<string> = new Set()
+  lockedIds: Set<string> = new Set(),
+  unlockedAchievementCount = 0
 ): ProdigiousFusionCandidate[] {
   const results: ProdigiousFusionCandidate[] = [];
 
   for (const prodigiousCard of PRODIGIOUS_CARDS) {
-    if (!prodigiousCard.prodigiousSourceCardId) continue;
-    const sourceCard = CARD_MAP[prodigiousCard.prodigiousSourceCardId];
-    if (!sourceCard) continue;
+    if (typeof prodigiousCard.prodigiousAchievementTarget === 'number') {
+      const target = prodigiousCard.prodigiousAchievementTarget;
+      const alreadyOwnedCount = cards.filter((c) => c.cardId === prodigiousCard.id).length;
+      results.push({
+        prodigiousCard,
+        mode: 'achievement',
+        sourceCard: null,
+        sourceCards: [],
+        sourceLabel: `${target} logros`,
+        requiredCopies: 0,
+        eligibleCopies: [],
+        lockedCount: 0,
+        alreadyOwnedCount,
+        achievementTarget: target,
+        achievementProgress: unlockedAchievementCount,
+        isReady: unlockedAchievementCount >= target,
+      });
+      continue;
+    }
+
+    const allowedIds = getProdigiousSourceCardIds(prodigiousCard);
+    if (allowedIds.length === 0) continue;
+    const sourceCards = allowedIds
+      .map((id) => CARD_MAP[id])
+      .filter((c): c is CardDefinition => Boolean(c));
+    if (sourceCards.length === 0) continue;
+    const primarySourceCard =
+      (prodigiousCard.prodigiousSourceCardId && CARD_MAP[prodigiousCard.prodigiousSourceCardId]) ||
+      sourceCards[0];
+    const allowedSet = new Set(allowedIds);
+    const requiredCopies = prodigiousCard.prodigiousRequiredCopies ?? PRODIGIOUS_FUSION_COST;
 
     const eligibleCopies: OwnedCardInstance[] = [];
     let lockedCount = 0;
@@ -177,7 +227,7 @@ export function getProdigiousFusionCandidates(
         alreadyOwnedCount += 1;
         continue;
       }
-      if (copy.cardId !== sourceCard.id) continue;
+      if (!allowedSet.has(copy.cardId)) continue;
       if (lockedIds.has(copy.instanceId)) {
         lockedCount += 1;
         continue;
@@ -186,22 +236,46 @@ export function getProdigiousFusionCandidates(
     }
 
     eligibleCopies.sort(
-      (a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order || a.serial - b.serial
+      (a, b) =>
+        FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order ||
+        a.cardId.localeCompare(b.cardId) ||
+        a.serial - b.serial
     );
+
+    const sourceLabel =
+      prodigiousCard.prodigiousSourceLabel ??
+      (sourceCards.length > 1
+        ? `cualquier versión de ${primarySourceCard.title}`
+        : `${primarySourceCard.title} (${primarySourceCard.setNumber})`);
 
     results.push({
       prodigiousCard,
-      sourceCard,
-      requiredCopies: PRODIGIOUS_FUSION_COST,
+      mode: 'fusion',
+      sourceCard: primarySourceCard,
+      sourceCards,
+      sourceLabel,
+      requiredCopies,
       eligibleCopies,
       lockedCount,
       alreadyOwnedCount,
-      isReady: eligibleCopies.length >= PRODIGIOUS_FUSION_COST,
+      isReady: eligibleCopies.length >= requiredCopies,
     });
   }
 
   return results.sort((a, b) => {
-    if (a.isReady !== b.isReady) return a.isReady ? -1 : 1;
+    const aActionable = a.mode === 'fusion' ? a.isReady : a.isReady && a.alreadyOwnedCount === 0;
+    const bActionable = b.mode === 'fusion' ? b.isReady : b.isReady && b.alreadyOwnedCount === 0;
+    if (aActionable !== bActionable) return aActionable ? -1 : 1;
+    if (a.mode !== b.mode) return a.mode === 'fusion' ? -1 : 1;
+    const aRatio =
+      a.mode === 'achievement'
+        ? (a.achievementProgress ?? 0) / Math.max(1, a.achievementTarget ?? 1)
+        : a.eligibleCopies.length / Math.max(1, a.requiredCopies);
+    const bRatio =
+      b.mode === 'achievement'
+        ? (b.achievementProgress ?? 0) / Math.max(1, b.achievementTarget ?? 1)
+        : b.eligibleCopies.length / Math.max(1, b.requiredCopies);
+    if (bRatio !== aRatio) return bRatio - aRatio;
     return b.eligibleCopies.length - a.eligibleCopies.length;
   });
 }
@@ -215,16 +289,25 @@ export function executeProdigiousFusion(
   now = new Date()
 ): FusionExecutionResult {
   const prodigiousDef = CARD_MAP[prodigiousCardId];
-  if (!prodigiousDef || !prodigiousDef.isProdigious || !prodigiousDef.prodigiousSourceCardId) {
+  if (!prodigiousDef || !prodigiousDef.isProdigious) {
     throw new Error('La carta objetivo no es una versión lenticular prodigiosa válida.');
   }
-
-  const uniqueIds = Array.from(new Set(selectedInstanceIds));
-  if (uniqueIds.length !== PRODIGIOUS_FUSION_COST) {
-    throw new Error(`La Fusión Prodigiosa requiere exactamente ${PRODIGIOUS_FUSION_COST} cartas.`);
+  if (typeof prodigiousDef.prodigiousAchievementTarget === 'number') {
+    throw new Error('Esta edición prodigiosa se desbloquea por logros y no requiere fusión.');
   }
 
-  const expectedSourceId = prodigiousDef.prodigiousSourceCardId;
+  const allowedIds = getProdigiousSourceCardIds(prodigiousDef);
+  if (allowedIds.length === 0) {
+    throw new Error('La carta objetivo no es una versión lenticular prodigiosa válida.');
+  }
+  const allowedSet = new Set(allowedIds);
+  const requiredCopies = prodigiousDef.prodigiousRequiredCopies ?? PRODIGIOUS_FUSION_COST;
+
+  const uniqueIds = Array.from(new Set(selectedInstanceIds));
+  if (uniqueIds.length !== requiredCopies) {
+    throw new Error(`La Fusión Prodigiosa requiere exactamente ${requiredCopies} cartas.`);
+  }
+
   for (const id of uniqueIds) {
     const found = cards.find((c) => c.instanceId === id);
     if (!found) {
@@ -233,8 +316,10 @@ export function executeProdigiousFusion(
     if (lockedIds.has(found.instanceId)) {
       throw new Error('Una carta seleccionada está fijada en el libro, vitrina o expedición.');
     }
-    if (found.cardId !== expectedSourceId) {
-      throw new Error('Todas las 25 cartas deben corresponder a la versión normal requerida.');
+    if (!allowedSet.has(found.cardId)) {
+      throw new Error(
+        `Todas las ${requiredCopies} cartas deben pertenecer a las versiones válidas de esta receta prodigiosa.`
+      );
     }
   }
 

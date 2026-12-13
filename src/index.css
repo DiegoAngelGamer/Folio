@@ -901,3 +901,32 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Software Rendering Mode (Hardware Acceleration Disabled): cut heavy CPU blurs & infinite repaints */
+html.sw-render-mode .animate-prodigious-aura,
+html.sw-render-mode .animate-prodigious-pulse,
+html.sw-render-mode .animate-gold-pocket-shimmer,
+html.sw-render-mode .animate-gold-sheet-shimmer,
+html.sw-render-mode .animate-pirate-sunburst,
+html.sw-render-mode .animate-pirate-sunburst-reverse,
+html.sw-render-mode .animate-fusion-orbit,
+html.sw-render-mode .animate-fusion-orbit-fast,
+html.sw-render-mode .animate-fusion-orbit-reverse,
+html.sw-render-mode .animate-expedition-beacon,
+html.sw-render-mode .inspect-shimmer-btn,
+html.sw-render-mode .inspect-shimmer-sweep {
+  animation: none !important;
+}
+
+html.sw-render-mode .backdrop-blur-sm,
+html.sw-render-mode .backdrop-blur-md,
+html.sw-render-mode .backdrop-blur-lg {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.sw-render-mode .blur-3xl,
+html.sw-render-mode .blur-2xl {
+  filter: none !important;
+}
+
+

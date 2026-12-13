@@ -1,4 +1,5 @@
 import type { CardDefinition, FinishId } from '../types/cards';
+import { isPerformanceModeActive } from './hardwareAcceleration';
 
 const CANVAS_W = 512;
 const CANVAS_H = 716;
@@ -455,13 +456,18 @@ export function loadCardImage(
   onError?: () => void,
   quality: CardImageQuality = 'preview'
 ): () => void {
+  const effectiveQuality: CardImageQuality = isPerformanceModeActive()
+    ? 'preview'
+    : quality;
   const hdKey = `hd:${url}`;
   const prevKey = `preview:${url}`;
 
-  const existingHd = imageCache.get(hdKey);
-  if (existingHd && decodedImageUrls.has(hdKey) && existingHd.naturalWidth > 0) {
-    onReady(existingHd);
-    return () => {};
+  if (effectiveQuality === 'hd') {
+    const existingHd = imageCache.get(hdKey);
+    if (existingHd && decodedImageUrls.has(hdKey) && existingHd.naturalWidth > 0) {
+      onReady(existingHd);
+      return () => {};
+    }
   }
 
   const existingPreview = imageCache.get(prevKey);
@@ -469,7 +475,7 @@ export function loadCardImage(
     existingPreview && decodedImageUrls.has(prevKey) && existingPreview.naturalWidth > 0
   );
 
-  if (quality === 'preview' && hasPreview && existingPreview) {
+  if (effectiveQuality === 'preview' && hasPreview && existingPreview) {
     onReady(existingPreview);
     return () => {};
   }
@@ -480,7 +486,7 @@ export function loadCardImage(
   // In HD mode (360° Inspector), show cached preview immediately so the card is crisp right away,
   // while streaming and hot-swapping the native HD original in the background.
   let cancelPreviewSub = () => {};
-  if (quality === 'hd') {
+  if (effectiveQuality === 'hd') {
     if (hasPreview && existingPreview) {
       onReady(existingPreview);
     } else if (!failedImageUrls.has(prevKey)) {
@@ -497,7 +503,7 @@ export function loadCardImage(
     }
   }
 
-  const cacheKey = `${quality}:${url}`;
+  const cacheKey = `${effectiveQuality}:${url}`;
   if (failedImageUrls.has(cacheKey)) {
     if (!hasPreview) onError?.();
     return () => {
@@ -508,7 +514,7 @@ export function loadCardImage(
 
   const cancelMainSub = subscribeQualityLoad(
     url,
-    quality,
+    effectiveQuality,
     (img) => {
       hdSettled = true;
       if (!cancelled) onReady(img);

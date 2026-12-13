@@ -767,7 +767,7 @@ export function AlbumAndShowcase({
                         Libro Prodigioso
                       </h3>
                       <p className="text-xs text-[#525866] dark:text-[#94A3B8] max-w-2xl">
-                        Ediciones lenticulares exclusivas sin serie, categoría ni recompensas de colección. Solo aparecen en su formato lenticular o mediante Fusión Prodigiosa (25 copias normales).
+                        Ediciones lenticulares exclusivas sin serie, categoría ni recompensas de colección. Se consiguen en su formato lenticular, mediante Fusión Prodigiosa (22–25 copias) o por hitos especiales.
                       </p>
                     </div>
                   </div>
@@ -785,7 +785,7 @@ export function AlbumAndShowcase({
                             No tienes ediciones prodigiosas pendientes de colocar.
                           </p>
                           <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                            Consíguelas en sobres con acabado Lenticular 3D o forjando 25 copias normales en Fusión Prodigiosa.
+                            Consíguelas en sobres con acabado Lenticular 3D, en Fusión Prodigiosa o completando sus requisitos de logros.
                           </p>
                         </ChamferPanel>
                       );

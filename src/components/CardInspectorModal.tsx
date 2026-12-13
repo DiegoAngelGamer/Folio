@@ -20,6 +20,7 @@ import { BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS, WILDCARD_CARD } from '../data/
 import { FINISHES, FINISH_MAP } from '../data/finishes';
 import type { BookSeriesId, CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
+import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { haptics } from '../utils/haptics';
 import {
   applyRubberBandTiltX,
@@ -75,6 +76,7 @@ export function CardInspectorModal({
   onFlipFidgetMaster,
 }: CardInspectorModalProps) {
   const isMobile = useIsMobileViewport();
+  const isSoftwareMode = usePerformanceMode();
   const [rotY, setRotY] = useState(0);
   const [rotX, setRotX] = useState(0);
   const [stagePointer, setStagePointer] = useState({ x: 50, y: 50 });
@@ -316,7 +318,7 @@ export function CardInspectorModal({
     }
   }, [uvLight, thermalActive, lightsOff, onForensicMode]);
 
-  // Smooth 60fps sinusoidal optical sweep for inspecting lenticular phases & foil refraction
+  // Smooth optical sweep for inspecting lenticular phases & foil refraction at full rAF FPS
   useEffect(() => {
     if (!autoSweep || (!instance && !isWildcardMode)) return;
     let rafId = 0;
@@ -1241,11 +1243,11 @@ export function CardInspectorModal({
               const loupeCardH = Math.round(zoomedH * loupeZoom);
               const loupeLeft = Math.round(72 - (stagePointer.x / 100) * loupeCardW);
               const loupeTop = Math.round(72 - (stagePointer.y / 100) * loupeCardH);
-              const allowFullHd = !isMobile || isFullscreen;
+              const allowFullHd = !isSoftwareMode && (!isMobile || isFullscreen);
 
               return (
                 <>
-                  {cardDef.isProdigious && (
+                  {cardDef.isProdigious && !isSoftwareMode && (
                     <div
                       aria-hidden="true"
                       data-testid="prodigious-stage-aura"
@@ -1326,7 +1328,7 @@ export function CardInspectorModal({
                           externalTilt={{ x: rotX, y: rotY }}
                           externalPointer={stagePointer}
                           enableWebGL={false}
-                          resolutionScale={2.0}
+                          resolutionScale={isSoftwareMode ? 1.0 : 2.0}
                           highResArtwork={allowFullHd}
                           uvLightActive={uvLight}
                           lightsOffActive={lightsOff}
@@ -1641,10 +1643,35 @@ export function CardInspectorModal({
                 {cardDef.lore}
               </p>
 
+              {cardDef.descriptionLink && (
+                <a
+                  href={cardDef.descriptionLink.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="card-description-link"
+                  className="inline-flex items-center gap-1.5 text-xs font-mono-num text-[#FFE600] hover:text-white underline underline-offset-4 transition-colors"
+                >
+                  <span>{cardDef.descriptionLink.label}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              )}
+
               {cardDef.isProdigious && (() => {
                 const sourceCard = cardDef.prodigiousSourceCardId
                   ? CARD_MAP[cardDef.prodigiousSourceCardId]
                   : null;
+                const multiSetCodes = (cardDef.prodigiousSourceCardIds ?? [])
+                  .map((id) => CARD_MAP[id]?.setNumber)
+                  .filter(Boolean)
+                  .join(', ');
+                const materialText =
+                  cardDef.prodigiousSourceCardIds && cardDef.prodigiousSourceCardIds.length > 1
+                    ? `${cardDef.prodigiousSourceLabel ?? `Cualquier ${cardDef.title}`} (${multiSetCodes})`
+                    : sourceCard
+                    ? `${sourceCard.title} (${sourceCard.setNumber})`
+                    : null;
+                const requiredCopies = cardDef.prodigiousRequiredCopies ?? 25;
+                const achievementTarget = cardDef.prodigiousAchievementTarget;
                 return (
                   <div
                     data-testid="prodigious-inspector-signals"
@@ -1669,16 +1696,24 @@ export function CardInspectorModal({
                         Pieza del <strong>Libro Prodigioso</strong> sin categoría, serie ni acabado alternativo: el arte exclusivo de esta edición solo existe en <strong>Lenticular 3D</strong>.
                       </p>
 
-                      {sourceCard && (
+                      {typeof achievementTarget === 'number' ? (
                         <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
                           <span className="text-[#94A3B8]">
-                            Contraparte normal:{' '}
-                            <strong className="text-white">
-                              {sourceCard.title} ({sourceCard.setNumber})
-                            </strong>
+                            Condición:{' '}
+                            <strong className="text-white">Conseguir {achievementTarget} logros</strong>
                           </span>
-                          <span className="text-[#67E8F9]">Fusión: 25× copias</span>
+                          <span className="text-[#67E8F9]">Sin fusión requerida</span>
                         </div>
+                      ) : (
+                        materialText && (
+                          <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
+                            <span className="text-[#94A3B8]">
+                              Material válido:{' '}
+                              <strong className="text-white">{materialText}</strong>
+                            </span>
+                            <span className="text-[#67E8F9]">Fusión: {requiredCopies}× copias</span>
+                          </div>
+                        )
                       )}
                     </div>
                   </div>

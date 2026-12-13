@@ -167,6 +167,9 @@ export function loadLocalState(): CollectorState {
       fusionsCompleted: typeof parsed.fusionsCompleted === 'number' ? parsed.fusionsCompleted : 0,
       prodigiousFusionsCompleted:
         typeof parsed.prodigiousFusionsCompleted === 'number' ? parsed.prodigiousFusionsCompleted : 0,
+      grantedMilestoneCards: Array.isArray(parsed.grantedMilestoneCards)
+        ? parsed.grantedMilestoneCards.map(String)
+        : [],
     };
   } catch {
     return createInitialCollectorState();

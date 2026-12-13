@@ -135,4 +135,34 @@ test('resolveCardRenderBudget keeps mobile preview lightweight until fullscreen 
   });
   assert.equal(desktopSheet.imageQuality, 'hd');
   assert.equal(desktopSheet.maxDpr, 2.0);
+
+  const softwareDesktopInspector = resolveCardRenderBudget({
+    isMobile: false,
+    highResRequested: true,
+    isFullscreen: true,
+    isSoftwareGl: true,
+  });
+  assert.equal(softwareDesktopInspector.imageQuality, 'preview');
+  assert.equal(softwareDesktopInspector.maxTextureDim, 800);
+  assert.equal(softwareDesktopInspector.maxDpr, 0.75);
+
+  const softwareDesktopGrid = resolveCardRenderBudget({
+    isMobile: false,
+    highResRequested: true,
+    isFullscreen: false,
+    isSoftwareGl: true,
+  });
+  assert.equal(softwareDesktopGrid.imageQuality, 'preview');
+  assert.equal(softwareDesktopGrid.maxTextureDim, 680);
+  assert.equal(softwareDesktopGrid.maxDpr, 0.75);
+
+  const softwareMobileFullscreen = resolveCardRenderBudget({
+    isMobile: true,
+    highResRequested: true,
+    isFullscreen: true,
+    isSoftwareGl: true,
+  });
+  assert.equal(softwareMobileFullscreen.imageQuality, 'preview');
+  assert.equal(softwareMobileFullscreen.maxTextureDim, 512);
+  assert.equal(softwareMobileFullscreen.maxDpr, 0.75);
 });

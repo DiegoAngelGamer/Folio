@@ -361,7 +361,7 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
 });
 
-test('Honkai: Star Rail series contains 24 illustrated cards across 5 subcategories including Arte de Aven (도미회) and Arte de azuriel', () => {
+test('Honkai: Star Rail series contains 26 illustrated cards across 5 subcategories including Silver Wolf, Siete de Marzo E, Arte de Aven (도미회) and Arte de azuriel', () => {
   const hsr = BOOK_SERIES.find((s) => s.id === 'honkai-star-rail');
   assert.ok(hsr);
   assert.deepEqual(
@@ -375,14 +375,14 @@ test('Honkai: Star Rail series contains 24 illustrated cards across 5 subcategor
   const avenArtIds = hsr.categories[3].cardIds;
   const azurielArtIds = hsr.categories[4].cardIds;
 
-  assert.equal(astralIds.length, 7);
+  assert.equal(astralIds.length, 9);
   assert.equal(penaconyIds.length, 6);
   assert.equal(amphoreusIds.length, 5);
   assert.equal(avenArtIds.length, 4);
   assert.equal(azurielArtIds.length, 2);
 
   const allHsrIds = [...astralIds, ...penaconyIds, ...amphoreusIds, ...avenArtIds, ...azurielArtIds];
-  assert.equal(allHsrIds.length, 24);
+  assert.equal(allHsrIds.length, 26);
 
   for (const id of allHsrIds) {
     const card = CARD_MAP[id];
@@ -393,11 +393,13 @@ test('Honkai: Star Rail series contains 24 illustrated cards across 5 subcategor
       `expected single-slash safebooru URL for ${id}, got ${card.imageUrl}`
     );
     assert.equal(card.svgMotif, undefined);
+    assert.equal(/March 7th/i.test(`${card.title} ${card.subtitle} ${card.lore}`), false);
   }
 
   for (const id of [
     'hsr-firefly-e',
     'hsr-march-evernight',
+    'hsr-march-7th-e',
     'hsr-cyrene-e',
     'hsr-acheron-nihilidad',
     ...avenArtIds,
@@ -405,6 +407,10 @@ test('Honkai: Star Rail series contains 24 illustrated cards across 5 subcategor
   ]) {
     assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
   }
+
+  assert.equal(CARD_MAP['hsr-march-7th'].title, 'Siete de Marzo');
+  assert.equal(CARD_MAP['hsr-march-7th-e'].title, 'Siete de Marzo E');
+  assert.equal(CARD_MAP['hsr-silver-wolf'].title, 'Silver Wolf');
 
   assert.equal(CARD_MAP['hsr-acheron'].customShaderTheme, 'void-violet');
   assert.equal(CARD_MAP['hsr-acheron-nihilidad'].title, 'Acheron (Nihilidad)');
@@ -611,7 +617,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 143);
+  assert.equal(illustratedCards.length, 148);
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(
@@ -675,8 +681,12 @@ test('BioShock 1 series configures 2 categories (10 cards), ArtStation credits, 
   );
 });
 
-test('Libro Prodigioso houses prod-hsr-firefly with no category/series/rewards and tracks slots cleanly', () => {
+test('Libro Prodigioso houses all Prodigious lenticular cards with no category/series/rewards and tracks slots cleanly', () => {
   assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-hsr-firefly'));
+  assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-hsr-silver-wolf'));
+  assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-22-de-marzo'));
+  assert.ok(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-frontier-2029'));
+
   const prodFirefly = CARD_MAP['prod-hsr-firefly'];
   assert.ok(prodFirefly);
   assert.equal(prodFirefly.isProdigious, true);
@@ -686,17 +696,58 @@ test('Libro Prodigioso houses prod-hsr-firefly with no category/series/rewards a
   assert.equal(prodFirefly.bookCategory, undefined);
   assert.equal(
     prodFirefly.imageUrl,
-    'https://safebooru.org/images/3924/cf7994024c73aed039431b5f15d2f8c94cb27dd1.jpg'
+    'https://safebooru.org/images/574/98f41ef9ea71f395a30a7054931dada125217e4b.png'
   );
   assert.equal(
     prodFirefly.lenticularPhaseUrls?.left,
     'https://safebooru.org/images/551/4ad3e75699deaf3a1fe7cc1a41ad3c7c414dbdb4.jpg'
   );
 
+  const prodSw = CARD_MAP['prod-hsr-silver-wolf'];
+  assert.equal(prodSw.title, 'Silver Wolf (Lv. 999)');
+  assert.equal(prodSw.prodigiousSourceCardId, 'hsr-silver-wolf');
+  assert.equal(
+    prodSw.imageUrl,
+    'https://safebooru.org/images/336/5dc522055d68404a65f3df220ae93b53456e539d.jpg'
+  );
+  assert.equal(
+    prodSw.lenticularPhaseUrls?.left,
+    'https://safebooru.org/images/348/6ef103606c26be1815bdf410b4adf200430b441f.jpg'
+  );
+  assert.equal(
+    prodSw.lenticularPhaseUrls?.right,
+    'https://safebooru.org/images/348/6ef103606c26be1815bdf410b4adf200430b441f.jpg'
+  );
+
+  const prodMarch = CARD_MAP['prod-22-de-marzo'];
+  assert.equal(prodMarch.title, '22 DE MARZO');
+  assert.equal(prodMarch.prodigiousRequiredCopies, 22);
+  assert.equal(prodMarch.lenticularPhaseUrls?.left, 'https://i.imgur.com/qRrK3Wc.png');
+  assert.equal(prodMarch.imageUrl, 'https://i.imgur.com/5FnAJGA.png');
+  assert.equal(prodMarch.lenticularPhaseUrls?.right, 'https://i.imgur.com/yUZr5Fg.png');
+
+  const prodFrontier = CARD_MAP['prod-frontier-2029'];
+  assert.equal(prodFrontier.title, 'Frontier 2029');
+  assert.equal(prodFrontier.prodigiousAchievementTarget, 50);
+  assert.equal(prodFrontier.prodigiousRequiredCopies, 0);
+  assert.equal(prodFrontier.lenticularPhaseUrls?.left, 'https://i.imgur.com/F0DQt5B.png');
+  assert.equal(prodFrontier.imageUrl, 'https://i.imgur.com/2p3ev8C.png');
+  assert.equal(prodFrontier.lenticularPhaseUrls?.right, 'https://i.imgur.com/4853uQ1.png');
+  assert.equal(
+    prodFrontier.lore,
+    'Si en mi funeral ponen esto y no me levanto para subirle el volumen, es porque realmente me fui de este mundo'
+  );
+  assert.equal(
+    prodFrontier.descriptionLink?.url,
+    'https://www.youtube.com/watch?v=Trnjr4elkLA'
+  );
+
   // BOOK_SERIES must never include Prodigious cards
   for (const series of BOOK_SERIES) {
     for (const cat of series.categories) {
-      assert.equal(cat.cardIds.includes('prod-hsr-firefly'), false);
+      for (const prod of PRODIGIOUS_CARDS) {
+        assert.equal(cat.cardIds.includes(prod.id), false);
+      }
     }
   }
 

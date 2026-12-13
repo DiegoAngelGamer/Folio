@@ -14,7 +14,9 @@ import {
 } from '../utils/shaderMath';
 import { sharedShaderEngine } from '../utils/sharedShaderEngine';
 import { soundEngine } from '../utils/soundEngine';
+import { detectHardwareAcceleration } from '../utils/hardwareAcceleration';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
+import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { CardArt } from './CardArt';
 import { HoloShaderCanvas, type LiveCardOptics } from './HoloShaderCanvas';
 import { Xenoblade3Frame } from './Xenoblade3Frame';
@@ -80,14 +82,21 @@ export function CollectibleCard({
   className = '',
 }: CollectibleCardProps) {
   const isMobile = useIsMobileViewport();
-  const shouldLazyObserve = !inspectorStageSize && !highResArtwork && !eager;
+  const hwAccel = detectHardwareAcceleration();
+  const isSoftwareMode = usePerformanceMode();
+  const hasWebGl = hwAccel.reason !== 'no-webgl';
+  const effectiveEnableWebGL =
+    enableWebGL && hasWebGl && (!isSoftwareMode || Boolean(inspectorStageSize));
+  const allowHdArtwork = highResArtwork && !isSoftwareMode;
+
+  const shouldLazyObserve = !inspectorStageSize && !allowHdArtwork && !eager;
   const [inViewportRange, setInViewportRange] = useState<boolean>(
     () => !shouldLazyObserve || typeof IntersectionObserver === 'undefined'
   );
   const [artReady, setArtReady] = useState(
     () => !card.imageUrl || isCardImageReady(card.imageUrl)
   );
-  const [webglFailed, setWebglFailed] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(() => !hasWebGl);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
@@ -125,9 +134,12 @@ export function CollectibleCard({
     holoRequestRenderRef.current = fn;
   }, []);
 
-  const imageQuality: CardImageQuality = highResArtwork ? 'hd' : 'preview';
-  const effectiveResolutionScale =
-    isMobile && !highResArtwork ? Math.min(resolutionScale, 1) : resolutionScale;
+  const imageQuality: CardImageQuality = allowHdArtwork ? 'hd' : 'preview';
+  const effectiveResolutionScale = isSoftwareMode
+    ? Math.min(resolutionScale, 1)
+    : isMobile && !allowHdArtwork
+    ? Math.min(resolutionScale, 1)
+    : resolutionScale;
 
   const propsRef = useRef({
     card,
@@ -137,7 +149,7 @@ export function CollectibleCard({
     uvLightActive,
     lightsOffActive,
     thermalActive,
-    enableWebGL,
+    enableWebGL: effectiveEnableWebGL,
     resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
@@ -150,7 +162,7 @@ export function CollectibleCard({
     uvLightActive,
     lightsOffActive,
     thermalActive,
-    enableWebGL,
+    enableWebGL: effectiveEnableWebGL,
     resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
@@ -246,7 +258,12 @@ export function CollectibleCard({
 
   // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport)
   useEffect(() => {
-    if (enableWebGL || !inViewportRange) return;
+    if (effectiveEnableWebGL || !inViewportRange) return;
+    if (!hasWebGl) {
+      setWebglFailed(true);
+      setArtReady(true);
+      return;
+    }
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
 
@@ -299,7 +316,8 @@ export function CollectibleCard({
       }
     );
   }, [
-    enableWebGL,
+    effectiveEnableWebGL,
+    hasWebGl,
     inViewportRange,
     card,
     finishId,
@@ -439,7 +457,7 @@ export function CollectibleCard({
 
       if (p.enableWebGL) {
         holoRequestRenderRef.current?.();
-      } else if (previewCanvasRef.current) {
+      } else if (previewCanvasRef.current && hasWebGl) {
         const isRest =
           !extTilt &&
           !extPtr &&
@@ -654,7 +672,7 @@ export function CollectibleCard({
             {card.title}
           </p>
         </div>
-      ) : enableWebGL ? (
+      ) : effectiveEnableWebGL ? (
         <HoloShaderCanvas
           card={card}
           finishId={finishId}
@@ -676,6 +694,7 @@ export function CollectibleCard({
           liveOpticsRef={liveOpticsRef}
           onRequestRenderReady={handleRequestRenderReady}
           onReadyStateChange={setArtReady}
+          onWebglError={() => setWebglFailed(true)}
         />
       ) : (
         <canvas

@@ -43,6 +43,8 @@ import {
   type ThermalFieldState,
 } from '../utils/shaderMath';
 import { detectMobileViewport, resolveCardRenderBudget } from '../utils/mobileTouchPhysics';
+import { isHardwareAccelerationDisabled } from '../utils/hardwareAcceleration';
+import { usePerformanceMode } from '../hooks/usePerformanceMode';
 
 export interface LiveCardOptics {
   pointerX: number; // 0..100
@@ -76,6 +78,7 @@ interface HoloShaderCanvasProps {
   liveOpticsRef?: MutableRefObject<LiveCardOptics | null>;
   onRequestRenderReady?: (fn: (() => void) | null) => void;
   onReadyStateChange?: (ready: boolean) => void;
+  onWebglError?: () => void;
 }
 
 function needsContinuousAnimation(
@@ -118,6 +121,7 @@ export function HoloShaderCanvas({
   liveOpticsRef,
   onRequestRenderReady,
   onReadyStateChange,
+  onWebglError,
 }: HoloShaderCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -169,11 +173,15 @@ export function HoloShaderCanvas({
   readyCallbackRef.current = onRequestRenderReady;
   const readyStateCallbackRef = useRef(onReadyStateChange);
   readyStateCallbackRef.current = onReadyStateChange;
+  const webglErrorCallbackRef = useRef(onWebglError);
+  webglErrorCallbackRef.current = onWebglError;
 
+  const performanceMode = usePerformanceMode();
   const requestRenderRef = useRef<() => void>(() => {});
   const updateSizeRef = useRef<() => void>(() => {});
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const isSoftwareGlRef = useRef(false);
+  const isSoftwareGlRef = useRef(performanceMode);
+  isSoftwareGlRef.current = performanceMode;
   const frontMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const backMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const edgeMatRef = useRef<THREE.ShaderMaterial | null>(null);
@@ -193,15 +201,17 @@ export function HoloShaderCanvas({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const isHwDisabled = isHardwareAccelerationDisabled();
     isSoftwareGlRef.current = isSoftwareGl;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        powerPreference: isHwDisabled ? 'default' : 'high-performance',
       });
     } catch {
+      webglErrorCallbackRef.current?.();
       readyStateCallbackRef.current?.(true);
       return;
     }
@@ -327,7 +337,6 @@ export function HoloShaderCanvas({
 
     let disposed = false;
     let rafId = 0;
-    let timerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     const startMs = performance.now();
@@ -462,7 +471,7 @@ export function HoloShaderCanvas({
         isMobile,
         highResRequested: s.imageQuality === 'hd',
         isFullscreen: s.imageQuality === 'hd',
-        isSoftwareGl,
+        isSoftwareGl: isSoftwareGlRef.current,
       });
       const nativeDpr = Math.min(window.devicePixelRatio || 1, budget.maxDpr);
       if (w === curW && h === curH && nativeDpr === curDpr) return;
@@ -485,31 +494,6 @@ export function HoloShaderCanvas({
     });
     ro.observe(container);
 
-    function afterDraw(cb: () => void) {
-      if (disposed) return;
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (typeof gl.fenceSync === 'function') {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.flush();
-        const poll = () => {
-          if (disposed) {
-            if (sync) gl.deleteSync(sync);
-            return;
-          }
-          const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-          if (status === gl.UNSIGNALED) {
-            timerId = window.setTimeout(poll, 5);
-          } else {
-            if (sync) gl.deleteSync(sync);
-            timerId = window.setTimeout(cb, 80);
-          }
-        };
-        timerId = window.setTimeout(poll, 5);
-      } else {
-        timerId = window.setTimeout(cb, 80);
-      }
-    }
-
     function drawFrame() {
       if (disposed) return;
       const now = performance.now();
@@ -530,31 +514,22 @@ export function HoloShaderCanvas({
         Boolean(live?.thermal.nodes.some((n) => n.heat > 0.008)) ||
         s.thermalPoint.heat > 0.008;
 
-      const animActive =
-        poseTransitioning ||
-        needsContinuousAnimation(
-          s.finishMode,
-          s.themeMode,
-          s.uvLightActive,
-          s.thermalActive || hasNodeHeat,
-          s.lightsOffActive
-        );
+      const isSwNow = isSoftwareGlRef.current;
+      const animActive = isSwNow
+        ? poseTransitioning || s.thermalActive || hasNodeHeat
+        : poseTransitioning ||
+          needsContinuousAnimation(
+            s.finishMode,
+            s.themeMode,
+            s.uvLightActive,
+            s.thermalActive || hasNodeHeat,
+            s.lightsOffActive
+          );
 
-      const done = () => {
-        renderBusy = false;
-        if (disposed) return;
-        if (renderDirty || animActive) {
-          renderDirty = false;
-          requestRender();
-        }
-      };
-
-      if (isSoftwareGl) {
-        afterDraw(done);
-      } else if (animActive) {
-        rafId = window.requestAnimationFrame(done);
-      } else {
-        done();
+      renderBusy = false;
+      if (!disposed && (renderDirty || animActive)) {
+        renderDirty = false;
+        requestRender();
       }
     }
 
@@ -577,7 +552,6 @@ export function HoloShaderCanvas({
       readyCallbackRef.current?.(null);
       updateSizeRef.current = () => {};
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(timerId);
       ro.disconnect();
       ownedArtTexturesRef.current.forEach((t) => t.dispose());
       ownedArtTexturesRef.current = [];
@@ -619,13 +593,14 @@ export function HoloShaderCanvas({
       acetateMeshRef.current.visible = finishId === 'die-cut';
     }
 
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
+    const isSw = isSoftwareGlRef.current;
+    const maxAniso = isSw ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
     const configureUiTex = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = !isSw;
+      tex.minFilter = isSw ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
       tex.needsUpdate = true;
@@ -685,14 +660,16 @@ export function HoloShaderCanvas({
       ownedArtTexturesRef.current = [];
     };
 
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
+    const isSw = isSoftwareGlRef.current;
+    const maxAniso = isSw ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy() || 1);
     const isMobile = detectMobileViewport();
     const budget = resolveCardRenderBudget({
       isMobile,
       highResRequested: imageQuality === 'hd',
       isFullscreen: imageQuality === 'hd',
-      isSoftwareGl: isSoftwareGlRef.current,
+      isSoftwareGl: isSw,
     });
+    const effectiveQuality = budget.imageQuality;
     const maxTexDim = Math.min(
       budget.maxTextureDim,
       renderer.capabilities.maxTextureSize || budget.maxTextureDim
@@ -702,8 +679,8 @@ export function HoloShaderCanvas({
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = !isSw;
+      tex.minFilter = isSw ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
       tex.needsUpdate = true;
@@ -713,7 +690,7 @@ export function HoloShaderCanvas({
       const phaseUrls = finishId === 'lenticular' ? card.lenticularPhaseUrls : undefined;
       const leftPhaseUrl = phaseUrls?.left || undefined;
       const rightPhaseUrl = phaseUrls?.right || undefined;
-      const artSpec = `${card.id}|${card.imageUrl}|${leftPhaseUrl ?? ''}|${rightPhaseUrl ?? ''}|${imageQuality}`;
+      const artSpec = `${card.id}|${card.imageUrl}|${leftPhaseUrl ?? ''}|${rightPhaseUrl ?? ''}|${effectiveQuality}`;
       if (loadedArtSpecRef.current === artSpec && ownedArtTexturesRef.current.length > 0) {
         return;
       }
@@ -812,7 +789,7 @@ export function HoloShaderCanvas({
               readyStateCallbackRef.current?.(true);
             }
           },
-          imageQuality
+          effectiveQuality
         )
       );
 
@@ -851,7 +828,7 @@ export function HoloShaderCanvas({
               commitBatch();
             },
             undefined,
-            imageQuality
+            effectiveQuality
           )
         );
       }
@@ -883,7 +860,7 @@ export function HoloShaderCanvas({
               commitBatch();
             },
             undefined,
-            imageQuality
+            effectiveQuality
           )
         );
       }
@@ -938,12 +915,12 @@ export function HoloShaderCanvas({
     return () => {
       cancelled = true;
     };
-  }, [card, finishId, lightsOffActive, imageQuality]);
+  }, [card, finishId, lightsOffActive, imageQuality, performanceMode]);
 
   useEffect(() => {
     updateSizeRef.current();
     requestRenderRef.current();
-  }, [inspectorStageSize?.width, inspectorStageSize?.height, baseCardHeight, imageQuality]);
+  }, [inspectorStageSize?.width, inspectorStageSize?.height, baseCardHeight, imageQuality, performanceMode]);
 
   useEffect(() => {
     requestRenderRef.current();

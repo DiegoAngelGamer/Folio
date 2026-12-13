@@ -297,9 +297,9 @@ function getHelpGuide(section: HelpSectionId): HelpGuideSpec {
           },
           {
             number: '02',
-            title: 'Fusión Prodigiosa (25 normales → 1 Lenticular)',
+            title: 'Fusión Prodigiosa (22–25 normales o logros → Lenticular)',
             description:
-              'Reúne 25 copias libres de la carta base correspondiente (por ejemplo Firefly normal) para forjar su versión Lenticular Prodigiosa garantizada.',
+              'Reúne 22 o 25 copias libres de las versiones compatibles (como Firefly, Silver Wolf o Siete de Marzo / Evernight), o alcanza los hitos de logros especiales para desbloquear su Lenticular Prodigiosa.',
             icon: <Sparkles className="w-4 h-4 text-[#67E8F9]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#0F131C] border border-[#67E8F9]/50 flex items-center justify-between gap-3">

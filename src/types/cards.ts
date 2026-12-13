@@ -117,6 +117,15 @@ export interface CardDefinition {
   isSecret?: boolean;
   isProdigious?: boolean;
   prodigiousSourceCardId?: string;
+  prodigiousSourceCardIds?: string[];
+  prodigiousSourceLabel?: string;
+  prodigiousRequiredCopies?: number;
+  prodigiousAchievementTarget?: number;
+  prodigiousExcludeFromPacks?: boolean;
+  descriptionLink?: {
+    label: string;
+    url: string;
+  };
   svgMotif?: string;
   accentHex: string;
   paperHex: string;
@@ -245,4 +254,5 @@ export interface CollectorState {
   expeditionsCompleted?: number;
   fusionsCompleted?: number;
   prodigiousFusionsCompleted?: number;
+  grantedMilestoneCards?: string[];
 }

@@ -6,6 +6,7 @@ import {
   executeProdigiousFusion,
   getFusionCandidates,
   getProdigiousFusionCandidates,
+  getProdigiousSourceCardIds,
   isCopyEligibleForFusion,
 } from './fusionLogic';
 import { CARD_MAP } from '../data/catalog';
@@ -103,7 +104,7 @@ test('Fusión Prodigiosa requires 25 unlocked copies of normal counterpart, excl
   const candidates = getProdigiousFusionCandidates(allOwned, lockedIds);
   const fireflyRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-hsr-firefly');
   assert.ok(fireflyRecipe);
-  assert.equal(fireflyRecipe.sourceCard.id, 'hsr-firefly');
+  assert.equal(fireflyRecipe.sourceCard?.id, 'hsr-firefly');
   assert.equal(fireflyRecipe.eligibleCopies.length, 25);
   assert.equal(fireflyRecipe.lockedCount, 1);
   assert.equal(fireflyRecipe.alreadyOwnedCount, 1);
@@ -155,5 +156,146 @@ test('Fusión Prodigiosa requires 25 unlocked copies of normal counterpart, excl
   assert.equal(result.remainingCards.length, 3);
   assert.ok(result.remainingCards.some((c) => c.instanceId === normalCopies[25].instanceId));
   assert.ok(result.remainingCards.some((c) => c.instanceId === result.forgedCard.instanceId));
+});
+
+test('Fusión Prodigiosa accepts any Firefly variant mixed together (hsr-firefly, ciudad, sam, and e)', () => {
+  const allowedIds = getProdigiousSourceCardIds(CARD_MAP['prod-hsr-firefly']);
+  assert.deepEqual(allowedIds, [
+    'hsr-firefly',
+    'hsr-firefly-ciudad',
+    'hsr-firefly-sam',
+    'hsr-firefly-e',
+  ]);
+
+  const mixedFireflies = [
+    ...Array.from({ length: 7 }, (_, i) =>
+      createCardInstance('hsr-firefly', 'matte', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('hsr-firefly-ciudad', 'holo', () => 0.25 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('hsr-firefly-sam', 'starlight', () => 0.4 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('hsr-firefly-e', 'cracked-ice', () => 0.55 + i * 0.02)
+    ),
+  ];
+  const kafkaBystander = createCardInstance('hsr-kafka', 'etched', () => 0.9);
+  const owned = [...mixedFireflies, kafkaBystander];
+
+  const candidates = getProdigiousFusionCandidates(owned, new Set());
+  const recipe = candidates.find((c) => c.prodigiousCard.id === 'prod-hsr-firefly');
+  assert.ok(recipe);
+  assert.equal(recipe.eligibleCopies.length, 25);
+  assert.equal(recipe.isReady, true);
+  assert.equal(recipe.sourceCards.length, 4);
+
+  const forged = executeProdigiousFusion(
+    owned,
+    'prod-hsr-firefly',
+    mixedFireflies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.65
+  );
+  assert.equal(forged.consumedIds.length, 25);
+  assert.equal(forged.forgedCard.cardId, 'prod-hsr-firefly');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 2);
+  assert.ok(forged.remainingCards.some((c) => c.instanceId === kafkaBystander.instanceId));
+});
+
+test('Fusión Prodigiosa supports Silver Wolf (Lv. 999) with 25 copies of Silver Wolf', () => {
+  const swCopies = Array.from({ length: 25 }, (_, i) =>
+    createCardInstance('hsr-silver-wolf', 'matte', () => 0.1 + i * 0.02)
+  );
+  const candidates = getProdigiousFusionCandidates(swCopies, new Set(), 0);
+  const swRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-hsr-silver-wolf');
+  assert.ok(swRecipe);
+  assert.equal(swRecipe.mode, 'fusion');
+  assert.equal(swRecipe.requiredCopies, 25);
+  assert.equal(swRecipe.eligibleCopies.length, 25);
+  assert.equal(swRecipe.isReady, true);
+
+  const forged = executeProdigiousFusion(
+    swCopies,
+    'prod-hsr-silver-wolf',
+    swCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.4
+  );
+  assert.equal(forged.consumedIds.length, 25);
+  assert.equal(forged.forgedCard.cardId, 'prod-hsr-silver-wolf');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 1);
+});
+
+test('22 DE MARZO requires 22 mixed copies of Siete de Marzo, Evernight, and Siete de Marzo E', () => {
+  const allowedIds = getProdigiousSourceCardIds(CARD_MAP['prod-22-de-marzo']);
+  assert.deepEqual(allowedIds, ['hsr-march-7th', 'hsr-march-evernight', 'hsr-march-7th-e']);
+
+  const mixedMarch = [
+    ...Array.from({ length: 10 }, (_, i) =>
+      createCardInstance('hsr-march-7th', 'holo', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 7 }, (_, i) =>
+      createCardInstance('hsr-march-evernight', 'die-cut', () => 0.35 + i * 0.02)
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      createCardInstance('hsr-march-7th-e', 'ghost-rare', () => 0.6 + i * 0.02)
+    ),
+  ];
+
+  const notEnoughCandidates = getProdigiousFusionCandidates(mixedMarch.slice(0, 21), new Set(), 0);
+  const notEnoughRecipe = notEnoughCandidates.find((c) => c.prodigiousCard.id === 'prod-22-de-marzo');
+  assert.ok(notEnoughRecipe);
+  assert.equal(notEnoughRecipe.requiredCopies, 22);
+  assert.equal(notEnoughRecipe.isReady, false);
+
+  const readyCandidates = getProdigiousFusionCandidates(mixedMarch, new Set(), 0);
+  const readyRecipe = readyCandidates.find((c) => c.prodigiousCard.id === 'prod-22-de-marzo');
+  assert.ok(readyRecipe);
+  assert.equal(readyRecipe.mode, 'fusion');
+  assert.equal(readyRecipe.requiredCopies, 22);
+  assert.equal(readyRecipe.eligibleCopies.length, 22);
+  assert.equal(readyRecipe.isReady, true);
+
+  assert.throws(() =>
+    executeProdigiousFusion(
+      mixedMarch,
+      'prod-22-de-marzo',
+      mixedMarch.slice(0, 21).map((c) => c.instanceId)
+    )
+  );
+
+  const forged = executeProdigiousFusion(
+    mixedMarch,
+    'prod-22-de-marzo',
+    mixedMarch.map((c) => c.instanceId),
+    new Set(),
+    () => 0.5
+  );
+  assert.equal(forged.consumedIds.length, 22);
+  assert.equal(forged.forgedCard.cardId, 'prod-22-de-marzo');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 1);
+});
+
+test('Frontier 2029 appears in Fusión Prodigiosa with 0 fusion cost and unlocks via 50 achievements', () => {
+  const before = getProdigiousFusionCandidates([], new Set(), 49);
+  const frontierBefore = before.find((c) => c.prodigiousCard.id === 'prod-frontier-2029');
+  assert.ok(frontierBefore);
+  assert.equal(frontierBefore.mode, 'achievement');
+  assert.equal(frontierBefore.requiredCopies, 0);
+  assert.equal(frontierBefore.achievementTarget, 50);
+  assert.equal(frontierBefore.achievementProgress, 49);
+  assert.equal(frontierBefore.isReady, false);
+
+  const after = getProdigiousFusionCandidates([], new Set(), 50);
+  const frontierAfter = after.find((c) => c.prodigiousCard.id === 'prod-frontier-2029');
+  assert.ok(frontierAfter);
+  assert.equal(frontierAfter.isReady, true);
+
+  assert.throws(() => executeProdigiousFusion([], 'prod-frontier-2029', []));
 });
 

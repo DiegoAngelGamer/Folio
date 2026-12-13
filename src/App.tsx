@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { Gauge, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
 import {
@@ -37,6 +37,8 @@ import {
 } from './utils/bookLogic';
 import {
   computeCollectionStats,
+  createCardInstance,
+  evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
   getDailyRewardStatus,
   getLocalDateKey,
@@ -52,6 +54,11 @@ import {
   type ExpeditionMissionDef,
 } from './utils/expeditionLogic';
 import { soundEngine } from './utils/soundEngine';
+import {
+  detectHardwareAcceleration,
+  setManualPerformanceModeEnabled,
+} from './utils/hardwareAcceleration';
+import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
 import { AlbumAndShowcase } from './components/AlbumAndShowcase';
 import { CardInspectorModal } from './components/CardInspectorModal';
 import { CardSvgFilters } from './components/CardSvgFilters';
@@ -62,6 +69,7 @@ import { DuplicateMarket } from './components/DuplicateMarket';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpeditionCenter } from './components/ExpeditionCenter';
 import { FusionForge } from './components/FusionForge';
+import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
 import { PackOpeningStage } from './components/PackOpeningStage';
 import {
   SectionHelpModal,
@@ -105,6 +113,10 @@ export default function App() {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
+  const [hwAccelStatus] = useState(() => detectHardwareAcceleration());
+  const manualPerfMode = useManualPerformanceMode();
+  const effectivePerfMode = usePerformanceMode();
+  const [hwNoticeDismissed, setHwNoticeDismissed] = useState(false);
 
   const openSectionHelp = useCallback((section: HelpSectionId) => {
     soundEngine.playUiSwitch('tab');
@@ -125,6 +137,7 @@ export default function App() {
   const skipNextBookToastRef = useRef(false);
   const prevUnlockedAchRef = useRef<string[]>(state.unlockedAchievements);
   const skipNextAchToastRef = useRef(false);
+  const prevGrantedMilestoneRef = useRef<string[]>(state.grantedMilestoneCards ?? []);
   const achToastTimerRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
@@ -144,11 +157,15 @@ export default function App() {
     document.body.dataset.state = entered ? 'playing' : 'title';
   }, [entered]);
 
-  // Sync light/dark theme class on <html>
+  // Sync light/dark theme class & software-render mode class on <html>
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     saveThemeMode(theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('sw-render-mode', effectivePerfMode);
+  }, [effectivePerfMode]);
 
   // Persist expedition board & auto-rotate expired mission sets while idle
   useEffect(() => {
@@ -181,9 +198,9 @@ export default function App() {
     return () => clearTimeout(timeoutId);
   }, [expeditionState.activeExpedition, expeditionState.expiresAt, expeditionState.missionIds]);
 
-  // Title Enter/Space keyboard shortcut
+  // Title Enter/Space keyboard shortcut (disabled while inspecting a card on title screen)
   useEffect(() => {
-    if (entered) return;
+    if (entered || inspectingCard || wildcardOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -192,7 +209,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [entered]);
+  }, [entered, inspectingCard, wildcardOpen]);
 
   // Persist collector state locally
   const commitState = useCallback(
@@ -216,13 +233,37 @@ export default function App() {
             : draft;
 
         const newlyUnlocked = evaluateNewAchievements(withBookRewards);
-        const next: CollectorState =
+        const withAchievements: CollectorState =
           newlyUnlocked.length > 0
             ? {
                 ...withBookRewards,
                 unlockedAchievements: [...withBookRewards.unlockedAchievements, ...newlyUnlocked],
               }
             : withBookRewards;
+
+        const milestoneEval = evaluateMilestoneProdigiousCards(withAchievements);
+        let next: CollectorState = withAchievements;
+        if (milestoneEval.grantedCardIds.length > 0) {
+          const withMilestone: CollectorState = {
+            ...withAchievements,
+            cards: [...withAchievements.cards, ...milestoneEval.mintedInstances],
+            grantedMilestoneCards: [
+              ...(withAchievements.grantedMilestoneCards ?? []),
+              ...milestoneEval.grantedCardIds,
+            ],
+          };
+          const extraAchievements = evaluateNewAchievements(withMilestone);
+          next =
+            extraAchievements.length > 0
+              ? {
+                  ...withMilestone,
+                  unlockedAchievements: [
+                    ...withMilestone.unlockedAchievements,
+                    ...extraAchievements,
+                  ],
+                }
+              : withMilestone;
+        }
 
         saveLocalState(next);
         return next;
@@ -277,7 +318,7 @@ export default function App() {
     }
   }, [state.claimedBookRewards, showToast, isPackOpening]);
 
-  // Catch-up check if user enters with already completed sections/series or expeditions from earlier saves
+  // Catch-up check if user enters with already completed sections/series, expeditions, or milestone prodigious cards
   useEffect(() => {
     const check = evaluateBookCompletionRewards(
       BOOK_SERIES,
@@ -286,7 +327,12 @@ export default function App() {
       state.claimedBookRewards
     );
     const needsExpeditionSync = expeditionState.completedCount > (state.expeditionsCompleted ?? 0);
-    if (check.newlyClaimedKeys.length > 0 || needsExpeditionSync) {
+    const milestoneCheck = evaluateMilestoneProdigiousCards(state);
+    if (
+      check.newlyClaimedKeys.length > 0 ||
+      needsExpeditionSync ||
+      milestoneCheck.grantedCardIds.length > 0
+    ) {
       commitState((prev) =>
         needsExpeditionSync
           ? {
@@ -300,13 +346,25 @@ export default function App() {
       );
     }
   }, [
-    state.cards,
-    state.albumSlots,
-    state.claimedBookRewards,
-    state.expeditionsCompleted,
+    state,
     expeditionState.completedCount,
     commitState,
   ]);
+
+  // Toast when an achievement-milestone Prodigious card (e.g. Frontier 2029) is unlocked
+  useEffect(() => {
+    if (isPackOpening) return;
+    const prevSet = new Set(prevGrantedMilestoneRef.current);
+    const current = state.grantedMilestoneCards ?? [];
+    prevGrantedMilestoneRef.current = current;
+
+    const added = current.filter((id) => !prevSet.has(id));
+    if (added.length === 0) return;
+
+    const titles = added.map((id) => CARD_MAP[id]?.title ?? id).join(', ');
+    soundEngine.playRarityChime('Mítica');
+    showToast(`¡50 logros alcanzados! Lenticular Prodigiosa desbloqueada: ${titles}`);
+  }, [state.grantedMilestoneCards, isPackOpening, showToast]);
 
   // Achievement unlock notification toast (held until pack is completely opened)
   useEffect(() => {
@@ -452,6 +510,21 @@ export default function App() {
   const handleToggleTheme = () => {
     soundEngine.playUiSwitch('toggle');
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const handleTogglePerformanceMode = () => {
+    soundEngine.playUiSwitch('toggle');
+    if (!hwAccelStatus.accelerated) {
+      showToast('Modo rendimiento activo automáticamente sin aceleración por hardware');
+      return;
+    }
+    const next = !manualPerfMode;
+    setManualPerformanceModeEnabled(next);
+    showToast(
+      next
+        ? 'Modo rendimiento activado (sin texturas HD y gráficos optimizados)'
+        : 'Modo rendimiento desactivado'
+    );
   };
 
   const handlePackOpened = (
@@ -602,6 +675,33 @@ export default function App() {
     showToast(`Fusión completada: ${def?.title ?? forgedCard.cardId} (${finishName})`);
   };
 
+  const handleClaimMilestoneProdigious = (prodigiousCardId: string): OwnedCardInstance | null => {
+    const def = CARD_MAP[prodigiousCardId];
+    if (!def || !def.isProdigious || typeof def.prodigiousAchievementTarget !== 'number') {
+      return null;
+    }
+    const existing = state.cards.find((c) => c.cardId === prodigiousCardId);
+    if (existing) return existing;
+
+    const minted = createCardInstance(prodigiousCardId, 'lenticular');
+    commitState((prev) => {
+      const alreadyGranted = new Set(prev.grantedMilestoneCards ?? []);
+      if (prev.cards.some((c) => c.cardId === prodigiousCardId)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        cards: [...prev.cards, minted],
+        grantedMilestoneCards: alreadyGranted.has(prodigiousCardId)
+          ? prev.grantedMilestoneCards
+          : [...(prev.grantedMilestoneCards ?? []), prodigiousCardId],
+      };
+    });
+    soundEngine.playRarityChime('Mítica');
+    showToast(`¡Edición Prodigiosa obtenida: ${def.title}!`);
+    return minted;
+  };
+
   const handleDeployExpedition = (
     mission: ExpeditionMissionDef,
     cardInstanceIds: string[],
@@ -698,6 +798,34 @@ export default function App() {
     setWildcardOpen(true);
   };
 
+  const cardInspectorModal = (
+    <CardInspectorModal
+      instance={
+        wildcardOpen
+          ? {
+              instanceId: 'wildcard',
+              cardId: WILDCARD_CARD.id,
+              finishId: wildcardFinish,
+              serial: FINISH_MAP[wildcardFinish].order,
+              pulledAt: new Date().toISOString(),
+            }
+          : inspectingCard
+      }
+      isWildcardMode={wildcardOpen}
+      ownedCardIds={ownedCardIds}
+      onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
+      onWildcardFinishTested={handleWildcardFinishTested}
+      onDeepInspect={handleDeepInspect}
+      onLightFlickerMaster={handleLightFlickerMaster}
+      onForensicMode={handleForensicMode}
+      onFlipFidgetMaster={handleFlipFidgetMaster}
+      onClose={() => {
+        setInspectingCard(null);
+        setWildcardOpen(false);
+      }}
+    />
+  );
+
   // TITLE STAGE (Architectural Blueprint Canvas + Diagonal Accent Wedge)
   if (!entered) {
     return (
@@ -724,7 +852,32 @@ export default function App() {
                 <span className="w-6 h-[2px] bg-[#111316]/35 dark:bg-white/35" />
               </div>
               <div className="flex-1 h-2 tactical-hatch" aria-hidden="true" />
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleTogglePerformanceMode}
+                  data-testid="title-perf-mode-btn"
+                  aria-pressed={effectivePerfMode}
+                  title={
+                    !hwAccelStatus.accelerated
+                      ? 'Modo rendimiento activo automáticamente (sin aceleración por hardware)'
+                      : effectivePerfMode
+                        ? 'Desactivar modo rendimiento (habilitar texturas HD y efectos completos)'
+                        : 'Activar modo rendimiento (desactivar texturas HD y reducir carga gráfica)'
+                  }
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
+                    effectivePerfMode
+                      ? 'border-[#111316] bg-[#FFE600] text-[#111316] font-semibold'
+                      : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#111316] dark:hover:border-[#FFE600]'
+                  }`}
+                >
+                  <Gauge className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Modo rendimiento</span>
+                  <span className="sm:hidden">Rendimiento</span>
+                  <span className="opacity-75">
+                    {!hwAccelStatus.accelerated ? 'AUTO' : effectivePerfMode ? 'ON' : 'OFF'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleToggleTheme}
@@ -745,13 +898,27 @@ export default function App() {
             </div>
           </div>
 
+          {/* Hardware Acceleration Warning Banner on Title Screen */}
+          {!hwAccelStatus.accelerated && !hwNoticeDismissed && (
+            <div className="relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-4">
+              <HardwareAccelerationNotice
+                reason={hwAccelStatus.reason}
+                onDismiss={() => setHwNoticeDismissed(true)}
+                className="shadow-sm"
+              />
+            </div>
+          )}
+
           {/* Hero Split Content */}
           <div className="relative z-10 flex-1 flex items-center justify-center px-6 py-10 md:px-12">
             <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
               <div className="lg:col-span-6 space-y-6">
                 {/* Inline SVG Architectural Emblem */}
-                <div className="animate-tactical-enter" style={{ '--stagger-i': 0 } as React.CSSProperties}>
-                  <svg viewBox="0 0 186 44" className="w-44 h-10" aria-label="Folio">
+                <div
+                  className="animate-tactical-enter flex items-end gap-2.5 flex-wrap"
+                  style={{ '--stagger-i': 0 } as React.CSSProperties}
+                >
+                  <svg viewBox="0 0 108 44" className="w-[100px] h-10 shrink-0" aria-label="Folio">
                     <rect x="2" y="5" width="22" height="32" fill="#FFE600" stroke="#111316" strokeWidth="2" />
                     <rect x="9" y="10" width="22" height="32" fill="#FFFFFF" stroke="#111316" strokeWidth="2" />
                     <text
@@ -766,6 +933,9 @@ export default function App() {
                       Folio
                     </text>
                   </svg>
+                  <span className="text-xs font-medium text-[#64748B]/70 dark:text-[#94A3B8]/65 leading-none pb-[7px] select-none">
+                    hecho por DAG
+                  </span>
                 </div>
 
                 <h1
@@ -847,8 +1017,14 @@ export default function App() {
                         size="md"
                         enableWebGL={true}
                         onClick={() => {
-                          setEntered(true);
-                          openWildcardInspector('holo');
+                          setWildcardOpen(false);
+                          setInspectingCard({
+                            instanceId: `title-preview-${XENOBLADE_CARDS[0].id}`,
+                            cardId: XENOBLADE_CARDS[0].id,
+                            finishId: 'holo',
+                            serial: 1,
+                            pulledAt: '',
+                          });
                         }}
                       />
                     </div>
@@ -860,8 +1036,14 @@ export default function App() {
                         size="md"
                         enableWebGL={true}
                         onClick={() => {
-                          setEntered(true);
-                          openWildcardInspector('starlight');
+                          setWildcardOpen(false);
+                          setInspectingCard({
+                            instanceId: `title-preview-${XENOBLADE_CARDS[1].id}`,
+                            cardId: XENOBLADE_CARDS[1].id,
+                            finishId: 'starlight',
+                            serial: 2,
+                            pulledAt: '',
+                          });
                         }}
                       />
                     </div>
@@ -870,6 +1052,17 @@ export default function App() {
               </div>
             </div>
           </div>
+          {toastMessage && (
+            <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
+              <div role="status" aria-live="polite" className="animate-tactical-enter">
+                <ChamferPanel variant="dark" cut="sm" showMarks innerClassName="px-4 py-2.5 flex items-center gap-2.5">
+                  <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-medium text-white">{toastMessage}</span>
+                </ChamferPanel>
+              </div>
+            </div>
+          )}
+          {cardInspectorModal}
         </main>
       </ErrorBoundary>
     );
@@ -1086,7 +1279,39 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+              <button
+                type="button"
+                onClick={handleTogglePerformanceMode}
+                data-testid="topbar-perf-mode-btn"
+                aria-pressed={effectivePerfMode}
+                title={
+                  !hwAccelStatus.accelerated
+                    ? 'Modo rendimiento activo automáticamente (sin aceleración por hardware)'
+                    : effectivePerfMode
+                      ? 'Desactivar modo rendimiento (habilitar texturas HD y efectos completos)'
+                      : 'Activar modo rendimiento (desactivar texturas HD y reducir carga gráfica)'
+                }
+                className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                  effectivePerfMode
+                    ? 'text-[#FFE600] font-semibold'
+                    : 'text-[#CBD2D9] hover:text-[#FFE600]'
+                }`}
+              >
+                <Gauge
+                  className={`w-3.5 h-3.5 ${effectivePerfMode ? 'text-[#FFE600]' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  Modo rendimiento:{' '}
+                  <strong className="font-mono-num">
+                    {!hwAccelStatus.accelerated ? 'AUTO' : effectivePerfMode ? 'ON' : 'OFF'}
+                  </strong>
+                </span>
+              </button>
+              <span aria-hidden="true" className="text-[#4B5262]">
+                /
+              </span>
               <button
                 type="button"
                 onClick={handleToggleTheme}
@@ -1130,6 +1355,14 @@ export default function App() {
               : 'pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
           }`}
         >
+          {!isPackOpening && !hwAccelStatus.accelerated && !hwNoticeDismissed && (
+            <HardwareAccelerationNotice
+              reason={hwAccelStatus.reason}
+              onDismiss={() => setHwNoticeDismissed(true)}
+              className="mb-5"
+            />
+          )}
+
           {activeNav === 'packs' && (
             <PackOpeningStage
               coins={displayedCoins}
@@ -1210,6 +1443,7 @@ export default function App() {
               state={state}
               deployedCardIds={deployedCardIds}
               onFuseCards={handleFuseCards}
+              onClaimMilestoneCard={handleClaimMilestoneProdigious}
               onInspectCard={(card) => {
                 setWildcardOpen(false);
                 setInspectingCard(card);
@@ -1309,31 +1543,7 @@ export default function App() {
         )}
 
         {/* 360° Inspector Modal (Regular Card or Wildcard 21-Finish Lab) */}
-        <CardInspectorModal
-          instance={
-            wildcardOpen
-              ? {
-                  instanceId: 'wildcard',
-                  cardId: WILDCARD_CARD.id,
-                  finishId: wildcardFinish,
-                  serial: FINISH_MAP[wildcardFinish].order,
-                  pulledAt: new Date().toISOString(),
-                }
-              : inspectingCard
-          }
-          isWildcardMode={wildcardOpen}
-          ownedCardIds={ownedCardIds}
-          onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
-          onWildcardFinishTested={handleWildcardFinishTested}
-          onDeepInspect={handleDeepInspect}
-          onLightFlickerMaster={handleLightFlickerMaster}
-          onForensicMode={handleForensicMode}
-          onFlipFidgetMaster={handleFlipFidgetMaster}
-          onClose={() => {
-            setInspectingCard(null);
-            setWildcardOpen(false);
-          }}
-        />
+        {cardInspectorModal}
 
         {/* Section Interactive Help Modal */}
         <SectionHelpModal

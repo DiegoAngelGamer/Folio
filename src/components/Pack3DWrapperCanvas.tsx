@@ -2,6 +2,11 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { PackSpec, RarityTier } from '../types/cards';
 import { detectSoftwareGl } from '../utils/cardShaderProgram';
+import {
+  isHardwareAccelerationDisabled,
+  isPerformanceModeActive,
+  subscribePerformanceMode,
+} from '../utils/hardwareAcceleration';
 import { clamp01, getPackBurstProfile } from '../utils/packPhysics';
 import { renderPackBackCanvas, renderPackFrontCanvas } from '../utils/packWrapperTexture';
 import { dampValue } from '../utils/shaderMath';
@@ -309,17 +314,54 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
+    let isPerfMode = detectSoftwareGl();
     const width = Math.max(260, container.clientWidth || 340);
     const height = Math.max(360, container.clientHeight || 460);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
+    const isHwDisabled = isHardwareAccelerationDisabled();
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isPerfMode,
+        alpha: true,
+        powerPreference: isHwDisabled ? 'default' : 'high-performance',
+      });
+    } catch {
+      const fallbackCanvas = document.createElement('canvas');
+      fallbackCanvas.width = 480;
+      fallbackCanvas.height = 680;
+      fallbackCanvas.style.width = '100%';
+      fallbackCanvas.style.height = '100%';
+      fallbackCanvas.style.objectFit = 'contain';
+      fallbackCanvas.setAttribute('data-testid', 'pack-2d-fallback-canvas');
+      container.innerHTML = '';
+      container.appendChild(fallbackCanvas);
+      const paint2d = () => {
+        const p = propsRef.current;
+        const src = p.flipped ? renderPackBackCanvas(p.pack) : renderPackFrontCanvas(p.pack);
+        const ctx = fallbackCanvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, fallbackCanvas.width, fallbackCanvas.height);
+        ctx.globalAlpha = 1 - clamp01(p.wrapperDropT * 1.15);
+        ctx.drawImage(src, 110, 120, 260, 400);
+        ctx.globalAlpha = 1;
+      };
+      let fallbackRaf = 0;
+      let stopped = false;
+      const loop2d = () => {
+        if (stopped) return;
+        paint2d();
+        fallbackRaf = window.requestAnimationFrame(loop2d);
+      };
+      loop2d();
+      return () => {
+        stopped = true;
+        window.cancelAnimationFrame(fallbackRaf);
+      };
+    }
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isPerfMode ? 0.75 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -343,15 +385,19 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const createPackTextures = (pack: PackSpec) => {
       const fCanvas = renderPackFrontCanvas(pack);
       const bCanvas = renderPackBackCanvas(pack);
-      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const maxAniso = isPerfMode ? 1 : renderer.capabilities.getMaxAnisotropy();
 
       const fTex = new THREE.CanvasTexture(fCanvas);
       fTex.colorSpace = THREE.SRGBColorSpace;
+      fTex.generateMipmaps = !isPerfMode;
+      fTex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
       fTex.anisotropy = maxAniso;
       fTex.needsUpdate = true;
 
       const bTex = new THREE.CanvasTexture(bCanvas);
       bTex.colorSpace = THREE.SRGBColorSpace;
+      bTex.generateMipmaps = !isPerfMode;
+      bTex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
       bTex.anisotropy = maxAniso;
       bTex.needsUpdate = true;
 
@@ -421,9 +467,13 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
         side: THREE.DoubleSide,
       });
 
+    const bodySegW = isPerfMode ? 22 : 42;
+    const bodySegH = isPerfMode ? 24 : 46;
+    const capSegH = isPerfMode ? 6 : 12;
+
     // Lower body front & back
-    const bodyFrontGeo = createSubPlane(packW, bodyH, 42, 46, 0, seamFrac);
-    const bodyBackGeo = createSubPlane(packW, bodyH, 42, 46, 0, seamFrac);
+    const bodyFrontGeo = createSubPlane(packW, bodyH, bodySegW, bodySegH, 0, seamFrac);
+    const bodyBackGeo = createSubPlane(packW, bodyH, bodySegW, bodySegH, 0, seamFrac);
     bodyBackGeo.rotateY(Math.PI);
 
     const bodyFrontMat = makeFoilMaterial(initTex.fTex, 0, 0);
@@ -436,8 +486,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     bodyBackMesh.position.y = bodyCenterY;
 
     // Upper tear cap front & back
-    const capFrontGeo = createSubPlane(packW, capH, 42, 12, seamFrac, 1.0);
-    const capBackGeo = createSubPlane(packW, capH, 42, 12, seamFrac, 1.0);
+    const capFrontGeo = createSubPlane(packW, capH, bodySegW, capSegH, seamFrac, 1.0);
+    const capBackGeo = createSubPlane(packW, capH, bodySegW, capSegH, seamFrac, 1.0);
     capBackGeo.rotateY(Math.PI);
 
     const capFrontMat = makeFoilMaterial(initTex.fTex, 1, 0);
@@ -489,7 +539,9 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
     const deckBackTex = new THREE.CanvasTexture(deckCanvas);
     deckBackTex.colorSpace = THREE.SRGBColorSpace;
-    deckBackTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    deckBackTex.generateMipmaps = !isPerfMode;
+    deckBackTex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    deckBackTex.anisotropy = isPerfMode ? 1 : renderer.capabilities.getMaxAnisotropy();
 
     const cardsGroup = new THREE.Group();
     const deckGeo = new THREE.BoxGeometry(1.42, 1.84, 0.032);
@@ -601,30 +653,6 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     let frameId = 0;
     let disposed = false;
 
-    const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (!sync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      gl.flush();
-      const poll = () => {
-        if (disposed) {
-          gl.deleteSync(sync);
-          return;
-        }
-        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (status === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 75);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    };
-
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
@@ -729,13 +757,15 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
       // Trigger and simulate 3D particle burst when tear snaps
       const burstProfile = getPackBurstProfile(p.rarityTier);
+      const activeCount = isPerfMode
+        ? Math.min(burstProfile.particleCount, 48)
+        : burstProfile.particleCount;
       if (p.isTearingBurst && !p.hitstopActive) {
         if (!burstSeeded) {
           burstSeeded = true;
           seedParticles(burstProfile.burstSpeed);
-          particleGeo.setDrawRange(0, burstProfile.particleCount);
+          particleGeo.setDrawRange(0, activeCount);
         }
-        const activeCount = burstProfile.particleCount;
         const posAttr = particleGeo.attributes.position as THREE.BufferAttribute;
         const alphaAttr = particleGeo.attributes.aAlpha as THREE.BufferAttribute;
         for (let i = 0; i < activeCount; i++) {
@@ -758,15 +788,18 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
       particleMat.uniforms.uTime.value = elapsedTotal;
       renderer.render(scene, camera);
-
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      frameId = requestAnimationFrame(tick);
     };
 
     tick();
+
+    const unsubPerf = subscribePerformanceMode(() => {
+      isPerfMode = isPerformanceModeActive();
+      const w = Math.max(260, container.clientWidth || 340);
+      const h = Math.max(360, container.clientHeight || 460);
+      renderer.setPixelRatio(isPerfMode ? 0.75 : Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(w, h, false);
+    });
 
     const handleResize = () => {
       if (disposed || !container) return;
@@ -780,8 +813,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
     return () => {
       disposed = true;
+      unsubPerf();
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
       texturesRef.current.front?.dispose();
       texturesRef.current.back?.dispose();

@@ -43,6 +43,7 @@ export function getLocalDateKey(date = new Date()): string {
 
 export function isSpecialLenticularCandidate(card: CardDefinition): boolean {
   if (card.series === 'Archivo Base' || card.isWildcard || card.isSecret) return false;
+  if (card.prodigiousExcludeFromPacks) return false;
   if (PRODIGIOUS_SOURCE_CARD_IDS.has(card.id)) return false;
   if (card.isProdigious) return true;
   const sig = FINISH_MAP[card.defaultFinishId];
@@ -717,6 +718,41 @@ export function getUnclaimedAchievements(state: CollectorState): string[] {
   ).map((ach) => ach.id);
 }
 
+export function getUnlockedAchievementCount(state: CollectorState): number {
+  const unlocked = new Set(state.unlockedAchievements);
+  let count = 0;
+  for (const ach of ACHIEVEMENTS) {
+    if (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric) >= ach.target) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function evaluateMilestoneProdigiousCards(
+  state: CollectorState,
+  rng: () => number = Math.random,
+  now = new Date()
+): { grantedCardIds: string[]; mintedInstances: OwnedCardInstance[] } {
+  const unlockedCount = getUnlockedAchievementCount(state);
+  const alreadyGranted = new Set(state.grantedMilestoneCards ?? []);
+  const grantedCardIds: string[] = [];
+  const mintedInstances: OwnedCardInstance[] = [];
+
+  for (const card of PRODIGIOUS_CARDS) {
+    if (typeof card.prodigiousAchievementTarget !== 'number') continue;
+    if (unlockedCount < card.prodigiousAchievementTarget) continue;
+    if (alreadyGranted.has(card.id)) continue;
+
+    grantedCardIds.push(card.id);
+    if (!state.cards.some((c) => c.cardId === card.id)) {
+      mintedInstances.push(createCardInstance(card.id, 'lenticular', rng, now));
+    }
+  }
+
+  return { grantedCardIds, mintedInstances };
+}
+
 export function getDailyRewardStatus(lastDailyClaim: string, currentStreak: number, todayKey = getLocalDateKey()) {
   if (!lastDailyClaim) {
     return {
@@ -779,5 +815,6 @@ export function createInitialCollectorState(): CollectorState {
     expeditionsCompleted: 0,
     fusionsCompleted: 0,
     prodigiousFusionsCompleted: 0,
+    grantedMilestoneCards: [],
   };
 }

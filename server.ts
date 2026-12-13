@@ -8,7 +8,7 @@ import { attachTradeWebSocketServer } from './server/tradeRoomHub';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_IMAGE_HOSTS = new Set(['safebooru.org', 'media.gametora.com']);
+const ALLOWED_IMAGE_HOSTS = new Set(['safebooru.org', 'media.gametora.com', 'i.imgur.com']);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -69,6 +69,10 @@ function isAllowedImageUrl(raw: string): URL | null {
       }
     } else if (parsed.hostname === 'media.gametora.com') {
       if (!/^\/umamusume\/supports\/full\/\d+\.png$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'i.imgur.com') {
+      if (!/^\/[a-zA-Z0-9]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
         return null;
       }
     }

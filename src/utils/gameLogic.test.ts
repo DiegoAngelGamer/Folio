@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   computeCollectionStats,
   createCardInstance,
+  createInitialCollectorState,
+  evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
   filterDuplicateGroupsByScope,
   getAchievementProgress,
@@ -10,6 +12,7 @@ import {
   getDailyRewardStatus,
   getDuplicateGroups,
   getUnclaimedAchievements,
+  getUnlockedAchievementCount,
   isSpecialLenticularCandidate,
   pickCardForFinish,
   PIRATE_TOKEN_IMAGE_URL,
@@ -118,11 +121,21 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
   const lenticularFavorites = ALL_COLLECTIBLE_CARDS.filter((c) => c.defaultFinishId === 'lenticular');
   assert.deepEqual(
     lenticularFavorites.map((c) => c.id),
-    ['ddlc-sx4-monika', 'prod-hsr-firefly']
+    [
+      'ddlc-sx4-monika',
+      'prod-hsr-firefly',
+      'prod-hsr-silver-wolf',
+      'prod-22-de-marzo',
+      'prod-frontier-2029',
+    ]
   );
 
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-firefly']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-silver-wolf']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-firefly']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-silver-wolf']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
   for (let i = 0; i < 60; i++) {
     const rng = () => ((i * 17) % 100) / 100;
@@ -130,6 +143,9 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
     assert.equal(isSpecialLenticularCandidate(picked), true);
     assert.notEqual(picked.series, 'Archivo Base');
     assert.notEqual(picked.id, 'hsr-firefly');
+    assert.notEqual(picked.id, 'hsr-silver-wolf');
+    assert.notEqual(picked.id, 'prod-22-de-marzo');
+    assert.notEqual(picked.id, 'prod-frontier-2029');
   }
 });
 
@@ -152,18 +168,62 @@ test('Prodigious cards drop exclusively in lenticular finish while normal counte
     }
   }
   assert.equal(seenNonLenticularIds.has('prod-hsr-firefly'), false);
+  assert.equal(seenNonLenticularIds.has('prod-hsr-silver-wolf'), false);
+  assert.equal(seenNonLenticularIds.has('prod-22-de-marzo'), false);
+  assert.equal(seenNonLenticularIds.has('prod-frontier-2029'), false);
 
   let foundProdigiousFirefly = false;
+  let foundProdigiousSilverWolf = false;
   for (const packType of ['standard', 'collector', 'hsr'] as const) {
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 400; i++) {
       const picked = pickCardForFinish('lenticular', packType, detRng);
       assert.notEqual(picked.id, 'hsr-firefly');
+      assert.notEqual(picked.id, 'hsr-silver-wolf');
+      assert.notEqual(picked.id, 'prod-22-de-marzo');
+      assert.notEqual(picked.id, 'prod-frontier-2029');
       if (picked.id === 'prod-hsr-firefly') {
         foundProdigiousFirefly = true;
+      }
+      if (picked.id === 'prod-hsr-silver-wolf') {
+        foundProdigiousSilverWolf = true;
       }
     }
   }
   assert.equal(foundProdigiousFirefly, true);
+  assert.equal(foundProdigiousSilverWolf, true);
+});
+
+test('Frontier 2029 auto-unlocks once at 50 unlocked achievements without requiring card fusion', () => {
+  const baseState = createInitialCollectorState();
+  const state49 = {
+    ...baseState,
+    unlockedAchievements: ACHIEVEMENTS.slice(0, 49).map((a) => a.id),
+  };
+  assert.equal(getUnlockedAchievementCount(state49) >= 49, true);
+  const eval49 = evaluateMilestoneProdigiousCards(state49);
+  assert.deepEqual(eval49.grantedCardIds, []);
+  assert.deepEqual(eval49.mintedInstances, []);
+
+  const state50 = {
+    ...baseState,
+    unlockedAchievements: ACHIEVEMENTS.slice(0, 50).map((a) => a.id),
+  };
+  assert.equal(getUnlockedAchievementCount(state50), 50);
+  const eval50 = evaluateMilestoneProdigiousCards(state50, () => 0.42);
+  assert.deepEqual(eval50.grantedCardIds, ['prod-frontier-2029']);
+  assert.equal(eval50.mintedInstances.length, 1);
+  assert.equal(eval50.mintedInstances[0].cardId, 'prod-frontier-2029');
+  assert.equal(eval50.mintedInstances[0].finishId, 'lenticular');
+
+  // Calling again after recording grantedMilestoneCards does not mint duplicates
+  const stateAfterGrant = {
+    ...state50,
+    cards: [...state50.cards, ...eval50.mintedInstances],
+    grantedMilestoneCards: eval50.grantedCardIds,
+  };
+  const evalAgain = evaluateMilestoneProdigiousCards(stateAfterGrant);
+  assert.deepEqual(evalAgain.grantedCardIds, []);
+  assert.deepEqual(evalAgain.mintedInstances, []);
 });
 
 test('achievement coin rewards remain moderate after rebalance', () => {

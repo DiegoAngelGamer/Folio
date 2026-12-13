@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Flame, HelpCircle, Lock, Sparkles } from 'lucide-react';
+import { Award, ExternalLink, Eye, Flame, HelpCircle, Lock, Sparkles } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
@@ -12,7 +12,7 @@ import {
   type FusionCandidateGroup,
   type ProdigiousFusionCandidate,
 } from '../utils/fusionLogic';
-import { getPinnedInstanceIds } from '../utils/gameLogic';
+import { getPinnedInstanceIds, getUnlockedAchievementCount } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import {
@@ -27,6 +27,7 @@ interface FusionForgeProps {
   state: CollectorState;
   deployedCardIds?: Set<string>;
   onFuseCards: (consumedIds: string[], forgedCard: OwnedCardInstance) => void;
+  onClaimMilestoneCard?: (prodigiousCardId: string) => OwnedCardInstance | null;
   onInspectCard: (card: OwnedCardInstance) => void;
   onGoToPacks: () => void;
   onOpenHelp?: () => void;
@@ -39,6 +40,7 @@ export function FusionForge({
   state,
   deployedCardIds,
   onFuseCards,
+  onClaimMilestoneCard,
   onInspectCard,
   onGoToPacks,
   onOpenHelp,
@@ -49,14 +51,19 @@ export function FusionForge({
     return pinned;
   }, [state, deployedCardIds]);
 
+  const unlockedAchievementCount = useMemo(
+    () => getUnlockedAchievementCount(state),
+    [state]
+  );
+
   const candidates = useMemo(
     () => getFusionCandidates(state.cards, lockedIds),
     [state.cards, lockedIds]
   );
 
   const prodigiousCandidates = useMemo(
-    () => getProdigiousFusionCandidates(state.cards, lockedIds),
-    [state.cards, lockedIds]
+    () => getProdigiousFusionCandidates(state.cards, lockedIds, unlockedAchievementCount),
+    [state.cards, lockedIds, unlockedAchievementCount]
   );
 
   const [forgeMode, setForgeMode] = useState<ForgeMode>('standard');
@@ -101,27 +108,32 @@ export function FusionForge({
     });
   }, [activeGroup, phase]);
 
+  const activeRequiredCopies = activeProdigiousGroup?.requiredCopies ?? PRODIGIOUS_FUSION_COST;
+
   // Keep prodigious selectedProdigiousInstanceIds synchronized
   useEffect(() => {
     if (phase !== 'idle') return;
-    if (!activeProdigiousGroup) {
+    if (!activeProdigiousGroup || activeProdigiousGroup.mode !== 'fusion') {
       setSelectedProdigiousInstanceIds([]);
       return;
     }
+    const required = activeProdigiousGroup.requiredCopies;
     const validIds = new Set(activeProdigiousGroup.eligibleCopies.map((c) => c.instanceId));
     setSelectedProdigiousInstanceIds((prev) => {
-      const kept = prev.filter((id) => validIds.has(id)).slice(0, PRODIGIOUS_FUSION_COST);
-      if (kept.length === Math.min(PRODIGIOUS_FUSION_COST, activeProdigiousGroup.eligibleCopies.length)) {
+      const kept = prev.filter((id) => validIds.has(id)).slice(0, required);
+      if (kept.length === Math.min(required, activeProdigiousGroup.eligibleCopies.length)) {
         return kept;
       }
       return activeProdigiousGroup.eligibleCopies
-        .slice(0, PRODIGIOUS_FUSION_COST)
+        .slice(0, required)
         .map((c) => c.instanceId);
     });
   }, [activeProdigiousGroup, phase]);
 
   const readyCount = candidates.filter((g) => g.isReady).length;
-  const prodigiousReadyCount = prodigiousCandidates.filter((g) => g.isReady).length;
+  const prodigiousReadyCount = prodigiousCandidates.filter((g) =>
+    g.mode === 'fusion' ? g.isReady : g.isReady && g.alreadyOwnedCount === 0
+  ).length;
 
   const handleSwitchMode = (nextMode: ForgeMode) => {
     if (phase === 'converging' || nextMode === forgeMode) return;
@@ -153,10 +165,12 @@ export function FusionForge({
     setPhase('idle');
     setSelectedProdigiousId(prodigiousCardId);
     const group = prodigiousCandidates.find((g) => g.prodigiousCard.id === prodigiousCardId);
-    if (group) {
+    if (group && group.mode === 'fusion') {
       setSelectedProdigiousInstanceIds(
-        group.eligibleCopies.slice(0, PRODIGIOUS_FUSION_COST).map((c) => c.instanceId)
+        group.eligibleCopies.slice(0, group.requiredCopies).map((c) => c.instanceId)
       );
+    } else {
+      setSelectedProdigiousInstanceIds([]);
     }
   };
 
@@ -176,14 +190,15 @@ export function FusionForge({
   };
 
   const handleToggleProdigiousCopy = (instanceId: string) => {
-    if (phase !== 'idle' || !activeProdigiousGroup) return;
+    if (phase !== 'idle' || !activeProdigiousGroup || activeProdigiousGroup.mode !== 'fusion') return;
+    const required = activeProdigiousGroup.requiredCopies;
     soundEngine.playUiSwitch('select');
     setErrorMessage('');
     setSelectedProdigiousInstanceIds((prev) => {
       if (prev.includes(instanceId)) {
         return prev.filter((id) => id !== instanceId);
       }
-      if (prev.length >= PRODIGIOUS_FUSION_COST) {
+      if (prev.length >= required) {
         return [...prev.slice(1), instanceId];
       }
       return [...prev, instanceId];
@@ -191,12 +206,12 @@ export function FusionForge({
   };
 
   const handleAutoSelectProdigious = () => {
-    if (phase !== 'idle' || !activeProdigiousGroup) return;
+    if (phase !== 'idle' || !activeProdigiousGroup || activeProdigiousGroup.mode !== 'fusion') return;
     soundEngine.playUiSwitch('select');
     setErrorMessage('');
     setSelectedProdigiousInstanceIds(
       activeProdigiousGroup.eligibleCopies
-        .slice(0, PRODIGIOUS_FUSION_COST)
+        .slice(0, activeProdigiousGroup.requiredCopies)
         .map((c) => c.instanceId)
     );
   };
@@ -227,10 +242,11 @@ export function FusionForge({
   };
 
   const handleProdigiousForge = () => {
-    if (!activeProdigiousGroup || phase !== 'idle') return;
-    if (selectedProdigiousInstanceIds.length !== PRODIGIOUS_FUSION_COST) {
+    if (!activeProdigiousGroup || activeProdigiousGroup.mode !== 'fusion' || phase !== 'idle') return;
+    const required = activeProdigiousGroup.requiredCopies;
+    if (selectedProdigiousInstanceIds.length !== required) {
       setErrorMessage(
-        `Selecciona exactamente ${PRODIGIOUS_FUSION_COST} copias de ${activeProdigiousGroup.sourceCard.title} para iniciar la Fusión Prodigiosa.`
+        `Selecciona exactamente ${required} copias de ${activeProdigiousGroup.sourceLabel} para iniciar la Fusión Prodigiosa.`
       );
       return;
     }
@@ -374,7 +390,7 @@ export function FusionForge({
               }`}
               aria-hidden="true"
             />
-            <span>Fusión Prodigiosa (25 copias)</span>
+            <span>Fusión Prodigiosa</span>
             {prodigiousReadyCount > 0 && (
               <span className="px-1.5 py-0.5 text-[10px] font-mono-num bg-[#67E8F9] text-[#0B1120] font-bold">
                 {prodigiousReadyCount}
@@ -385,7 +401,7 @@ export function FusionForge({
 
         <span className="text-[11px] font-mono-num text-[#525866] dark:text-[#94A3B8] px-2">
           {forgeMode === 'prodigious'
-            ? '25 copias normales → 1 Lenticular Prodigiosa'
+            ? '22–25 copias o logros → 1 Lenticular Prodigiosa'
             : '3 acabados inferiores → 1 acabado óptimo'}
         </span>
       </ChamferPanel>
@@ -778,7 +794,7 @@ export function FusionForge({
         </>
       )}
 
-      {/* MODE 2: FUSIÓN PRODIGIOSA (25 COPIES -> LENTICULAR PRODIGIOSA) */}
+      {/* MODE 2: FUSIÓN PRODIGIOSA (22-25 COPIES OR MILESTONE -> LENTICULAR PRODIGIOSA) */}
       {forgeMode === 'prodigious' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start" data-testid="prodigious-fusion-view">
           {/* Left Panel: Prodigious Recipes */}
@@ -798,6 +814,19 @@ export function FusionForge({
               <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
                 {prodigiousCandidates.map((group) => {
                   const isSelected = activeProdigiousGroup?.prodigiousCard.id === group.prodigiousCard.id;
+                  const isAchievement = group.mode === 'achievement';
+                  const achProgress = group.achievementProgress ?? 0;
+                  const achTarget = group.achievementTarget ?? 50;
+                  const badgeText = isAchievement
+                    ? group.alreadyOwnedCount > 0
+                      ? 'OBTENIDA'
+                      : group.isReady
+                      ? 'LISTA'
+                      : `${achProgress}/${achTarget}`
+                    : group.isReady
+                    ? 'LISTA'
+                    : `${group.eligibleCopies.length}/${group.requiredCopies}`;
+
                   return (
                     <button
                       key={group.prodigiousCard.id}
@@ -826,9 +855,7 @@ export function FusionForge({
                                   : 'bg-[#E5E7EB] dark:bg-[#232A36] text-[#4B5563] dark:text-[#CBD2D9]'
                               }`}
                             >
-                              {group.isReady
-                                ? 'LISTA'
-                                : `${group.eligibleCopies.length}/${PRODIGIOUS_FUSION_COST}`}
+                              {badgeText}
                             </span>
                             {group.alreadyOwnedCount > 0 && (
                               <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#A855F7]/20 text-[#E9D5FF] border border-[#A855F7]/40">
@@ -844,15 +871,19 @@ export function FusionForge({
                               isSelected ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#94A3B8]'
                             }`}
                           >
-                            Consume 25× {group.sourceCard.title} ({group.sourceCard.setNumber})
+                            {isAchievement
+                              ? `${achTarget} logros · Sin fusión requerida`
+                              : `Consume ${group.requiredCopies}× ${group.sourceLabel}`}
                           </p>
                         </div>
 
                         <div className="text-right shrink-0 space-y-1">
                           <span className="font-mono-num text-xs font-bold block">
-                            {group.eligibleCopies.length} disp.
+                            {isAchievement
+                              ? `${achProgress}/${achTarget}`
+                              : `${group.eligibleCopies.length} disp.`}
                           </span>
-                          {group.lockedCount > 0 && (
+                          {!isAchievement && group.lockedCount > 0 && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-mono-num opacity-75">
                               <Lock className="w-3 h-3" aria-hidden="true" />
                               {group.lockedCount} fij.
@@ -886,9 +917,20 @@ export function FusionForge({
                 pips={
                   phase === 'quenched'
                     ? 5
+                    : activeProdigiousGroup?.mode === 'achievement'
+                    ? Math.min(
+                        5,
+                        Math.floor(
+                          ((activeProdigiousGroup.achievementProgress ?? 0) /
+                            Math.max(1, activeProdigiousGroup.achievementTarget ?? 50)) *
+                            5
+                        )
+                      )
                     : Math.min(
                         5,
-                        Math.floor((selectedProdigiousCopies.length / PRODIGIOUS_FUSION_COST) * 5)
+                        Math.floor(
+                          (selectedProdigiousCopies.length / Math.max(1, activeRequiredCopies)) * 5
+                        )
                       )
                 }
                 totalPips={5}
@@ -940,6 +982,171 @@ export function FusionForge({
                     </TacticalButton>
                   </div>
                 </div>
+              ) : activeProdigiousGroup && activeProdigiousGroup.mode === 'achievement' ? (
+                (() => {
+                  const achProgress = activeProdigiousGroup.achievementProgress ?? 0;
+                  const achTarget = activeProdigiousGroup.achievementTarget ?? 50;
+                  const ownedInstance = state.cards.find(
+                    (c) => c.cardId === activeProdigiousGroup.prodigiousCard.id
+                  );
+                  const pct = Math.min(100, Math.round((achProgress / Math.max(1, achTarget)) * 100));
+                  return (
+                    <>
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-white/10 pb-3">
+                        <div className="min-w-0">
+                          <p className="font-mono-num text-[11px] uppercase tracking-[0.1em] text-[#67E8F9]">
+                            Desbloqueo por Logros · Sin fusión requerida
+                          </p>
+                          <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
+                            {activeProdigiousGroup.prodigiousCard.title}
+                          </h3>
+                          <p className="text-xs text-[#CBD2D9] mt-0.5">
+                            Se consigue automáticamente al alcanzar{' '}
+                            <strong className="text-[#67E8F9]">{achTarget} logros</strong>{' '}
+                            desbloqueados. No hace falta fusionar ninguna carta.
+                          </p>
+                        </div>
+                        <div className="px-3 py-1.5 bg-[#38BDF8]/12 border border-[#67E8F9]/50 sm:text-right shrink-0">
+                          <span className="block font-mono-num text-[10px] uppercase text-[#67E8F9]">
+                            Edición exclusiva
+                          </span>
+                          <span className="font-mono-num text-xs font-bold text-white">
+                            {lenticularFinish.name} · {lenticularFinish.tier}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="relative py-2 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                        <div className="md:col-span-6 space-y-3">
+                          <div className="p-3.5 border border-[#67E8F9]/30 bg-black/30 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+                              <span className="inline-flex items-center gap-1.5 text-[#67E8F9] uppercase">
+                                <Award className="w-4 h-4" aria-hidden="true" />
+                                Progreso de logros
+                              </span>
+                              <span className="text-white font-bold">
+                                {achProgress}/{achTarget}
+                              </span>
+                            </div>
+                            <div className="w-full h-2 bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#38BDF8] via-[#F472B6] to-[#FFE600] transition-all duration-300"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] text-[#94A3B8]">
+                              {activeProdigiousGroup.isReady
+                                ? 'Meta alcanzada: edición disponible sin coste de fusión.'
+                                : `Te faltan ${Math.max(0, achTarget - achProgress)} logro(s) más para desbloquearla.`}
+                            </p>
+                          </div>
+
+                          <div className="p-3.5 border border-white/10 bg-white/5 space-y-2">
+                            <p className="text-xs italic text-[#E2E8F0] leading-relaxed">
+                              «{activeProdigiousGroup.prodigiousCard.lore}»
+                            </p>
+                            {activeProdigiousGroup.prodigiousCard.descriptionLink && (
+                              <a
+                                href={activeProdigiousGroup.prodigiousCard.descriptionLink.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 text-[11px] font-mono-num text-[#FFE600] hover:text-white underline underline-offset-4"
+                              >
+                                <span>
+                                  {activeProdigiousGroup.prodigiousCard.descriptionLink.label}
+                                </span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="md:col-span-6 relative flex flex-col items-center justify-center py-1">
+                          <div className="relative flex items-center justify-center w-48 h-48">
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-1 rounded-full border border-dashed border-[#67E8F9]/55 animate-fusion-orbit"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-5 rounded-full border border-[#F472B6]/40 animate-fusion-orbit-reverse"
+                            >
+                              <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-[#67E8F9]" />
+                              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-[#F472B6]" />
+                            </div>
+                            <div className="relative z-10 scale-90">
+                              <CollectibleCard
+                                card={activeProdigiousGroup.prodigiousCard}
+                                finishId="lenticular"
+                                serial={ownedInstance?.serial ?? 2029}
+                                pulledAt={ownedInstance?.pulledAt}
+                                size="sm"
+                                enableWebGL={false}
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] font-mono-num uppercase tracking-[0.1em] text-[#67E8F9] mt-1">
+                            Salida: ★ Lenticular 3D (50 Logros)
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
+                        <div className="text-xs text-[#CBD2D9]">
+                          {ownedInstance ? (
+                            <span>
+                              Ya posees <strong className="text-[#67E8F9]">Frontier 2029</strong> en tu colección.
+                            </span>
+                          ) : activeProdigiousGroup.isReady ? (
+                            <span>
+                              Ya alcanzaste los <strong>{achTarget} logros</strong>. Puedes reclamarla gratis.
+                            </span>
+                          ) : (
+                            <span>
+                              Desbloquéala consiguiendo <strong>{achTarget} logros</strong> (0 cartas consumidas).
+                            </span>
+                          )}
+                        </div>
+
+                        {ownedInstance ? (
+                          <TacticalButton
+                            type="button"
+                            variant="hazard"
+                            onClick={() => onInspectCard(ownedInstance)}
+                            data-testid="prodigious-milestone-inspect-btn"
+                          >
+                            <Eye className="w-4 h-4" aria-hidden="true" />
+                            <span>Inspeccionar en 360°</span>
+                          </TacticalButton>
+                        ) : (
+                          <TacticalButton
+                            type="button"
+                            variant="hazard"
+                            disabled={!activeProdigiousGroup.isReady || !onClaimMilestoneCard}
+                            onClick={() => {
+                              const claimed = onClaimMilestoneCard?.(
+                                activeProdigiousGroup.prodigiousCard.id
+                              );
+                              if (claimed) {
+                                setForgedResult(claimed);
+                                setPhase('quenched');
+                                soundEngine.playLenticularShimmer();
+                              }
+                            }}
+                            data-testid="prodigious-milestone-claim-btn"
+                          >
+                            <Award className="w-4 h-4" aria-hidden="true" />
+                            <span>
+                              {activeProdigiousGroup.isReady
+                                ? 'Reclamar Frontier 2029'
+                                : `Bloqueada (${achProgress}/${achTarget} logros)`}
+                            </span>
+                          </TacticalButton>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()
               ) : activeProdigiousGroup ? (
                 <>
                   {/* Target Header */}
@@ -954,9 +1161,13 @@ export function FusionForge({
                       <p className="text-xs text-[#CBD2D9] mt-0.5">
                         Requiere{' '}
                         <strong className="text-[#67E8F9]">
-                          {PRODIGIOUS_FUSION_COST} copias
+                          {activeRequiredCopies} copias
                         </strong>{' '}
-                        de {activeProdigiousGroup.sourceCard.title} ({activeProdigiousGroup.sourceCard.setNumber}) en cualquier acabado libre.
+                        de {activeProdigiousGroup.sourceLabel}
+                        {activeProdigiousGroup.sourceCards.length > 1
+                          ? ` (${activeProdigiousGroup.sourceCards.map((c) => c.setNumber).join(', ')})`
+                          : ''}{' '}
+                        en cualquier acabado libre.
                       </p>
                     </div>
                     <div className="px-3 py-1.5 bg-[#38BDF8]/12 border border-[#67E8F9]/50 sm:text-right shrink-0">
@@ -969,12 +1180,12 @@ export function FusionForge({
                     </div>
                   </div>
 
-                  {/* 25-Cell Matrix + Reactor Preview */}
+                  {/* N-Cell Matrix + Reactor Preview */}
                   <div className="relative py-2 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                     <div className="md:col-span-6 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-mono-num text-[11px] uppercase tracking-[0.08em] text-[#94A3B8]">
-                          Matriz de 25 núcleos ({selectedProdigiousCopies.length}/{PRODIGIOUS_FUSION_COST})
+                          Matriz de {activeRequiredCopies} núcleos ({selectedProdigiousCopies.length}/{activeRequiredCopies})
                         </p>
                         {activeProdigiousGroup.eligibleCopies.length > 0 && (
                           <button
@@ -984,7 +1195,7 @@ export function FusionForge({
                             data-testid="prodigious-auto-select-btn"
                             className="text-[10px] font-mono-num text-[#67E8F9] hover:text-white underline underline-offset-4 cursor-pointer disabled:opacity-50"
                           >
-                            Auto-elegir 25
+                            Auto-elegir {activeRequiredCopies}
                           </button>
                         )}
                       </div>
@@ -993,7 +1204,7 @@ export function FusionForge({
                         className="grid grid-cols-5 gap-1.5"
                         data-testid="prodigious-slot-matrix"
                       >
-                        {Array.from({ length: PRODIGIOUS_FUSION_COST }).map((_, idx) => {
+                        {Array.from({ length: activeRequiredCopies }).map((_, idx) => {
                           const copy = selectedProdigiousCopies[idx];
                           const finish = copy ? FINISH_MAP[copy.finishId] : null;
                           return (
@@ -1034,7 +1245,7 @@ export function FusionForge({
                             width: `${Math.min(
                               100,
                               Math.round(
-                                (selectedProdigiousCopies.length / PRODIGIOUS_FUSION_COST) * 100
+                                (selectedProdigiousCopies.length / Math.max(1, activeRequiredCopies)) * 100
                               )
                             )}%`,
                           }}
@@ -1089,7 +1300,7 @@ export function FusionForge({
 
                       <p className="text-[11px] font-mono-num uppercase tracking-[0.1em] text-[#67E8F9] mt-1">
                         {phase === 'converging'
-                          ? 'Condensando 25 núcleos...'
+                          ? `Condensando ${activeRequiredCopies} núcleos...`
                           : 'Salida: ★ Lenticular 3D (Prodigiosa)'}
                       </p>
                     </div>
@@ -1099,7 +1310,7 @@ export function FusionForge({
                   <div className="space-y-2 border-t border-white/10 pt-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-mono-num uppercase tracking-[0.08em] text-[#94A3B8]">
-                        Copias libres de {activeProdigiousGroup.sourceCard.title} ({activeProdigiousGroup.eligibleCopies.length})
+                        Copias libres de {activeProdigiousGroup.sourceLabel} ({activeProdigiousGroup.eligibleCopies.length})
                       </span>
                       <span className="text-[11px] text-[#94A3B8]">
                         Haz clic para incluir o quitar de la matriz
@@ -1109,7 +1320,7 @@ export function FusionForge({
                     {activeProdigiousGroup.eligibleCopies.length === 0 ? (
                       <div className="p-4 border border-dashed border-white/15 text-xs text-[#94A3B8] flex flex-wrap items-center justify-between gap-3">
                         <span>
-                          No tienes copias libres de {activeProdigiousGroup.sourceCard.title} ({activeProdigiousGroup.sourceCard.setNumber}). Abre sobres o libera copias fijadas.
+                          No tienes copias libres de {activeProdigiousGroup.sourceLabel}. Abre sobres o libera copias fijadas.
                         </span>
                         <TacticalButton type="button" variant="outline" size="sm" onClick={onGoToPacks}>
                           Ir a sobres
@@ -1119,6 +1330,7 @@ export function FusionForge({
                       <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto">
                         {activeProdigiousGroup.eligibleCopies.map((copy) => {
                           const finish = FINISH_MAP[copy.finishId];
+                          const sourceDef = CARD_MAP[copy.cardId];
                           const isPicked = selectedProdigiousInstanceIds.includes(copy.instanceId);
                           return (
                             <button
@@ -1126,6 +1338,11 @@ export function FusionForge({
                               type="button"
                               disabled={phase === 'converging'}
                               onClick={() => handleToggleProdigiousCopy(copy.instanceId)}
+                              title={
+                                sourceDef
+                                  ? `${sourceDef.title} (${sourceDef.setNumber}) · ${finish.name}`
+                                  : finish.name
+                              }
                               className={`px-2.5 py-1.5 text-xs font-mono-num border transition-colors cursor-pointer flex items-center gap-1.5 ${
                                 isPicked
                                   ? 'bg-[#67E8F9] text-[#0B1120] border-[#67E8F9] font-bold'
@@ -1138,6 +1355,9 @@ export function FusionForge({
                                 aria-hidden="true"
                               />
                               <span>
+                                {activeProdigiousGroup.sourceCards.length > 1 && sourceDef
+                                  ? `${sourceDef.title} · `
+                                  : ''}
                                 {finish.name} #{String(copy.serial).padStart(4, '0')}
                               </span>
                             </button>
@@ -1156,8 +1376,8 @@ export function FusionForge({
                     <div className="text-xs text-[#CBD2D9]">
                       {activeProdigiousGroup.isReady ? (
                         <span>
-                          Consumes <strong>{PRODIGIOUS_FUSION_COST}</strong> copias de{' '}
-                          {activeProdigiousGroup.sourceCard.title} y obtienes{' '}
+                          Consumes <strong>{activeRequiredCopies}</strong> copias de{' '}
+                          {activeProdigiousGroup.sourceLabel} y obtienes{' '}
                           <strong className="text-[#67E8F9]">
                             1 {activeProdigiousGroup.prodigiousCard.title} Lenticular 3D
                           </strong>
@@ -1167,9 +1387,9 @@ export function FusionForge({
                         <span>
                           Necesitas{' '}
                           <strong>
-                            {PRODIGIOUS_FUSION_COST - activeProdigiousGroup.eligibleCopies.length}
+                            {activeRequiredCopies - activeProdigiousGroup.eligibleCopies.length}
                           </strong>{' '}
-                          copia(s) libre(s) más de {activeProdigiousGroup.sourceCard.title}.
+                          copia(s) libre(s) más de {activeProdigiousGroup.sourceLabel}.
                         </span>
                       )}
                     </div>
@@ -1179,7 +1399,7 @@ export function FusionForge({
                       variant="hazard"
                       disabled={
                         !activeProdigiousGroup.isReady ||
-                        selectedProdigiousCopies.length !== PRODIGIOUS_FUSION_COST ||
+                        selectedProdigiousCopies.length !== activeRequiredCopies ||
                         phase !== 'idle'
                       }
                       onClick={handleProdigiousForge}
@@ -1187,7 +1407,9 @@ export function FusionForge({
                     >
                       <Sparkles className="w-4 h-4" aria-hidden="true" />
                       <span>
-                        {phase === 'converging' ? 'Condensando 25 copias...' : 'Forjar Lenticular Prodigiosa'}
+                        {phase === 'converging'
+                          ? `Condensando ${activeRequiredCopies} copias...`
+                          : 'Forjar Lenticular Prodigiosa'}
                       </span>
                     </TacticalButton>
                   </div>

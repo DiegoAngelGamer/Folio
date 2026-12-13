@@ -57,6 +57,8 @@ export interface PreviewRenderParams {
 }
 
 // Fast bleed-scaled offscreen dimensions (1.42x bleed frustum -> ~338x472 and ~676x944 card pixels)
+const SOFTWARE_PREVIEW_W = 360;
+const SOFTWARE_PREVIEW_H = 502;
 const BASE_PREVIEW_W = 480;
 const BASE_PREVIEW_H = 670;
 const HIGHRES_PREVIEW_W = 960;
@@ -99,7 +101,9 @@ class SharedCardShaderEngine {
   private textureCache = new Map<string, TextureBundle>();
   private chromeTexCache = new Map<string, THREE.Texture>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
-  private isSoftwareGl = false;
+  private isSoftwareGl(): boolean {
+    return detectSoftwareGl();
+  }
   private curW = BASE_PREVIEW_W;
   private curH = BASE_PREVIEW_H;
   private failed = false;
@@ -121,20 +125,21 @@ class SharedCardShaderEngine {
     }
 
     try {
-      const isSw = detectSoftwareGl();
-      this.isSoftwareGl = isSw;
+      const isSw = this.isSoftwareGl();
       const renderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: false,
-        powerPreference: 'high-performance',
+        powerPreference: isSw ? 'default' : 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(1);
-      renderer.setSize(BASE_PREVIEW_W, BASE_PREVIEW_H, false);
-      this.curW = BASE_PREVIEW_W;
-      this.curH = BASE_PREVIEW_H;
+      const initW = isSw ? SOFTWARE_PREVIEW_W : BASE_PREVIEW_W;
+      const initH = isSw ? SOFTWARE_PREVIEW_H : BASE_PREVIEW_H;
+      renderer.setSize(initW, initH, false);
+      this.curW = initW;
+      this.curH = initH;
 
       const placeholderTex = new THREE.DataTexture(new Uint8Array([20, 20, 22, 255]), 1, 1);
       placeholderTex.needsUpdate = true;
@@ -247,6 +252,9 @@ class SharedCardShaderEngine {
   }
 
   private getTargetDimensions(resolutionScale?: number): [number, number] {
+    if (this.isSoftwareGl()) {
+      return [SOFTWARE_PREVIEW_W, SOFTWARE_PREVIEW_H];
+    }
     if (resolutionScale && resolutionScale > 1.35) {
       return [HIGHRES_PREVIEW_W, HIGHRES_PREVIEW_H];
     }
@@ -278,14 +286,16 @@ class SharedCardShaderEngine {
   }
 
   private configureTexture(tex: THREE.Texture) {
-    const maxAniso = this.renderer
-      ? Math.min(4, this.renderer.capabilities.getMaxAnisotropy() || 1)
-      : 1;
+    const isSw = this.isSoftwareGl();
+    const maxAniso =
+      isSw || !this.renderer
+        ? 1
+        : Math.min(4, this.renderer.capabilities.getMaxAnisotropy() || 1);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = !isSw;
+    tex.minFilter = isSw ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = maxAniso;
     tex.needsUpdate = true;
@@ -509,7 +519,7 @@ class SharedCardShaderEngine {
     const ctx = target.getContext('2d');
     if (ctx) {
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = this.isSoftwareGl() ? 'low' : 'high';
       ctx.clearRect(0, 0, renderW, renderH);
       ctx.drawImage(this.renderer.domElement, 0, 0, renderW, renderH);
     }
@@ -583,7 +593,10 @@ class SharedCardShaderEngine {
     };
 
     if (params.card.imageUrl) {
-      const quality: CardImageQuality = params.imageQuality ?? 'preview';
+      const isSw = this.isSoftwareGl();
+      const quality: CardImageQuality = isSw
+        ? 'preview'
+        : params.imageQuality ?? 'preview';
       const phaseUrls = params.finishId === 'lenticular' ? params.card.lenticularPhaseUrls : undefined;
       const leftPhaseUrl = phaseUrls?.left || undefined;
       const rightPhaseUrl = phaseUrls?.right || undefined;
@@ -591,7 +604,7 @@ class SharedCardShaderEngine {
       const hdImgKey = `img:hd:${params.card.imageUrl}${phaseSuffix}`;
       const prevImgKey = `img:preview:${params.card.imageUrl}${phaseSuffix}`;
       const existing =
-        this.textureCache.get(hdImgKey) ??
+        (quality === 'hd' ? this.textureCache.get(hdImgKey) : undefined) ??
         (quality === 'preview' ? this.textureCache.get(prevImgKey) : undefined);
 
       if (existing) {
@@ -612,12 +625,11 @@ class SharedCardShaderEngine {
         clearCtx?.clearRect(0, 0, target.width, target.height);
       }
 
-      const maxTexDim =
-        quality === 'hd'
-          ? this.isSoftwareGl
-            ? 2048
-            : Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560)
-          : 1024;
+      const maxTexDim = isSw
+        ? 680
+        : quality === 'hd'
+        ? Math.min(2560, this.renderer.capabilities.maxTextureSize || 2560)
+        : 1024;
 
       const cancels: Array<() => void> = [];
       let mainLoaded = false;

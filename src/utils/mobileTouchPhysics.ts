@@ -264,6 +264,14 @@ export function resolveCardRenderBudget(options: {
   isFullscreen: boolean;
   isSoftwareGl?: boolean;
 }): CardRenderBudget {
+  if (options.isSoftwareGl) {
+    return {
+      imageQuality: 'preview',
+      maxTextureDim: options.isMobile ? 512 : options.isFullscreen ? 800 : 680,
+      maxDpr: 0.75,
+    };
+  }
+
   const allowHd = options.isMobile
     ? options.highResRequested && options.isFullscreen
     : options.highResRequested;
@@ -271,14 +279,14 @@ export function resolveCardRenderBudget(options: {
   if (allowHd) {
     return {
       imageQuality: 'hd',
-      maxTextureDim: options.isSoftwareGl ? 2048 : 2560,
-      maxDpr: options.isSoftwareGl ? 1 : 2.0,
+      maxTextureDim: 2560,
+      maxDpr: 2.0,
     };
   }
 
   return {
     imageQuality: 'preview',
     maxTextureDim: options.isMobile ? 720 : 1024,
-    maxDpr: options.isSoftwareGl ? 1 : options.isMobile ? 1.25 : 1.75,
+    maxDpr: options.isMobile ? 1.25 : 1.75,
   };
 }

@@ -1,23 +1,7 @@
-let cachedSoftwareGl: boolean | null = null;
+import { isPerformanceModeActive } from './hardwareAcceleration';
 
 export function detectSoftwareGl(): boolean {
-  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) {
-      cachedSoftwareGl = true;
-      return true;
-    }
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    cachedSoftwareGl = true;
-  }
-  return cachedSoftwareGl;
+  return isPerformanceModeActive();
 }
 
 export const CARD_VERTEX_SHADER = `
