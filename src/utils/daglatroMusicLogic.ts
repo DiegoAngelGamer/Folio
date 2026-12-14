@@ -4,6 +4,8 @@ export const BALATRO_MAIN_THEME_URL =
 export interface SeamlessLoopSpec {
   bpm: number;
   beatsPerBar: number;
+  /** Relative playbackRate from the 0.72x OST master to Balatro's 0.70x in-game pitch/tempo (0.70 / 0.72 = 35 / 36 ≈ 0.972222) */
+  playbackRate: number;
   /** Seconds trimmed from the beginning to eliminate MP3 encoder silence before Bar 0 onset */
   introTrimSec: number;
   /** Loop re-entry point in original source seconds (Bar 10 downbeat, 7/4 @ 108 BPM) */
@@ -24,10 +26,12 @@ export interface SeamlessLoopSpec {
  * - Bar 58 downbeat (A1 -> E1 resolution; 48 full bars = 186.6667s cycle) = 225.6175s
  *   (Source MP3 truncates mid-bar at 227.304s after Beat 3 of Bar 58; looping at Bar 58 downbeat
  *   avoids the truncated tail, 67ms encoder silence, and 7/4 meter break.)
+ * - OST master is already rendered at 0.72x; playing at 0.70 / 0.72 = 35/36 (-48.77 cents) yields exact 0.70x in-game audio.
  */
 export const BALATRO_THEME_LOOP_SPEC: SeamlessLoopSpec = {
   bpm: 108,
   beatsPerBar: 7,
+  playbackRate: 0.7 / 0.72,
   introTrimSec: 0.0585,
   loopStartSec: 38.9509,
   loopEndSec: 225.6175,
@@ -126,6 +130,18 @@ export function wrapTrackPosition(
 
   const intoLoop = (offsetSec - safeStart) % loopSpan;
   return safeStart + (intoLoop < 0 ? intoLoop + loopSpan : intoLoop);
+}
+
+export function advanceTrackPosition(
+  startOffsetSec: number,
+  elapsedWallSec: number,
+  playbackRate: number,
+  loopStartSec: number,
+  loopEndSec: number
+): number {
+  const safeRate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+  const safeElapsed = Number.isFinite(elapsedWallSec) && elapsedWallSec > 0 ? elapsedWallSec : 0;
+  return wrapTrackPosition(startOffsetSec + safeElapsed * safeRate, loopStartSec, loopEndSec);
 }
 
 export function computeSeamlessLoopBufferParams(

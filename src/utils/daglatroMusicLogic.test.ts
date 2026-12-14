@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  advanceTrackPosition,
   BALATRO_MAIN_THEME_URL,
   BALATRO_THEME_LOOP_SPEC,
   buildSeamlessLoopChannelData,
@@ -32,6 +33,7 @@ test('buildSeamlessLoopChannelData trims silence and applies equal-power pre-sea
   const spec = {
     bpm: 108,
     beatsPerBar: 7,
+    playbackRate: 0.7 / 0.72,
     introTrimSec: 0.1,
     loopStartSec: 5.1,
     loopEndSec: 15.1,
@@ -77,6 +79,9 @@ test('wrapTrackPosition wraps eternal loops cleanly back into [loopStart, loopEn
   assert.ok(
     Math.abs(wrapTrackPosition(loopEnd + span * 3 + 42.1, loopStart, loopEnd) - (loopStart + 42.1)) < 1e-6
   );
+  assert.ok(Math.abs(BALATRO_THEME_LOOP_SPEC.playbackRate - 35 / 36) < 1e-12);
+  const advanced = advanceTrackPosition(10, 72, BALATRO_THEME_LOOP_SPEC.playbackRate, loopStart, loopEnd);
+  assert.ok(Math.abs(advanced - 80) < 1e-6);
 });
 
 test('computeEffectiveMusicGain respects enablement, active section, music mute, master mute, and volume curve', () => {

@@ -1,4 +1,5 @@
 import {
+  advanceTrackPosition,
   BALATRO_MAIN_THEME_URL,
   BALATRO_THEME_LOOP_SPEC,
   buildSeamlessLoopChannelData,
@@ -162,8 +163,10 @@ class DaglatroMusicPlayer {
       return this.prefs.lastOffsetSec;
     }
     const elapsed = Math.max(0, this.ctx.currentTime - this.sourceStartedCtxTime);
-    return wrapTrackPosition(
-      this.sourceStartOffsetSec + elapsed,
+    return advanceTrackPosition(
+      this.sourceStartOffsetSec,
+      elapsed,
+      BALATRO_THEME_LOOP_SPEC.playbackRate,
       this.loopData.loopStartSec,
       this.loopData.loopEndSec
     );
@@ -242,6 +245,15 @@ class DaglatroMusicPlayer {
     el.loop = false;
     el.volume = 0;
     const spec = BALATRO_THEME_LOOP_SPEC;
+    el.playbackRate = spec.playbackRate;
+    const pitchEl = el as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    pitchEl.preservesPitch = false;
+    pitchEl.mozPreservesPitch = false;
+    pitchEl.webkitPreservesPitch = false;
     el.addEventListener('timeupdate', () => {
       if (el.currentTime >= spec.loopEndSec) {
         el.currentTime = spec.loopStartSec;
@@ -404,6 +416,7 @@ class DaglatroMusicPlayer {
       src.loop = true;
       src.loopStart = decodedLoop.loopStartSec;
       src.loopEnd = decodedLoop.loopEndSec;
+      src.playbackRate.setValueAtTime(BALATRO_THEME_LOOP_SPEC.playbackRate, ctx.currentTime);
       src.connect(gain);
 
       const now = ctx.currentTime;
