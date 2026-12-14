@@ -95,6 +95,14 @@ class SoundEngine {
       if (!this.bus || this.bus.ctx !== this.ctx) {
         this.bus = this.buildMasterBus(this.ctx);
       }
+      if (this.rawAudioBytesCache.size > 0 && this.ctx) {
+        const activeCtx = this.ctx;
+        for (const cachedUrl of this.rawAudioBytesCache.keys()) {
+          if (!this.wavBufferCache.has(cachedUrl)) {
+            void this.loadWavBuffer(activeCtx, cachedUrl);
+          }
+        }
+      }
       return this.bus;
     } catch {
       return null;
@@ -1241,18 +1249,14 @@ class SoundEngine {
 
   private preloadUrls(urls: string[]) {
     if (typeof window === 'undefined') return;
-    const bus = this.getAudioBus();
     for (const url of urls) {
       void this.prefetchAudioBytes(url).then((raw) => {
         if (!raw) return;
-        const decodeCtx = bus?.ctx ?? this.ctx;
-        if (decodeCtx) {
+        const decodeCtx = this.ctx;
+        if (decodeCtx && decodeCtx.state === 'running') {
           void this.loadWavBuffer(decodeCtx, url);
         }
       });
-      if (bus) {
-        void this.loadWavBuffer(bus.ctx, url);
-      }
     }
   }
 
@@ -1330,10 +1334,7 @@ class SoundEngine {
   }
 
   preloadUmamusumeSounds() {
-    const bus = this.getAudioBus();
-    if (!bus) return;
-    void this.loadWavBuffer(bus.ctx, umaCardWavUrl);
-    void this.loadWavBuffer(bus.ctx, umaRareWavUrl);
+    this.preloadUrls([umaCardWavUrl, umaRareWavUrl]);
   }
 
   playUmamusumeCardReveal(tier: RarityTier) {
@@ -1343,10 +1344,7 @@ class SoundEngine {
   }
 
   preloadPackExplosionSounds() {
-    const bus = this.getAudioBus();
-    if (!bus) return;
-    void this.loadWavBuffer(bus.ctx, explosionBuildupOggUrl);
-    void this.loadWavBuffer(bus.ctx, explosionReleaseOggUrl);
+    this.preloadUrls([explosionBuildupOggUrl, explosionReleaseOggUrl]);
   }
 
   stopPackExplosionBuildup() {
@@ -1621,12 +1619,110 @@ class SoundEngine {
   }
 
   preloadDaglatroSounds() {
-    this.preloadUrls([cardSelectOggUrl, chips1OggUrl, multHit1OggUrl]);
+    this.preloadUrls([
+      cardSelectOggUrl,
+      chips1OggUrl,
+      multHit1OggUrl,
+      foil1OggUrl,
+      foil2OggUrl,
+      holo1OggUrl,
+      polychrome1OggUrl,
+      negativeOggUrl,
+    ]);
   }
 
   playDaglatroCardSelect(selected: boolean) {
     if (this.muted) return;
     this.playWavUrl(cardSelectOggUrl, selected ? 0.88 : 0.72, selected ? 1.0 : 0.86);
+  }
+
+  playDaglatroHandSlide() {
+    if (this.muted) return;
+    // Play Hand (cardslide1 fallback): crisp twin upward cardstock slide
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.32, 0.08);
+    [0, 0.045].forEach((delay, idx) => {
+      const src = this.startNoiseBurst(bus, true, now + delay, 0.11);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450 + idx * 320, now + delay);
+      bp.frequency.exponentialRampToValueAtTime(2400 + idx * 450, now + delay + 0.1);
+      bp.Q.setValueAtTime(1.8, now + delay);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, now + delay);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.09, now + delay + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.105);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+    });
+  }
+
+  playDaglatroDiscardSlide() {
+    if (this.muted) return;
+    // Discard (cardslide2 fallback): weighted sweeping discard throw slide
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.36, -0.18);
+    const src = this.startNoiseBurst(bus, true, now, 0.16);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1850, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.15);
+    bp.Q.setValueAtTime(1.45, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.002, now);
+    g.gain.linearRampToValueAtTime(0.135, now + 0.016);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.155);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+  }
+
+  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative') {
+    if (this.muted || edition === 'base') return;
+    if (edition === 'foil') {
+      const url = this.balatroFoilRoundRobin ? foil2OggUrl : foil1OggUrl;
+      this.balatroFoilRoundRobin = !this.balatroFoilRoundRobin;
+      this.playWavUrl(url, 0.9);
+      return;
+    }
+    if (edition === 'holographic') {
+      this.playWavUrl(holo1OggUrl, 0.92);
+      return;
+    }
+    if (edition === 'polychrome') {
+      this.playWavUrl(polychrome1OggUrl, 0.94);
+      return;
+    }
+    this.playWavUrl(negativeOggUrl, 0.94);
+  }
+
+  playWheelNope() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.25, 0);
+    [220, 155].forEach((freq, idx) => {
+      const t0 = now + idx * 0.085;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.68, t0 + 0.08);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.11, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.1);
+    });
   }
 
   playDaglatroChipBlip(streakIndex = 0) {

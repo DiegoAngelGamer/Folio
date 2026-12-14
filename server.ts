@@ -209,6 +209,100 @@ async function startServer() {
     }
   });
 
+  const ALLOWED_AUDIO_HOSTS = new Set(['lambda.vgmtreasurechest.com']);
+  const ALLOWED_AUDIO_TYPES = new Set(['audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/mp4', 'audio/wav']);
+  const MAX_AUDIO_BYTES = 16 * 1024 * 1024;
+  let cachedAudioEntry: { key: string; contentType: string; body: Buffer } | null = null;
+  let inFlightAudioFetch: Promise<{ contentType: string; body: Buffer } | { errorStatus: number; errorBody?: string }> | null = null;
+
+  app.get('/api/audio-proxy', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    let parsedUrl: URL | null = null;
+    try {
+      const candidate = new URL(rawUrl);
+      if (
+        candidate.protocol === 'https:' &&
+        ALLOWED_AUDIO_HOSTS.has(candidate.hostname) &&
+        candidate.pathname.startsWith('/soundtracks/balatro-2024/') &&
+        candidate.pathname.toLowerCase().endsWith('.mp3') &&
+        !candidate.username &&
+        !candidate.password
+      ) {
+        parsedUrl = candidate;
+      }
+    } catch {
+      parsedUrl = null;
+    }
+
+    if (!parsedUrl) {
+      res.status(400).json({ error: 'Invalid or disallowed audio URL' });
+      return;
+    }
+
+    const cacheKey = parsedUrl.toString();
+    if (cachedAudioEntry && cachedAudioEntry.key === cacheKey) {
+      res.setHeader('Content-Type', cachedAudioEntry.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(cachedAudioEntry.body);
+      return;
+    }
+
+    try {
+      if (!inFlightAudioFetch) {
+        inFlightAudioFetch = (async () => {
+          const upstream = await fetch(cacheKey, {
+            headers: {
+              'User-Agent': 'FolioCardStudio/1.0',
+              Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.5',
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(45000),
+          });
+          if (!upstream.ok) {
+            return { errorStatus: upstream.status };
+          }
+          const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (!ALLOWED_AUDIO_TYPES.has(rawType)) {
+            return { errorStatus: 415, errorBody: 'Unsupported audio media type' };
+          }
+          const contentLength = Number(upstream.headers.get('content-length') || 0);
+          if (contentLength > MAX_AUDIO_BYTES) {
+            return { errorStatus: 413, errorBody: 'Audio file too large' };
+          }
+          const arrayBuf = await upstream.arrayBuffer();
+          if (arrayBuf.byteLength > MAX_AUDIO_BYTES) {
+            return { errorStatus: 413, errorBody: 'Audio file too large' };
+          }
+          const body = Buffer.from(arrayBuf);
+          cachedAudioEntry = { key: cacheKey, contentType: rawType, body };
+          return { contentType: rawType, body };
+        })().finally(() => {
+          inFlightAudioFetch = null;
+        });
+      }
+
+      const result = await inFlightAudioFetch;
+      if ('errorStatus' in result) {
+        if (result.errorBody) {
+          res.status(result.errorStatus).json({ error: result.errorBody });
+        } else {
+          res.status(result.errorStatus).end();
+        }
+        return;
+      }
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(result.body);
+    } catch {
+      res.status(502).json({ error: 'Upstream audio fetch failed' });
+    }
+  });
+
   if (!isProd) {
     const { createServer } = await import('vite');
     const vite = await createServer({

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   ANTE_BASE_CHIPS,
   BOSS_BLINDS,
+  EDITION_SPECS,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_CARDS,
@@ -23,10 +24,14 @@ import {
   evaluatePokerHand,
   generateShopOffers,
   getBlindPreview,
+  getJokerEffectiveSellValue,
+  getJokerSlotLimit,
+  leaveShopAndStartNextBlind,
   openShopBoosterPack,
   pickBoosterOption,
   playHand,
   rerollShop,
+  rollNaturalJokerEdition,
   sellJoker,
   skipBoosterPack,
   startBlind,
@@ -46,7 +51,7 @@ function card(id: string, suit: Suit, rank: Rank, extraChips = 0): PlayingCard {
   return { id, suit, rank, extraChips };
 }
 
-test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 12 Tarots', () => {
+test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 13 Tarots', () => {
   assert.equal(JOKER_SPECS.length, 150);
   assert.equal(Object.keys(JOKER_MAP).length, 150);
   for (const j of JOKER_SPECS) {
@@ -58,7 +63,7 @@ test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planet
   assert.equal(ANTE_BASE_CHIPS.length, 8);
   assert.equal(BOSS_BLINDS.length, 28);
   assert.equal(PLANET_CARDS.length, 9);
-  assert.equal(TAROT_CARDS.length, 12);
+  assert.equal(TAROT_CARDS.length, 13);
 });
 
 test('Poker hand evaluation detects all 10 standard English hands accurately', () => {
@@ -500,3 +505,170 @@ test('Shop buy offer enforces Credit Card -$20 debt floor and Astronomer $0 Plan
   assert.equal(jRes.ok, true);
   assert.equal(jRes.run.money, -2);
 });
+
+test('Editions: Wiki probabilities, extra costs, sell values, and Negative +1 Joker slot capacity', () => {
+  assert.equal(EDITION_SPECS.foil.extraCost, 2);
+  assert.equal(EDITION_SPECS.holographic.extraCost, 3);
+  assert.equal(EDITION_SPECS.polychrome.extraCost, 5);
+  assert.equal(EDITION_SPECS.negative.extraCost, 5);
+
+  // Exact Wiki threshold verification: 0.003 Neg, 0.003 Poly, 0.014 Holo, 0.020 Foil, 0.960 Base
+  assert.equal(rollNaturalJokerEdition(() => 0.001, true), 'negative');
+  assert.equal(rollNaturalJokerEdition(() => 0.004, true), 'polychrome');
+  assert.equal(rollNaturalJokerEdition(() => 0.015, true), 'holographic');
+  assert.equal(rollNaturalJokerEdition(() => 0.035, true), 'foil');
+  assert.equal(rollNaturalJokerEdition(() => 0.045, true), 'base');
+  // Standard playing cards / allowNegative=false must never roll Negative
+  assert.equal(rollNaturalJokerEdition(() => 0.001, false), 'polychrome');
+
+  const rng = makeSeededRng(31415);
+  const run = createNewRun(rng);
+  run.phase = 'shop';
+  run.money = 100;
+  // Equip 5 base Jokers -> full
+  run.jokers = [
+    createActiveJoker(run, 'bal-001-joker', rng, 'base'),
+    createActiveJoker(run, 'bal-002-greedy-joker', rng, 'foil'),
+    createActiveJoker(run, 'bal-003-lusty-joker', rng, 'holographic'),
+    createActiveJoker(run, 'bal-004-wrathful-joker', rng, 'polychrome'),
+    createActiveJoker(run, 'bal-005-gluttonous-joker', rng, 'base'),
+  ];
+  assert.equal(getJokerSlotLimit(run.jokers), 5);
+  assert.equal(
+    getJokerEffectiveSellValue(run.jokers[3]),
+    Math.max(1, Math.floor((JOKER_MAP['bal-004-wrathful-joker'].cost + 5) / 2))
+  );
+
+  // Buying a base Joker at 5/5 fails, while buying a Negative Joker succeeds (6/6)
+  run.shopOffers = [
+    { offerId: 'o_base', kind: 'joker', jokerId: 'bal-006-jolly-joker', edition: 'base', cost: 3, sold: false },
+    { offerId: 'o_neg', kind: 'joker', jokerId: 'bal-006-jolly-joker', edition: 'negative', cost: 8, sold: false },
+  ];
+  const blockedBuy = buyShopOffer(run, 'o_base', 'keep', rng);
+  assert.equal(blockedBuy.ok, false);
+
+  const negBuy = buyShopOffer(run, 'o_neg', 'keep', rng);
+  assert.equal(negBuy.ok, true);
+  assert.equal(negBuy.run.jokers.length, 6);
+  assert.equal(getJokerSlotLimit(negBuy.run.jokers), 6);
+
+  // Invisible Joker strips Negative from duplicated Joker; Joker Stencil counts Negative-expanded slots
+  const invRun = createNewRun(rng);
+  const inv = createActiveJoker(invRun, 'bal-137-invisible-joker', rng, 'base');
+  inv.counter = 2;
+  const negTarget = createActiveJoker(invRun, 'bal-001-joker', rng, 'negative');
+  invRun.jokers = [inv, negTarget];
+  const soldInv = sellJoker(invRun, inv.instanceId, rng);
+  assert.equal(soldInv.run.jokers.length, 2);
+  assert.equal(soldInv.run.jokers[1].edition, 'base');
+
+  const stencilRun = createNewRun(rng);
+  stencilRun.targetScore = 999999;
+  stencilRun.hand = [card('s1', 'Spades', 14)]; // High Card Ace: 16 Chips x 1 Mult
+  stencilRun.jokers = [
+    createActiveJoker(stencilRun, 'bal-017-joker-stencil', rng, 'negative'),
+  ];
+  // 1 Joker equipped in 6 total slots -> 5 empty + 1 stencil = X6 Mult -> 16 * 6 = 96
+  const stencilRes = playHand(stencilRun, ['s1'], rng);
+  assert.equal(stencilRes.handScore, 96);
+});
+
+test('Strict L->R scoring math for card Editions, Joker Editions, Blueprint, and Death tarot copy', () => {
+  const rng = makeSeededRng(2718);
+
+  // Playing card editions evaluated immediately after card chips, left-to-right!
+  // Pair of Aces: Base 10x2.
+  // Card 1 (Ace Foil): +11C -> 21C, +50C -> 71C (x2M).
+  // Card 2 (Ace Polychrome): +11C -> 82C, X1.5M -> 3M.
+  // Card 3? Let's put Holographic Ace first and Polychrome Ace second vs reversed to prove order!
+  const cardOrderRun = createNewRun(rng);
+  cardOrderRun.targetScore = 999999;
+  cardOrderRun.hand = [
+    { id: 'a1', suit: 'Spades', rank: 14, extraChips: 0, edition: 'holographic' },
+    { id: 'a2', suit: 'Hearts', rank: 14, extraChips: 0, edition: 'polychrome' },
+  ];
+  // Pair base 10x2 -> Ace1 (+11C -> 21C, Holo +10M -> 12M) -> Ace2 (+11C -> 32C, Poly X1.5M -> 18M) => 32*18 = 576
+  const resHoloThenPoly = playHand(cardOrderRun, ['a1', 'a2'], rng);
+  assert.equal(resHoloThenPoly.handScore, 576);
+
+  // Reversed in hand L->R: Poly first (2*1.5 = 3M), Holo second (3+10 = 13M) => 32*13 = 416
+  cardOrderRun.hand = [cardOrderRun.hand[1], cardOrderRun.hand[0]];
+  const resPolyThenHolo = playHand(cardOrderRun, ['a2', 'a1'], rng);
+  assert.equal(resPolyThenHolo.handScore, 416);
+
+  // Joker ability executes before its own Edition, Blueprint does NOT copy right Joker's Edition
+  const jokerOrderRun = createNewRun(rng);
+  jokerOrderRun.targetScore = 999999;
+  jokerOrderRun.hand = [card('s1', 'Spades', 14)]; // High Card Ace -> 16 Chips x 1 Mult
+  jokerOrderRun.jokers = [
+    // Blueprint with Foil copies Joker (+4 Mult), THEN triggers its own Foil (+50 Chips) -> 66 Chips x 5 Mult
+    createActiveJoker(jokerOrderRun, 'bal-123-blueprint', rng, 'foil'),
+    // Joker with Polychrome triggers Joker (+4 Mult -> 9 Mult), THEN its own Polychrome (X1.5 -> 13.5 Mult)
+    createActiveJoker(jokerOrderRun, 'bal-001-joker', rng, 'polychrome'),
+  ];
+  // 66 * 13.5 = 891
+  const jOrderRes = playHand(jokerOrderRun, ['s1'], rng);
+  assert.equal(jOrderRes.handScore, 891);
+  assert.ok(jOrderRes.events.some((ev) => ev.editionTrigger === 'foil'));
+  assert.ok(jOrderRes.events.some((ev) => ev.editionTrigger === 'polychrome'));
+
+  // Death Tarot copies edition from right card to left card
+  const deathRun = createNewRun(rng);
+  deathRun.hand = [
+    { id: 'left', suit: 'Clubs', rank: 2, extraChips: 0, edition: 'base' },
+    { id: 'right', suit: 'Hearts', rank: 13, extraChips: 30, edition: 'polychrome' },
+  ];
+  deathRun.deck = structuredClone(deathRun.hand);
+  deathRun.consumables = [createConsumable(deathRun, 'tarot', 'death')];
+  const deathRes = useConsumableFromSlot(deathRun, deathRun.consumables[0].instanceId, ['left', 'right'], rng);
+  assert.equal(deathRes.ok, true);
+  assert.equal(deathRes.run.hand[0].rank, 13);
+  assert.equal(deathRes.run.hand[0].edition, 'polychrome');
+});
+
+test('The Wheel of Fortune & Perkeo Negative consumable behavior match Balatro rules', () => {
+  // Wheel blocked without base-edition Joker
+  const noEligible = createNewRun(() => 0.1);
+  noEligible.jokers = [createActiveJoker(noEligible, 'bal-001-joker', () => 0.1, 'foil')];
+  noEligible.consumables = [createConsumable(noEligible, 'tarot', 'the-wheel-of-fortune')];
+  const blocked = useConsumableFromSlot(noEligible, noEligible.consumables[0].instanceId, [], () => 0.1);
+  assert.equal(blocked.ok, false);
+
+  // Wheel miss (< 1/4 fails when rng returns 0.9)
+  const missRun = createNewRun(() => 0.9);
+  missRun.jokers = [createActiveJoker(missRun, 'bal-001-joker', () => 0.9, 'base')];
+  missRun.consumables = [createConsumable(missRun, 'tarot', 'the-wheel-of-fortune')];
+  const missRes = useConsumableFromSlot(missRun, missRun.consumables[0].instanceId, [], () => 0.9);
+  assert.equal(missRes.ok, true);
+  assert.equal(missRes.wheelResult?.hit, false);
+  assert.equal(missRes.run.jokers[0].edition, 'base');
+
+  // Wheel hit with Oops! All 6s (2/4 probability, rng 0.45 passes) + Foil/Holo/Poly pick
+  const seq = [0.45, 0.0, 0.9]; // rollChance(1,4)->0.45 (<0.5 passes!), pickRandom->0, rollWheel->0.9 (Polychrome)
+  let seqIdx = 0;
+  const seqRng = () => seq[seqIdx++ % seq.length];
+  const hitRun = createNewRun(seqRng);
+  hitRun.jokers = [
+    createActiveJoker(hitRun, 'bal-126-oops-all-6s', seqRng, 'base'),
+    createActiveJoker(hitRun, 'bal-001-joker', seqRng, 'foil'),
+  ];
+  hitRun.consumables = [createConsumable(hitRun, 'tarot', 'the-wheel-of-fortune')];
+  const hitRes = useConsumableFromSlot(hitRun, hitRun.consumables[0].instanceId, [], seqRng);
+  assert.equal(hitRes.ok, true);
+  assert.equal(hitRes.wheelResult?.hit, true);
+  assert.equal(hitRes.wheelResult?.edition, 'polychrome');
+  assert.equal(hitRes.run.jokers[0].edition, 'polychrome');
+
+  // Perkeo creates a Negative copy consumable when leaving shop even with 2/2 slots full
+  const perkeoRun = createNewRun(() => 0.1);
+  perkeoRun.phase = 'shop';
+  perkeoRun.jokers = [createActiveJoker(perkeoRun, 'bal-150-perkeo', () => 0.1, 'base')];
+  perkeoRun.consumables = [
+    createConsumable(perkeoRun, 'planet', 'mercury'),
+    createConsumable(perkeoRun, 'tarot', 'the-wheel-of-fortune'),
+  ];
+  const nextBlind = leaveShopAndStartNextBlind(perkeoRun, () => 0.1);
+  assert.equal(nextBlind.consumables.length, 3);
+  assert.equal(nextBlind.consumables.some((c) => c.negativeCopy === true), true);
+});
+

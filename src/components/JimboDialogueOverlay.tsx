@@ -20,6 +20,7 @@ interface JimboDialogueOverlayProps {
   script: JimboScript | null;
   onComplete?: () => void;
   onDismiss?: () => void;
+  onChoice?: (choiceId: string) => void;
 }
 
 const APPEAR_DURATION_MS = 820;
@@ -48,6 +49,7 @@ export function JimboDialogueOverlay({
   script,
   onComplete,
   onDismiss,
+  onChoice,
 }: JimboDialogueOverlayProps) {
   const uid = useId().replace(/:/g, '');
   const burnMaskId = `jimbo-burn-mask-${uid}`;
@@ -248,10 +250,20 @@ export function JimboDialogueOverlay({
       spokenLineKeyRef.current = null;
       setLineIndex(nextIdx);
       setVisibleChars(0);
-    } else {
+    } else if (!script?.choices || script.choices.length === 0) {
       triggerDisappear(false);
     }
-  }, [isInputBlocked, phase, currentLine, visibleChars, totalChars, lineIndex, lines.length, triggerDisappear]);
+  }, [isInputBlocked, phase, currentLine, visibleChars, totalChars, lineIndex, lines.length, script?.choices, triggerDisappear]);
+
+  const handleSelectChoice = useCallback(
+    (choiceId: string) => {
+      if (isInputBlocked() || phase === 'disappearing' || phase === 'hidden') return;
+      soundEngine.playUiSwitch('confirm');
+      onChoice?.(choiceId);
+      triggerDisappear(false);
+    },
+    [isInputBlocked, phase, onChoice, triggerDisappear]
+  );
 
   // Keyboard navigation (Space / Enter to advance, Escape to skip)
   useEffect(() => {
@@ -500,6 +512,35 @@ export function JimboDialogueOverlay({
               />
             )}
           </div>
+
+          {script.choices &&
+            script.choices.length > 0 &&
+            lineIndex === lines.length - 1 && (
+              <div
+                className="relative z-20 mt-4 pt-3 border-t-2 border-[#14171F]/15 flex flex-wrap items-center justify-end gap-2.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {script.choices.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    disabled={phase === 'disappearing' || inputLocked}
+                    data-testid={`jimbo-choice-${choice.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectChoice(choice.id);
+                    }}
+                    className={`px-4 py-2 border-2 border-[#14171F] font-mono-num text-xs sm:text-sm font-bold shadow-[2px_2px_0_#14171F] cursor-pointer transition-colors disabled:opacity-45 ${
+                      choice.variant === 'secondary'
+                        ? 'bg-white hover:bg-[#F1F5F9] text-[#14171F]'
+                        : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white'
+                    }`}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            )}
         </div>
       </div>
     </div>

@@ -3,12 +3,14 @@ import { Gauge, Lock, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
 import {
+  captureAllGameSaveData,
   clearAllLocalData,
   loadExpeditionState,
   loadLocalState,
   loadSeenAlerts,
   loadSeenHelpSections,
   loadThemeMode,
+  restoreAllGameSaveData,
   saveExpeditionState,
   saveLocalState,
   saveSeenAlerts,
@@ -17,6 +19,7 @@ import {
   type SeenAlertsState,
   type ThemeMode,
 } from './services/storageService';
+import type { FullGameSavePayload } from './utils/saveCodec';
 import type {
   CollectorState,
   FinishId,
@@ -58,7 +61,11 @@ import {
   toggleMarketLockKey,
 } from './utils/gameLogic';
 import { JimboProvider, useJimbo } from './context/JimboContext';
-import { BALATRO_INTRO_SCRIPT, BALATRO_PACK_EVENT_SCRIPT } from './utils/jimboLogic';
+import {
+  BALATRO_INTRO_SCRIPT,
+  BALATRO_PACK_EVENT_SCRIPT,
+  DAGLATRO_MUSIC_PROMPT_SCRIPT,
+} from './utils/jimboLogic';
 import {
   createInitialExpeditionState,
   generateMissionBoard,
@@ -66,6 +73,7 @@ import {
   type ExpeditionBoardState,
   type ExpeditionMissionDef,
 } from './utils/expeditionLogic';
+import { daglatroMusic } from './utils/daglatroMusicPlayer';
 import { soundEngine } from './utils/soundEngine';
 import {
   detectHardwareAcceleration,
@@ -110,6 +118,11 @@ const ArenaDagTutorial = lazy(() =>
 const DaglatroCenter = lazy(() =>
   import('./components/DaglatroCenter').then((m) => ({ default: m.DaglatroCenter }))
 );
+const DaglatroJimboTutorial = lazy(() =>
+  import('./components/DaglatroJimboTutorial').then((m) => ({
+    default: m.DaglatroJimboTutorial,
+  }))
+);
 const TradeCenter = lazy(() =>
   import('./components/TradeCenter').then((m) => ({ default: m.TradeCenter }))
 );
@@ -118,6 +131,9 @@ const CardInspectorModal = lazy(() =>
 );
 const CreditsModal = lazy(() =>
   import('./components/CreditsModal').then((m) => ({ default: m.CreditsModal }))
+);
+const SaveLoadModal = lazy(() =>
+  import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal }))
 );
 const SectionHelpModal = lazy(() =>
   import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }))
@@ -135,7 +151,7 @@ type NavSection =
   | 'trade';
 
 function FolioStudioApp() {
-  const { isOpen: isJimboOpen, summonJimbo } = useJimbo();
+  const { isOpen: isJimboOpen, summonJimbo, closeJimbo } = useJimbo();
   const [entered, setEntered] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -165,10 +181,12 @@ function FolioStudioApp() {
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [saveLoadOpen, setSaveLoadOpen] = useState(false);
   const [resetEpoch, setResetEpoch] = useState(0);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
   const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
+  const [replayingDaglatroTutorial, setReplayingDaglatroTutorial] = useState(false);
   const [hwAccelStatus] = useState(() => detectHardwareAcceleration());
   const manualPerfMode = useManualPerformanceMode();
   const effectivePerfMode = usePerformanceMode();
@@ -199,6 +217,88 @@ function FolioStudioApp() {
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  const handleCaptureSaveData = useCallback((): FullGameSavePayload => {
+    return captureAllGameSaveData({
+      collector: state,
+      expedition: expeditionState,
+      seenAlerts,
+      seenHelpSections,
+      themeMode: theme,
+      performanceMode: manualPerfMode,
+    });
+  }, [state, expeditionState, seenAlerts, seenHelpSections, theme, manualPerfMode]);
+
+  const handleRestoreSaveData = useCallback(
+    (payload: FullGameSavePayload) => {
+      const restored = restoreAllGameSaveData(payload);
+      skipNextBookToastRef.current = true;
+      skipNextAchToastRef.current = true;
+      prevClaimedBookRef.current = restored.collector.claimedBookRewards;
+      prevUnlockedAchRef.current = restored.collector.unlockedAchievements;
+      prevGrantedMilestoneRef.current = restored.collector.grantedMilestoneCards ?? [];
+
+      setState(restored.collector);
+      setExpeditionState(restored.expedition);
+      setSeenAlerts(restored.seenAlerts);
+      setSeenHelpSections(restored.seenHelpSections);
+      setTheme(restored.themeMode);
+      setManualPerformanceModeEnabled(restored.performanceMode);
+
+      setInspectingCard(null);
+      setWildcardOpen(false);
+      setActiveHelpSection(null);
+      setAchievementToast(null);
+      setReplayingArenaTutorial(false);
+      setReplayingDaglatroTutorial(false);
+      setPendingHiddenRefund(0);
+      setCollectionTabKey('cards');
+
+      if (
+        (activeNav === 'pokemon-arena' && !isPokemonArenaUnlocked(restored.collector.cards)) ||
+        (activeNav === 'daglatro' && !isDaglatroUnlocked(restored.collector))
+      ) {
+        setActiveNav('packs');
+      }
+
+      setResetEpoch((prev) => prev + 1);
+      daglatroMusic.setEnabled(Boolean(restored.collector.daglatroMusicEnabled));
+      musicPromptTriggeredRef.current = Boolean(restored.collector.daglatroMusicPromptSeen);
+      showToast('Partida cargada correctamente.');
+    },
+    [activeNav, showToast]
+  );
+
+  const handleResetAllData = useCallback(() => {
+    clearAllLocalData();
+    daglatroMusic.resetAll();
+    musicPromptTriggeredRef.current = false;
+    const fresh = createInitialCollectorState();
+    skipNextBookToastRef.current = true;
+    skipNextAchToastRef.current = true;
+    prevClaimedBookRef.current = fresh.claimedBookRewards;
+    prevUnlockedAchRef.current = fresh.unlockedAchievements;
+    prevGrantedMilestoneRef.current = fresh.grantedMilestoneCards ?? [];
+    setState(fresh);
+    setExpeditionState(createInitialExpeditionState());
+    setSeenAlerts({ marketIds: [], fusionIds: [] });
+    setSeenHelpSections([]);
+    setInspectingCard(null);
+    setWildcardOpen(false);
+    setActiveHelpSection(null);
+    setAchievementToast(null);
+    setReplayingArenaTutorial(false);
+    setReplayingDaglatroTutorial(false);
+    setPendingHiddenRefund(0);
+    setCollectionTabKey('cards');
+    setTheme('light');
+    setManualPerformanceModeEnabled(false);
+    setCreditsOpen(false);
+    setSaveLoadOpen(false);
+    setActiveNav('packs');
+    setResetEpoch((prev) => prev + 1);
+    showToast('Todos los datos han sido borrados.');
+  }, [showToast]);
 
   useEffect(() => {
     if (!toastMessage || isPackOpening) return;
@@ -473,6 +573,83 @@ function FolioStudioApp() {
     activeNav === 'pokemon-arena' &&
     arenaUnlocked &&
     (!state.arenaTutorialCompleted || replayingArenaTutorial);
+  const isDaglatroMusicPromptPending =
+    entered &&
+    !isPackOpening &&
+    activeNav === 'daglatro' &&
+    daglatroUnlocked &&
+    !state.daglatroMusicPromptSeen;
+  const isDaglatroTutorialFullscreen =
+    entered &&
+    !isPackOpening &&
+    activeNav === 'daglatro' &&
+    daglatroUnlocked &&
+    Boolean(state.daglatroMusicPromptSeen) &&
+    (!state.daglatroTutorialCompleted || replayingDaglatroTutorial);
+  const isTutorialFullscreen = isArenaTutorialFullscreen || isDaglatroTutorialFullscreen;
+  const isDaglatroMusicSectionActive =
+    entered && !isPackOpening && activeNav === 'daglatro' && daglatroUnlocked;
+  const musicPromptTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    daglatroMusic.setMasterMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    daglatroMusic.setInDaglatro(isDaglatroMusicSectionActive);
+  }, [isDaglatroMusicSectionActive]);
+
+  useEffect(() => {
+    return daglatroMusic.subscribe((snap) => {
+      if (snap.enabled && state.daglatroMusicPromptSeen && !state.daglatroMusicEnabled) {
+        commitState((prev) =>
+          prev.daglatroMusicEnabled ? prev : { ...prev, daglatroMusicEnabled: true }
+        );
+      }
+    });
+  }, [state.daglatroMusicPromptSeen, state.daglatroMusicEnabled, commitState]);
+
+  useEffect(() => {
+    if (!isDaglatroMusicPromptPending) {
+      if (musicPromptTriggeredRef.current && !state.daglatroMusicPromptSeen) {
+        musicPromptTriggeredRef.current = false;
+        closeJimbo();
+      }
+      return;
+    }
+    if (isJimboOpen || musicPromptTriggeredRef.current) return;
+    musicPromptTriggeredRef.current = true;
+    summonJimbo(DAGLATRO_MUSIC_PROMPT_SCRIPT, {
+      onChoice: (choiceId) => {
+        const enableMusic = choiceId === 'yes';
+        if (enableMusic) {
+          daglatroMusic.enableAndPlay();
+        } else {
+          daglatroMusic.setEnabled(false);
+        }
+        commitState((prev) => ({
+          ...prev,
+          daglatroMusicPromptSeen: true,
+          daglatroMusicEnabled: enableMusic,
+        }));
+      },
+      onDismiss: () => {
+        daglatroMusic.setEnabled(false);
+        commitState((prev) => ({
+          ...prev,
+          daglatroMusicPromptSeen: true,
+          daglatroMusicEnabled: false,
+        }));
+      },
+    });
+  }, [
+    isDaglatroMusicPromptPending,
+    isJimboOpen,
+    state.daglatroMusicPromptSeen,
+    summonJimbo,
+    closeJimbo,
+    commitState,
+  ]);
   const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
   const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
   const ownedInstanceIds = useMemo(() => new Set(state.cards.map((c) => c.instanceId)), [state.cards]);
@@ -611,6 +788,13 @@ function FolioStudioApp() {
     setMuted(next);
     soundEngine.setMuted(next);
   };
+
+  const handleUnmuteMasterIfNeeded = useCallback(() => {
+    if (muted) {
+      setMuted(false);
+      soundEngine.setMuted(false);
+    }
+  }, [muted]);
 
   const handleToggleTheme = () => {
     soundEngine.playUiSwitch('toggle');
@@ -1306,7 +1490,7 @@ function FolioStudioApp() {
       <CardSvgFilters />
       <div className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col">
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
-        {!isPackOpening && !isArenaTutorialFullscreen && (
+        {!isPackOpening && !isTutorialFullscreen && (
         <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
@@ -1427,8 +1611,8 @@ function FolioStudioApp() {
               })}
             </nav>
 
-            {/* Zone 3: 1 Primary Action */}
-            <div className="shrink-0">
+            {/* Zone 3: Credits & Save/Load Actions */}
+            <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
               <TacticalButton
                 type="button"
                 variant="primary"
@@ -1440,6 +1624,18 @@ function FolioStudioApp() {
                 data-testid="header-credits-btn"
               >
                 Créditos
+              </TacticalButton>
+              <TacticalButton
+                type="button"
+                variant="hazard"
+                size="sm"
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  setSaveLoadOpen(true);
+                }}
+                data-testid="header-save-load-btn"
+              >
+                Partida
               </TacticalButton>
             </div>
           </div>
@@ -1524,7 +1720,7 @@ function FolioStudioApp() {
         )}
 
         {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
-        {!isPackOpening && !isArenaTutorialFullscreen && (
+        {!isPackOpening && !isTutorialFullscreen && (
         <div className="border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
@@ -1793,10 +1989,30 @@ function FolioStudioApp() {
             )}
 
             {activeNav === 'daglatro' && daglatroUnlocked && (
-              <DaglatroCenter
-                unlockedJokerIds={unlockedBalatroJokerIds}
-                onOpenHelp={() => openSectionHelp('daglatro')}
-              />
+              isDaglatroMusicPromptPending || (!state.daglatroTutorialCompleted && isJimboOpen) ? (
+                <div className="min-h-[420px]" aria-hidden="true" />
+              ) : isDaglatroTutorialFullscreen ? (
+                <DaglatroJimboTutorial
+                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
+                  onComplete={() => {
+                    commitState((prev) => ({
+                      ...prev,
+                      daglatroTutorialCompleted: true,
+                    }));
+                    setReplayingDaglatroTutorial(false);
+                  }}
+                />
+              ) : (
+                <DaglatroCenter
+                  unlockedJokerIds={unlockedBalatroJokerIds}
+                  onOpenHelp={() => openSectionHelp('daglatro')}
+                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
+                  onReplayTutorial={() => {
+                    soundEngine.playUiSwitch('tab');
+                    setReplayingDaglatroTutorial(true);
+                  }}
+                />
+              )
             )}
 
             {activeNav === 'trade' && (
@@ -1816,7 +2032,7 @@ function FolioStudioApp() {
         </main>
 
         {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack or during tutorial) */}
-        {!isPackOpening && !isArenaTutorialFullscreen && (
+        {!isPackOpening && !isTutorialFullscreen && (
         <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end gap-2.5 sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
           {achievementToast && (
             <div role="status" aria-live="polite" data-testid="achievement-toast" className="animate-tactical-enter w-full">
@@ -1896,32 +2112,19 @@ function FolioStudioApp() {
               open={creditsOpen}
               balatroUnlocked={isBalatroRevealed}
               onClose={() => setCreditsOpen(false)}
-              onResetAllData={() => {
-                clearAllLocalData();
-                const fresh = createInitialCollectorState();
-                skipNextBookToastRef.current = true;
-                skipNextAchToastRef.current = true;
-                prevClaimedBookRef.current = fresh.claimedBookRewards;
-                prevUnlockedAchRef.current = fresh.unlockedAchievements;
-                prevGrantedMilestoneRef.current = fresh.grantedMilestoneCards ?? [];
-                setState(fresh);
-                setExpeditionState(createInitialExpeditionState());
-                setSeenAlerts({ marketIds: [], fusionIds: [] });
-                setSeenHelpSections([]);
-                setInspectingCard(null);
-                setWildcardOpen(false);
-                setActiveHelpSection(null);
-                setAchievementToast(null);
-                setReplayingArenaTutorial(false);
-                setPendingHiddenRefund(0);
-                setCollectionTabKey('cards');
-                setTheme('light');
-                setManualPerformanceModeEnabled(false);
-                setCreditsOpen(false);
-                setActiveNav('packs');
-                setResetEpoch((prev) => prev + 1);
-                showToast('Todos los datos han sido borrados.');
-              }}
+            />
+          </Suspense>
+        )}
+
+        {/* Save / Load & Danger Reset Modal */}
+        {saveLoadOpen && (
+          <Suspense fallback={null}>
+            <SaveLoadModal
+              open={saveLoadOpen}
+              onCaptureSaveData={handleCaptureSaveData}
+              onRestoreSaveData={handleRestoreSaveData}
+              onResetAllData={handleResetAllData}
+              onClose={() => setSaveLoadOpen(false)}
             />
           </Suspense>
         )}

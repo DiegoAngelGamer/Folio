@@ -1,7 +1,22 @@
 import { CARD_MAP } from '../data/catalog';
 import type { CollectorState } from '../types/cards';
 import { migrateAlbumSlots } from '../utils/bookLogic';
+import {
+  createDefaultDaglatroProfile,
+  type DaglatroProfileState,
+  type DaglatroRunState,
+} from '../utils/daglatroEngine';
+import {
+  createInitialExpeditionState,
+  sanitizeExpeditionBoardState,
+  type ExpeditionBoardState,
+} from '../utils/expeditionLogic';
 import { createInitialCollectorState } from '../utils/gameLogic';
+import {
+  isManualPerformanceModeEnabled,
+  setManualPerformanceModeEnabled,
+} from '../utils/hardwareAcceleration';
+import type { FullGameSavePayload } from '../utils/saveCodec';
 
 const LOCAL_STATE_KEY = 'folio_collector_state_v1';
 const THEME_MODE_KEY = 'folio_theme_mode_v1';
@@ -133,6 +148,90 @@ export function saveExpeditionState<T>(expState: T): void {
   }
 }
 
+export function normalizeCollectorState(parsed: Partial<CollectorState>): CollectorState {
+  const fallback = createInitialCollectorState();
+  const resolvedCards = Array.isArray(parsed.cards) ? parsed.cards : fallback.cards;
+  const rawSlots =
+    parsed.albumSlots && typeof parsed.albumSlots === 'object'
+      ? parsed.albumSlots
+      : fallback.albumSlots;
+  const parsedPacksOpened =
+    typeof parsed.packsOpened === 'number' && Number.isFinite(parsed.packsOpened)
+      ? Math.max(0, parsed.packsOpened)
+      : 0;
+  const hasOwnedBalatro = resolvedCards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
+  const balatroUnlocked =
+    typeof parsed.balatroUnlocked === 'boolean'
+      ? parsed.balatroUnlocked || hasOwnedBalatro
+      : hasOwnedBalatro;
+  const jimboBaselinePacks =
+    typeof parsed.jimboBaselinePacks === 'number' && Number.isFinite(parsed.jimboBaselinePacks)
+      ? Math.max(0, parsed.jimboBaselinePacks)
+      : !balatroUnlocked && parsed.balatroUnlocked === undefined && parsedPacksOpened >= 20
+      ? parsedPacksOpened
+      : null;
+
+  const unlockedBalatroJokerSet = new Set<string>();
+  if (Array.isArray(parsed.unlockedBalatroJokerIds)) {
+    for (const rawId of parsed.unlockedBalatroJokerIds) {
+      const id = String(rawId);
+      if (CARD_MAP[id]?.series === 'Balatro') {
+        unlockedBalatroJokerSet.add(id);
+      }
+    }
+  }
+  for (const c of resolvedCards) {
+    if (CARD_MAP[c.cardId]?.series === 'Balatro') {
+      unlockedBalatroJokerSet.add(c.cardId);
+    }
+  }
+
+  return {
+    ...fallback,
+    ...parsed,
+    cards: resolvedCards,
+    albumSlots: migrateAlbumSlots(rawSlots, resolvedCards),
+    showcaseSlots: Array.isArray(parsed.showcaseSlots) ? parsed.showcaseSlots : fallback.showcaseSlots,
+    unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+    claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
+    claimedBookRewards: Array.isArray(parsed.claimedBookRewards) ? parsed.claimedBookRewards : [],
+    deepInspectUsed: Boolean(parsed.deepInspectUsed),
+    tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
+    wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
+    inspectorLightFlickered: Boolean(parsed.inspectorLightFlickered),
+    forensicModeUsed: Boolean(parsed.forensicModeUsed),
+    inspectorFlipFidgetUsed: Boolean(parsed.inspectorFlipFidgetUsed),
+    expeditionsCompleted:
+      typeof parsed.expeditionsCompleted === 'number' ? parsed.expeditionsCompleted : 0,
+    fusionsCompleted: typeof parsed.fusionsCompleted === 'number' ? parsed.fusionsCompleted : 0,
+    prodigiousFusionsCompleted:
+      typeof parsed.prodigiousFusionsCompleted === 'number' ? parsed.prodigiousFusionsCompleted : 0,
+    grantedMilestoneCards: Array.isArray(parsed.grantedMilestoneCards)
+      ? parsed.grantedMilestoneCards.map(String)
+      : [],
+    arenaWins: typeof parsed.arenaWins === 'number' ? parsed.arenaWins : 0,
+    arenaTowerRecord: typeof parsed.arenaTowerRecord === 'number' ? parsed.arenaTowerRecord : 0,
+    arenaClaimedCups: Array.isArray(parsed.arenaClaimedCups)
+      ? parsed.arenaClaimedCups.map(String)
+      : [],
+    arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
+    daglatroTutorialCompleted: Boolean(parsed.daglatroTutorialCompleted),
+    daglatroMusicPromptSeen: Boolean(parsed.daglatroMusicPromptSeen),
+    daglatroMusicEnabled: Boolean(parsed.daglatroMusicEnabled),
+    jimboBalatroIntroSeen: Boolean(parsed.jimboBalatroIntroSeen),
+    balatroUnlocked,
+    jimboBaselinePacks,
+    unlockedBalatroJokerIds: Array.from(unlockedBalatroJokerSet).sort(),
+    packsOpenedByType:
+      parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object'
+        ? parsed.packsOpenedByType
+        : {},
+    marketLockedKeys: Array.isArray(parsed.marketLockedKeys)
+      ? Array.from(new Set(parsed.marketLockedKeys.map(String)))
+      : [],
+  };
+}
+
 export function loadLocalState(): CollectorState {
   try {
     const raw = localStorage.getItem(LOCAL_STATE_KEY);
@@ -142,84 +241,7 @@ export function loadLocalState(): CollectorState {
       return initial;
     }
     const parsed = JSON.parse(raw) as Partial<CollectorState>;
-    const fallback = createInitialCollectorState();
-    const resolvedCards = Array.isArray(parsed.cards) ? parsed.cards : fallback.cards;
-    const rawSlots =
-      parsed.albumSlots && typeof parsed.albumSlots === 'object'
-        ? parsed.albumSlots
-        : fallback.albumSlots;
-    const parsedPacksOpened =
-      typeof parsed.packsOpened === 'number' && Number.isFinite(parsed.packsOpened)
-        ? Math.max(0, parsed.packsOpened)
-        : 0;
-    const hasOwnedBalatro = resolvedCards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
-    const balatroUnlocked =
-      typeof parsed.balatroUnlocked === 'boolean'
-        ? parsed.balatroUnlocked || hasOwnedBalatro
-        : hasOwnedBalatro;
-    const jimboBaselinePacks =
-      typeof parsed.jimboBaselinePacks === 'number' && Number.isFinite(parsed.jimboBaselinePacks)
-        ? Math.max(0, parsed.jimboBaselinePacks)
-        : !balatroUnlocked && parsed.balatroUnlocked === undefined && parsedPacksOpened >= 20
-        ? parsedPacksOpened
-        : null;
-
-    const unlockedBalatroJokerSet = new Set<string>();
-    if (Array.isArray(parsed.unlockedBalatroJokerIds)) {
-      for (const rawId of parsed.unlockedBalatroJokerIds) {
-        const id = String(rawId);
-        if (CARD_MAP[id]?.series === 'Balatro') {
-          unlockedBalatroJokerSet.add(id);
-        }
-      }
-    }
-    for (const c of resolvedCards) {
-      if (CARD_MAP[c.cardId]?.series === 'Balatro') {
-        unlockedBalatroJokerSet.add(c.cardId);
-      }
-    }
-
-    return {
-      ...fallback,
-      ...parsed,
-      cards: resolvedCards,
-      albumSlots: migrateAlbumSlots(rawSlots, resolvedCards),
-      showcaseSlots: Array.isArray(parsed.showcaseSlots) ? parsed.showcaseSlots : fallback.showcaseSlots,
-      unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
-      claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
-      claimedBookRewards: Array.isArray(parsed.claimedBookRewards) ? parsed.claimedBookRewards : [],
-      deepInspectUsed: Boolean(parsed.deepInspectUsed),
-      tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
-      wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
-      inspectorLightFlickered: Boolean(parsed.inspectorLightFlickered),
-      forensicModeUsed: Boolean(parsed.forensicModeUsed),
-      inspectorFlipFidgetUsed: Boolean(parsed.inspectorFlipFidgetUsed),
-      expeditionsCompleted:
-        typeof parsed.expeditionsCompleted === 'number' ? parsed.expeditionsCompleted : 0,
-      fusionsCompleted: typeof parsed.fusionsCompleted === 'number' ? parsed.fusionsCompleted : 0,
-      prodigiousFusionsCompleted:
-        typeof parsed.prodigiousFusionsCompleted === 'number' ? parsed.prodigiousFusionsCompleted : 0,
-      grantedMilestoneCards: Array.isArray(parsed.grantedMilestoneCards)
-        ? parsed.grantedMilestoneCards.map(String)
-        : [],
-      arenaWins: typeof parsed.arenaWins === 'number' ? parsed.arenaWins : 0,
-      arenaTowerRecord: typeof parsed.arenaTowerRecord === 'number' ? parsed.arenaTowerRecord : 0,
-      arenaClaimedCups: Array.isArray(parsed.arenaClaimedCups)
-        ? parsed.arenaClaimedCups.map(String)
-        : [],
-      arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
-      jimboBalatroIntroSeen: Boolean(parsed.jimboBalatroIntroSeen),
-      balatroUnlocked,
-      jimboBaselinePacks,
-      unlockedBalatroJokerIds: Array.from(unlockedBalatroJokerSet).sort(),
-      packsOpenedByType:
-        parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object'
-          ? parsed.packsOpenedByType
-          : {},
-      marketLockedKeys: Array.isArray(parsed.marketLockedKeys)
-        ? Array.from(new Set(parsed.marketLockedKeys.map(String)))
-        : [],
-    };
+    return normalizeCollectorState(parsed);
   } catch {
     return createInitialCollectorState();
   }
@@ -289,6 +311,7 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(TRADE_NAME_KEY);
     localStorage.removeItem(DAGLATRO_PROFILE_KEY);
     localStorage.removeItem(DAGLATRO_RUN_KEY);
+    localStorage.removeItem('folio_daglatro_music_v1');
     localStorage.removeItem('folio_performance_mode_v1');
   } catch {
     // Ignore storage issues
@@ -298,6 +321,109 @@ export function clearAllLocalData(): void {
   } catch {
     // Ignore storage issues
   }
+}
+
+export interface LiveGameStateOverrides {
+  collector?: CollectorState;
+  expedition?: ExpeditionBoardState;
+  seenAlerts?: SeenAlertsState;
+  seenHelpSections?: string[];
+  themeMode?: ThemeMode;
+  performanceMode?: boolean;
+}
+
+export function captureAllGameSaveData(
+  overrides: LiveGameStateOverrides = {}
+): FullGameSavePayload {
+  const collector = normalizeCollectorState(overrides.collector ?? loadLocalState());
+  const expedition = sanitizeExpeditionBoardState(
+    overrides.expedition ?? loadExpeditionState(() => createInitialExpeditionState())
+  );
+  const daglatroProfile = loadDaglatroProfile<DaglatroProfileState>(() =>
+    createDefaultDaglatroProfile()
+  );
+  const daglatroRun = loadDaglatroRun<DaglatroRunState>();
+  const seenAlerts = overrides.seenAlerts ?? loadSeenAlerts();
+  const seenHelpSections = overrides.seenHelpSections ?? loadSeenHelpSections();
+  const tradeDisplayName = loadTradeDisplayName();
+  const themeMode = overrides.themeMode ?? loadThemeMode();
+  const performanceMode = overrides.performanceMode ?? isManualPerformanceModeEnabled();
+
+  return {
+    collector,
+    expedition,
+    daglatroProfile,
+    daglatroRun,
+    seenAlerts,
+    seenHelpSections,
+    tradeDisplayName,
+    themeMode,
+    performanceMode,
+  };
+}
+
+export function restoreAllGameSaveData(payload: FullGameSavePayload): FullGameSavePayload {
+  const normalizedCollector = normalizeCollectorState(payload.collector);
+  const normalizedExpedition = sanitizeExpeditionBoardState(payload.expedition);
+  const defaultProfile = createDefaultDaglatroProfile();
+  const normalizedProfile: DaglatroProfileState = {
+    discoveredJokerIds: Array.isArray(payload.daglatroProfile?.discoveredJokerIds)
+      ? payload.daglatroProfile.discoveredJokerIds.map(String)
+      : defaultProfile.discoveredJokerIds,
+    runsPlayed:
+      typeof payload.daglatroProfile?.runsPlayed === 'number'
+        ? payload.daglatroProfile.runsPlayed
+        : defaultProfile.runsPlayed,
+    runsWon:
+      typeof payload.daglatroProfile?.runsWon === 'number'
+        ? payload.daglatroProfile.runsWon
+        : defaultProfile.runsWon,
+    bestScore:
+      typeof payload.daglatroProfile?.bestScore === 'number'
+        ? payload.daglatroProfile.bestScore
+        : defaultProfile.bestScore,
+    highestAnte:
+      typeof payload.daglatroProfile?.highestAnte === 'number'
+        ? payload.daglatroProfile.highestAnte
+        : defaultProfile.highestAnte,
+  };
+  const normalizedRun = payload.daglatroRun ?? null;
+  const normalizedAlerts: SeenAlertsState = {
+    marketIds: Array.isArray(payload.seenAlerts?.marketIds)
+      ? payload.seenAlerts.marketIds.map(String)
+      : [],
+    fusionIds: Array.isArray(payload.seenAlerts?.fusionIds)
+      ? payload.seenAlerts.fusionIds.map(String)
+      : [],
+  };
+  const normalizedHelp = Array.isArray(payload.seenHelpSections)
+    ? payload.seenHelpSections.map(String)
+    : [];
+  const normalizedTradeName = (payload.tradeDisplayName || '').trim().slice(0, 32) || 'Coleccionista';
+  const normalizedTheme: ThemeMode = payload.themeMode === 'dark' ? 'dark' : 'light';
+  const normalizedPerf = Boolean(payload.performanceMode);
+
+  saveLocalState(normalizedCollector);
+  saveExpeditionState(normalizedExpedition);
+  saveDaglatroProfile(normalizedProfile);
+  saveDaglatroRun(normalizedRun);
+  saveSeenAlerts(normalizedAlerts);
+  saveSeenHelpSections(normalizedHelp);
+  saveTradeDisplayName(normalizedTradeName);
+  saveThemeMode(normalizedTheme);
+  setManualPerformanceModeEnabled(normalizedPerf);
+
+  return {
+    collector: normalizedCollector,
+    expedition: normalizedExpedition,
+    daglatroProfile: normalizedProfile,
+    daglatroRun: normalizedRun,
+    seenAlerts: normalizedAlerts,
+    seenHelpSections: normalizedHelp,
+    tradeDisplayName: normalizedTradeName,
+    themeMode: normalizedTheme,
+    performanceMode: normalizedPerf,
+  };
 }
 
 

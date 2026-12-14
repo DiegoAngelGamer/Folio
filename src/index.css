@@ -1431,10 +1431,50 @@ html.sw-render-mode .blur-2xl {
   animation: daglatro-float-badge 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes daglatro-edition-hit {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(0, -14px, 0) scale3d(1.13, 1.13, 1) rotate(-4deg);
+  }
+  58% {
+    transform: translate3d(0, -5px, 0) scale3d(1.06, 1.06, 1) rotate(3deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+}
+
+.animate-daglatro-edition-hit {
+  animation: daglatro-edition-hit 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes daglatro-nope-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-7px, 0, 0) rotate(-2deg);
+  }
+  45% {
+    transform: translate3d(7px, 0, 0) rotate(2deg);
+  }
+  70% {
+    transform: translate3d(-4px, 0, 0) rotate(-1deg);
+  }
+}
+
+.animate-daglatro-nope-shake {
+  animation: daglatro-nope-shake 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-daglatro-card-pop,
   .animate-daglatro-joker-pulse,
-  .animate-daglatro-float-badge {
+  .animate-daglatro-float-badge,
+  .animate-daglatro-edition-hit,
+  .animate-daglatro-nope-shake {
     animation: none !important;
   }
 }

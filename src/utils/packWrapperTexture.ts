@@ -33,14 +33,7 @@ function ensureBalatroJimboSprite(balatroPack?: PackSpec) {
   loadCardImage(
     'https://balatrowiki.org/images/Joker.png',
     onLoaded,
-    () => {
-      loadCardImage(
-        'https://static.wikia.nocookie.net/balatrogame/images/e/ef/Joker.png',
-        onLoaded,
-        undefined,
-        'hd'
-      );
-    },
+    undefined,
     'hd'
   );
 }

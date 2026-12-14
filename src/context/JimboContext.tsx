@@ -7,13 +7,18 @@ interface ActiveJimboSession {
   script: JimboScript;
   onComplete?: () => void;
   onDismiss?: () => void;
+  onChoice?: (choiceId: string) => void;
 }
 
 interface JimboContextValue {
   isOpen: boolean;
   summonJimbo: (
     script: JimboScript,
-    callbacks?: { onComplete?: () => void; onDismiss?: () => void }
+    callbacks?: {
+      onComplete?: () => void;
+      onDismiss?: () => void;
+      onChoice?: (choiceId: string) => void;
+    }
   ) => void;
   closeJimbo: () => void;
 }
@@ -38,13 +43,18 @@ export function JimboProvider({ children }: { children: ReactNode }) {
   const summonJimbo = useCallback(
     (
       script: JimboScript,
-      callbacks?: { onComplete?: () => void; onDismiss?: () => void }
+      callbacks?: {
+        onComplete?: () => void;
+        onDismiss?: () => void;
+        onChoice?: (choiceId: string) => void;
+      }
     ) => {
       preloadJimboAssets();
       setSession({
         script,
         onComplete: callbacks?.onComplete,
         onDismiss: callbacks?.onDismiss,
+        onChoice: callbacks?.onChoice,
       });
     },
     []
@@ -66,6 +76,13 @@ export function JimboProvider({ children }: { children: ReactNode }) {
     cb?.();
   }, [session]);
 
+  const handleChoice = useCallback(
+    (choiceId: string) => {
+      session?.onChoice?.(choiceId);
+    },
+    [session]
+  );
+
   return (
     <JimboContext.Provider value={{ isOpen: Boolean(session), summonJimbo, closeJimbo }}>
       {children}
@@ -74,6 +91,7 @@ export function JimboProvider({ children }: { children: ReactNode }) {
         script={session?.script ?? null}
         onComplete={handleComplete}
         onDismiss={handleDismiss}
+        onChoice={handleChoice}
       />
     </JimboContext.Provider>
   );

@@ -3,6 +3,7 @@ import { Award, Layers, Lock, Search, Sparkles, X } from 'lucide-react';
 import {
   ANTE_BASE_CHIPS,
   BIG_BLIND_ICON_URL,
+  EDITION_SPECS,
   JOKER_SPECS,
   PLANET_MAP,
   POKER_HAND_ORDER,
@@ -14,6 +15,7 @@ import {
   formatRankLabel,
   getActiveBossSpec,
   getHandChipsAndMult,
+  getPlayingCardEdition,
   getSuitSymbol,
   SUITS,
   type DaglatroRunState,
@@ -275,11 +277,24 @@ export function DaglatroRunInfoModal({
                         <div className="flex flex-wrap gap-1">
                           {deckCounts[suit].map((c) => {
                             const inDraw = drawIds.has(c.id);
+                            const ed = getPlayingCardEdition(c);
+                            const edSpec = EDITION_SPECS[ed];
+                            const titleParts: string[] = [];
+                            if (ed !== 'base') titleParts.push(`${edSpec.name} (${edSpec.effectEs})`);
+                            if (c.extraChips > 0) titleParts.push(`+${c.extraChips} Chips extra`);
                             return (
                               <span
                                 key={c.id}
-                                title={c.extraChips > 0 ? `+${c.extraChips} Chips extra` : undefined}
+                                title={titleParts.length > 0 ? titleParts.join(' · ') : undefined}
                                 className={`px-1.5 py-0.5 text-[11px] font-mono-num border ${
+                                  ed === 'polychrome'
+                                    ? 'border-[#F472B6]'
+                                    : ed === 'holographic'
+                                    ? 'border-[#C084FC]'
+                                    : ed === 'foil'
+                                    ? 'border-[#38BDF8]'
+                                    : ''
+                                } ${
                                   inDraw
                                     ? 'bg-white text-[#111316] border-white font-bold'
                                     : 'bg-white/5 text-white/40 border-white/10'
@@ -287,6 +302,7 @@ export function DaglatroRunInfoModal({
                               >
                                 {formatRankLabel(c.rank)}
                                 {c.extraChips > 0 ? `+${c.extraChips}` : ''}
+                                {ed !== 'base' ? `·${edSpec.shortLabel}` : ''}
                               </span>
                             );
                           })}

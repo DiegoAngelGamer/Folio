@@ -4,7 +4,7 @@ import type { OwnedCardInstance } from '../types/cards';
 import { getJimboLineAudioKind, type JimboSpeechClipKind } from './balatroAudioMap';
 
 export const JIMBO_SPRITE_URL =
-  'https://static.wikia.nocookie.net/balatrogame/images/e/ef/Joker.png';
+  'https://balatrowiki.org/images/Joker.png';
 export const JIMBO_FALLBACK_SPRITE_URL =
   'https://balatrowiki.org/images/Joker.png';
 
@@ -20,6 +20,12 @@ export interface JimboDialogueLine {
   typingSpeedMs?: number;
 }
 
+export interface JimboChoiceOption {
+  id: string;
+  label: string;
+  variant?: 'primary' | 'secondary';
+}
+
 export interface JimboScript {
   id: string;
   speakerName?: string;
@@ -27,6 +33,7 @@ export interface JimboScript {
   fallbackImageUrl?: string;
   appearInputLockMs?: number;
   lines: JimboDialogueLine[];
+  choices?: JimboChoiceOption[];
 }
 
 export const JIMBO_PACK_EVENT_INPUT_LOCK_MS = 1750;
@@ -381,5 +388,30 @@ export function buildBalatroPackCornerComment(cards: OwnedCardInstance[]): Jimbo
     ],
   };
 }
+
+export const DAGLATRO_MUSIC_PROMPT_SCRIPT: JimboScript = {
+  id: 'daglatro-music-prompt',
+  speakerName: 'JIMBO',
+  imageUrl: JIMBO_SPRITE_URL,
+  fallbackImageUrl: JIMBO_FALLBACK_SPRITE_URL,
+  lines: [
+    {
+      id: 'daglatro-music-q-1',
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Alto ahí, socio! Veo que es tu ' },
+        { text: 'primera vez en DAGlatro', bold: true, color: '#DC2626' },
+        { text: '. ¿Quieres que ponga ' },
+        { text: 'música de fondo', bold: true, color: '#EAB308' },
+        { text: ' mientras juegas?' },
+      ],
+    },
+  ],
+  choices: [
+    { id: 'yes', label: 'Sí, poner música', variant: 'primary' },
+    { id: 'no', label: 'No, sin música', variant: 'secondary' },
+  ],
+};
+
 
 

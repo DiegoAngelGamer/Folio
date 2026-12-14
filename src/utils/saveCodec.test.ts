@@ -1,0 +1,403 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  ACHIEVEMENTS,
+  ALL_COLLECTIBLE_CARDS,
+  BALATRO_CARDS,
+  WILDCARD_CARD,
+} from '../data/catalog';
+import { FINISHES, PACKS } from '../data/finishes';
+import {
+  captureAllGameSaveData,
+  restoreAllGameSaveData,
+} from '../services/storageService';
+import type { CollectorState, OwnedCardInstance } from '../types/cards';
+import {
+  createDefaultDaglatroProfile,
+  createNewRun,
+  playHand,
+  type DaglatroRunState,
+} from './daglatroEngine';
+import { createInitialExpeditionState, type ExpeditionBoardState } from './expeditionLogic';
+import { createInitialCollectorState } from './gameLogic';
+import {
+  decodeEncryptedSave,
+  deserializeSavePayloadBinary,
+  encodeEncryptedSave,
+  inspectEncryptedSaveHeader,
+  SaveCodecError,
+  serializeSavePayloadBinary,
+  type FullGameSavePayload,
+} from './saveCodec';
+
+function buildMinimalSavePayload(): FullGameSavePayload {
+  const collector = createInitialCollectorState();
+  const expedition = createInitialExpeditionState();
+  const daglatroProfile = createDefaultDaglatroProfile();
+  return {
+    collector,
+    expedition,
+    daglatroProfile,
+    daglatroRun: null,
+    seenAlerts: { marketIds: [], fusionIds: [] },
+    seenHelpSections: [],
+    tradeDisplayName: 'Coleccionista',
+    themeMode: 'light',
+    performanceMode: false,
+  };
+}
+
+function buildHeavyEndgameSavePayload(): FullGameSavePayload {
+  const baseTime = Date.UTC(2026, 5, 10, 14, 30, 0);
+  const cards: OwnedCardInstance[] = [];
+  for (let i = 0; i < 220; i++) {
+    const def = ALL_COLLECTIBLE_CARDS[i % ALL_COLLECTIBLE_CARDS.length];
+    const finish = FINISHES[i % FINISHES.length];
+    const tsOffset = i * 425;
+    cards.push({
+      instanceId: `c_${(baseTime + tsOffset).toString(36)}_${String(i).padStart(4, '0')}`,
+      cardId: i === 219 ? WILDCARD_CARD.id : def.id,
+      finishId: finish.id,
+      serial: (i * 37) % 9999 + 1,
+      pulledAt:
+        i === 5
+          ? 'custom-legacy-date'
+          : new Date(baseTime + tsOffset).toISOString(),
+    });
+  }
+
+  const albumSlots: Record<string, string> = {};
+  for (let i = 0; i < 60; i++) {
+    albumSlots[cards[i].cardId] = cards[i].instanceId;
+  }
+  albumSlots['custom-orphan-slot'] = 'orphan-inst-id';
+
+  const showcaseSlots = [
+    `${cards[0].instanceId}:toploader`,
+    `${cards[1].instanceId}:onetouch`,
+    `${cards[2].instanceId}:toploader`,
+    `${cards[3].instanceId}:onetouch`,
+    `${cards[4].instanceId}:toploader`,
+    'custom-showcase-id:onetouch',
+  ];
+
+  const collector: CollectorState = {
+    coins: 48250,
+    packsOpened: 134,
+    packsOpenedByType: Object.fromEntries(
+      PACKS.map((p, idx) => [p.id, idx * 3 + 2])
+    ),
+    tradesCompleted: 19,
+    duplicatesSold: 312,
+    dailyStreak: 14,
+    lastDailyClaim: '2026-06-10',
+    cards,
+    albumSlots,
+    showcaseSlots,
+    unlockedAchievements: ACHIEVEMENTS.slice(0, 28).map((a) => a.id),
+    claimedAchievements: ACHIEVEMENTS.slice(0, 22).map((a) => a.id),
+    claimedBookRewards: ['cat:xb2-aegis', 'series:xenoblade-2', 'cat:bal-common-1'],
+    inspectedWildcard: true,
+    deepInspectUsed: true,
+    tokensFound: 27,
+    wildcardFinishesTested: FINISHES.slice(0, 12).map((f) => f.id),
+    inspectorLightFlickered: true,
+    forensicModeUsed: true,
+    inspectorFlipFidgetUsed: false,
+    expeditionsCompleted: 17,
+    fusionsCompleted: 9,
+    prodigiousFusionsCompleted: 2,
+    grantedMilestoneCards: ['prod-frontier-2029'],
+    arenaWins: 11,
+    arenaTowerRecord: 8,
+    arenaClaimedCups: ['copa-kanto-151', 'copa-eeveelution'],
+    arenaTutorialCompleted: true,
+    daglatroTutorialCompleted: true,
+    daglatroMusicPromptSeen: true,
+    daglatroMusicEnabled: true,
+    jimboBalatroIntroSeen: true,
+    balatroUnlocked: true,
+    jimboBaselinePacks: 18,
+    unlockedBalatroJokerIds: BALATRO_CARDS.slice(0, 45).map((b) => b.id),
+    marketLockedKeys: [
+      `${cards[10].cardId}::${cards[10].finishId}`,
+      `${cards[11].cardId}::${cards[11].finishId}`,
+      'custom-key::weird-finish',
+    ],
+  };
+
+  const expedition: ExpeditionBoardState = {
+    missionIds: ['free-perimeter', 'req-xb2', 'req-ddlc'],
+    expiresAt: baseTime + 720_000,
+    activeExpedition: {
+      missionId: 'req-xb2',
+      cardInstanceIds: [cards[12].instanceId, cards[13].instanceId, cards[14].instanceId],
+      startedAt: baseTime,
+      endsAt: baseTime + 300_000,
+      rewardCoins: 505,
+    },
+    completedCount: 17,
+  };
+
+  // Build an authentic active DAGlatro run with jokers, editions, consumables, scoring events, shop
+  const unlockedJokerIds = BALATRO_CARDS.slice(0, 50).map((b) => b.id);
+  let run: DaglatroRunState = createNewRun(() => 0.25);
+  run.jokers = [
+    {
+      instanceId: 'jk_1',
+      jokerId: 'bal-001-joker',
+      edition: 'polychrome',
+      bonusChips: 50,
+      bonusMult: 4,
+      xMult: 1.5,
+      sellBonus: 2,
+      counter: 3,
+      roundsLeft: null,
+      handsLeft: null,
+      targetSuit: 'Hearts',
+      targetRank: 14,
+      targetHand: 'Flush',
+      disabledForHand: false,
+      faceDown: false,
+      midasTriggeredThisRound: false,
+    },
+    {
+      instanceId: 'jk_2',
+      jokerId: 'bal-148-perkeo',
+      edition: 'negative',
+      bonusChips: 0,
+      bonusMult: 0,
+      xMult: 1,
+      sellBonus: 5,
+      counter: 0,
+      roundsLeft: 2,
+      handsLeft: 4,
+      targetSuit: 'Spades',
+      targetRank: 13,
+      targetHand: 'Pair',
+      disabledForHand: false,
+      faceDown: false,
+      midasTriggeredThisRound: true,
+    },
+  ];
+  run.consumables = [
+    { instanceId: 'con_1', kind: 'planet', planetId: 'jupiter', sellBonus: 1, negativeCopy: true },
+    { instanceId: 'con_2', kind: 'tarot', tarotId: 'the-wheel-of-fortune', sellBonus: 0 },
+  ];
+  run.hand[0] = { ...run.hand[0], edition: 'foil', extraChips: 30 };
+  run.hand[1] = { ...run.hand[1], edition: 'holographic', faceDown: true };
+  run.phase = 'playing';
+  run = playHand(run, [run.hand[0].id, run.hand[1].id], () => 0.5).run;
+  run.shopOffers = [
+    { offerId: 'off_1', kind: 'joker', jokerId: 'bal-002-greedy-joker', edition: 'foil', cost: 7, sold: false },
+    { offerId: 'off_2', kind: 'planet', planetId: 'earth', cost: 3, sold: true },
+    { offerId: 'off_3', kind: 'tarot', tarotId: 'the-fool', cost: 3, sold: false },
+  ];
+  run.openedBooster = {
+    packId: 'buffoon-normal',
+    picksRemaining: 1,
+    options: [
+      { optionId: 'opt_1', kind: 'joker', jokerId: 'bal-004-wrathful-joker', edition: 'holographic' },
+      { optionId: 'opt_2', kind: 'tarot', tarotId: 'the-hermit' },
+    ],
+  };
+  run.cashOut = {
+    blindName: 'Small Blind',
+    blindReward: 3,
+    remainingHands: 3,
+    handsBonus: 3,
+    interestEarned: 4,
+    interestCap: 5,
+    jokerPayouts: [{ name: 'Golden Joker', amount: 4 }],
+    totalEarned: 14,
+  };
+  run.lastConsumableUsed = { kind: 'tarot', id: 'the-wheel-of-fortune' };
+  run.uniquePlanetsUsed = ['jupiter', 'saturn'];
+
+  return {
+    collector,
+    expedition,
+    daglatroProfile: {
+      discoveredJokerIds: unlockedJokerIds.slice(0, 20),
+      runsPlayed: 9,
+      runsWon: 3,
+      bestScore: 245_600,
+      highestAnte: 8,
+    },
+    daglatroRun: run,
+    seenAlerts: {
+      marketIds: [cards[0].instanceId, cards[5].instanceId],
+      fusionIds: [cards[1].instanceId],
+    },
+    seenHelpSections: ['packs', 'collection', 'album', 'daglatro'],
+    tradeDisplayName: 'Águila Real · Ñ',
+    themeMode: 'dark',
+    performanceMode: true,
+  };
+}
+
+test('minimal save compresses to tiny compact lines and round-trips losslessly', async () => {
+  const original = buildMinimalSavePayload();
+  const binary = serializeSavePayloadBinary(original);
+  const direct = deserializeSavePayloadBinary(binary);
+  assert.deepEqual(direct, original);
+
+  const encoded = await encodeEncryptedSave(original);
+  assert.ok(encoded.code.startsWith('FOLIO1:'));
+  assert.equal(encoded.requiresPassphrase, false);
+  assert.ok(encoded.lineCount <= 6, `Expected <= 6 lines for minimal save, got ${encoded.lineCount}`);
+
+  const decoded = await decodeEncryptedSave(encoded.code);
+  assert.deepEqual(decoded, original);
+});
+
+test('massive endgame save (220 cards + full active DAGlatro run) round-trips 100% losslessly with high compression', async () => {
+  const original = buildHeavyEndgameSavePayload();
+  const rawJsonBytes = new TextEncoder().encode(JSON.stringify(original)).byteLength;
+
+  const encoded = await encodeEncryptedSave(original);
+  assert.ok(
+    encoded.compressedBytes < rawJsonBytes * 0.25,
+    `Expected >75% compression over JSON (${rawJsonBytes} B -> ${encoded.compressedBytes} B)`
+  );
+
+  // Also test copy-paste resilience with arbitrary whitespace/spaces
+  const noisy = encoded.code
+    .split('\n')
+    .map((line, idx) => (idx % 2 === 0 ? `  ${line}  ` : line))
+    .join('\r\n\n');
+
+  const decoded = await decodeEncryptedSave(noisy);
+  assert.deepEqual(decoded, original);
+});
+
+test('encryption uses fresh salt & IV per export and supports custom passphrase protection', async () => {
+  const payload = buildMinimalSavePayload();
+
+  const a = await encodeEncryptedSave(payload);
+  const b = await encodeEncryptedSave(payload);
+  assert.notEqual(a.code, b.code, 'Same save must encrypt to distinct ciphertexts each time');
+
+  const protectedSave = await encodeEncryptedSave(payload, 'mi-clave-secreta-2026');
+  assert.equal(protectedSave.requiresPassphrase, true);
+
+  const header = inspectEncryptedSaveHeader(protectedSave.code);
+  assert.equal(header.requiresPassphrase, true);
+
+  await assert.rejects(
+    () => decodeEncryptedSave(protectedSave.code, ''),
+    (err: unknown) => err instanceof SaveCodecError && err.code === 'PASSPHRASE_REQUIRED'
+  );
+
+  await assert.rejects(
+    () => decodeEncryptedSave(protectedSave.code, 'clave-incorrecta'),
+    (err: unknown) => err instanceof SaveCodecError && err.code === 'INVALID_KEY_OR_CORRUPT'
+  );
+
+  const unlocked = await decodeEncryptedSave(protectedSave.code, 'mi-clave-secreta-2026');
+  assert.deepEqual(unlocked, payload);
+});
+
+test('AES-GCM authentication rejects tampered, truncated, or malformed save codes', async () => {
+  const payload = buildMinimalSavePayload();
+  const encoded = await encodeEncryptedSave(payload);
+
+  // Flip one character near the end (ciphertext / GCM tag)
+  const chars = encoded.code.replace(/\s+/g, '').split('');
+  const targetIdx = chars.length - 4;
+  chars[targetIdx] = chars[targetIdx] === 'A' ? 'B' : 'A';
+  const tampered = chars.join('');
+
+  await assert.rejects(
+    () => decodeEncryptedSave(tampered),
+    (err: unknown) => err instanceof SaveCodecError && err.code === 'INVALID_KEY_OR_CORRUPT'
+  );
+
+  await assert.rejects(
+    () => decodeEncryptedSave('NOT_A_FOLIO_CODE'),
+    (err: unknown) => err instanceof SaveCodecError && err.code === 'INVALID_FORMAT'
+  );
+
+  await assert.rejects(
+    () => decodeEncryptedSave('FOLIO1:short'),
+    (err: unknown) => err instanceof SaveCodecError && err.code === 'INVALID_FORMAT'
+  );
+});
+
+test('restoreAllGameSaveData and captureAllGameSaveData preserve every localStorage domain cleanly', async () => {
+  const store = new Map<string, string>();
+  const sess = new Map<string, string>();
+
+  const prevLocal = (globalThis as { localStorage?: Storage }).localStorage;
+  const prevSess = (globalThis as { sessionStorage?: Storage }).sessionStorage;
+
+  (globalThis as { localStorage: Storage }).localStorage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (k) => store.get(k) ?? null,
+    key: (i) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k) => {
+      store.delete(k);
+    },
+    setItem: (k, v) => {
+      store.set(k, String(v));
+    },
+  };
+  (globalThis as { sessionStorage: Storage }).sessionStorage = {
+    get length() {
+      return sess.size;
+    },
+    clear: () => sess.clear(),
+    getItem: (k) => sess.get(k) ?? null,
+    key: (i) => Array.from(sess.keys())[i] ?? null,
+    removeItem: (k) => {
+      sess.delete(k);
+    },
+    setItem: (k, v) => {
+      sess.set(k, String(v));
+    },
+  };
+
+  try {
+    const heavy = buildHeavyEndgameSavePayload();
+    const restoredHeavy = restoreAllGameSaveData(heavy);
+    const capturedHeavy = captureAllGameSaveData();
+    assert.deepEqual(capturedHeavy, restoredHeavy);
+    assert.equal(capturedHeavy.collector.cards.length, heavy.collector.cards.length);
+    assert.equal(
+      capturedHeavy.collector.albumSlots[heavy.collector.cards[0].cardId],
+      heavy.collector.cards[0].instanceId
+    );
+    assert.deepEqual(capturedHeavy.expedition, heavy.expedition);
+    assert.deepEqual(capturedHeavy.daglatroProfile, heavy.daglatroProfile);
+    assert.deepEqual(capturedHeavy.daglatroRun, heavy.daglatroRun);
+    assert.deepEqual(capturedHeavy.seenAlerts, heavy.seenAlerts);
+    assert.deepEqual(capturedHeavy.seenHelpSections, heavy.seenHelpSections);
+    assert.equal(capturedHeavy.tradeDisplayName, heavy.tradeDisplayName);
+    assert.equal(capturedHeavy.themeMode, 'dark');
+    assert.equal(capturedHeavy.performanceMode, true);
+    assert.ok(store.has('folio_daglatro_run_v1'));
+
+    // Restoring a save with daglatroRun === null clears existing run key
+    const minimal = buildMinimalSavePayload();
+    restoreAllGameSaveData(minimal);
+    assert.equal(store.has('folio_daglatro_run_v1'), false);
+    const capturedMin = captureAllGameSaveData();
+    assert.equal(capturedMin.daglatroRun, null);
+    assert.equal(capturedMin.themeMode, 'light');
+    assert.equal(capturedMin.performanceMode, false);
+  } finally {
+    if (prevLocal === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage: Storage }).localStorage = prevLocal;
+    }
+    if (prevSess === undefined) {
+      delete (globalThis as { sessionStorage?: Storage }).sessionStorage;
+    } else {
+      (globalThis as { sessionStorage: Storage }).sessionStorage = prevSess;
+    }
+  }
+});

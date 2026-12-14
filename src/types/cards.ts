@@ -279,6 +279,9 @@ export interface CollectorState {
   arenaTowerRecord?: number;
   arenaClaimedCups?: string[];
   arenaTutorialCompleted?: boolean;
+  daglatroTutorialCompleted?: boolean;
+  daglatroMusicPromptSeen?: boolean;
+  daglatroMusicEnabled?: boolean;
   jimboBalatroIntroSeen?: boolean;
   balatroUnlocked?: boolean;
   jimboBaselinePacks?: number | null;

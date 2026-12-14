@@ -1,4 +1,70 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
+import type { CardDefinition, FinishId } from '../types/cards';
+
+export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative';
+export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome';
+
+export interface EditionSpec {
+  id: CardEdition;
+  name: string;
+  shortLabel: string;
+  effectEs: string;
+  extraCost: number;
+  finishId: FinishId;
+  jokerOnly: boolean;
+}
+
+export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
+  base: {
+    id: 'base',
+    name: 'Base',
+    shortLabel: '',
+    effectEs: 'Sin edición especial',
+    extraCost: 0,
+    finishId: 'matte',
+    jokerOnly: false,
+  },
+  foil: {
+    id: 'foil',
+    name: 'Foil',
+    shortLabel: 'FOIL',
+    effectEs: '+50 Chips al activarse',
+    extraCost: 2,
+    finishId: 'etched',
+    jokerOnly: false,
+  },
+  holographic: {
+    id: 'holographic',
+    name: 'Holographic',
+    shortLabel: 'HOLO',
+    effectEs: '+10 Mult al activarse',
+    extraCost: 3,
+    finishId: 'holo',
+    jokerOnly: false,
+  },
+  polychrome: {
+    id: 'polychrome',
+    name: 'Polychrome',
+    shortLabel: 'POLY',
+    effectEs: 'X1.5 Mult al activarse',
+    extraCost: 5,
+    finishId: 'starlight',
+    jokerOnly: false,
+  },
+  negative: {
+    id: 'negative',
+    name: 'Negative',
+    shortLabel: 'NEG',
+    effectEs: '+1 espacio de Comodín equipado',
+    extraCost: 5,
+    finishId: 'ghost-rare',
+    jokerOnly: true,
+  },
+};
+
+export const BALATRO_CARD_MAP: Record<string, CardDefinition> = Object.fromEntries(
+  BALATRO_CARDS.map((card) => [card.id, card])
+);
 
 export type Suit = 'Spades' | 'Hearts' | 'Clubs' | 'Diamonds';
 export type Rank = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14; // 11=J, 12=Q, 13=K, 14=A
@@ -274,7 +340,8 @@ export type TarotId =
   | 'the-star'
   | 'the-moon'
   | 'the-sun'
-  | 'the-world';
+  | 'the-world'
+  | 'the-wheel-of-fortune';
 
 export interface TarotCardSpec {
   id: TarotId;
@@ -407,6 +474,16 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     maxSelect: 3,
     descriptionEs: 'Convierte hasta 3 cartas seleccionadas al palo Spades (♠).',
     imageUrl: 'https://balatrowiki.org/images/The_World.png',
+  },
+  {
+    id: 'the-wheel-of-fortune',
+    name: 'The Wheel of Fortune',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: '1 de cada 4 probabilidades de añadir edición Foil, Holographic o Polychrome a un Comodín equipado sin edición.',
+    imageUrl: 'https://balatrowiki.org/images/The_Wheel_of_Fortune.png',
   },
 ];
 
@@ -910,9 +987,9 @@ const JOKER_MVP_NOTES: Record<string, string> = {
   'bal-112-certificate': 'Adaptado MVP: al empezar Blind añade a tu mano una carta aleatoria con +20 Chips extra.',
   'bal-114-throwback': 'Adaptado MVP: gana +X0.25 Mult por cada Boss Blind derrotada en esta partida.',
   'bal-120-glass-joker': 'Adaptado MVP: gana +X0.5 Mult por cada carta destruida durante la partida.',
-  'bal-137-invisible-joker': 'Adaptado MVP: tras 2 rondas, véndelo para duplicar un Comodín aleatorio (sin edición Negative).',
+  'bal-137-invisible-joker': 'Adaptado MVP: tras 2 rondas, véndelo para duplicar un Comodín aleatorio (si tenía Negative, la copia pierde Negative).',
   'bal-141-driver-s-license': 'Adaptado MVP: X3 Mult si posees al menos 8 cartas modificadas (Chips extra) o 3 Comodines raros/escalados.',
-  'bal-150-perkeo': 'Adaptado MVP: al salir de la tienda, crea una copia extra de 1 consumible que tengas (sin límite de espacio).',
+  'bal-150-perkeo': 'Adaptado MVP: al salir de la tienda, crea una copia Negative extra (+0 espacios) de 1 consumible aleatorio que poseas.',
 };
 
 function parseJokerCost(lore: string, rarity: BalatroJokerRarity): number {
