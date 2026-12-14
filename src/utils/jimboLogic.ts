@@ -1,3 +1,6 @@
+import { BALATRO_LEGENDARY_IDS, CARD_MAP } from '../data/catalog';
+import { FINISH_MAP } from '../data/finishes';
+import type { OwnedCardInstance } from '../types/cards';
 import { getJimboLineAudioKind, type JimboSpeechClipKind } from './balatroAudioMap';
 
 export const JIMBO_SPRITE_URL =
@@ -190,4 +193,180 @@ export const BALATRO_PACK_EVENT_SCRIPT: JimboScript = {
     },
   ],
 };
+
+const BALATRO_LEGENDARY_SET = new Set(BALATRO_LEGENDARY_IDS);
+
+export function buildBalatroPackCornerComment(cards: OwnedCardInstance[]): JimboDialogueLine {
+  if (cards.length === 0) {
+    return {
+      id: 'corner-empty',
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Vaya sobre más tímido! Abre otro y vemos qué ' },
+        { text: 'comodines', bold: true, color: '#DC2626' },
+        { text: ' saltan.' },
+      ],
+    };
+  }
+
+  const bestCard = cards.reduce((best, cur) =>
+    FINISH_MAP[cur.finishId].order > FINISH_MAP[best.finishId].order ? cur : best
+  );
+  const bestDef = CARD_MAP[bestCard.cardId];
+  const bestFinish = FINISH_MAP[bestCard.finishId];
+
+  const legendaryCard = cards.find((c) => BALATRO_LEGENDARY_SET.has(c.cardId));
+  if (legendaryCard) {
+    const legDef = CARD_MAP[legendaryCard.cardId];
+    return {
+      id: `corner-leg-${legendaryCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Alto ahí, socio! ¿Acabas de sacar a ' },
+        { text: legDef?.title ?? 'un Legendario', bold: true, color: '#EAB308' },
+        { text: '? ¡Eso rompe la banca entera!' },
+      ],
+    };
+  }
+
+  if (bestCard.finishId === 'lenticular') {
+    return {
+      id: `corner-lent-${bestCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Ojo al dato! Un ' },
+        { text: bestDef?.title ?? 'Comodín', bold: true, color: '#0284C7' },
+        { text: ' en ' },
+        { text: 'Lenticular', bold: true, color: '#7C3AED' },
+        { text: '. ¡La envidia del casino!' },
+      ],
+    };
+  }
+
+  if (bestFinish.tier === 'Mítica') {
+    return {
+      id: `corner-mythic-${bestCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Menuda locura! ' },
+        { text: bestDef?.title ?? 'Ese comodín', bold: true, color: '#4338CA' },
+        { text: ' brilla a nivel ' },
+        { text: 'Negativo', bold: true, color: '#DC2626' },
+        { text: '. ¡Sigue así!' },
+      ],
+    };
+  }
+
+  if (bestFinish.tier === 'Ultra Rara') {
+    return {
+      id: `corner-ultra-${bestCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡'+ (bestDef?.title ?? 'Vaya joya') + ' ', bold: true, color: '#DB2777' },
+        { text: 'Holográfico! Con esa mano te pago hasta las fichas del café.' },
+      ],
+    };
+  }
+
+  if (bestFinish.tier === 'Rara') {
+    return {
+      id: `corner-rare-${bestCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: '¡Polícromo en mesa con ' },
+        { text: bestDef?.title ?? 'este comodín', bold: true, color: '#7C3AED' },
+        { text: '! Los multiplicadores están echando humo.' },
+      ],
+    };
+  }
+
+  const iconicMatch = cards.find((c) =>
+    ['bal-001-joker', 'bal-038-gros-michel', 'bal-061-cavendish', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-046-egg'].includes(
+      c.cardId
+    )
+  );
+  if (iconicMatch) {
+    const icDef = CARD_MAP[iconicMatch.cardId];
+    if (iconicMatch.cardId === 'bal-038-gros-michel') {
+      return {
+        id: 'corner-banana',
+        typingSpeedMs: 22,
+        segments: [
+          { text: '¡Cuidado con ' },
+          { text: 'Gros Michel', bold: true, color: '#EAB308' },
+          { text: '! Disfrútalo antes de que diga "Extinto".' },
+        ],
+      };
+    }
+    if (iconicMatch.cardId === 'bal-061-cavendish') {
+      return {
+        id: 'corner-cavendish',
+        typingSpeedMs: 22,
+        segments: [
+          { text: '¡Una ' },
+          { text: 'Cavendish', bold: true, color: '#EAB308' },
+          { text: ' fresquita! Un x3 que nunca viene mal en la manga.' },
+        ],
+      };
+    }
+    if (iconicMatch.cardId === 'bal-123-blueprint' || iconicMatch.cardId === 'bal-138-brainstorm') {
+      return {
+        id: `corner-copy-${iconicMatch.cardId}`,
+        typingSpeedMs: 22,
+        segments: [
+          { text: '¿' },
+          { text: icDef?.title ?? 'Copia maestra', bold: true, color: '#2563EB' },
+          { text: '? Tú sabes perfectamente dónde colocar ese comodín.' },
+        ],
+      };
+    }
+    if (iconicMatch.cardId === 'bal-001-joker') {
+      return {
+        id: 'corner-jimbo-self',
+        typingSpeedMs: 22,
+        segments: [
+          { text: '¡Mira qué guapo he salido en ' },
+          { text: 'mi propia carta', bold: true, color: '#EAB308' },
+          { text: '! +4 Multi de pura simpatía.' },
+        ],
+      };
+    }
+    if (iconicMatch.cardId === 'bal-046-egg') {
+      return {
+        id: 'corner-egg',
+        typingSpeedMs: 22,
+        segments: [
+          { text: '¡Un ' },
+          { text: 'Huevo', bold: true, color: '#EAB308' },
+          { text: '! Guárdalo bien que en un par de rondas vale su peso en oro.' },
+        ],
+      };
+    }
+  }
+
+  if (bestFinish.tier === 'Especial') {
+    return {
+      id: `corner-foil-${bestCard.cardId}`,
+      typingSpeedMs: 22,
+      segments: [
+        { text: 'Nada mal ese ' },
+        { text: bestDef?.title ?? 'comodín', bold: true, color: '#0284C7' },
+        { text: ' con brillo ' },
+        { text: 'Foil', bold: true, color: '#2563EB' },
+        { text: '. ¡Vamos cogiendo ritmo!' },
+      ],
+    };
+  }
+
+  return {
+    id: `corner-std-${bestCard.cardId}`,
+    typingSpeedMs: 22,
+    segments: [
+      { text: 'Bueno, ' },
+      { text: bestDef?.title ?? 'esos comodines', bold: true, color: '#DC2626' },
+      { text: ' cumplen para calentar muñeca. ¡Tira otro sobre y buscamos oro!' },
+    ],
+  };
+}
+
 

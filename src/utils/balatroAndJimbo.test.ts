@@ -32,6 +32,7 @@ import {
 import {
   BALATRO_INTRO_SCRIPT,
   BALATRO_PACK_EVENT_SCRIPT,
+  buildBalatroPackCornerComment,
   computeBurnHoleRadius,
   getAudioForJimboDialogueStep,
   getDialogueLineCharCount,
@@ -241,3 +242,58 @@ test('Jimbo script uses yellow bold Jimbo highlight, alternates audio clips clea
   assert.equal(getAchievementProgress(unlockedState, 'balatroUnlocked'), 1);
   assert.ok(evaluateNewAchievements(unlockedState).includes('ach-balatro-jimbo'));
 });
+
+test('buildBalatroPackCornerComment adapts lively remarks to Legendary, Lenticular, tier, iconic Jokers, and empty pulls', () => {
+  const emptyComment = buildBalatroPackCornerComment([]);
+  assert.equal(emptyComment.id, 'corner-empty');
+
+  const legCard = createCardInstance('bal-150-perkeo', 'matte', () => 0.1);
+  const legComment = buildBalatroPackCornerComment([legCard]);
+  assert.equal(legComment.id, 'corner-leg-bal-150-perkeo');
+  assert.ok(legComment.segments.some((s) => s.text === 'Perkeo' && s.bold));
+
+  const lentCard = createCardInstance('bal-002-greedy-joker', 'lenticular', () => 0.1);
+  const lentComment = buildBalatroPackCornerComment([lentCard]);
+  assert.equal(lentComment.id, 'corner-lent-bal-002-greedy-joker');
+  assert.ok(lentComment.segments.some((s) => s.text === 'Lenticular' && s.bold));
+
+  // Mítica finish ('starlight' / 'sunburst' etc.)
+  const mythicCard = createCardInstance('bal-002-greedy-joker', 'starlight', () => 0.1);
+  const mythicComment = buildBalatroPackCornerComment([mythicCard]);
+  assert.equal(mythicComment.id, 'corner-mythic-bal-002-greedy-joker');
+
+  // Ultra Rara finish ('cracked-ice')
+  const ultraCard = createCardInstance('bal-002-greedy-joker', 'cracked-ice', () => 0.1);
+  const ultraComment = buildBalatroPackCornerComment([ultraCard]);
+  assert.equal(ultraComment.id, 'corner-ultra-bal-002-greedy-joker');
+
+  // Rara finish ('holo')
+  const rareCard = createCardInstance('bal-002-greedy-joker', 'holo', () => 0.1);
+  const rareComment = buildBalatroPackCornerComment([rareCard]);
+  assert.equal(rareComment.id, 'corner-rare-bal-002-greedy-joker');
+
+  // Iconic Jokers on matte fallback
+  const bananaCard = createCardInstance('bal-038-gros-michel', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([bananaCard]).id, 'corner-banana');
+
+  const cavendishCard = createCardInstance('bal-061-cavendish', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([cavendishCard]).id, 'corner-cavendish');
+
+  const blueprintCard = createCardInstance('bal-123-blueprint', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([blueprintCard]).id, 'corner-copy-bal-123-blueprint');
+
+  const selfCard = createCardInstance('bal-001-joker', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([selfCard]).id, 'corner-jimbo-self');
+
+  const eggCard = createCardInstance('bal-046-egg', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([eggCard]).id, 'corner-egg');
+
+  // Especial finish ('metallic-foil') on non-iconic card
+  const foilCard = createCardInstance('bal-002-greedy-joker', 'metallic-foil', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([foilCard]).id, 'corner-foil-bal-002-greedy-joker');
+
+  // Estándar finish on non-iconic card
+  const stdCard = createCardInstance('bal-002-greedy-joker', 'matte', () => 0.1);
+  assert.equal(buildBalatroPackCornerComment([stdCard]).id, 'corner-std-bal-002-greedy-joker');
+});
+

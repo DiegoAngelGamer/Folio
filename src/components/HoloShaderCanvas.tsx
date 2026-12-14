@@ -191,6 +191,8 @@ export function HoloShaderCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownedArtTexturesRef = useRef<THREE.Texture[]>([]);
   const ownedChromeTexturesRef = useRef<THREE.Texture[]>([]);
+  const backTexRef = useRef<THREE.Texture | null>(null);
+  const ensureBackTexRef = useRef<() => void>(() => {});
   const readyCardIdRef = useRef<string>('');
   const notifiedReadyCardRef = useRef<string>('');
   const placeholderTexRef = useRef<THREE.DataTexture | null>(null);
@@ -443,6 +445,9 @@ export function HoloShaderCanvas({
       frontMat.uniforms.uUvActive.value = s.uvLightActive ? 1.0 : 0.0;
       frontMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
 
+      if (s.flipped || Math.abs(curRotY) > 65) {
+        ensureBackTexRef.current();
+      }
       backMat.uniforms.uTilt.value.set(curRotX, curRotY);
       backMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
 
@@ -557,6 +562,9 @@ export function HoloShaderCanvas({
       ownedArtTexturesRef.current = [];
       ownedChromeTexturesRef.current.forEach((t) => t.dispose());
       ownedChromeTexturesRef.current = [];
+      backTexRef.current?.dispose();
+      backTexRef.current = null;
+      ensureBackTexRef.current = () => {};
       placeholderTex.dispose();
       transparentTex.dispose();
       frontMat.dispose();
@@ -613,14 +621,31 @@ export function HoloShaderCanvas({
     const overlayTex = new THREE.CanvasTexture(overlayCanvas);
     configureUiTex(overlayTex);
 
-    const backCanvas = getCardBackCanvas(card, finishId, serial, pulledAt);
-    const backTex = new THREE.CanvasTexture(backCanvas);
-    configureUiTex(backTex);
+    const prevBackTex = backTexRef.current;
+    backTexRef.current = null;
+    prevBackTex?.dispose();
+    if (placeholderTexRef.current) {
+      backMat.uniforms.uBackMap.value = placeholderTexRef.current;
+    }
 
-    const createdChrome: THREE.Texture[] = [overlayTex, backTex];
+    let backPrepared = false;
+    const ensureBackTexture = () => {
+      if (backPrepared) return;
+      backPrepared = true;
+      const backCanvas = getCardBackCanvas(card, finishId, serial, pulledAt);
+      const backTex = new THREE.CanvasTexture(backCanvas);
+      configureUiTex(backTex);
+      backTexRef.current = backTex;
+      backMat.uniforms.uBackMap.value = backTex;
+    };
+    ensureBackTexRef.current = ensureBackTexture;
+    if (stateRef.current.flipped || Math.abs(stateRef.current.tiltY) > 65) {
+      ensureBackTexture();
+    }
+
+    const createdChrome: THREE.Texture[] = [overlayTex];
     frontMat.uniforms.uOverlayMap.value = overlayTex;
     frontMat.uniforms.uHasOverlay.value = 1.0;
-    backMat.uniforms.uBackMap.value = backTex;
 
     if (finishId === 'thermochromic' && !card.visualOnly && card.thermalSecret) {
       const secretTex = new THREE.CanvasTexture(getThermalSecretCanvas(card));

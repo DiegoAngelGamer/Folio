@@ -425,33 +425,28 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const wrapperGroup = new THREE.Group();
     rootGroup.add(wrapperGroup);
 
-    // Build textures
-    const createPackTextures = (pack: PackSpec) => {
-      const fCanvas = renderPackFrontCanvas(pack);
-      const bCanvas = renderPackBackCanvas(pack);
+    const configurePackTex = (canvas: HTMLCanvasElement) => {
       const maxAniso = isPerfMode ? 1 : renderer.capabilities.getMaxAnisotropy();
-
-      const fTex = new THREE.CanvasTexture(fCanvas);
-      fTex.colorSpace = THREE.SRGBColorSpace;
-      fTex.generateMipmaps = !isPerfMode;
-      fTex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
-      fTex.anisotropy = maxAniso;
-      fTex.needsUpdate = true;
-
-      const bTex = new THREE.CanvasTexture(bCanvas);
-      bTex.colorSpace = THREE.SRGBColorSpace;
-      bTex.generateMipmaps = !isPerfMode;
-      bTex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
-      bTex.anisotropy = maxAniso;
-      bTex.needsUpdate = true;
-
-      return { fTex, bTex };
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = !isPerfMode;
+      tex.minFilter = isPerfMode ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      return tex;
     };
 
-    const initTex = createPackTextures(propsRef.current.pack);
+    // Build textures lazily: front immediately, back on demand when flipped/rotated
+    const createPackFrontTexture = (pack: PackSpec) => configurePackTex(renderPackFrontCanvas(pack));
+    const createPackBackTexture = (pack: PackSpec) => configurePackTex(renderPackBackCanvas(pack));
+
+    const initFrontTex = createPackFrontTexture(propsRef.current.pack);
+    const shouldInitBack =
+      propsRef.current.flipped || Math.abs(propsRef.current.targetTiltY) > 55;
+    const initBackTex = shouldInitBack ? createPackBackTexture(propsRef.current.pack) : null;
     texturesRef.current = {
-      front: initTex.fTex,
-      back: initTex.bTex,
+      front: initFrontTex,
+      back: initBackTex,
       packId: propsRef.current.pack.id,
     };
 
@@ -526,8 +521,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const bodyBackGeo = createSubPlane(packW, bodyH, bodySegW, bodySegH, 0, seamFrac);
     bodyBackGeo.rotateY(Math.PI);
 
-    const bodyFrontMat = makeFoilMaterial(initTex.fTex, 0, 0);
-    const bodyBackMat = makeFoilMaterial(initTex.bTex, 0, 1);
+    const bodyFrontMat = makeFoilMaterial(initFrontTex, 0, 0);
+    const bodyBackMat = makeFoilMaterial(initBackTex ?? initFrontTex, 0, 1);
 
     const bodyFrontMesh = new THREE.Mesh(bodyFrontGeo, bodyFrontMat);
     bodyFrontMesh.position.y = bodyCenterY;
@@ -540,8 +535,8 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const capBackGeo = createSubPlane(packW, capH, bodySegW, capSegH, seamFrac, 1.0);
     capBackGeo.rotateY(Math.PI);
 
-    const capFrontMat = makeFoilMaterial(initTex.fTex, 1, 0);
-    const capBackMat = makeFoilMaterial(initTex.bTex, 1, 1);
+    const capFrontMat = makeFoilMaterial(initFrontTex, 1, 0);
+    const capBackMat = makeFoilMaterial(initBackTex ?? initFrontTex, 1, 1);
 
     const capFrontMesh = new THREE.Mesh(capFrontGeo, capFrontMat);
     capFrontMesh.position.y = capCenterY;
@@ -719,18 +714,28 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
 
       // Refresh procedural pack textures if user switches pack
       if (texturesRef.current.packId !== p.pack.id) {
-        const nextTex = createPackTextures(p.pack);
+        const nextFront = createPackFrontTexture(p.pack);
         texturesRef.current.front?.dispose();
         texturesRef.current.back?.dispose();
         texturesRef.current = {
-          front: nextTex.fTex,
-          back: nextTex.bTex,
+          front: nextFront,
+          back: null,
           packId: p.pack.id,
         };
-        bodyFrontMat.uniforms.uMap.value = nextTex.fTex;
-        capFrontMat.uniforms.uMap.value = nextTex.fTex;
-        bodyBackMat.uniforms.uMap.value = nextTex.bTex;
-        capBackMat.uniforms.uMap.value = nextTex.bTex;
+        bodyFrontMat.uniforms.uMap.value = nextFront;
+        capFrontMat.uniforms.uMap.value = nextFront;
+        bodyBackMat.uniforms.uMap.value = nextFront;
+        capBackMat.uniforms.uMap.value = nextFront;
+      }
+
+      if (
+        !texturesRef.current.back &&
+        (p.flipped || Math.abs(THREE.MathUtils.radToDeg(curRotY)) > 55)
+      ) {
+        const nextBack = createPackBackTexture(p.pack);
+        texturesRef.current.back = nextBack;
+        bodyBackMat.uniforms.uMap.value = nextBack;
+        capBackMat.uniforms.uMap.value = nextBack;
       }
 
       // Sync rarity leak & edge colors cleanly without allocating

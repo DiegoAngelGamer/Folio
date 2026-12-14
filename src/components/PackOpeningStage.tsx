@@ -33,15 +33,26 @@ import {
 } from '../utils/packPhysics';
 import { renderPackFrontCanvas, subscribePackTextureRefresh } from '../utils/packWrapperTexture';
 import { haptics } from '../utils/haptics';
+import {
+  buildBalatroPackCornerComment,
+  getDialogueLineCharCount,
+  JIMBO_FALLBACK_SPRITE_URL,
+  JIMBO_SPRITE_URL,
+  sliceSegmentsAtCharCount,
+  type JimboDialogueLine,
+} from '../utils/jimboLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
-import { Pack3DWrapperCanvas } from './Pack3DWrapperCanvas';
 import {
   ChamferPanel,
   DiamondPips,
   RegistrationMarks,
   TacticalButton,
 } from './TacticalUI';
+
+const loadPack3DWrapper = () =>
+  import('./Pack3DWrapperCanvas').then((m) => ({ default: m.Pack3DWrapperCanvas }));
+const Pack3DWrapperCanvas = React.lazy(loadPack3DWrapper);
 
 interface PackOpeningStageProps {
   coins: number;
@@ -51,6 +62,8 @@ interface PackOpeningStageProps {
     CollectorState,
     'packsOpened' | 'packsOpenedByType' | 'balatroUnlocked' | 'jimboBaselinePacks'
   >;
+  balatroIntroSeen?: boolean;
+  onTriggerBalatroIntro?: () => void;
   onJimboEncountered?: () => void;
   onClaimDaily: () => void;
   onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[], tokenDrop: PackTokenDrop | null) => void;
@@ -549,6 +562,133 @@ function JimboPackEventCard({ jimbo, compact = false }: { jimbo: PackJimboDrop; 
   );
 }
 
+function BalatroSummaryCornerJimbo({
+  line,
+  onDismiss,
+}: {
+  line: JimboDialogueLine;
+  onDismiss: () => void;
+}) {
+  const [imgSrc, setImgSrc] = useState(JIMBO_SPRITE_URL);
+  const totalChars = useMemo(() => getDialogueLineCharCount(line), [line]);
+  const [visibleChars, setVisibleChars] = useState(0);
+
+  useEffect(() => {
+    setVisibleChars(0);
+    soundEngine.playJimboCrumple();
+    soundEngine.playJimboSpeech('voice', true);
+    const speed = line.typingSpeedMs ?? 22;
+    const timer = window.setInterval(() => {
+      setVisibleChars((prev) => {
+        if (prev >= totalChars) {
+          clearInterval(timer);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, speed);
+    return () => {
+      clearInterval(timer);
+      soundEngine.stopJimboSpeech();
+    };
+  }, [line, totalChars]);
+
+  const isTyping = visibleChars < totalChars;
+
+  useEffect(() => {
+    if (!isTyping) {
+      soundEngine.stopJimboSpeech();
+    }
+  }, [isTyping]);
+
+  const slicedSegments = useMemo(
+    () => sliceSegmentsAtCharCount(line.segments, visibleChars),
+    [line.segments, visibleChars]
+  );
+
+  return (
+    <div
+      data-testid="balatro-summary-corner-jimbo"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 max-w-[calc(100vw-2rem)] sm:max-w-md pointer-events-none"
+    >
+      <div
+        onClick={() => {
+          if (isTyping) {
+            setVisibleChars(totalChars);
+            soundEngine.stopJimboSpeech();
+          } else {
+            onDismiss();
+          }
+        }}
+        className="pointer-events-auto flex items-end gap-3 cursor-pointer select-none"
+      >
+        <div
+          className="jimbo-vhs-box flex-1 min-w-[220px] max-w-xs px-4 py-3"
+          data-testid="balatro-corner-dialogue-box"
+        >
+          <div aria-hidden="true" className="jimbo-vhs-scanlines pointer-events-none absolute inset-0 z-10" />
+          <div aria-hidden="true" className="jimbo-vhs-tracking-bar pointer-events-none inset-x-0 z-10" />
+
+          <div className="relative z-20 flex items-center gap-1.5 pb-1.5 mb-2 border-b-2 border-[#14171F]/15">
+            <span className="inline-block w-2 h-2 bg-[#DC2626] border border-[#14171F]" aria-hidden="true" />
+            <span
+              className="font-balatro text-base font-bold tracking-wide text-[#EAB308]"
+              style={{
+                textShadow:
+                  '-1px -1px 0 #14171F, 1px -1px 0 #14171F, -1px 1px 0 #14171F, 1px 1px 0 #14171F',
+              }}
+            >
+              JIMBO
+            </span>
+          </div>
+
+          <div
+            className="relative z-20 font-balatro text-[17px] sm:text-[18px] leading-[1.3] text-[#14171F]"
+            data-testid="balatro-corner-dialogue-text"
+            data-jimbo-typing={isTyping ? 'true' : 'false'}
+          >
+            {slicedSegments.map((seg, idx) => (
+              <span
+                key={idx}
+                style={{
+                  color: seg.color || '#14171F',
+                  fontWeight: seg.bold ? 700 : 400,
+                }}
+              >
+                {seg.text}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="animate-jimbo-float shrink-0 w-[86px] h-[116px] sm:w-[100px] sm:h-[134px]">
+          <div
+            data-testid="balatro-corner-jimbo-sprite"
+            data-jimbo-wobbling={isTyping ? 'true' : 'false'}
+            className={`w-full h-full drop-shadow-[0_14px_24px_rgba(0,0,0,0.65)] ${
+              isTyping ? 'animate-jimbo-talk-wobble' : ''
+            }`}
+          >
+            <img
+              src={imgSrc}
+              alt="Jimbo"
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (imgSrc !== JIMBO_FALLBACK_SPRITE_URL) {
+                  setImgSrc(JIMBO_FALLBACK_SPRITE_URL);
+                }
+              }}
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   standard: ['xb-pyra', 'ddlc-monika', 'aa-phoenix', 'uma-special-week', 'xc3-mio', 'aa-maya'],
   collector: ['xb-pneuma', 'ddlc-monika-e', 'aa-edgeworth', 'xc3-noah', 'ddlc-yuri-e', 'aa-godot'],
@@ -630,6 +770,8 @@ export function PackOpeningStage({
   lastDailyClaim,
   dailyStreak,
   packUnlockState,
+  balatroIntroSeen = false,
+  onTriggerBalatroIntro,
   onJimboEncountered,
   onClaimDaily,
   onPackOpened,
@@ -661,6 +803,7 @@ export function PackOpeningStage({
   const [revealPulseKey, setRevealPulseKey] = useState(0);
   const [celebratingToken, setCelebratingToken] = useState<PackTokenDrop | null>(null);
   const [vhsFlashActive, setVhsFlashActive] = useState(false);
+  const [cornerJimboDismissed, setCornerJimboDismissed] = useState(false);
   const tokenAnnouncedRef = useRef(false);
   const jimboAnnouncedRef = useRef(false);
   const vhsFlashTimerRef = useRef<number>(0);
@@ -800,6 +943,8 @@ export function PackOpeningStage({
   const beginPackRitual = (pack: PackSpec) => {
     const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
     if (!unlockStatus.unlocked || coins < pack.cost) return;
+    void loadPack3DWrapper();
+    setCornerJimboDismissed(false);
     cancelAnimationFrame(tearSpringRafRef.current);
     cancelAnimationFrame(burstRafRef.current);
     clearTimeout(exitTimeoutRef.current);
@@ -1345,9 +1490,40 @@ export function PackOpeningStage({
     preloadPackFeaturedPreviews(selectedPack.id);
   }, [selectedPack.id, preloadPackFeaturedPreviews]);
 
+  // Summon Jimbo's full conversational intro in the Pack Selector the first time unlocked Balatro is selected
   useEffect(() => {
-    preloadPackFeaturedPreviews('umamusume');
-  }, [preloadPackFeaturedPreviews]);
+    if (
+      stage === 'select' &&
+      selectedPackId === 'balatro' &&
+      selectedPackUnlock.unlocked &&
+      !balatroIntroSeen
+    ) {
+      onTriggerBalatroIntro?.();
+    }
+  }, [
+    stage,
+    selectedPackId,
+    selectedPackUnlock.unlocked,
+    balatroIntroSeen,
+    onTriggerBalatroIntro,
+  ]);
+
+  useEffect(() => {
+    if (stage !== 'summary') {
+      setCornerJimboDismissed(false);
+    }
+  }, [stage]);
+
+  const balatroCornerComment = useMemo(
+    () =>
+      stage === 'summary' &&
+      selectedPackId === 'balatro' &&
+      !cornerJimboDismissed &&
+      pendingCards.length > 0
+        ? buildBalatroPackCornerComment(pendingCards)
+        : null,
+    [stage, selectedPackId, cornerJimboDismissed, pendingCards]
+  );
 
   const guaranteedMinFinish = useMemo(
     () => FINISHES.find((f) => f.order >= selectedPack.guaranteedMinOrder) ?? FINISHES[0],
@@ -1610,6 +1786,14 @@ export function PackOpeningStage({
                                       }`}
                                     >
                                       {!packUnlock.unlocked && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
+                                      {pack.id === 'balatro' && packUnlock.unlocked && !balatroIntroSeen && (
+                                        <span
+                                          data-testid="balatro-new-unlock-alert"
+                                          className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316]"
+                                        >
+                                          !
+                                        </span>
+                                      )}
                                       <span>{isSecretBalatro ? '??? M.' : `${pack.cost} M.`}</span>
                                     </span>
                                   </div>
@@ -2143,6 +2327,12 @@ export function PackOpeningStage({
                     type="button"
                     variant={selectedPackUnlock.unlocked && selectedPackAffordable ? 'hazard' : 'outline'}
                     disabled={!selectedPackUnlock.unlocked || !selectedPackAffordable}
+                    onMouseEnter={() => {
+                      void loadPack3DWrapper();
+                    }}
+                    onFocus={() => {
+                      void loadPack3DWrapper();
+                    }}
                     onClick={() => beginPackRitual(selectedPack)}
                     data-testid={`buy-pack-${selectedPack.id}`}
                     className="sm:min-w-[230px]"
@@ -2310,27 +2500,29 @@ export function PackOpeningStage({
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[172%] w-[min(920px,calc(100vw-8px))]"
               >
-                <Pack3DWrapperCanvas
-                  pack={selectedPack}
-                  lightLeakColor={rarityGlow.primaryHex}
-                  lightLeakSecondaryColor={rarityGlow.secondaryHex}
-                  isPrismaticLeak={rarityGlow.isPrismatic}
-                  rarityRank={rarityGlow.tierRank}
-                  topCardEdgeColor={topFinish.edgeColor}
-                  rarityTier={topFinish.tier}
-                  tearProgress={tearProgress}
-                  tearDirection={tearDirection}
-                  targetTiltX={packTilt.x}
-                  targetTiltY={packTilt.y + packDragRotY}
-                  flipped={packFlipped}
-                  isTearingBurst={stage === 'tearing'}
-                  slitFlashT={burstPhase.slitFlashT}
-                  capFlyT={burstPhase.capFlyT}
-                  wrapperDropT={burstPhase.wrapperDropT}
-                  cardsRiseT={burstPhase.cardsRiseT}
-                  hitstopActive={burstPhase.hitstopActive}
-                  tremorIntensity={tremorIntensity}
-                />
+                <React.Suspense fallback={null}>
+                  <Pack3DWrapperCanvas
+                    pack={selectedPack}
+                    lightLeakColor={rarityGlow.primaryHex}
+                    lightLeakSecondaryColor={rarityGlow.secondaryHex}
+                    isPrismaticLeak={rarityGlow.isPrismatic}
+                    rarityRank={rarityGlow.tierRank}
+                    topCardEdgeColor={topFinish.edgeColor}
+                    rarityTier={topFinish.tier}
+                    tearProgress={tearProgress}
+                    tearDirection={tearDirection}
+                    targetTiltX={packTilt.x}
+                    targetTiltY={packTilt.y + packDragRotY}
+                    flipped={packFlipped}
+                    isTearingBurst={stage === 'tearing'}
+                    slitFlashT={burstPhase.slitFlashT}
+                    capFlyT={burstPhase.capFlyT}
+                    wrapperDropT={burstPhase.wrapperDropT}
+                    cardsRiseT={burstPhase.cardsRiseT}
+                    hitstopActive={burstPhase.hitstopActive}
+                    tremorIntensity={tremorIntensity}
+                  />
+                </React.Suspense>
               </div>
 
               {/* Clean Transparent Interactive Tear Hitbox aligned over 3D perforation seam (bidirectional) */}
@@ -2394,9 +2586,11 @@ export function PackOpeningStage({
         );
       })()}
 
-      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + GRAND LENTICULAR SPOTLIGHT */}
+      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + GRAND LENTICULAR / JIMBO SPOTLIGHT */}
       {stage === 'stack' && currentTopItem && (() => {
         const isLenticularReveal = currentTopCard?.finishId === 'lenticular';
+        const isJimboReveal = currentTopItem.kind === 'jimbo';
+        const isSpectacleDark = isLenticularReveal || isJimboReveal;
         const hasRarityRing =
           currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9);
         const topItemGlow = currentTopFinish
@@ -2405,13 +2599,14 @@ export function PackOpeningStage({
 
         return (
           <ChamferPanel
-            variant={isLenticularReveal ? 'dark' : 'light'}
+            variant={isSpectacleDark ? 'dark' : 'light'}
             cut="lg"
             showMarks
             data-testid="pack-stack-stage"
             data-lenticular-reveal={isLenticularReveal ? 'true' : 'false'}
+            data-jimbo-reveal={isJimboReveal ? 'true' : 'false'}
             innerClassName={`p-6 md:p-10 flex flex-col items-center gap-8 min-h-[590px] relative overflow-hidden transition-colors duration-300 ${
-              isLenticularReveal ? 'bg-[#090B10] text-white' : ''
+              isSpectacleDark ? 'bg-[#090B10] text-white' : ''
             }`}
           >
             {isLenticularReveal && (
@@ -2425,9 +2620,20 @@ export function PackOpeningStage({
               />
             )}
 
+            {isJimboReveal && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 48%, rgba(250,204,21,0.18) 0%, rgba(225,29,72,0.20) 32%, rgba(34,211,238,0.10) 48%, rgba(9,11,16,0.96) 74%)',
+                }}
+              />
+            )}
+
             <div
               className={`relative z-20 w-full flex flex-wrap items-center justify-between gap-4 pb-4 border-b ${
-                isLenticularReveal
+                isSpectacleDark
                   ? 'border-white/15'
                   : 'border-[#DCE1E7] dark:border-[#2E3644]'
               }`}
@@ -2436,11 +2642,11 @@ export function PackOpeningStage({
                 <DiamondPips
                   filled={stackIndex + 1}
                   total={pendingItems.length}
-                  tone={isLenticularReveal ? 'light' : 'dark'}
+                  tone={isSpectacleDark ? 'light' : 'dark'}
                 />
                 <span
                   className={`font-mono-num text-xs font-semibold ${
-                    isLenticularReveal ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
+                    isSpectacleDark ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
                   }`}
                 >
                   {stackIndex + 1} / {pendingItems.length}
@@ -2453,7 +2659,7 @@ export function PackOpeningStage({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className={isLenticularReveal ? '!text-white !border-white/30 hover:!bg-white/10' : ''}
+                    className={isSpectacleDark ? '!text-white !border-white/30 hover:!bg-white/10' : ''}
                     onClick={revealRemainingCards}
                   >
                     Revelar restantes
@@ -2461,7 +2667,7 @@ export function PackOpeningStage({
                 )}
                 <TacticalButton
                   type="button"
-                  variant={isLenticularReveal ? 'hazard' : 'primary'}
+                  variant={isSpectacleDark ? 'hazard' : 'primary'}
                   size="sm"
                   onClick={() => advanceStackCard(1, 0.75)}
                   data-testid="next-card-btn"
@@ -2473,7 +2679,7 @@ export function PackOpeningStage({
 
             <div className="relative h-[400px] w-full flex items-center justify-center z-10">
               {/* Architectural Shockwave Ring scaled to card tier */}
-              {hasRarityRing && !isLenticularReveal && (
+              {hasRarityRing && !isSpectacleDark && (
                 <div
                   key={`shock-${revealPulseKey}`}
                   aria-hidden="true"
@@ -2564,6 +2770,104 @@ export function PackOpeningStage({
                     { left: 'calc(50% + 236px)', top: '32%', color: '#F472B6', dur: '2.3s', delay: '0.2s', size: 8 },
                     { left: 'calc(50% - 232px)', top: '64%', color: '#FDE047', dur: '2.4s', delay: '0.6s', size: 8 },
                     { left: 'calc(50% + 230px)', top: '62%', color: '#67E8F9', dur: '2.1s', delay: '0.12s', size: 8 },
+                  ].map((mote, idx) => (
+                    <span
+                      key={idx}
+                      className="animate-lenticular-mote absolute rotate-45"
+                      style={
+                        {
+                          left: mote.left,
+                          top: mote.top,
+                          width: `${mote.size}px`,
+                          height: `${mote.size}px`,
+                          backgroundColor: mote.color,
+                          boxShadow: `0 0 14px ${mote.color}`,
+                          '--dur': mote.dur,
+                          '--delay': mote.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Jimbo VHS & Crimson-Gold Aura Spectacle matching Lenticular reveal */}
+              {isJimboReveal && (
+                <div
+                  key={`jimbo-aura-${revealPulseKey}`}
+                  data-testid="jimbo-reveal-aura"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-0"
+                >
+                  {/* Layer 1: Twin counter-rotating crimson / gold / cyan-VHS conic sunbursts */}
+                  <div
+                    className="animate-lenticular-sunburst absolute left-1/2 top-1/2 w-[780px] h-[780px] rounded-full opacity-75"
+                    style={{
+                      background:
+                        'repeating-conic-gradient(from 0deg, rgba(250,204,21,0.36) 0deg 8deg, transparent 8deg 22deg, rgba(225,29,72,0.40) 22deg 30deg, transparent 30deg 44deg, rgba(34,211,238,0.28) 44deg 52deg, transparent 52deg 66deg)',
+                    }}
+                  />
+                  <div
+                    className="animate-lenticular-sunburst-reverse absolute left-1/2 top-1/2 w-[660px] h-[660px] rounded-full opacity-55"
+                    style={{
+                      background:
+                        'repeating-conic-gradient(from 14deg, rgba(225,29,72,0.34) 0deg 6deg, transparent 6deg 26deg, rgba(250,204,21,0.32) 26deg 34deg, transparent 34deg 54deg)',
+                    }}
+                  />
+
+                  {/* Layer 2: Horizontal & vertical optical cross-flare */}
+                  <div
+                    className="animate-lenticular-crossflare absolute left-1/2 top-1/2 w-[560px] h-[3px]"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, #22D3EE 25%, #FFFFFF 50%, #E11D48 75%, transparent 100%)',
+                      boxShadow: '0 0 24px rgba(250,204,21,0.9)',
+                    }}
+                  />
+                  <div
+                    className="animate-lenticular-crossflare absolute left-1/2 top-1/2 w-[3px] h-[440px]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 0%, #FACC15 25%, #FFFFFF 50%, #E11D48 75%, transparent 100%)',
+                      boxShadow: '0 0 24px rgba(225,29,72,0.9)',
+                    }}
+                  />
+
+                  {/* Layer 3: Three staggered VHS/crimson/gold shockwave rings */}
+                  {[
+                    { delay: '0s', border: '#FACC15' },
+                    { delay: '0.15s', border: '#E11D48' },
+                    { delay: '0.3s', border: '#22D3EE' },
+                  ].map((ring, rIdx) => (
+                    <div
+                      key={`jimbo-shock-${rIdx}`}
+                      className="animate-lenticular-shock-ring absolute left-1/2 top-1/2 w-[280px] h-[390px] border-2"
+                      style={
+                        {
+                          borderColor: ring.border,
+                          boxShadow: `0 0 22px ${ring.border}`,
+                          '--delay': ring.delay,
+                        } as React.CSSProperties
+                      }
+                    />
+                  ))}
+
+                  {/* Layer 4: 14 Floating gold, crimson, and cyan-VHS diamond star motes */}
+                  {[
+                    { left: 'calc(50% - 178px)', top: '14%', color: '#FACC15', dur: '2.0s', delay: '0s', size: 11 },
+                    { left: 'calc(50% + 172px)', top: '18%', color: '#E11D48', dur: '2.4s', delay: '0.25s', size: 12 },
+                    { left: 'calc(50% - 196px)', top: '44%', color: '#22D3EE', dur: '2.2s', delay: '0.4s', size: 10 },
+                    { left: 'calc(50% + 194px)', top: '48%', color: '#FACC15', dur: '1.9s', delay: '0.1s', size: 10 },
+                    { left: 'calc(50% - 172px)', top: '72%', color: '#FB7185', dur: '2.3s', delay: '0.55s', size: 12 },
+                    { left: 'calc(50% + 176px)', top: '74%', color: '#22D3EE', dur: '2.1s', delay: '0.2s', size: 11 },
+                    { left: 'calc(50% - 104px)', top: '4%', color: '#F8FAFC', dur: '1.8s', delay: '0.35s', size: 9 },
+                    { left: 'calc(50% + 106px)', top: '6%', color: '#FACC15', dur: '2.5s', delay: '0.15s', size: 10 },
+                    { left: 'calc(50% - 112px)', top: '90%', color: '#E11D48', dur: '2.2s', delay: '0.5s', size: 9 },
+                    { left: 'calc(50% + 114px)', top: '91%', color: '#22D3EE', dur: '2.0s', delay: '0.3s', size: 10 },
+                    { left: 'calc(50% - 236px)', top: '28%', color: '#FACC15', dur: '2.6s', delay: '0.45s', size: 8 },
+                    { left: 'calc(50% + 236px)', top: '32%', color: '#E11D48', dur: '2.3s', delay: '0.2s', size: 8 },
+                    { left: 'calc(50% - 232px)', top: '64%', color: '#22D3EE', dur: '2.4s', delay: '0.6s', size: 8 },
+                    { left: 'calc(50% + 230px)', top: '62%', color: '#FACC15', dur: '2.1s', delay: '0.12s', size: 8 },
                   ].map((mote, idx) => (
                     <span
                       key={idx}
@@ -2774,13 +3078,13 @@ export function PackOpeningStage({
               </div>
             ) : currentTopItem.kind === 'jimbo' ? (
               <div className="relative z-20 text-center space-y-1">
-                <p className="font-balatro text-lg font-bold text-[#DC2626] dark:text-[#FACC15]">
-                  Jimbo · Encuentro VHS
+                <p className="font-balatro text-lg font-bold text-[#FACC15]">
+                  Jimbo
                 </p>
-                <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
+                <p className="text-xs text-[#CBD2D9]">
                   Evento sorpresa
                   <span aria-hidden="true"> · </span>
-                  <span className="font-mono-num font-semibold text-[#DC2626] dark:text-[#FDA4AF]">
+                  <span className="font-mono-num font-semibold text-[#FDA4AF]">
                     Señal desbloqueada en el catálogo de sobres
                   </span>
                 </p>
@@ -2995,6 +3299,12 @@ export function PackOpeningStage({
           <div className="absolute inset-0 bg-[#E11D48]/18 jimbo-vhs-scanlines" />
           <div className="animate-jimbo-vhs-tape-bar absolute inset-x-0 h-14 bg-gradient-to-b from-transparent via-white/30 to-transparent" />
         </div>
+      )}
+      {balatroCornerComment && (
+        <BalatroSummaryCornerJimbo
+          line={balatroCornerComment}
+          onDismiss={() => setCornerJimboDismissed(true)}
+        />
       )}
       {celebratingToken && (
         <PirateTokenGrandReveal

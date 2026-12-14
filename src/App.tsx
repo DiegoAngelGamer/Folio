@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Gauge, Lock, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
@@ -29,6 +29,8 @@ import {
   getSellableDuplicateInstanceIds,
   hasUnseenAlertIds,
   pruneSeenAlertIds,
+  shouldAutoOpenSectionHelp,
+  type HelpSectionId,
 } from './utils/alertLogic';
 import {
   BOOK_CATEGORY_REWARDS,
@@ -49,7 +51,7 @@ import {
   toggleMarketLockKey,
 } from './utils/gameLogic';
 import { JimboProvider, useJimbo } from './context/JimboContext';
-import { BALATRO_PACK_EVENT_SCRIPT } from './utils/jimboLogic';
+import { BALATRO_INTRO_SCRIPT, BALATRO_PACK_EVENT_SCRIPT } from './utils/jimboLogic';
 import {
   createInitialExpeditionState,
   generateMissionBoard,
@@ -63,32 +65,53 @@ import {
   setManualPerformanceModeEnabled,
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
-import { AlbumAndShowcase } from './components/AlbumAndShowcase';
-import { ArenaDagTutorial } from './components/ArenaDagTutorial';
-import { CardInspectorModal } from './components/CardInspectorModal';
 import { CardSvgFilters } from './components/CardSvgFilters';
 import { CollectibleCard } from './components/CollectibleCard';
-import { CollectionHub } from './components/CollectionHub';
-import { CreditsModal } from './components/CreditsModal';
-import { DuplicateMarket } from './components/DuplicateMarket';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ExpeditionCenter } from './components/ExpeditionCenter';
-import { FusionForge } from './components/FusionForge';
 import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
-import { PackOpeningStage } from './components/PackOpeningStage';
-import { PokemonArenaCenter } from './components/PokemonArenaCenter';
 import {
   ARENA_UNLOCK_POKEMON_CARD_COUNT,
   getOwnedPokemonCardCount,
   isPokemonArenaUnlocked,
 } from './utils/pokemonArenaLogic';
-import {
-  SectionHelpModal,
-  shouldAutoOpenSectionHelp,
-  type HelpSectionId,
-} from './components/SectionHelpModal';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
-import { TradeCenter } from './components/TradeCenter';
+
+const loadPackOpeningStage = () =>
+  import('./components/PackOpeningStage').then((m) => ({ default: m.PackOpeningStage }));
+const PackOpeningStage = lazy(loadPackOpeningStage);
+const CollectionHub = lazy(() =>
+  import('./components/CollectionHub').then((m) => ({ default: m.CollectionHub }))
+);
+const AlbumAndShowcase = lazy(() =>
+  import('./components/AlbumAndShowcase').then((m) => ({ default: m.AlbumAndShowcase }))
+);
+const DuplicateMarket = lazy(() =>
+  import('./components/DuplicateMarket').then((m) => ({ default: m.DuplicateMarket }))
+);
+const FusionForge = lazy(() =>
+  import('./components/FusionForge').then((m) => ({ default: m.FusionForge }))
+);
+const ExpeditionCenter = lazy(() =>
+  import('./components/ExpeditionCenter').then((m) => ({ default: m.ExpeditionCenter }))
+);
+const PokemonArenaCenter = lazy(() =>
+  import('./components/PokemonArenaCenter').then((m) => ({ default: m.PokemonArenaCenter }))
+);
+const ArenaDagTutorial = lazy(() =>
+  import('./components/ArenaDagTutorial').then((m) => ({ default: m.ArenaDagTutorial }))
+);
+const TradeCenter = lazy(() =>
+  import('./components/TradeCenter').then((m) => ({ default: m.TradeCenter }))
+);
+const CardInspectorModal = lazy(() =>
+  import('./components/CardInspectorModal').then((m) => ({ default: m.CardInspectorModal }))
+);
+const CreditsModal = lazy(() =>
+  import('./components/CreditsModal').then((m) => ({ default: m.CreditsModal }))
+);
+const SectionHelpModal = lazy(() =>
+  import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }))
+);
 
 type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'pokemon-arena' | 'trade';
 
@@ -595,14 +618,11 @@ function FolioStudioApp() {
     commitState((prev) => ({
       ...prev,
       balatroUnlocked: true,
-      jimboBalatroIntroSeen: true,
     }));
     if (!isJimboOpen) {
       const ensureUnlocked = () => {
         commitState((prev) =>
-          prev.balatroUnlocked && prev.jimboBalatroIntroSeen
-            ? prev
-            : { ...prev, balatroUnlocked: true, jimboBalatroIntroSeen: true }
+          prev.balatroUnlocked ? prev : { ...prev, balatroUnlocked: true }
         );
       };
       summonJimbo(BALATRO_PACK_EVENT_SCRIPT, {
@@ -611,6 +631,26 @@ function FolioStudioApp() {
       });
     }
   }, [isJimboOpen, summonJimbo, commitState]);
+
+  const handleTriggerBalatroIntro = useCallback(() => {
+    if (state.jimboBalatroIntroSeen || isJimboOpen) return;
+    commitState((prev) => ({
+      ...prev,
+      jimboBalatroIntroSeen: true,
+    }));
+    summonJimbo(BALATRO_INTRO_SCRIPT, {
+      onComplete: () => {
+        commitState((prev) =>
+          prev.jimboBalatroIntroSeen ? prev : { ...prev, jimboBalatroIntroSeen: true }
+        );
+      },
+      onDismiss: () => {
+        commitState((prev) =>
+          prev.jimboBalatroIntroSeen ? prev : { ...prev, jimboBalatroIntroSeen: true }
+        );
+      },
+    });
+  }, [state.jimboBalatroIntroSeen, isJimboOpen, commitState, summonJimbo]);
 
   const handleTokenRevealed = useCallback(
     (token: PackTokenDrop) => {
@@ -931,33 +971,36 @@ function FolioStudioApp() {
     setWildcardOpen(true);
   };
 
-  const cardInspectorModal = (
-    <CardInspectorModal
-      instance={
-        wildcardOpen
-          ? {
-              instanceId: 'wildcard',
-              cardId: WILDCARD_CARD.id,
-              finishId: wildcardFinish,
-              serial: FINISH_MAP[wildcardFinish].order,
-              pulledAt: new Date().toISOString(),
-            }
-          : inspectingCard
-      }
-      isWildcardMode={wildcardOpen}
-      ownedCardIds={ownedCardIds}
-      onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
-      onWildcardFinishTested={handleWildcardFinishTested}
-      onDeepInspect={handleDeepInspect}
-      onLightFlickerMaster={handleLightFlickerMaster}
-      onForensicMode={handleForensicMode}
-      onFlipFidgetMaster={handleFlipFidgetMaster}
-      onClose={() => {
-        setInspectingCard(null);
-        setWildcardOpen(false);
-      }}
-    />
-  );
+  const cardInspectorModal =
+    wildcardOpen || inspectingCard ? (
+      <Suspense fallback={null}>
+        <CardInspectorModal
+          instance={
+            wildcardOpen
+              ? {
+                  instanceId: 'wildcard',
+                  cardId: WILDCARD_CARD.id,
+                  finishId: wildcardFinish,
+                  serial: FINISH_MAP[wildcardFinish].order,
+                  pulledAt: new Date().toISOString(),
+                }
+              : inspectingCard
+          }
+          isWildcardMode={wildcardOpen}
+          ownedCardIds={ownedCardIds}
+          onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
+          onWildcardFinishTested={handleWildcardFinishTested}
+          onDeepInspect={handleDeepInspect}
+          onLightFlickerMaster={handleLightFlickerMaster}
+          onForensicMode={handleForensicMode}
+          onFlipFidgetMaster={handleFlipFidgetMaster}
+          onClose={() => {
+            setInspectingCard(null);
+            setWildcardOpen(false);
+          }}
+        />
+      </Suspense>
+    ) : null;
 
   // TITLE STAGE (Architectural Blueprint Canvas + Diagonal Accent Wedge)
   if (!entered) {
@@ -1093,6 +1136,12 @@ function FolioStudioApp() {
                     type="button"
                     variant="primary"
                     data-start="true"
+                    onMouseEnter={() => {
+                      void loadPackOpeningStage();
+                    }}
+                    onFocus={() => {
+                      void loadPackOpeningStage();
+                    }}
                     onClick={(e) => {
                       e.currentTarget.blur();
                       setEntered(true);
@@ -1148,7 +1197,9 @@ function FolioStudioApp() {
                         finishId="holo"
                         serial={1}
                         size="md"
-                        enableWebGL={true}
+                        enableWebGL={false}
+                        resolutionScale={1.5}
+                        eager={true}
                         onClick={() => {
                           setWildcardOpen(false);
                           setInspectingCard({
@@ -1167,7 +1218,9 @@ function FolioStudioApp() {
                         finishId="starlight"
                         serial={2}
                         size="md"
-                        enableWebGL={true}
+                        enableWebGL={false}
+                        resolutionScale={1.5}
+                        eager={true}
                         onClick={() => {
                           setWildcardOpen(false);
                           setInspectingCard({
@@ -1531,165 +1584,169 @@ function FolioStudioApp() {
             />
           )}
 
-          {activeNav === 'packs' && (
-            <PackOpeningStage
-              coins={displayedCoins}
-              lastDailyClaim={state.lastDailyClaim}
-              dailyStreak={state.dailyStreak}
-              packUnlockState={{
-                packsOpened: state.packsOpened,
-                packsOpenedByType: state.packsOpenedByType,
-                balatroUnlocked: state.balatroUnlocked,
-                jimboBaselinePacks: state.jimboBaselinePacks,
-              }}
-              onJimboEncountered={handleJimboEncountered}
-              onClaimDaily={handleClaimDaily}
-              onPackOpened={handlePackOpened}
-              onOpeningChange={setIsPackOpening}
-              onTokenRevealed={handleTokenRevealed}
-              onOpenHelp={() => openSectionHelp('packs')}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onPreviewCatalogCard={(cardId, finishId) => {
-                setWildcardOpen(false);
-                setInspectingCard({
-                  instanceId: `preview-${cardId}`,
-                  cardId,
-                  finishId,
-                  serial: 1,
-                  pulledAt: new Date().toISOString(),
-                });
-              }}
-            />
-          )}
-
-          {activeNav === 'collection' && (
-            <CollectionHub
-              key={collectionTabKey}
-              state={state}
-              initialTab={collectionTabKey}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onInspectWildcard={(fid) => openWildcardInspector(fid)}
-              onClaimAchievement={handleClaimAchievement}
-              onOpenHelp={() => openSectionHelp('collection')}
-            />
-          )}
-
-          {activeNav === 'album' && (
-            <AlbumAndShowcase
-              cards={state.cards}
-              albumSlots={state.albumSlots}
-              showcaseSlots={state.showcaseSlots}
-              claimedBookRewards={state.claimedBookRewards}
-              balatroUnlocked={isBalatroRevealed}
-              onUpdateAlbumSlots={(nextSlots) =>
-                commitState((prev) => ({ ...prev, albumSlots: nextSlots }))
-              }
-              onUpdateShowcaseSlots={(nextShowcase) =>
-                commitState((prev) => ({ ...prev, showcaseSlots: nextShowcase }))
-              }
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onOpenHelp={() => openSectionHelp('album')}
-            />
-          )}
-
-          {activeNav === 'market' && (
-            <DuplicateMarket
-              state={state}
-              deployedCardIds={deployedCardIds}
-              onSellInstances={handleSellDuplicates}
-              onToggleLockGroup={handleToggleMarketLock}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onOpenHelp={() => openSectionHelp('market')}
-            />
-          )}
-
-          {activeNav === 'fusion' && (
-            <FusionForge
-              state={state}
-              deployedCardIds={deployedCardIds}
-              onFuseCards={handleFuseCards}
-              onClaimMilestoneCard={handleClaimMilestoneProdigious}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onGoToPacks={() => setActiveNav('packs')}
-              onOpenHelp={() => openSectionHelp('fusion')}
-            />
-          )}
-
-          {activeNav === 'expedition' && (
-            <ExpeditionCenter
-              state={state}
-              board={expeditionState}
-              onDeployExpedition={handleDeployExpedition}
-              onClaimExpedition={handleClaimExpedition}
-              onRotateMissions={handleRotateMissions}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onOpenHelp={() => openSectionHelp('expedition')}
-            />
-          )}
-
-          {activeNav === 'pokemon-arena' && (
-            isArenaTutorialFullscreen ? (
-              <ArenaDagTutorial
-                cards={state.cards}
-                onComplete={() => {
-                  commitState((prev) => ({
-                    ...prev,
-                    arenaTutorialCompleted: true,
-                  }));
-                  setReplayingArenaTutorial(false);
-                  setActiveHelpSection('pokemon-arena');
+          <Suspense fallback={null}>
+            {activeNav === 'packs' && (
+              <PackOpeningStage
+                coins={displayedCoins}
+                lastDailyClaim={state.lastDailyClaim}
+                dailyStreak={state.dailyStreak}
+                packUnlockState={{
+                  packsOpened: state.packsOpened,
+                  packsOpenedByType: state.packsOpenedByType,
+                  balatroUnlocked: state.balatroUnlocked,
+                  jimboBaselinePacks: state.jimboBaselinePacks,
+                }}
+                balatroIntroSeen={Boolean(state.jimboBalatroIntroSeen)}
+                onTriggerBalatroIntro={handleTriggerBalatroIntro}
+                onJimboEncountered={handleJimboEncountered}
+                onClaimDaily={handleClaimDaily}
+                onPackOpened={handlePackOpened}
+                onOpeningChange={setIsPackOpening}
+                onTokenRevealed={handleTokenRevealed}
+                onOpenHelp={() => openSectionHelp('packs')}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onPreviewCatalogCard={(cardId, finishId) => {
+                  setWildcardOpen(false);
+                  setInspectingCard({
+                    instanceId: `preview-${cardId}`,
+                    cardId,
+                    finishId,
+                    serial: 1,
+                    pulledAt: new Date().toISOString(),
+                  });
                 }}
               />
-            ) : (
-              <PokemonArenaCenter
+            )}
+
+            {activeNav === 'collection' && (
+              <CollectionHub
+                key={collectionTabKey}
                 state={state}
-                onRecordSoloBattleResult={handleRecordSoloArenaResult}
-                onRecordPvpMatchReward={handleRecordPvpArenaReward}
+                initialTab={collectionTabKey}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onInspectWildcard={(fid) => openWildcardInspector(fid)}
+                onClaimAchievement={handleClaimAchievement}
+                onOpenHelp={() => openSectionHelp('collection')}
+              />
+            )}
+
+            {activeNav === 'album' && (
+              <AlbumAndShowcase
+                cards={state.cards}
+                albumSlots={state.albumSlots}
+                showcaseSlots={state.showcaseSlots}
+                claimedBookRewards={state.claimedBookRewards}
+                balatroUnlocked={isBalatroRevealed}
+                onUpdateAlbumSlots={(nextSlots) =>
+                  commitState((prev) => ({ ...prev, albumSlots: nextSlots }))
+                }
+                onUpdateShowcaseSlots={(nextShowcase) =>
+                  commitState((prev) => ({ ...prev, showcaseSlots: nextShowcase }))
+                }
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onOpenHelp={() => openSectionHelp('album')}
+              />
+            )}
+
+            {activeNav === 'market' && (
+              <DuplicateMarket
+                state={state}
+                deployedCardIds={deployedCardIds}
+                onSellInstances={handleSellDuplicates}
+                onToggleLockGroup={handleToggleMarketLock}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onOpenHelp={() => openSectionHelp('market')}
+              />
+            )}
+
+            {activeNav === 'fusion' && (
+              <FusionForge
+                state={state}
+                deployedCardIds={deployedCardIds}
+                onFuseCards={handleFuseCards}
+                onClaimMilestoneCard={handleClaimMilestoneProdigious}
                 onInspectCard={(card) => {
                   setWildcardOpen(false);
                   setInspectingCard(card);
                 }}
                 onGoToPacks={() => setActiveNav('packs')}
-                onOpenHelp={() => openSectionHelp('pokemon-arena')}
-                onReplayTutorial={() => {
-                  soundEngine.playUiSwitch('tab');
-                  setReplayingArenaTutorial(true);
-                }}
+                onOpenHelp={() => openSectionHelp('fusion')}
               />
-            )
-          )}
+            )}
 
-          {activeNav === 'trade' && (
-            <TradeCenter
-              state={state}
-              balatroUnlocked={isBalatroRevealed}
-              deployedCardIds={deployedCardIds}
-              onCompleteTradeSwap={handleCompleteTradeSwap}
-              onInspectCard={(card) => {
-                setWildcardOpen(false);
-                setInspectingCard(card);
-              }}
-              onOpenHelp={() => openSectionHelp('trade')}
-            />
-          )}
+            {activeNav === 'expedition' && (
+              <ExpeditionCenter
+                state={state}
+                board={expeditionState}
+                onDeployExpedition={handleDeployExpedition}
+                onClaimExpedition={handleClaimExpedition}
+                onRotateMissions={handleRotateMissions}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onOpenHelp={() => openSectionHelp('expedition')}
+              />
+            )}
+
+            {activeNav === 'pokemon-arena' && (
+              isArenaTutorialFullscreen ? (
+                <ArenaDagTutorial
+                  cards={state.cards}
+                  onComplete={() => {
+                    commitState((prev) => ({
+                      ...prev,
+                      arenaTutorialCompleted: true,
+                    }));
+                    setReplayingArenaTutorial(false);
+                    setActiveHelpSection('pokemon-arena');
+                  }}
+                />
+              ) : (
+                <PokemonArenaCenter
+                  state={state}
+                  onRecordSoloBattleResult={handleRecordSoloArenaResult}
+                  onRecordPvpMatchReward={handleRecordPvpArenaReward}
+                  onInspectCard={(card) => {
+                    setWildcardOpen(false);
+                    setInspectingCard(card);
+                  }}
+                  onGoToPacks={() => setActiveNav('packs')}
+                  onOpenHelp={() => openSectionHelp('pokemon-arena')}
+                  onReplayTutorial={() => {
+                    soundEngine.playUiSwitch('tab');
+                    setReplayingArenaTutorial(true);
+                  }}
+                />
+              )
+            )}
+
+            {activeNav === 'trade' && (
+              <TradeCenter
+                state={state}
+                balatroUnlocked={isBalatroRevealed}
+                deployedCardIds={deployedCardIds}
+                onCompleteTradeSwap={handleCompleteTradeSwap}
+                onInspectCard={(card) => {
+                  setWildcardOpen(false);
+                  setInspectingCard(card);
+                }}
+                onOpenHelp={() => openSectionHelp('trade')}
+              />
+            )}
+          </Suspense>
         </main>
 
         {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack or during tutorial) */}
@@ -1756,18 +1813,26 @@ function FolioStudioApp() {
         {cardInspectorModal}
 
         {/* Section Interactive Help Modal */}
-        <SectionHelpModal
-          section={activeHelpSection}
-          balatroUnlocked={isBalatroRevealed}
-          onClose={() => setActiveHelpSection(null)}
-        />
+        {activeHelpSection !== null && (
+          <Suspense fallback={null}>
+            <SectionHelpModal
+              section={activeHelpSection}
+              balatroUnlocked={isBalatroRevealed}
+              onClose={() => setActiveHelpSection(null)}
+            />
+          </Suspense>
+        )}
 
         {/* Credits Modal */}
-        <CreditsModal
-          open={creditsOpen}
-          balatroUnlocked={isBalatroRevealed}
-          onClose={() => setCreditsOpen(false)}
-        />
+        {creditsOpen && (
+          <Suspense fallback={null}>
+            <CreditsModal
+              open={creditsOpen}
+              balatroUnlocked={isBalatroRevealed}
+              onClose={() => setCreditsOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
     </ErrorBoundary>
   );

@@ -1376,6 +1376,7 @@ class SoundEngine {
   stopJimboSpeech() {
     if (this.activeJimboAudio) {
       try {
+        this.activeJimboAudio.loop = false;
         this.activeJimboAudio.pause();
         this.activeJimboAudio.currentTime = 0;
       } catch {
@@ -1385,12 +1386,13 @@ class SoundEngine {
     }
   }
 
-  playJimboSpeech(kind: JimboSpeechClipKind) {
+  playJimboSpeech(kind: JimboSpeechClipKind, loop = true) {
     if (this.muted || typeof window === 'undefined') return;
     this.stopJimboSpeech();
     const url = JIMBO_SPEECH_URLS[kind];
     try {
       const audio = new Audio(url);
+      audio.loop = loop;
       audio.volume = kind === 'sonido' ? 0.78 : 0.85;
       this.activeJimboAudio = audio;
       void audio.play().catch(() => {

@@ -61,6 +61,7 @@ export function JimboDialogueOverlay({
   const rafRef = useRef<number>(0);
   const typeTimerRef = useRef<number>(0);
   const activeScriptIdRef = useRef<string | null>(null);
+  const spokenLineKeyRef = useRef<string | null>(null);
 
   const lines = script?.lines ?? [];
   const currentLine = lines[lineIndex] ?? null;
@@ -69,10 +70,12 @@ export function JimboDialogueOverlay({
     [currentLine]
   );
   const isTyping = phase === 'speaking' && visibleChars < totalChars;
+  const isAudioTyping = (phase === 'appearing' || phase === 'speaking') && visibleChars < totalChars;
 
   const stopAnimationsAndAudio = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
     clearInterval(typeTimerRef.current);
+    spokenLineKeyRef.current = null;
     soundEngine.stopJimboSpeech();
   }, []);
 
@@ -87,6 +90,7 @@ export function JimboDialogueOverlay({
     }
 
     activeScriptIdRef.current = script.id;
+    spokenLineKeyRef.current = null;
     setImgSrc(script.imageUrl || JIMBO_SPRITE_URL);
     setLineIndex(0);
     setVisibleChars(0);
@@ -94,7 +98,6 @@ export function JimboDialogueOverlay({
     setPhase('appearing');
 
     soundEngine.playJimboCrumple();
-    soundEngine.playJimboSpeech(getAudioForJimboDialogueStep(0));
 
     const startTime = performance.now();
     const tickAppear = (now: number) => {
@@ -115,6 +118,19 @@ export function JimboDialogueOverlay({
       cancelAnimationFrame(rafRef.current);
     };
   }, [open, script, stopAnimationsAndAudio]);
+
+  // Repeat Jimbo's speech clip continuously until the typewriter finishes the active line
+  useEffect(() => {
+    if (!open || !script || !currentLine || !isAudioTyping) {
+      soundEngine.stopJimboSpeech();
+      return;
+    }
+    const lineKey = `${script.id}:${lineIndex}`;
+    if (spokenLineKeyRef.current !== lineKey) {
+      spokenLineKeyRef.current = lineKey;
+      soundEngine.playJimboSpeech(getAudioForJimboDialogueStep(lineIndex), true);
+    }
+  }, [open, script, currentLine, lineIndex, isAudioTyping]);
 
   // Typewriter progression during speaking (and begins gently during end of appear)
   useEffect(() => {
@@ -189,14 +205,15 @@ export function JimboDialogueOverlay({
     if (visibleChars < totalChars) {
       clearInterval(typeTimerRef.current);
       setVisibleChars(totalChars);
+      soundEngine.stopJimboSpeech();
       return;
     }
 
     const nextIdx = lineIndex + 1;
     if (nextIdx < lines.length) {
+      spokenLineKeyRef.current = null;
       setLineIndex(nextIdx);
       setVisibleChars(0);
-      soundEngine.playJimboSpeech(getAudioForJimboDialogueStep(nextIdx));
     } else {
       triggerDisappear(false);
     }
@@ -288,9 +305,13 @@ export function JimboDialogueOverlay({
           />
 
           <div className="animate-jimbo-float relative w-[156px] h-[208px] sm:w-[184px] sm:h-[246px]">
-            {/* Masked Joker Image */}
+            {/* Masked Joker Image + Speaking Shake */}
             <div
-              className="w-full h-full drop-shadow-[0_22px_36px_rgba(0,0,0,0.85)]"
+              data-testid="jimbo-sprite-frame"
+              data-jimbo-wobbling={isAudioTyping ? 'true' : 'false'}
+              className={`w-full h-full drop-shadow-[0_22px_36px_rgba(0,0,0,0.85)] ${
+                isAudioTyping ? 'animate-jimbo-talk-wobble' : ''
+              }`}
               style={{
                 maskImage: `url(#${burnMaskId})`,
                 WebkitMaskImage: `url(#${burnMaskId})`,
@@ -372,35 +393,18 @@ export function JimboDialogueOverlay({
           <div aria-hidden="true" className="jimbo-vhs-scanlines pointer-events-none absolute inset-0 z-10" />
           <div aria-hidden="true" className="jimbo-vhs-tracking-bar pointer-events-none inset-x-0 z-10" />
 
-          {/* Header Strip: Speaker Tag + Line Progress + Skip */}
-          <div className="relative z-20 flex items-center justify-between gap-3 pb-2.5 mb-3 border-b-2 border-[#14171F]/15">
-            <div className="flex items-center gap-2">
-              <span className="inline-block w-2.5 h-2.5 bg-[#DC2626] border border-[#14171F]" aria-hidden="true" />
-              <span
-                className="font-balatro text-lg sm:text-xl font-bold tracking-wide text-[#EAB308]"
-                style={{
-                  textShadow:
-                    '-1px -1px 0 #14171F, 1px -1px 0 #14171F, -1px 1px 0 #14171F, 1px 1px 0 #14171F',
-                }}
-              >
-                {script.speakerName ?? 'JIMBO'}
-              </span>
-              <span className="font-balatro text-xs text-[#64748B] ml-1">
-                REC · {String(lineIndex + 1).padStart(2, '0')}/{String(lines.length).padStart(2, '0')}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerDisappear(true);
+          {/* Header Strip: Speaker Name Only */}
+          <div className="relative z-20 flex items-center gap-2 pb-2.5 mb-3 border-b-2 border-[#14171F]/15">
+            <span className="inline-block w-2.5 h-2.5 bg-[#DC2626] border border-[#14171F]" aria-hidden="true" />
+            <span
+              className="font-balatro text-lg sm:text-xl font-bold tracking-wide text-[#EAB308]"
+              style={{
+                textShadow:
+                  '-1px -1px 0 #14171F, 1px -1px 0 #14171F, -1px 1px 0 #14171F, 1px 1px 0 #14171F',
               }}
-              data-testid="jimbo-skip-btn"
-              className="font-balatro text-xs sm:text-sm px-2.5 py-0.5 bg-[#14171F] text-white hover:bg-[#DC2626] transition-colors cursor-pointer"
             >
-              SALTAR
-            </button>
+              {script.speakerName ?? 'JIMBO'}
+            </span>
           </div>
 
           {/* Typewriter Dialogue Text with Per-Character Wobble While Speaking */}
@@ -435,9 +439,9 @@ export function JimboDialogueOverlay({
                           return (
                             <span
                               key={cIdx}
-                              className={isTyping ? 'jimbo-char-wobble' : 'inline-block'}
+                              className={isAudioTyping ? 'jimbo-char-wobble' : 'inline-block'}
                               style={
-                                isTyping
+                                isAudioTyping
                                   ? ({ '--wobble-i': globalCharIdx } as React.CSSProperties)
                                   : undefined
                               }
@@ -458,18 +462,6 @@ export function JimboDialogueOverlay({
                 className="inline-block w-2 h-5 ml-1 align-middle bg-[#DC2626] animate-pulse"
               />
             )}
-          </div>
-
-          {/* Footer Prompt */}
-          <div className="relative z-20 flex items-center justify-between pt-3 mt-2 border-t border-[#14171F]/10 font-balatro text-sm text-[#475569]">
-            <span>
-              {isTyping
-                ? 'Haz clic para completar texto...'
-                : lineIndex + 1 < lines.length
-                ? 'Haz clic o pulsa Espacio para continuar ▶'
-                : 'Haz clic para cerrar ✕'}
-            </span>
-            <span className="text-xs text-[#94A3B8]">SP·VHS</span>
           </div>
         </div>
       </div>

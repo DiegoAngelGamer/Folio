@@ -78,6 +78,35 @@ export function detectHardwareAcceleration(): HardwareAccelerationStatus {
   }
 
   try {
+    const readRendererName = (gl: WebGLRenderingContext | WebGL2RenderingContext): string => {
+      try {
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        return String(gl.getParameter(param) || '');
+      } catch {
+        return '';
+      }
+    };
+
+    const fastCanvas = document.createElement('canvas');
+    const fastOpts: WebGLContextAttributes = { failIfMajorPerformanceCaveat: true };
+    const fastGl = (fastCanvas.getContext('webgl2', fastOpts) ||
+      fastCanvas.getContext('webgl', fastOpts)) as
+      | WebGLRenderingContext
+      | WebGL2RenderingContext
+      | null;
+
+    if (fastGl) {
+      const renderer = readRendererName(fastGl);
+      fastGl.getExtension('WEBGL_lose_context')?.loseContext();
+      cachedStatus = classifyHardwareAcceleration({
+        hasAnyWebGl: true,
+        hasFastWebGl: true,
+        renderer,
+      });
+      return cachedStatus;
+    }
+
     const probeCanvas = document.createElement('canvas');
     const anyGl = (probeCanvas.getContext('webgl2') ||
       probeCanvas.getContext('webgl')) as WebGLRenderingContext | WebGL2RenderingContext | null;
@@ -90,40 +119,12 @@ export function detectHardwareAcceleration(): HardwareAccelerationStatus {
       return cachedStatus;
     }
 
-    let renderer = '';
-    try {
-      const ext = anyGl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : anyGl.RENDERER;
-      renderer = String(anyGl.getParameter(param) || '');
-    } catch {
-      renderer = '';
-    }
-
+    const renderer = readRendererName(anyGl);
     anyGl.getExtension('WEBGL_lose_context')?.loseContext();
-
-    if (isSoftwareRendererName(renderer)) {
-      cachedStatus = classifyHardwareAcceleration({
-        hasAnyWebGl: true,
-        hasFastWebGl: false,
-        renderer,
-      });
-      return cachedStatus;
-    }
-
-    const fastCanvas = document.createElement('canvas');
-    const fastOpts: WebGLContextAttributes = { failIfMajorPerformanceCaveat: true };
-    const fastGl = (fastCanvas.getContext('webgl2', fastOpts) ||
-      fastCanvas.getContext('webgl', fastOpts)) as
-      | WebGLRenderingContext
-      | WebGL2RenderingContext
-      | null;
-
-    const hasFastWebGl = Boolean(fastGl);
-    fastGl?.getExtension('WEBGL_lose_context')?.loseContext();
 
     cachedStatus = classifyHardwareAcceleration({
       hasAnyWebGl: true,
-      hasFastWebGl,
+      hasFastWebGl: false,
       renderer,
     });
   } catch {

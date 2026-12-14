@@ -1217,6 +1217,29 @@ html.sw-render-mode .blur-2xl {
   will-change: transform;
 }
 
+@keyframes jimbo-talk-wobble {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translate3d(-3px, -4px, 0) rotate(-3.2deg) scale(1.03, 0.97);
+  }
+  45% {
+    transform: translate3d(3px, 2px, 0) rotate(2.8deg) scale(0.98, 1.03);
+  }
+  70% {
+    transform: translate3d(-2px, -3px, 0) rotate(-2.2deg) scale(1.02, 0.98);
+  }
+  85% {
+    transform: translate3d(2px, 1px, 0) rotate(1.8deg) scale(0.99, 1.01);
+  }
+}
+
+.animate-jimbo-talk-wobble {
+  animation: jimbo-talk-wobble 0.22s steps(2, end) infinite;
+  will-change: transform;
+}
+
 @keyframes jimbo-char-wobble {
   0%, 100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
