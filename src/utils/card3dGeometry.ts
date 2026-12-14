@@ -9,6 +9,21 @@ const CARD_BEVEL_THICKNESS = 0.0055;
 export const BLEED_FACTOR = 1.42;
 export const CAMERA_FOV_DEG = 34;
 
+/**
+ * Maps a back-face UV (whose X axis is horizontally mirrored relative to front)
+ * back into front-face image UV space so front and back alpha silhouettes align 1:1.
+ */
+export function computeBackMaskUv(
+  backUv: readonly [number, number],
+  artUvRect: readonly [number, number, number, number]
+): [number, number] {
+  const frontU = 1 - backUv[0];
+  const frontV = backUv[1];
+  const u = Math.max(0.001, Math.min(0.999, frontU * artUvRect[0] + artUvRect[2]));
+  const v = Math.max(0.001, Math.min(0.999, frontV * artUvRect[1] + artUvRect[3]));
+  return [u, v];
+}
+
 export function computeCardCameraDistance(
   fovDeg = CAMERA_FOV_DEG,
   cardWorldH = CARD_WORLD_H,
@@ -331,6 +346,10 @@ varying vec2 vUv;
 varying vec3 vNormalView;
 
 uniform sampler2D uBackMap;
+uniform sampler2D uMap;
+uniform vec4 uArtUv;
+uniform vec2 uTexelSize;
+uniform float uHasAlphaMask;
 uniform vec2 uTilt;
 uniform float uLightsOff;
 
@@ -349,6 +368,23 @@ float hash12(vec2 p) {
 }
 
 void main() {
+  float contourEdge = 0.0;
+  if (uHasAlphaMask > 0.5) {
+    vec2 frontUv = vec2(1.0 - vUv.x, vUv.y);
+    vec2 maskUv = clamp(frontUv * uArtUv.xy + uArtUv.zw, 0.001, 0.999);
+    float maskA = texture2D(uMap, maskUv, -0.4).a;
+    if (maskA < 0.14) {
+      discard;
+    }
+    vec2 stepUv = max(uTexelSize * 2.4, vec2(1.0 / 320.0)) * uArtUv.xy;
+    float aL = texture2D(uMap, clamp(maskUv - vec2(stepUv.x, 0.0), 0.001, 0.999), -0.4).a;
+    float aR = texture2D(uMap, clamp(maskUv + vec2(stepUv.x, 0.0), 0.001, 0.999), -0.4).a;
+    float aD = texture2D(uMap, clamp(maskUv - vec2(0.0, stepUv.y), 0.001, 0.999), -0.4).a;
+    float aU = texture2D(uMap, clamp(maskUv + vec2(0.0, stepUv.y), 0.001, 0.999), -0.4).a;
+    float minN = min(min(aL, aR), min(aD, aU));
+    contourEdge = 1.0 - smoothstep(0.14, 0.55, minN);
+  }
+
   vec3 base = linearToSrgb(texture2D(uBackMap, vUv, -0.4).rgb);
   float grain = (hash12(floor(vUv * 420.0)) - 0.5) * 0.025;
 
@@ -362,6 +398,9 @@ void main() {
   float fresnel = pow(1.0 - clamp(abs(dot(N, viewDir)), 0.0, 1.0), 2.4);
 
   vec3 col = base + grain + vec3(0.18, 0.19, 0.22) * spec + vec3(0.24, 0.26, 0.30) * fresnel * 0.32;
+  if (contourEdge > 0.01) {
+    col = mix(col, vec3(0.28, 0.31, 0.38) + vec3(0.22) * spec, contourEdge * 0.72);
+  }
   if (uLightsOff > 0.5) {
     col *= 0.45;
   }
@@ -374,8 +413,10 @@ void main() {
 export const CARD_EDGE_VERTEX_SHADER = `
 varying vec3 vNormalView;
 varying vec2 vUv;
+varying vec2 vCardUv;
 void main() {
   vUv = uv;
+  vCardUv = clamp((position.xy + vec2(0.71590909, 1.0)) / vec2(1.43181818, 2.0), 0.0, 1.0);
   vNormalView = normalize(normalMatrix * normal);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
@@ -386,7 +427,11 @@ precision highp float;
 
 varying vec3 vNormalView;
 varying vec2 vUv;
+varying vec2 vCardUv;
 
+uniform sampler2D uMap;
+uniform vec4 uArtUv;
+uniform float uHasAlphaMask;
 uniform vec3 uEdgeColor;
 uniform float uLightsOff;
 uniform float uGlowRim;
@@ -396,6 +441,14 @@ vec3 srgbToLinear(vec3 c) {
 }
 
 void main() {
+  if (uHasAlphaMask > 0.5) {
+    vec2 maskUv = clamp(vCardUv * uArtUv.xy + uArtUv.zw, 0.001, 0.999);
+    float maskA = texture2D(uMap, maskUv, -0.4).a;
+    if (maskA < 0.14) {
+      discard;
+    }
+  }
+
   vec3 N = normalize(vNormalView);
   vec3 lightDir = normalize(vec3(0.38, 0.52, 0.85));
   vec3 viewDir = vec3(0.0, 0.0, 1.0);

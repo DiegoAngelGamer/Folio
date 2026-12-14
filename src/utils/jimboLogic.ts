@@ -25,7 +25,19 @@ export interface JimboScript {
   speakerName?: string;
   imageUrl?: string;
   fallbackImageUrl?: string;
+  appearInputLockMs?: number;
   lines: JimboDialogueLine[];
+}
+
+export const JIMBO_PACK_EVENT_INPUT_LOCK_MS = 1750;
+
+export function isJimboInputLocked(
+  openedAtMs: number | null,
+  nowMs: number,
+  lockMs = 0
+): boolean {
+  if (openedAtMs === null || !Number.isFinite(lockMs) || lockMs <= 0) return false;
+  return nowMs - openedAtMs < lockMs;
 }
 
 export interface JimboBurnHole {
@@ -163,6 +175,7 @@ export const BALATRO_PACK_EVENT_SCRIPT: JimboScript = {
   speakerName: 'JIMBO',
   imageUrl: JIMBO_SPRITE_URL,
   fallbackImageUrl: JIMBO_FALLBACK_SPRITE_URL,
+  appearInputLockMs: JIMBO_PACK_EVENT_INPUT_LOCK_MS,
   lines: [
     {
       id: 'pack-event-1',

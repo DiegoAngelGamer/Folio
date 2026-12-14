@@ -4,14 +4,19 @@ import {
   BLEED_FACTOR,
   CAMERA_FOV_DEG,
   CARD_ASPECT,
+  CARD_BACK_FRAGMENT_SHADER,
   CARD_CAMERA_Z,
+  CARD_EDGE_FRAGMENT_SHADER,
+  CARD_EDGE_VERTEX_SHADER,
   CARD_WORLD_H,
   CARD_WORLD_W,
   buildCardSlabGeometry,
   buildDieCutAcetateGeometry,
+  computeBackMaskUv,
   computeCardCameraDistance,
   computeStageCameraDistance,
 } from './card3dGeometry.ts';
+import { CARD_FRAGMENT_SHADER } from './cardShaderProgram.ts';
 
 describe('card3dGeometry', () => {
   it('computes perspective camera distance so resting card spans 1 / BLEED_FACTOR of canvas', () => {
@@ -72,5 +77,27 @@ describe('card3dGeometry', () => {
       assert.ok(aUv.getX(i) >= 0 && aUv.getX(i) <= 1);
       assert.ok(aUv.getY(i) >= 0 && aUv.getY(i) <= 1);
     }
+  });
+
+  it('mirrors back-face UV horizontally into front art space for shape-adaptive silhouettes', () => {
+    const [uLeft, vLeft] = computeBackMaskUv([0.1, 0.25], [1, 1, 0, 0]);
+    assert.ok(Math.abs(uLeft - 0.9) < 1e-6);
+    assert.ok(Math.abs(vLeft - 0.25) < 1e-6);
+
+    const [uSub, vSub] = computeBackMaskUv([0.2, 0.5], [0.5, 0.8, 0.25, 0.1]);
+    // frontU = 0.8 -> 0.8 * 0.5 + 0.25 = 0.65; v = 0.5 * 0.8 + 0.1 = 0.5
+    assert.ok(Math.abs(uSub - 0.65) < 1e-6);
+    assert.ok(Math.abs(vSub - 0.5) < 1e-6);
+  });
+
+  it('includes uHasAlphaMask silhouette discard hooks in front, back, and edge shaders', () => {
+    assert.match(CARD_FRAGMENT_SHADER, /uniform float uHasAlphaMask/);
+    assert.match(CARD_FRAGMENT_SHADER, /discard;/);
+    assert.match(CARD_BACK_FRAGMENT_SHADER, /uniform float uHasAlphaMask/);
+    assert.match(CARD_BACK_FRAGMENT_SHADER, /vec2 frontUv = vec2\(1\.0 - vUv\.x, vUv\.y\);/);
+    assert.match(CARD_BACK_FRAGMENT_SHADER, /discard;/);
+    assert.match(CARD_EDGE_VERTEX_SHADER, /varying vec2 vCardUv;/);
+    assert.match(CARD_EDGE_FRAGMENT_SHADER, /uniform float uHasAlphaMask/);
+    assert.match(CARD_EDGE_FRAGMENT_SHADER, /discard;/);
   });
 });

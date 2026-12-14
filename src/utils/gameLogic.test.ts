@@ -4,16 +4,21 @@ import {
   computeCollectionStats,
   createCardInstance,
   createInitialCollectorState,
+  DAGLATRO_UNLOCK_BALATRO_PACK_COUNT,
   evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
   filterDuplicateGroupsByScope,
   getAchievementProgress,
+  getBalatroPacksOpenedCount,
   getBaseArchiveDuplicateSummary,
   getDailyRewardStatus,
   getDuplicateGroups,
   getMarketBulkSellSummary,
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
+  getUnlockedBalatroJokerIds,
+  isBalatroContentUnlocked,
+  isDaglatroUnlocked,
   isSeriesPack,
   isSpecialLenticularCandidate,
   pickCardForFinish,
@@ -940,5 +945,55 @@ test('last card of every Series pack is NEVER from Archivo Base while Base packs
   }
   assert.ok(standardLastBaseCount > 0, 'Base packs should still allow Archivo Base in final slot');
 });
+
+test('isDaglatroUnlocked requires Balatro content unlocked AND at least 1 Balatro pack opened', () => {
+  const initial = createInitialCollectorState();
+  assert.equal(DAGLATRO_UNLOCK_BALATRO_PACK_COUNT, 1);
+  assert.equal(isBalatroContentUnlocked(initial), false);
+  assert.equal(getBalatroPacksOpenedCount(initial), 0);
+  assert.equal(isDaglatroUnlocked(initial), false);
+
+  // Balatro unlocked by Jimbo, but 0 Balatro packs opened -> still locked
+  const afterJimboOnly = {
+    ...initial,
+    balatroUnlocked: true,
+    packsOpenedByType: { standard: 20, balatro: 0 },
+  };
+  assert.equal(isBalatroContentUnlocked(afterJimboOnly), true);
+  assert.equal(getBalatroPacksOpenedCount(afterJimboOnly), 0);
+  assert.equal(isDaglatroUnlocked(afterJimboOnly), false);
+
+  // Even if Balatro pack count were 1 without Balatro content unlocked -> still locked
+  const missingContentFlag = {
+    ...initial,
+    balatroUnlocked: false,
+    packsOpenedByType: { balatro: 1 },
+  };
+  assert.equal(isBalatroContentUnlocked(missingContentFlag), false);
+  assert.equal(isDaglatroUnlocked(missingContentFlag), false);
+
+  // Both Balatro unlocked AND >= 1 Balatro pack opened -> unlocked
+  const unlockedState = {
+    ...initial,
+    balatroUnlocked: true,
+    packsOpenedByType: { standard: 20, balatro: 1 },
+  };
+  assert.equal(getBalatroPacksOpenedCount(unlockedState), 1);
+  assert.equal(isDaglatroUnlocked(unlockedState), true);
+});
+
+test('getUnlockedBalatroJokerIds unions valid Balatro IDs from unlockedBalatroJokerIds and owned cards while ignoring non-Balatro IDs', () => {
+  const j1 = createCardInstance('bal-001-joker', 'metallic-foil', () => 0.2);
+  const j1Dup = createCardInstance('bal-001-joker', 'holo', () => 0.3);
+  const nonBalatro = createCardInstance('xb-pyra', 'holo', () => 0.4);
+
+  const ids = getUnlockedBalatroJokerIds({
+    unlockedBalatroJokerIds: ['bal-006-jolly-joker', 'xb-pyra', 'invalid-id', 'bal-006-jolly-joker'],
+    cards: [j1, j1Dup, nonBalatro],
+  });
+
+  assert.deepEqual(ids, ['bal-001-joker', 'bal-006-jolly-joker']);
+});
+
 
 

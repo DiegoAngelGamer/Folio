@@ -600,6 +600,63 @@ function getHelpGuide(section: HelpSectionId, balatroUnlocked = false): HelpGuid
 
     case 'pokemon-arena':
       return getArenaHelpTabGuide('combat');
+
+    case 'daglatro':
+      return {
+        badge: 'GUÍA · DAGLATRO ROGUELIKE',
+        title: 'Cómo jugar a DAGlatro (8 Antes × 3 Blinds)',
+        subtitle:
+          'Combina manos de póker en inglés, ordena tus cartas y Comodines de izquierda a derecha y usa los Jokers que hayas conseguido en Sobres de Balatro.',
+        steps: [
+          {
+            number: '01',
+            title: 'Orden de evaluación estricto (Chips × Mult)',
+            description:
+              'Primero se fijan los Chips y Mult base de tu mano (High Card a Royal Flush), después puntúan las cartas de izquierda a derecha, luego las cartas en mano y por último los Comodines de izquierda a derecha.',
+            icon: <Sparkles className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+            uiPreview: (
+              <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex items-center justify-between gap-2 text-[11px] font-mono-num text-white">
+                <span className="px-2 py-1 bg-[#0077CC] font-bold">Chips</span>
+                <span className="text-[#F87171] font-bold">×</span>
+                <span className="px-2 py-1 bg-[#D93829] font-bold">+Mult antes de XMult</span>
+              </div>
+            ),
+          },
+          {
+            number: '02',
+            title: 'Supera Small, Big y Boss Blinds',
+            description:
+              'Cada Ante consta de 3 Blinds con escalado oficial. Las Boss Blinds aplican restricciones únicas; Chicot y Luchador pueden desactivarlas.',
+            icon: <Trophy className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+            uiPreview: (
+              <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] grid grid-cols-3 gap-1.5 text-center text-[10px] font-mono-num">
+                <span className="py-1 bg-white dark:bg-[#11151D] border border-[#CBD2D9] dark:border-[#2E3644] font-bold">
+                  Small 1×
+                </span>
+                <span className="py-1 bg-white dark:bg-[#11151D] border border-[#CBD2D9] dark:border-[#2E3644] font-bold">
+                  Big 1.5×
+                </span>
+                <span className="py-1 bg-[#111316] text-[#FFE600] border border-[#FFE600] font-bold">
+                  Boss 2×+
+                </span>
+              </div>
+            ),
+          },
+          {
+            number: '03',
+            title: 'Pool conectado al gacha (150 Comodines)',
+            description:
+              'Los Buffoon Packs y la Tienda de DAGlatro solo ofrecen Comodines que ya hayas conseguido abriendo Sobres de Balatro en el juego base.',
+            icon: <Lock className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
+            uiPreview: (
+              <div className="p-2.5 bg-[#121721] border border-[#2E3644] flex items-center justify-between text-[10px] font-mono-num text-white">
+                <span className="text-[#FFE600] font-bold">Sobres Balatro → Pool</span>
+                <span className="text-[#34D399]">→ Buffoon Packs y Tienda</span>
+              </div>
+            ),
+          },
+        ],
+      };
   }
 }
 

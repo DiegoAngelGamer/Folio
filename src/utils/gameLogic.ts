@@ -39,6 +39,7 @@ export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
 export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
 export const POKEMON_PACK_UNLOCK_OTHER_COUNT = 5;
 export const BALATRO_PACK_UNLOCK_OTHER_COUNT = 20;
+export const DAGLATRO_UNLOCK_BALATRO_PACK_COUNT = 1;
 export const JIMBO_PACK_START_COUNT = 15;
 export const JIMBO_PACK_GUARANTEED_COUNT = 20;
 export const JIMBO_VETERAN_START_DELTA = 5;
@@ -46,6 +47,49 @@ export const JIMBO_VETERAN_GUARANTEED_DELTA = 10;
 export const PRODIGIOUS_SOURCE_CARD_IDS = new Set<string>(
   PRODIGIOUS_CARDS.map((c) => c.prodigiousSourceCardId).filter((id): id is string => Boolean(id))
 );
+
+export function isBalatroContentUnlocked(
+  state: Pick<CollectorState, 'balatroUnlocked' | 'unlockedAchievements' | 'cards'>
+): boolean {
+  return Boolean(
+    state.balatroUnlocked ||
+      state.unlockedAchievements?.includes('ach-balatro-jimbo') ||
+      state.cards?.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro')
+  );
+}
+
+export function getBalatroPacksOpenedCount(
+  state: Pick<CollectorState, 'packsOpenedByType'>
+): number {
+  const raw = state.packsOpenedByType?.balatro;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+export function isDaglatroUnlocked(
+  state: Pick<CollectorState, 'balatroUnlocked' | 'unlockedAchievements' | 'cards' | 'packsOpenedByType'>
+): boolean {
+  return (
+    isBalatroContentUnlocked(state) &&
+    getBalatroPacksOpenedCount(state) >= DAGLATRO_UNLOCK_BALATRO_PACK_COUNT
+  );
+}
+
+export function getUnlockedBalatroJokerIds(
+  state: Pick<CollectorState, 'cards' | 'unlockedBalatroJokerIds'>
+): string[] {
+  const unlocked = new Set<string>();
+  for (const id of state.unlockedBalatroJokerIds ?? []) {
+    if (CARD_MAP[id]?.series === 'Balatro') {
+      unlocked.add(id);
+    }
+  }
+  for (const owned of state.cards ?? []) {
+    if (CARD_MAP[owned.cardId]?.series === 'Balatro') {
+      unlocked.add(owned.cardId);
+    }
+  }
+  return Array.from(unlocked).sort();
+}
 
 export interface PackUnlockStatus {
   unlocked: boolean;
@@ -1222,6 +1266,7 @@ export function createInitialCollectorState(): CollectorState {
     jimboBalatroIntroSeen: false,
     balatroUnlocked: false,
     jimboBaselinePacks: null,
+    unlockedBalatroJokerIds: [],
     marketLockedKeys: [],
   };
 }

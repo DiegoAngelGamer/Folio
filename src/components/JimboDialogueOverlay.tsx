@@ -3,12 +3,14 @@ import {
   computeBurnHoleRadius,
   getAudioForJimboDialogueStep,
   getDialogueLineCharCount,
+  isJimboInputLocked,
   JIMBO_BURN_HOLES,
   JIMBO_FALLBACK_SPRITE_URL,
   JIMBO_SPRITE_URL,
   sliceSegmentsAtCharCount,
   type JimboScript,
 } from '../utils/jimboLogic';
+import { preloadJimboAssets } from '../utils/jimboPreload';
 import { soundEngine } from '../utils/soundEngine';
 
 export type JimboPhase = 'hidden' | 'appearing' | 'speaking' | 'disappearing';
@@ -60,8 +62,11 @@ export function JimboDialogueOverlay({
 
   const rafRef = useRef<number>(0);
   const typeTimerRef = useRef<number>(0);
+  const lockTimerRef = useRef<number>(0);
+  const openedAtRef = useRef<number | null>(null);
   const activeScriptIdRef = useRef<string | null>(null);
   const spokenLineKeyRef = useRef<string | null>(null);
+  const [inputLocked, setInputLocked] = useState(false);
 
   const lines = script?.lines ?? [];
   const currentLine = lines[lineIndex] ?? null;
@@ -81,12 +86,28 @@ export function JimboDialogueOverlay({
 
   // Reset and start inverted burn-in appearance whenever opened with a script
   useEffect(() => {
+    clearTimeout(lockTimerRef.current);
     if (!open || !script || script.lines.length === 0) {
       stopAnimationsAndAudio();
+      openedAtRef.current = null;
+      setInputLocked(false);
       setPhase('hidden');
       setBurnAmount(1);
       activeScriptIdRef.current = null;
       return;
+    }
+
+    preloadJimboAssets();
+    const nowMs = performance.now();
+    const lockMs = script.appearInputLockMs ?? 0;
+    openedAtRef.current = nowMs;
+    if (lockMs > 0) {
+      setInputLocked(true);
+      lockTimerRef.current = window.setTimeout(() => {
+        setInputLocked(false);
+      }, lockMs);
+    } else {
+      setInputLocked(false);
     }
 
     activeScriptIdRef.current = script.id;
@@ -99,7 +120,7 @@ export function JimboDialogueOverlay({
 
     soundEngine.playJimboCrumple();
 
-    const startTime = performance.now();
+    const startTime = nowMs;
     const tickAppear = (now: number) => {
       const t = Math.min(1, (now - startTime) / APPEAR_DURATION_MS);
       // Inverted burn: goes from burnAmount = 1 (holes everywhere) -> 0 (fully healed Jimbo)
@@ -116,6 +137,7 @@ export function JimboDialogueOverlay({
     rafRef.current = requestAnimationFrame(tickAppear);
     return () => {
       cancelAnimationFrame(rafRef.current);
+      clearTimeout(lockTimerRef.current);
     };
   }, [open, script, stopAnimationsAndAudio]);
 
@@ -156,13 +178,24 @@ export function JimboDialogueOverlay({
     return () => {
       cancelAnimationFrame(rafRef.current);
       clearInterval(typeTimerRef.current);
+      clearTimeout(lockTimerRef.current);
       soundEngine.stopJimboSpeech();
     };
   }, []);
 
+  const isInputBlocked = useCallback(() => {
+    if (inputLocked) return true;
+    return isJimboInputLocked(
+      openedAtRef.current,
+      performance.now(),
+      script?.appearInputLockMs ?? 0
+    );
+  }, [inputLocked, script?.appearInputLockMs]);
+
   const triggerDisappear = useCallback(
     (wasDismissed = false) => {
       if (phase === 'disappearing' || phase === 'hidden') return;
+      if (wasDismissed && isInputBlocked()) return;
       cancelAnimationFrame(rafRef.current);
       clearInterval(typeTimerRef.current);
       soundEngine.stopJimboSpeech();
@@ -190,10 +223,11 @@ export function JimboDialogueOverlay({
 
       rafRef.current = requestAnimationFrame(tickDisappear);
     },
-    [phase, onComplete, onDismiss]
+    [phase, isInputBlocked, onComplete, onDismiss]
   );
 
   const handleAdvance = useCallback(() => {
+    if (isInputBlocked()) return;
     if (phase === 'appearing') {
       cancelAnimationFrame(rafRef.current);
       setBurnAmount(0);
@@ -217,7 +251,7 @@ export function JimboDialogueOverlay({
     } else {
       triggerDisappear(false);
     }
-  }, [phase, currentLine, visibleChars, totalChars, lineIndex, lines.length, triggerDisappear]);
+  }, [isInputBlocked, phase, currentLine, visibleChars, totalChars, lineIndex, lines.length, triggerDisappear]);
 
   // Keyboard navigation (Space / Enter to advance, Escape to skip)
   useEffect(() => {
@@ -379,7 +413,10 @@ export function JimboDialogueOverlay({
 
         {/* White VHS Dialogue Box */}
         <div
-          className="jimbo-vhs-box w-full max-w-xl px-5 py-4 sm:px-7 sm:py-5 cursor-pointer"
+          className={`jimbo-vhs-box w-full max-w-xl px-5 py-4 sm:px-7 sm:py-5 ${
+            inputLocked ? 'cursor-default' : 'cursor-pointer'
+          }`}
+          data-jimbo-input-locked={inputLocked ? 'true' : 'false'}
           style={{
             opacity: phase === 'disappearing' ? Math.max(0, 1 - burnAmount * 1.4) : 1,
           }}

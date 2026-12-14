@@ -470,3 +470,65 @@ export function generatePinkNoiseSamples(length: number, rng: () => number = Mat
   }
   return out;
 }
+
+export const BALATRO_SCORING_PITCH_BASE = 0.85;
+export const BALATRO_SCORING_PITCH_STEP_RATIO = 1.055;
+export const BALATRO_SCORING_PITCH_MAX = 2.0;
+
+/**
+ * Balatro-inspired escalating pitch curve for consecutive card/joker scoring triggers.
+ * Starts slightly deeper than natural pitch (0.85) and climbs smoothly with each consecutive
+ * scoring hit across cards and jokers, capping safely at 2.0x.
+ */
+export function computeBalatroScoringPitch(streakIndex: number): number {
+  const safeIndex = Math.max(0, Math.floor(Number.isFinite(streakIndex) ? streakIndex : 0));
+  const raw = BALATRO_SCORING_PITCH_BASE * Math.pow(BALATRO_SCORING_PITCH_STEP_RATIO, safeIndex);
+  return Math.min(BALATRO_SCORING_PITCH_MAX, Number(raw.toFixed(4)));
+}
+
+export interface DaglatroScoringAudioCue {
+  kind: 'chips' | 'mult' | 'money' | 'none';
+  isXMult: boolean;
+  streakIndex: number;
+}
+
+/**
+ * Maps a DAGlatro scoring step inside an event sequence to its sound cue and
+ * consecutive scoring streak index (counting card and joker scoring triggers).
+ */
+export function getDaglatroScoringStepAudio(
+  events: ReadonlyArray<{ targetType: 'hand' | 'card' | 'joker' | 'boss'; tone: 'chips' | 'mult' | 'xmult' | 'money' | 'rule' }>,
+  stepIndex: number
+): DaglatroScoringAudioCue {
+  const curr = events[stepIndex];
+  if (!curr) {
+    return { kind: 'none', isXMult: false, streakIndex: 0 };
+  }
+
+  let streakCount = 0;
+  for (let i = 0; i < stepIndex; i++) {
+    const ev = events[i];
+    if (
+      (ev.targetType === 'card' || ev.targetType === 'joker') &&
+      (ev.tone === 'chips' || ev.tone === 'mult' || ev.tone === 'xmult')
+    ) {
+      streakCount++;
+    }
+  }
+
+  if (curr.tone === 'money') {
+    return { kind: 'money', isXMult: false, streakIndex: streakCount };
+  }
+
+  if (curr.targetType === 'card' || curr.targetType === 'joker') {
+    if (curr.tone === 'chips') {
+      return { kind: 'chips', isXMult: false, streakIndex: streakCount };
+    }
+    if (curr.tone === 'mult' || curr.tone === 'xmult') {
+      return { kind: 'mult', isXMult: curr.tone === 'xmult', streakIndex: streakCount };
+    }
+  }
+
+  return { kind: 'none', isXMult: false, streakIndex: streakCount };
+}
+

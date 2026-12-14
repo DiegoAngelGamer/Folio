@@ -1,11 +1,16 @@
 import aceptarWavUrl from '../assets/sounds/aceptar.wav';
+import cardSelectOggUrl from '../assets/sounds/cardselect.ogg';
+import chips1OggUrl from '../assets/sounds/chips1.ogg';
 import explosionBuildupOggUrl from '../assets/sounds/explosion_buildup1.ogg';
 import explosionReleaseOggUrl from '../assets/sounds/explosion_release1.ogg';
 import foil1OggUrl from '../assets/sounds/foil1.ogg';
 import foil2OggUrl from '../assets/sounds/foil2.ogg';
 import generic1OggUrl from '../assets/sounds/generic1.ogg';
 import holo1OggUrl from '../assets/sounds/holo1.ogg';
+import jimbo1Mp3Url from '../assets/sounds/jimbo1.mp3';
+import jimbo2Mp3Url from '../assets/sounds/jimbo2.mp3';
 import magicCrumpleOggUrl from '../assets/sounds/magic_crumple3.ogg';
+import multHit1OggUrl from '../assets/sounds/multhit1.ogg';
 import negativeOggUrl from '../assets/sounds/negative.ogg';
 import polychrome1OggUrl from '../assets/sounds/polychrome1.ogg';
 import seguroWavUrl from '../assets/sounds/seguro.wav';
@@ -15,7 +20,6 @@ import type { FinishId, RarityTier } from '../types/cards';
 import {
   getBalatroRevealSoundKey,
   getUmamusumeRevealSoundKey,
-  JIMBO_SPEECH_URLS,
   type BalatroCardSoundKey,
   type JimboSpeechClipKind,
 } from './balatroAudioMap';
@@ -28,6 +32,7 @@ import {
   type UiSwitchKind,
   clampPan,
   clampUnit,
+  computeBalatroScoringPitch,
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
 } from './soundPresets';
@@ -39,6 +44,11 @@ const BALATRO_CARD_OGG_URLS: Record<BalatroCardSoundKey, string> = {
   foil1: foil1OggUrl,
   foil2: foil2OggUrl,
   generic1: generic1OggUrl,
+};
+
+const JIMBO_SPEECH_ASSET_URLS: Record<JimboSpeechClipKind, string> = {
+  sonido: jimbo1Mp3Url,
+  voice: jimbo2Mp3Url,
 };
 
 interface MasterAudioBus {
@@ -58,7 +68,7 @@ class SoundEngine {
   private lastUiSwitchTime = 0;
   private brushRoundRobin = 0;
   private balatroFoilRoundRobin = false;
-  private activeJimboAudio: HTMLAudioElement | null = null;
+  private activeJimboSpeechStopper: (() => void) | null = null;
   private activeBuildupStopper: (() => void) | null = null;
 
   setMuted(muted: boolean) {
@@ -1178,8 +1188,33 @@ class SoundEngine {
     });
   }
 
+  private rawAudioBytesCache = new Map<string, ArrayBuffer>();
+  private rawAudioInFlight = new Map<string, Promise<ArrayBuffer | null>>();
   private wavBufferCache = new Map<string, AudioBuffer>();
   private wavInFlight = new Map<string, Promise<AudioBuffer | null>>();
+
+  private async prefetchAudioBytes(url: string): Promise<ArrayBuffer | null> {
+    const cached = this.rawAudioBytesCache.get(url);
+    if (cached) return cached;
+    let pending = this.rawAudioInFlight.get(url);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          const raw = await res.arrayBuffer();
+          this.rawAudioBytesCache.set(url, raw);
+          return raw;
+        } catch {
+          return null;
+        } finally {
+          this.rawAudioInFlight.delete(url);
+        }
+      })();
+      this.rawAudioInFlight.set(url, pending);
+    }
+    return pending;
+  }
 
   private async loadWavBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
     const cached = this.wavBufferCache.get(url);
@@ -1188,10 +1223,9 @@ class SoundEngine {
     if (!pending) {
       pending = (async () => {
         try {
-          const res = await fetch(url);
-          if (!res.ok) return null;
-          const raw = await res.arrayBuffer();
-          const decoded = await ctx.decodeAudioData(raw);
+          const raw = await this.prefetchAudioBytes(url);
+          if (!raw) return null;
+          const decoded = await ctx.decodeAudioData(raw.slice(0));
           this.wavBufferCache.set(url, decoded);
           return decoded;
         } catch {
@@ -1205,21 +1239,37 @@ class SoundEngine {
     return pending;
   }
 
-  preloadTradeSounds() {
+  private preloadUrls(urls: string[]) {
+    if (typeof window === 'undefined') return;
     const bus = this.getAudioBus();
-    if (!bus) return;
-    void this.loadWavBuffer(bus.ctx, seguroWavUrl);
-    void this.loadWavBuffer(bus.ctx, aceptarWavUrl);
+    for (const url of urls) {
+      void this.prefetchAudioBytes(url).then((raw) => {
+        if (!raw) return;
+        const decodeCtx = bus?.ctx ?? this.ctx;
+        if (decodeCtx) {
+          void this.loadWavBuffer(decodeCtx, url);
+        }
+      });
+      if (bus) {
+        void this.loadWavBuffer(bus.ctx, url);
+      }
+    }
   }
 
-  private playWavUrl(url: string, volume = 0.85) {
+  preloadTradeSounds() {
+    this.preloadUrls([seguroWavUrl, aceptarWavUrl]);
+  }
+
+  private playWavUrl(url: string, volume = 0.85, playbackRate = 1.0) {
     if (this.muted || typeof window === 'undefined') return;
+    const safeRate = Math.max(0.4, Math.min(2.5, Number.isFinite(playbackRate) ? playbackRate : 1.0));
     const bus = this.getAudioBus();
     if (bus) {
       const cached = this.wavBufferCache.get(url);
       if (cached) {
         const src = bus.ctx.createBufferSource();
         src.buffer = cached;
+        src.playbackRate.value = safeRate;
         const gain = bus.ctx.createGain();
         gain.gain.value = volume;
         src.connect(gain);
@@ -1232,6 +1282,7 @@ class SoundEngine {
         if (decoded && this.ctx && this.bus) {
           const src = this.ctx.createBufferSource();
           src.buffer = decoded;
+          src.playbackRate.value = safeRate;
           const gain = this.ctx.createGain();
           gain.gain.value = volume;
           src.connect(gain);
@@ -1242,6 +1293,7 @@ class SoundEngine {
         try {
           const audio = new Audio(url);
           audio.volume = volume;
+          audio.playbackRate = safeRate;
           void audio.play();
         } catch {
           // Ignore browser autoplay restrictions
@@ -1252,6 +1304,7 @@ class SoundEngine {
     try {
       const audio = new Audio(url);
       audio.volume = volume;
+      audio.playbackRate = safeRate;
       void audio.play();
     } catch {
       // Ignore audio errors
@@ -1368,36 +1421,116 @@ class SoundEngine {
     this.playWavUrl(explosionReleaseOggUrl, 0.92);
   }
 
+  preloadJimboSounds() {
+    this.preloadUrls([magicCrumpleOggUrl, jimbo1Mp3Url, jimbo2Mp3Url]);
+  }
+
   playJimboCrumple() {
     if (this.muted) return;
     this.playWavUrl(magicCrumpleOggUrl, 0.92);
   }
 
   stopJimboSpeech() {
-    if (this.activeJimboAudio) {
-      try {
-        this.activeJimboAudio.loop = false;
-        this.activeJimboAudio.pause();
-        this.activeJimboAudio.currentTime = 0;
-      } catch {
-        // Ignore media reset errors
-      }
-      this.activeJimboAudio = null;
+    if (this.activeJimboSpeechStopper) {
+      this.activeJimboSpeechStopper();
+      this.activeJimboSpeechStopper = null;
     }
   }
 
   playJimboSpeech(kind: JimboSpeechClipKind, loop = true) {
     if (this.muted || typeof window === 'undefined') return;
     this.stopJimboSpeech();
-    const url = JIMBO_SPEECH_URLS[kind];
+    const url = JIMBO_SPEECH_ASSET_URLS[kind];
+    const volume = kind === 'sonido' ? 0.78 : 0.85;
+    const bus = this.getAudioBus();
+
+    if (bus) {
+      let cancelled = false;
+      let activeSrc: AudioBufferSourceNode | null = null;
+      let activeFallbackAudio: HTMLAudioElement | null = null;
+
+      const stopper = () => {
+        cancelled = true;
+        if (activeSrc) {
+          try {
+            activeSrc.loop = false;
+            activeSrc.stop();
+          } catch {
+            // Ignore stop errors if already ended
+          }
+          activeSrc = null;
+        }
+        if (activeFallbackAudio) {
+          try {
+            activeFallbackAudio.loop = false;
+            activeFallbackAudio.pause();
+            activeFallbackAudio.currentTime = 0;
+          } catch {
+            // Ignore media reset errors
+          }
+          activeFallbackAudio = null;
+        }
+      };
+
+      this.activeJimboSpeechStopper = stopper;
+
+      const startDecoded = (decoded: AudioBuffer) => {
+        if (cancelled || this.muted || !this.ctx || !this.bus) return;
+        const src = this.ctx.createBufferSource();
+        src.buffer = decoded;
+        src.loop = loop;
+        const gain = this.ctx.createGain();
+        gain.gain.value = volume;
+        src.connect(gain);
+        gain.connect(this.bus.dryInput);
+        src.start();
+        activeSrc = src;
+        src.onended = () => {
+          if (this.activeJimboSpeechStopper === stopper) {
+            this.activeJimboSpeechStopper = null;
+          }
+        };
+      };
+
+      const cached = this.wavBufferCache.get(url);
+      if (cached) {
+        startDecoded(cached);
+        return;
+      }
+
+      void this.loadWavBuffer(bus.ctx, url).then((decoded) => {
+        if (cancelled || this.muted) return;
+        if (decoded) {
+          startDecoded(decoded);
+          return;
+        }
+        try {
+          const audio = new Audio(url);
+          audio.loop = loop;
+          audio.volume = volume;
+          activeFallbackAudio = audio;
+          void audio.play().catch(() => {});
+        } catch {
+          // Ignore Audio errors
+        }
+      });
+      return;
+    }
+
     try {
       const audio = new Audio(url);
       audio.loop = loop;
-      audio.volume = kind === 'sonido' ? 0.78 : 0.85;
-      this.activeJimboAudio = audio;
-      void audio.play().catch(() => {
-        // Ignore browser autoplay or network errors gracefully
-      });
+      audio.volume = volume;
+      this.activeJimboSpeechStopper = () => {
+        try {
+          audio.loop = false;
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // Ignore media reset errors
+        }
+      };
+      void audio.play().catch(() => {});
     } catch {
       // Ignore Audio errors
     }
@@ -1486,6 +1619,73 @@ class SoundEngine {
   playArenaVictory() {
     this.playExpeditionClaim();
   }
+
+  preloadDaglatroSounds() {
+    this.preloadUrls([cardSelectOggUrl, chips1OggUrl, multHit1OggUrl]);
+  }
+
+  playDaglatroCardSelect(selected: boolean) {
+    if (this.muted) return;
+    this.playWavUrl(cardSelectOggUrl, selected ? 0.88 : 0.72, selected ? 1.0 : 0.86);
+  }
+
+  playDaglatroChipBlip(streakIndex = 0) {
+    if (this.muted) return;
+    this.playWavUrl(chips1OggUrl, 0.9, computeBalatroScoringPitch(streakIndex));
+  }
+
+  playDaglatroMultHit(isXMult = false, streakIndex = 0) {
+    if (this.muted) return;
+    this.playWavUrl(multHit1OggUrl, isXMult ? 0.98 : 0.9, computeBalatroScoringPitch(streakIndex));
+  }
+
+  playDaglatroConsumable() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const t0 = now + idx * 0.045;
+      const out = this.createVoiceRouter(bus, 0.45, (idx - 1.5) * 0.18);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.075, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+  }
+
+  playDaglatroCashOut() {
+    this.playUiSwitch('confirm');
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    [1318.51, 1760, 2093].forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
+      const out = this.createVoiceRouter(bus, 0.4, (idx - 1) * 0.25);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.06, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
+  }
+
+  playDaglatroBlindClear() {
+    this.playExpeditionClaim();
+  }
 }
 
 export const soundEngine = new SoundEngine();
+

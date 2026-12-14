@@ -11,8 +11,8 @@ export type BalatroCardSoundKey =
 export type JimboSpeechClipKind = 'sonido' | 'voice';
 
 export const JIMBO_SPEECH_URLS: Record<JimboSpeechClipKind, string> = {
-  sonido: 'https://www.myinstants.com/media/sounds/balatro-sonido.mp3',
-  voice: 'https://www.myinstants.com/media/sounds/jimbo-voice-balatro.mp3',
+  sonido: 'assets/sounds/jimbo1.mp3',
+  voice: 'assets/sounds/jimbo2.mp3',
 };
 
 /**

@@ -2,14 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISHES } from '../data/finishes';
 import {
+  BALATRO_SCORING_PITCH_BASE,
+  BALATRO_SCORING_PITCH_MAX,
   RARITY_CHIME_PROFILES,
   SNAP_IMPACT_PROFILES,
   SURFACE_BRUSH_PROFILES,
   UI_SWITCH_PROFILES,
   clampPan,
   clampUnit,
+  computeBalatroScoringPitch,
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
+  getDaglatroScoringStepAudio,
 } from './soundPresets';
 
 test('SURFACE_BRUSH_PROFILES defines bounded acoustic profiles for all 21 card finishes', () => {
@@ -64,3 +68,63 @@ test('humanization, clamping, and pink noise generator remain bounded and stable
     assert.ok(pink[i] >= -1 && pink[i] <= 1);
   }
 });
+
+test('computeBalatroScoringPitch starts deeper than 1.0 and climbs monotonically with consecutive hits', () => {
+  const first = computeBalatroScoringPitch(0);
+  assert.equal(first, BALATRO_SCORING_PITCH_BASE);
+  assert.ok(first < 1.0);
+
+  let prev = first;
+  for (let streak = 1; streak <= 12; streak++) {
+    const next = computeBalatroScoringPitch(streak);
+    assert.ok(next > prev, `pitch at streak ${streak} (${next}) must exceed previous (${prev})`);
+    prev = next;
+  }
+
+  assert.equal(computeBalatroScoringPitch(-5), BALATRO_SCORING_PITCH_BASE);
+  assert.equal(computeBalatroScoringPitch(Number.NaN), BALATRO_SCORING_PITCH_BASE);
+  assert.equal(computeBalatroScoringPitch(80), BALATRO_SCORING_PITCH_MAX);
+});
+
+test('getDaglatroScoringStepAudio routes chips/mult hits and increments streak across cards and jokers', () => {
+  const events = [
+    { targetType: 'hand', tone: 'chips' },
+    { targetType: 'card', tone: 'chips' },
+    { targetType: 'card', tone: 'chips' },
+    { targetType: 'joker', tone: 'money' },
+    { targetType: 'joker', tone: 'mult' },
+    { targetType: 'joker', tone: 'xmult' },
+  ] as const;
+
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 0), {
+    kind: 'none',
+    isXMult: false,
+    streakIndex: 0,
+  });
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 1), {
+    kind: 'chips',
+    isXMult: false,
+    streakIndex: 0,
+  });
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 2), {
+    kind: 'chips',
+    isXMult: false,
+    streakIndex: 1,
+  });
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 3), {
+    kind: 'money',
+    isXMult: false,
+    streakIndex: 2,
+  });
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 4), {
+    kind: 'mult',
+    isXMult: false,
+    streakIndex: 2,
+  });
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 5), {
+    kind: 'mult',
+    isXMult: true,
+    streakIndex: 3,
+  });
+});
+

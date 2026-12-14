@@ -178,7 +178,8 @@ export function CollectibleCard({
   };
 
   const finish = FINISH_MAP[finishId];
-  const isDieCut = finishId === 'die-cut';
+  const isShapeAdaptive = card.series === 'Balatro';
+  const isDieCut = finishId === 'die-cut' && !isShapeAdaptive;
   const isThermo = finishId === 'thermochromic';
   const isGlowDark = finishId === 'glow-in-dark';
   const formattedSerial = formatSerialLabel(serial);
@@ -638,8 +639,8 @@ export function CollectibleCard({
         {card.title} · {finish.name} {formattedSerial}
       </span>
 
-      {/* Dynamic Soft Ambient Elevation Halo (hidden when fixed-stage camera handles zoom) */}
-      {!inspectorStageSize && (
+      {/* Dynamic Soft Ambient Elevation Halo (hidden when fixed-stage camera handles zoom or shape-adaptive cutouts) */}
+      {!inspectorStageSize && !isShapeAdaptive && (
         <div
           ref={shadowRef}
           aria-hidden="true"
@@ -714,10 +715,12 @@ export function CollectibleCard({
       {/* Fallback only if browser lacks WebGL */}
       {webglFailed && (
         <div
-          className={`absolute inset-0 z-10 overflow-hidden bg-[#141416] border ${
-            isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'
+          className={`absolute inset-0 z-10 overflow-hidden ${
+            isShapeAdaptive
+              ? 'bg-transparent border-0'
+              : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
           }`}
-          style={{ borderColor: finish.edgeColor }}
+          style={isShapeAdaptive ? undefined : { borderColor: finish.edgeColor }}
         >
           <CardArt
             card={card}

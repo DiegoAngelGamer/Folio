@@ -175,6 +175,7 @@ class SharedCardShaderEngine {
           uUvActive: { value: 0 },
           uLightsOff: { value: 0 },
           uHasPhaseMaps: { value: 0 },
+          uHasAlphaMask: { value: 0 },
           uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
           uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
           uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
@@ -187,6 +188,10 @@ class SharedCardShaderEngine {
       const backMat = new THREE.ShaderMaterial({
         uniforms: {
           uBackMap: { value: placeholderTex },
+          uMap: { value: placeholderTex },
+          uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+          uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
+          uHasAlphaMask: { value: 0 },
           uTilt: { value: new THREE.Vector2(0, 0) },
           uLightsOff: { value: 0 },
         },
@@ -197,6 +202,9 @@ class SharedCardShaderEngine {
 
       const edgeMat = new THREE.ShaderMaterial({
         uniforms: {
+          uMap: { value: placeholderTex },
+          uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+          uHasAlphaMask: { value: 0 },
           uEdgeColor: { value: new THREE.Vector3(0.8, 0.82, 0.85) },
           uLightsOff: { value: 0 },
           uGlowRim: { value: 0 },
@@ -427,8 +435,9 @@ class SharedCardShaderEngine {
     const uv = Boolean(params.uvLightActive);
     const dark = Boolean(params.lightsOffActive);
 
-    this.mesh.geometry = getCardSlabGeometry(params.finishId === 'die-cut');
-    this.acetateMesh.visible = params.finishId === 'die-cut';
+    const isDieCutSlab = params.finishId === 'die-cut' && params.card.series !== 'Balatro';
+    this.mesh.geometry = getCardSlabGeometry(isDieCutSlab);
+    this.acetateMesh.visible = isDieCutSlab;
     const rotY = params.tiltY + (params.flipped ? 180 : 0);
     const activeLift = params.activeLift ?? 0;
     this.mesh.rotation.set(
@@ -529,6 +538,16 @@ class SharedCardShaderEngine {
       m.uniforms.uArtUvLeft.value.set(1, 1, 0, 0);
       m.uniforms.uArtUvRight.value.set(1, 1, 0, 0);
     }
+
+    const useAlphaMask = params.card.series === 'Balatro' && Boolean(params.card.imageUrl) ? 1.0 : 0.0;
+    m.uniforms.uHasAlphaMask.value = useAlphaMask;
+    this.backMat.uniforms.uMap.value = bundle.map;
+    this.backMat.uniforms.uTexelSize.value.set(1 / bundle.texelW, 1 / bundle.texelH);
+    this.backMat.uniforms.uArtUv.value.copy(m.uniforms.uArtUv.value);
+    this.backMat.uniforms.uHasAlphaMask.value = useAlphaMask;
+    this.edgeMat.uniforms.uMap.value = bundle.map;
+    this.edgeMat.uniforms.uArtUv.value.copy(m.uniforms.uArtUv.value);
+    this.edgeMat.uniforms.uHasAlphaMask.value = useAlphaMask;
 
     m.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
     m.uniforms.uTilt.value.set(params.tiltX, rotY);

@@ -282,5 +282,6 @@ export interface CollectorState {
   jimboBalatroIntroSeen?: boolean;
   balatroUnlocked?: boolean;
   jimboBaselinePacks?: number | null;
+  unlockedBalatroJokerIds?: string[];
   marketLockedKeys?: string[];
 }

@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Search, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Search, Trash2, X } from 'lucide-react';
 import { ALL_COLLECTIBLE_CARDS, WILDCARD_CARD } from '../data/catalog';
 import type { CardArtistCredit, CardDefinition } from '../types/cards';
+import { soundEngine } from '../utils/soundEngine';
 
 interface CreditsModalProps {
   open: boolean;
   balatroUnlocked?: boolean;
   onClose: () => void;
+  onResetAllData?: () => void;
 }
 
 type SeriesFilter = 'Todas' | CardDefinition['series'];
@@ -54,18 +56,30 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({
   open,
   balatroUnlocked = false,
   onClose,
+  onResetAllData,
 }) => {
   const [seriesFilter, setSeriesFilter] = useState<SeriesFilter>('Todas');
   const [searchQuery, setSearchQuery] = useState('');
+  const [confirmStep, setConfirmStep] = useState<0 | 1 | 2 | 3>(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setConfirmStep(0);
+      return;
+    }
+    soundEngine.preloadTradeSounds();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (confirmStep > 0) {
+          setConfirmStep(0);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, confirmStep, onClose]);
 
   const visibleCatalogCards = useMemo(
     () => ALL_CATALOG_CARDS.filter((card) => balatroUnlocked || card.series !== 'Balatro'),
@@ -276,8 +290,130 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({
               </div>
             )}
           </section>
+
+          {onResetAllData && (
+            <section
+              aria-label="Zona de peligro: borrar todos los datos"
+              className="border border-[#DC2626]/55 bg-[#FEF2F2] dark:bg-[#241214] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#B91C1C] dark:text-[#FCA5A5]">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Reiniciar aplicación</span>
+                </div>
+                <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]/85">
+                  Elimina cartas, monedas, álbumes, logros, expediciones y todo tu progreso guardado de DAGlatro.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="credits-reset-all-btn"
+                onClick={() => {
+                  soundEngine.playTradeConfirmPrompt();
+                  setConfirmStep(1);
+                }}
+                className="px-4 py-2.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Borrar todos los datos</span>
+              </button>
+            </section>
+          )}
         </div>
       </div>
+
+      {/* 3-Step Confirmation Windows */}
+      {confirmStep > 0 && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          role="alertdialog"
+          aria-modal="true"
+          data-testid={`reset-confirm-step-${confirmStep}`}
+          onClick={() => setConfirmStep(0)}
+        >
+          <div
+            className={`w-full max-w-md bg-[#161215] text-white p-6 border-2 shadow-2xl space-y-4 ${
+              confirmStep === 3
+                ? 'border-[#EF4444] shadow-[0_0_40px_rgba(239,68,68,0.4)]'
+                : confirmStep === 2
+                ? 'border-[#DC2626]'
+                : 'border-[#B91C1C]'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-3">
+              <div className="flex items-center gap-2 text-[#F87171]">
+                <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <span className="font-mono-num text-xs font-bold uppercase tracking-wider">
+                  Confirmación {confirmStep}/3
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmStep(0)}
+                aria-label="Cancelar borrado"
+                className="w-7 h-7 flex items-center justify-center border border-white/20 text-white/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-display text-xl sm:text-2xl font-bold text-[#FCA5A5]">
+                {confirmStep === 1 && '¿Seguro que quieres?'}
+                {confirmStep === 2 && '¿SEGURO que quieres?'}
+                {confirmStep === 3 && '¿SEGURO QUE QUIERES?'}
+              </h3>
+              <p className="text-sm text-white/80 leading-relaxed">
+                {confirmStep === 1 &&
+                  'Vas a borrar todos los datos guardados en Folio, incluyendo tus cartas, álbumes, logros y avances en DAGlatro.'}
+                {confirmStep === 2 &&
+                  'Todos tus sobres abiertos, fusiones, monedas y Comodines descubiertos desaparecerán para siempre. No habrá marcha atrás.'}
+                {confirmStep === 3 &&
+                  'Último aviso: al confirmar se eliminará absolutamente todo tu progreso de forma irreversible.'}
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                data-testid="reset-confirm-cancel"
+                onClick={() => setConfirmStep(0)}
+                className="px-4 py-2 border border-white/25 bg-white/5 hover:bg-white/15 text-xs sm:text-sm font-medium text-white cursor-pointer transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="reset-confirm-proceed"
+                onClick={() => {
+                  if (confirmStep === 1) {
+                    soundEngine.playTradeConfirmPrompt();
+                    setConfirmStep(2);
+                  } else if (confirmStep === 2) {
+                    soundEngine.playTradeConfirmPrompt();
+                    setConfirmStep(3);
+                  } else {
+                    soundEngine.playTradeCompleted();
+                    setConfirmStep(0);
+                    onResetAllData?.();
+                  }
+                }}
+                className={`px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer transition-colors ${
+                  confirmStep === 3
+                    ? 'bg-[#EF4444] hover:bg-[#DC2626]'
+                    : 'bg-[#DC2626] hover:bg-[#B91C1C]'
+                }`}
+              >
+                {confirmStep === 1 && 'Sí, continuar'}
+                {confirmStep === 2 && 'SEGURO, continuar'}
+                {confirmStep === 3 && 'ACEPTAR Y BORRAR TODO'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

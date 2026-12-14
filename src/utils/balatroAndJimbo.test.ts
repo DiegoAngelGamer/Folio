@@ -36,7 +36,9 @@ import {
   computeBurnHoleRadius,
   getAudioForJimboDialogueStep,
   getDialogueLineCharCount,
+  isJimboInputLocked,
   JIMBO_BURN_HOLES,
+  JIMBO_PACK_EVENT_INPUT_LOCK_MS,
   sliceSegmentsAtCharCount,
 } from './jimboLogic';
 
@@ -203,13 +205,13 @@ test('Jimbo script uses yellow bold Jimbo highlight, alternates audio clips clea
   assert.ok(jimboSeg?.bold);
   assert.equal(jimboSeg?.color, '#EAB308');
 
-  // Audio alternates between balatro-sonido (even index / appear) and jimbo-voice-balatro (odd index)
+  // Audio alternates between jimbo1.mp3 (even index / appear) and jimbo2.mp3 (odd index)
   assert.equal(getJimboLineAudioKind(0), 'sonido');
   assert.equal(getJimboLineAudioKind(1), 'voice');
   assert.equal(getAudioForJimboDialogueStep(2), 'sonido');
   assert.equal(getAudioForJimboDialogueStep(3), 'voice');
-  assert.ok(JIMBO_SPEECH_URLS.sonido.endsWith('balatro-sonido.mp3'));
-  assert.ok(JIMBO_SPEECH_URLS.voice.endsWith('jimbo-voice-balatro.mp3'));
+  assert.ok(JIMBO_SPEECH_URLS.sonido.endsWith('jimbo1.mp3'));
+  assert.ok(JIMBO_SPEECH_URLS.voice.endsWith('jimbo2.mp3'));
 
   // Typewriter segment slicing respects char counts cleanly
   const total0 = getDialogueLineCharCount(BALATRO_INTRO_SCRIPT.lines[0]);
@@ -224,8 +226,18 @@ test('Jimbo script uses yellow bold Jimbo highlight, alternates audio clips clea
     assert.ok(Math.abs(computeBurnHoleRadius(hole, 1) - hole.maxRadius) < 1e-6);
   }
 
-  // Quick pack-event script invites the player to the pack selection menu
+  // Quick pack-event script invites the player to the pack selection menu and enforces initial input lock
   assert.equal(BALATRO_PACK_EVENT_SCRIPT.lines.length, 3);
+  assert.equal(BALATRO_PACK_EVENT_SCRIPT.appearInputLockMs, JIMBO_PACK_EVENT_INPUT_LOCK_MS);
+  assert.ok((BALATRO_PACK_EVENT_SCRIPT.appearInputLockMs ?? 0) >= 1000);
+  assert.equal(isJimboInputLocked(1000, 1400, JIMBO_PACK_EVENT_INPUT_LOCK_MS), true);
+  assert.equal(
+    isJimboInputLocked(1000, 1000 + JIMBO_PACK_EVENT_INPUT_LOCK_MS, JIMBO_PACK_EVENT_INPUT_LOCK_MS),
+    false
+  );
+  assert.equal(isJimboInputLocked(null, 1500, JIMBO_PACK_EVENT_INPUT_LOCK_MS), false);
+  assert.equal(isJimboInputLocked(1000, 1200, 0), false);
+
   const fullEventText = BALATRO_PACK_EVENT_SCRIPT.lines
     .map((l) => l.segments.map((s) => s.text).join(''))
     .join(' ');

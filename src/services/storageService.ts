@@ -164,6 +164,21 @@ export function loadLocalState(): CollectorState {
         ? parsedPacksOpened
         : null;
 
+    const unlockedBalatroJokerSet = new Set<string>();
+    if (Array.isArray(parsed.unlockedBalatroJokerIds)) {
+      for (const rawId of parsed.unlockedBalatroJokerIds) {
+        const id = String(rawId);
+        if (CARD_MAP[id]?.series === 'Balatro') {
+          unlockedBalatroJokerSet.add(id);
+        }
+      }
+    }
+    for (const c of resolvedCards) {
+      if (CARD_MAP[c.cardId]?.series === 'Balatro') {
+        unlockedBalatroJokerSet.add(c.cardId);
+      }
+    }
+
     return {
       ...fallback,
       ...parsed,
@@ -196,6 +211,7 @@ export function loadLocalState(): CollectorState {
       jimboBalatroIntroSeen: Boolean(parsed.jimboBalatroIntroSeen),
       balatroUnlocked,
       jimboBaselinePacks,
+      unlockedBalatroJokerIds: Array.from(unlockedBalatroJokerSet).sort(),
       packsOpenedByType:
         parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object'
           ? parsed.packsOpenedByType
@@ -216,3 +232,72 @@ export function saveLocalState(state: CollectorState): void {
     // Ignore storage quota issues in restricted environments
   }
 }
+
+const DAGLATRO_PROFILE_KEY = 'folio_daglatro_profile_v1';
+const DAGLATRO_RUN_KEY = 'folio_daglatro_run_v1';
+
+export function loadDaglatroProfile<T>(createFallback: () => T): T {
+  try {
+    const raw = localStorage.getItem(DAGLATRO_PROFILE_KEY);
+    if (!raw) return createFallback();
+    const parsed = JSON.parse(raw) as Partial<T> | null;
+    if (!parsed || typeof parsed !== 'object') return createFallback();
+    return { ...createFallback(), ...parsed };
+  } catch {
+    return createFallback();
+  }
+}
+
+export function saveDaglatroProfile<T>(profile: T): void {
+  try {
+    localStorage.setItem(DAGLATRO_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadDaglatroRun<T>(): T | null {
+  try {
+    const raw = localStorage.getItem(DAGLATRO_RUN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as T | null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDaglatroRun<T>(run: T | null): void {
+  try {
+    if (!run) {
+      localStorage.removeItem(DAGLATRO_RUN_KEY);
+      return;
+    }
+    localStorage.setItem(DAGLATRO_RUN_KEY, JSON.stringify(run));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function clearAllLocalData(): void {
+  try {
+    localStorage.removeItem(LOCAL_STATE_KEY);
+    localStorage.removeItem(THEME_MODE_KEY);
+    localStorage.removeItem(EXPEDITION_STATE_KEY);
+    localStorage.removeItem(SEEN_ALERTS_KEY);
+    localStorage.removeItem(SEEN_HELP_KEY);
+    localStorage.removeItem(TRADE_NAME_KEY);
+    localStorage.removeItem(DAGLATRO_PROFILE_KEY);
+    localStorage.removeItem(DAGLATRO_RUN_KEY);
+    localStorage.removeItem('folio_performance_mode_v1');
+  } catch {
+    // Ignore storage issues
+  }
+  try {
+    sessionStorage.removeItem(TRADE_CLIENT_ID_KEY);
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+

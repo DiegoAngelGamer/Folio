@@ -144,6 +144,7 @@ export function HoloShaderCanvas({
     finishId,
     finishMode: FINISH_SHADER_INDEX[finishId],
     themeMode: THEME_SHADER_INDEX[card.customShaderTheme ?? 'default'],
+    isBalatro: card.series === 'Balatro',
   });
 
   stateRef.current = {
@@ -165,6 +166,7 @@ export function HoloShaderCanvas({
     finishId,
     finishMode: FINISH_SHADER_INDEX[finishId],
     themeMode: THEME_SHADER_INDEX[card.customShaderTheme ?? 'default'],
+    isBalatro: card.series === 'Balatro',
   };
 
   const liveRefHolder = useRef(liveOpticsRef);
@@ -268,6 +270,7 @@ export function HoloShaderCanvas({
         uUvActive: { value: 0 },
         uLightsOff: { value: 0 },
         uHasPhaseMaps: { value: 0 },
+        uHasAlphaMask: { value: 0 },
         uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
         uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
         uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
@@ -281,6 +284,10 @@ export function HoloShaderCanvas({
     const backMat = new THREE.ShaderMaterial({
       uniforms: {
         uBackMap: { value: placeholderTex },
+        uMap: { value: placeholderTex },
+        uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
+        uHasAlphaMask: { value: 0 },
         uTilt: { value: new THREE.Vector2(0, 0) },
         uLightsOff: { value: 0 },
       },
@@ -295,6 +302,9 @@ export function HoloShaderCanvas({
     );
     const edgeMat = new THREE.ShaderMaterial({
       uniforms: {
+        uMap: { value: placeholderTex },
+        uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uHasAlphaMask: { value: 0 },
         uEdgeColor: { value: new THREE.Vector3(er, eg, eb) },
         uLightsOff: { value: 0 },
         uGlowRim: { value: 0 },
@@ -322,8 +332,9 @@ export function HoloShaderCanvas({
     });
     acetateMatRef.current = acetateMat;
 
+    const initialDieCut = stateRef.current.finishId === 'die-cut' && !stateRef.current.isBalatro;
     const mesh = new THREE.Mesh(
-      getCardSlabGeometry(stateRef.current.finishId === 'die-cut'),
+      getCardSlabGeometry(initialDieCut),
       [frontMat, backMat, edgeMat]
     );
     mesh.rotation.order = 'XYZ';
@@ -331,7 +342,7 @@ export function HoloShaderCanvas({
 
     const acetateMesh = new THREE.Mesh(getDieCutAcetateGeometry(), acetateMat);
     acetateMesh.renderOrder = 2;
-    acetateMesh.visible = stateRef.current.finishMode === 18;
+    acetateMesh.visible = initialDieCut;
     acetateMeshRef.current = acetateMesh;
     mesh.add(acetateMesh);
 
@@ -456,7 +467,7 @@ export function HoloShaderCanvas({
       edgeMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
       edgeMat.uniforms.uGlowRim.value = s.finishMode === 15 ? 1.0 : 0.0;
 
-      acetateMesh.visible = s.finishMode === 18;
+      acetateMesh.visible = s.finishMode === 18 && !s.isBalatro;
       acetateMat.uniforms.uPointer.value.set(px / 100, py / 100);
       acetateMat.uniforms.uTilt.value.set(curRotX, curRotY);
       acetateMat.uniforms.uTime.value = (nowMs - startMs) * 0.001;
@@ -596,9 +607,10 @@ export function HoloShaderCanvas({
     const mesh = cardMeshRef.current;
     if (!frontMat || !backMat || !renderer || !mesh) return;
 
-    mesh.geometry = getCardSlabGeometry(finishId === 'die-cut');
+    const isDieCutSlab = finishId === 'die-cut' && card.series !== 'Balatro';
+    mesh.geometry = getCardSlabGeometry(isDieCutSlab);
     if (acetateMeshRef.current) {
-      acetateMeshRef.current.visible = finishId === 'die-cut';
+      acetateMeshRef.current.visible = isDieCutSlab;
     }
 
     const isSw = isSoftwareGlRef.current;
@@ -676,6 +688,8 @@ export function HoloShaderCanvas({
   // Sync card artwork with two-tier loading (fast w=680 preview default; instant preview + live HD upgrade in 360° Inspector)
   useEffect(() => {
     const frontMat = frontMatRef.current;
+    const backMat = backMatRef.current;
+    const edgeMat = edgeMatRef.current;
     const renderer = rendererRef.current;
     if (!frontMat || !renderer) return;
     let cancelled = false;
@@ -729,10 +743,15 @@ export function HoloShaderCanvas({
           canvasRef.current.style.opacity = '0';
           canvasRef.current.dataset.renderedCard = '';
         }
+        frontMat.uniforms.uHasAlphaMask.value = 0;
+        if (backMat) backMat.uniforms.uHasAlphaMask.value = 0;
+        if (edgeMat) edgeMat.uniforms.uHasAlphaMask.value = 0;
         if (placeholderTexRef.current) {
           frontMat.uniforms.uMap.value = placeholderTexRef.current;
           frontMat.uniforms.uMapLeft.value = placeholderTexRef.current;
           frontMat.uniforms.uMapRight.value = placeholderTexRef.current;
+          if (backMat) backMat.uniforms.uMap.value = placeholderTexRef.current;
+          if (edgeMat) edgeMat.uniforms.uMap.value = placeholderTexRef.current;
         }
       }
 
@@ -756,9 +775,23 @@ export function HoloShaderCanvas({
         ownedArtTexturesRef.current = nextList;
         loadedArtSpecRef.current = artSpec;
 
+        const useAlphaMask = card.series === 'Balatro' ? 1.0 : 0.0;
         frontMat.uniforms.uMap.value = mainTex;
         frontMat.uniforms.uTexelSize.value.set(1 / mainTexW, 1 / mainTexH);
         frontMat.uniforms.uArtUv.value.set(...centerRect);
+        frontMat.uniforms.uHasAlphaMask.value = useAlphaMask;
+
+        if (backMat) {
+          backMat.uniforms.uMap.value = mainTex;
+          backMat.uniforms.uTexelSize.value.set(1 / mainTexW, 1 / mainTexH);
+          backMat.uniforms.uArtUv.value.set(...centerRect);
+          backMat.uniforms.uHasAlphaMask.value = useAlphaMask;
+        }
+        if (edgeMat) {
+          edgeMat.uniforms.uMap.value = mainTex;
+          edgeMat.uniforms.uArtUv.value.set(...centerRect);
+          edgeMat.uniforms.uHasAlphaMask.value = useAlphaMask;
+        }
 
         if (leftTex) {
           frontMat.uniforms.uMapLeft.value = leftTex;
@@ -912,6 +945,9 @@ export function HoloShaderCanvas({
       frontMat.uniforms.uArtUv.value.set(1, 1, 0, 0);
       frontMat.uniforms.uArtUvLeft.value.set(1, 1, 0, 0);
       frontMat.uniforms.uArtUvRight.value.set(1, 1, 0, 0);
+      frontMat.uniforms.uHasAlphaMask.value = 0.0;
+      if (backMat) backMat.uniforms.uHasAlphaMask.value = 0.0;
+      if (edgeMat) edgeMat.uniforms.uHasAlphaMask.value = 0.0;
 
       if (finishId === 'lenticular') {
         const leftTex = new THREE.CanvasTexture(

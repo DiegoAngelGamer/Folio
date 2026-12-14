@@ -40,8 +40,13 @@ export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardAr
   if (card.imageUrl) {
     const pos = card.imagePosition ?? '50% 50%';
     const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
+    const isShapeAdaptive = card.series === 'Balatro';
     return (
-      <div className="relative w-full h-full overflow-hidden bg-[#141416]">
+      <div
+        className={`relative w-full h-full overflow-hidden ${
+          isShapeAdaptive ? 'bg-transparent' : 'bg-[#141416]'
+        }`}
+      >
         {resolvedSrc && (
           <img
             key={`${card.id}-${resolvedSrc}`}

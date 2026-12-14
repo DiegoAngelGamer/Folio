@@ -40,6 +40,7 @@ uniform int uThemeMode;     // 0..8
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
+uniform float uHasAlphaMask;// 0..1
 uniform vec4 uArtUv;        // (scaleX, scaleY, offsetX, offsetY)
 uniform vec4 uArtUvLeft;    // (scaleX, scaleY, offsetX, offsetY)
 uniform vec4 uArtUvRight;   // (scaleX, scaleY, offsetX, offsetY)
@@ -362,7 +363,22 @@ void main() {
   vec2 tiltNorm = clamp(vec2(uTilt.y / 22.0, -uTilt.x / 22.0) + pointerTilt, -1.45, 1.45);
   vec2 cardPos = vUv * 2.0 - 1.0;
 
-  vec3 base = sampleBaseSrgb(uMap, artUv(vUv));
+  vec2 baseArtUv = artUv(vUv);
+  vec4 baseSample = texture2D(uMap, baseArtUv, -0.4);
+  float maskContour = 0.0;
+  if (uHasAlphaMask > 0.5) {
+    if (baseSample.a < 0.14) {
+      discard;
+    }
+    vec2 maskStep = max(uTexelSize * 2.2, vec2(1.0 / 320.0)) * uArtUv.xy;
+    float aL = texture2D(uMap, clamp(baseArtUv - vec2(maskStep.x, 0.0), 0.001, 0.999), -0.4).a;
+    float aR = texture2D(uMap, clamp(baseArtUv + vec2(maskStep.x, 0.0), 0.001, 0.999), -0.4).a;
+    float aD = texture2D(uMap, clamp(baseArtUv - vec2(0.0, maskStep.y), 0.001, 0.999), -0.4).a;
+    float aU = texture2D(uMap, clamp(baseArtUv + vec2(0.0, maskStep.y), 0.001, 0.999), -0.4).a;
+    float minN = min(min(aL, aR), min(aD, aU));
+    maskContour = 1.0 - smoothstep(0.14, 0.55, minN);
+  }
+  vec3 base = linearToSrgb(baseSample.rgb);
 
   // Wrapped lenticular optical sweep so full 360-degree inspector spins remain periodic & seamless
   float wrappedTiltY = mod(uTilt.y + 180.0, 360.0) - 180.0;
@@ -1137,6 +1153,11 @@ void main() {
       overSrgb *= 0.48;
     }
     col = mix(col, overSrgb, clamp(overSample.a, 0.0, 1.0));
+  }
+
+  if (uHasAlphaMask > 0.5 && maskContour > 0.01) {
+    float edgeLit = 0.72 + 0.28 * max(dot(N, lightDir), 0.0);
+    col = mix(col, col * 0.78 + vec3(0.22, 0.24, 0.29) * edgeLit, maskContour * 0.55);
   }
 
   // Soft highlight compression above 0.88 to keep bright faces & solar bursts crisp without hard clipping

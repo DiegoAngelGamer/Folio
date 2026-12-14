@@ -810,7 +810,9 @@ export function getCardOverlayCanvas(
       ? '#10B981'
       : finish.edgeColor;
 
-  if (!card.frameTheme && finishId !== 'die-cut') {
+  const isBalatro = card.series === 'Balatro';
+
+  if (!card.frameTheme && finishId !== 'die-cut' && !isBalatro) {
     ctx.save();
     if (finishId === 'lenticular') {
       const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
@@ -850,7 +852,7 @@ export function getCardOverlayCanvas(
     drawXenoblade3FrameOnCanvas(ctx, card.frameTheme, finishId);
   }
 
-  if (finishId === 'die-cut') {
+  if (finishId === 'die-cut' && !isBalatro) {
     drawDieCutWindowsOnCanvas(ctx, card);
   }
 
@@ -1115,6 +1117,69 @@ export function getCardBackCanvas(
   if (!ctx) return canvas;
 
   const finish = FINISH_MAP[finishId];
+
+  if (card.series === 'Balatro') {
+    // Shape-adaptive Balatro reverse cardstock (no solid black fill or full-rectangle border):
+    // Uniform slate-crimson diamond pattern fills every silhouette fragment (halves, burns, cutouts) cleanly.
+    const bgGrad = ctx.createRadialGradient(
+      OVERLAY_W * 0.5,
+      OVERLAY_H * 0.45,
+      OVERLAY_W * 0.08,
+      OVERLAY_W * 0.5,
+      OVERLAY_H * 0.5,
+      OVERLAY_H * 0.7
+    );
+    bgGrad.addColorStop(0, '#233046');
+    bgGrad.addColorStop(0.65, '#192233');
+    bgGrad.addColorStop(1, '#131926');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, OVERLAY_W, OVERLAY_H);
+
+    // Subtle Balatro diagonal lattice & suited diamond pips across the entire cardstock
+    ctx.save();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.085)';
+    ctx.lineWidth = 2;
+    const step = 64;
+    for (let d = -OVERLAY_H; d < OVERLAY_W + OVERLAY_H; d += step) {
+      ctx.beginPath();
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d + OVERLAY_H, OVERLAY_H);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(d, OVERLAY_H);
+      ctx.lineTo(d + OVERLAY_H, 0);
+      ctx.stroke();
+    }
+    for (let y = step * 0.5; y < OVERLAY_H; y += step) {
+      for (let x = step * 0.5; x < OVERLAY_W; x += step) {
+        const isEven = (Math.floor(x / step) + Math.floor(y / step)) % 2 === 0;
+        drawPolygon(ctx, [
+          [x, y - 9],
+          [x + 8, y],
+          [x, y + 9],
+          [x - 8, y],
+        ]);
+        ctx.fillStyle = isEven ? 'rgba(254, 77, 64, 0.18)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.fill();
+      }
+    }
+    // Delicate centered seal medallion (clipped naturally to active Joker silhouette by WebGL alpha mask)
+    ctx.strokeStyle = 'rgba(255, 230, 0, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(OVERLAY_W * 0.5, OVERLAY_H * 0.5, 195, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.2)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.arc(OVERLAY_W * 0.5, OVERLAY_H * 0.5, 140, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    setBoundedCache(backCache, key, canvas, MAX_OVERLAY_CACHE);
+    return canvas;
+  }
 
   // Deep obsidian cardstock base
   ctx.fillStyle = '#111113';

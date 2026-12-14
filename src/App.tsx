@@ -3,6 +3,7 @@ import { Gauge, Lock, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { FINISH_MAP } from './data/finishes';
 import {
+  clearAllLocalData,
   loadExpeditionState,
   loadLocalState,
   loadSeenAlerts,
@@ -40,13 +41,19 @@ import {
 import {
   computeCollectionStats,
   createCardInstance,
+  createInitialCollectorState,
+  DAGLATRO_UNLOCK_BALATRO_PACK_COUNT,
   evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
+  getBalatroPacksOpenedCount,
   getDailyRewardStatus,
   getLocalDateKey,
   getPinnedInstanceIds,
   getUnclaimedAchievements,
+  getUnlockedBalatroJokerIds,
   incrementPacksOpenedByType,
+  isBalatroContentUnlocked,
+  isDaglatroUnlocked,
   rollPack,
   toggleMarketLockKey,
 } from './utils/gameLogic';
@@ -100,6 +107,9 @@ const PokemonArenaCenter = lazy(() =>
 const ArenaDagTutorial = lazy(() =>
   import('./components/ArenaDagTutorial').then((m) => ({ default: m.ArenaDagTutorial }))
 );
+const DaglatroCenter = lazy(() =>
+  import('./components/DaglatroCenter').then((m) => ({ default: m.DaglatroCenter }))
+);
 const TradeCenter = lazy(() =>
   import('./components/TradeCenter').then((m) => ({ default: m.TradeCenter }))
 );
@@ -113,7 +123,16 @@ const SectionHelpModal = lazy(() =>
   import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }))
 );
 
-type NavSection = 'packs' | 'collection' | 'album' | 'market' | 'fusion' | 'expedition' | 'pokemon-arena' | 'trade';
+type NavSection =
+  | 'packs'
+  | 'collection'
+  | 'album'
+  | 'market'
+  | 'fusion'
+  | 'expedition'
+  | 'pokemon-arena'
+  | 'daglatro'
+  | 'trade';
 
 function FolioStudioApp() {
   const { isOpen: isJimboOpen, summonJimbo } = useJimbo();
@@ -146,6 +165,7 @@ function FolioStudioApp() {
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [resetEpoch, setResetEpoch] = useState(0);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
   const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
@@ -443,6 +463,10 @@ function FolioStudioApp() {
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
   const arenaUnlocked = useMemo(() => isPokemonArenaUnlocked(state.cards), [state.cards]);
+  const isBalatroRevealed = useMemo(() => isBalatroContentUnlocked(state), [state]);
+  const balatroPacksOpened = useMemo(() => getBalatroPacksOpenedCount(state), [state]);
+  const daglatroUnlocked = useMemo(() => isDaglatroUnlocked(state), [state]);
+  const unlockedBalatroJokerIds = useMemo(() => getUnlockedBalatroJokerIds(state), [state]);
   const isArenaTutorialFullscreen =
     entered &&
     !isPackOpening &&
@@ -510,12 +534,27 @@ function FolioStudioApp() {
     });
   }, [activeNav, sellableDuplicateIds, readyFusionIds, ownedInstanceIds]);
 
+  useEffect(() => {
+    if (activeNav === 'daglatro' && !daglatroUnlocked) {
+      setActiveNav('packs');
+    }
+  }, [activeNav, daglatroUnlocked]);
+
   const handleSelectNav = useCallback(
     (nav: NavSection) => {
       if (nav === 'pokemon-arena' && !arenaUnlocked) {
         soundEngine.playUiSwitch('toggle');
         showToast(
           `Arena PKM bloqueada: necesitas al menos ${ARENA_UNLOCK_POKEMON_CARD_COUNT} cartas Pokémon (${ownedPokemonCardCount}/${ARENA_UNLOCK_POKEMON_CARD_COUNT}). Abre Sobres Pokémon.`
+        );
+        return;
+      }
+      if (nav === 'daglatro' && !daglatroUnlocked) {
+        soundEngine.playUiSwitch('toggle');
+        showToast(
+          !isBalatroRevealed
+            ? 'Modo ??? bloqueado: descubre primero el contenido secreto abriendo sobres.'
+            : `Modo ??? bloqueado: abre al menos ${DAGLATRO_UNLOCK_BALATRO_PACK_COUNT} Sobre de Balatro en Sobres (${balatroPacksOpened}/${DAGLATRO_UNLOCK_BALATRO_PACK_COUNT}).`
         );
         return;
       }
@@ -537,7 +576,17 @@ function FolioStudioApp() {
       }
       setActiveNav(nav);
     },
-    [arenaUnlocked, ownedPokemonCardCount, showToast, sellableDuplicateIds, readyFusionIds, ownedInstanceIds]
+    [
+      arenaUnlocked,
+      ownedPokemonCardCount,
+      daglatroUnlocked,
+      isBalatroRevealed,
+      balatroPacksOpened,
+      showToast,
+      sellableDuplicateIds,
+      readyFusionIds,
+      ownedInstanceIds,
+    ]
   );
 
   const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
@@ -595,24 +644,21 @@ function FolioStudioApp() {
       setPendingHiddenRefund(0);
     }
     const netCoinDelta = -pack.cost + (tokenDrop ? tokenDrop.refundCoins : 0);
+    const pulledBalatroIds = rolledCards
+      .map((c) => c.cardId)
+      .filter((id) => CARD_MAP[id]?.series === 'Balatro');
     commitState((prev) => ({
       ...prev,
       coins: Math.max(0, prev.coins + netCoinDelta),
       packsOpened: prev.packsOpened + 1,
       packsOpenedByType: incrementPacksOpenedByType(prev.packsOpenedByType, pack.id),
       cards: [...prev.cards, ...rolledCards],
+      unlockedBalatroJokerIds:
+        pulledBalatroIds.length > 0
+          ? Array.from(new Set([...(prev.unlockedBalatroJokerIds ?? []), ...pulledBalatroIds])).sort()
+          : prev.unlockedBalatroJokerIds,
     }));
   };
-
-  const isBalatroRevealed = useMemo(
-    () =>
-      Boolean(
-        state.balatroUnlocked ||
-          state.unlockedAchievements.includes('ach-balatro-jimbo') ||
-          state.cards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro')
-      ),
-    [state.balatroUnlocked, state.unlockedAchievements, state.cards]
-  );
 
   const handleJimboEncountered = useCallback(() => {
     commitState((prev) => ({
@@ -1277,7 +1323,7 @@ function FolioStudioApp() {
             </a>
 
             {/* Zone 2: Concise Nav Links */}
-            <nav className="hidden md:flex items-center gap-5 text-sm font-medium h-full">
+            <nav className="hidden md:flex items-center gap-3.5 lg:gap-4 xl:gap-5 text-sm font-medium h-full">
               {(
                 [
                   { id: 'packs', label: 'Sobres' },
@@ -1287,23 +1333,30 @@ function FolioStudioApp() {
                   { id: 'fusion', label: 'Fusión' },
                   { id: 'expedition', label: 'Expedición' },
                   { id: 'pokemon-arena', label: 'Arena PKM' },
+                  { id: 'daglatro', label: 'DAGlatro' },
                   { id: 'trade', label: 'Intercambio' },
                 ] as const
               ).map((item) => {
                 const isActive = activeNav === item.id;
                 const isArenaLocked = item.id === 'pokemon-arena' && !arenaUnlocked;
+                const isDaglatroLocked = item.id === 'daglatro' && !daglatroUnlocked;
+                const isLocked = isArenaLocked || isDaglatroLocked;
+                const displayLabel = isDaglatroLocked ? '???' : item.label;
+                const lockTitle = isArenaLocked
+                  ? `Bloqueada: reúne ${ARENA_UNLOCK_POKEMON_CARD_COUNT} cartas Pokémon para desbloquear (${ownedPokemonCardCount}/${ARENA_UNLOCK_POKEMON_CARD_COUNT})`
+                  : isDaglatroLocked
+                    ? !isBalatroRevealed
+                      ? 'Bloqueado: ten un encuentro fortuito abriendo sobres para desbloquear este contenido.'
+                      : `Bloqueado: abre al menos ${DAGLATRO_UNLOCK_BALATRO_PACK_COUNT} Sobre de Balatro en Sobres (${balatroPacksOpened}/${DAGLATRO_UNLOCK_BALATRO_PACK_COUNT})`
+                    : undefined;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    aria-disabled={isArenaLocked}
-                    title={
-                      isArenaLocked
-                        ? `Bloqueada: reúne ${ARENA_UNLOCK_POKEMON_CARD_COUNT} cartas Pokémon para desbloquear (${ownedPokemonCardCount}/${ARENA_UNLOCK_POKEMON_CARD_COUNT})`
-                        : undefined
-                    }
+                    aria-disabled={isLocked}
+                    title={lockTitle}
                     onClick={() => {
-                      if (isArenaLocked) {
+                      if (isLocked) {
                         handleSelectNav(item.id);
                         return;
                       }
@@ -1312,21 +1365,21 @@ function FolioStudioApp() {
                     }}
                     data-testid={`nav-${item.id}`}
                     className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 ${
-                      isArenaLocked
+                      isLocked
                         ? 'text-[#94A3B8] dark:text-[#4B5563] opacity-65 cursor-not-allowed'
                         : isActive
                           ? 'text-[#111316] dark:text-[#FFE600] font-semibold cursor-pointer'
                           : 'text-[#525866] dark:text-[#94A3B8] hover:text-[#111316] dark:hover:text-white cursor-pointer'
                     }`}
                   >
-                    {isArenaLocked && (
+                    {isLocked && (
                       <Lock
                         className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#64748B] shrink-0"
                         aria-hidden="true"
-                        data-testid="nav-pokemon-arena-lock"
+                        data-testid={isDaglatroLocked ? 'nav-daglatro-lock' : 'nav-pokemon-arena-lock'}
                       />
                     )}
-                    <span>{item.label}</span>
+                    <span>{displayLabel}</span>
                     {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
                       <span
                         data-testid="nav-collection-alert"
@@ -1402,17 +1455,21 @@ function FolioStudioApp() {
                 { id: 'fusion', label: 'Fusión' },
                 { id: 'expedition', label: 'Expedición' },
                 { id: 'pokemon-arena', label: 'Arena PKM' },
+                { id: 'daglatro', label: 'DAGlatro' },
                 { id: 'trade', label: 'Intercambio' },
               ] as const
             ).map((item) => {
               const isArenaLocked = item.id === 'pokemon-arena' && !arenaUnlocked;
+              const isDaglatroLocked = item.id === 'daglatro' && !daglatroUnlocked;
+              const isLocked = isArenaLocked || isDaglatroLocked;
+              const displayLabel = isDaglatroLocked ? '???' : item.label;
               return (
               <button
                 key={item.id}
                 type="button"
-                aria-disabled={isArenaLocked}
+                aria-disabled={isLocked}
                 onClick={(e) => {
-                  if (isArenaLocked) {
+                  if (isLocked) {
                     handleSelectNav(item.id);
                     return;
                   }
@@ -1422,17 +1479,17 @@ function FolioStudioApp() {
                 }}
                 data-testid={`mobile-nav-${item.id}`}
                 className={`min-h-[36px] py-1 px-2.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                  isArenaLocked
+                  isLocked
                     ? 'text-[#94A3B8] dark:text-[#4B5563] opacity-65 cursor-not-allowed'
                     : activeNav === item.id
                       ? 'bg-[#FFE600] text-[#111316] font-semibold'
                       : 'text-[#525866] dark:text-[#94A3B8]'
                 }`}
               >
-                {isArenaLocked && (
+                {isLocked && (
                   <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
                 )}
-                <span>{item.label}</span>
+                <span>{displayLabel}</span>
                 {item.id === 'collection' && unclaimedAchievementIds.length > 0 && (
                   <span
                     aria-hidden="true"
@@ -1570,6 +1627,7 @@ function FolioStudioApp() {
 
         {/* Main Active Content */}
         <main
+          key={resetEpoch}
           className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 ${
             isPackOpening
               ? 'flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
@@ -1597,6 +1655,7 @@ function FolioStudioApp() {
                   jimboBaselinePacks: state.jimboBaselinePacks,
                 }}
                 balatroIntroSeen={Boolean(state.jimboBalatroIntroSeen)}
+                isJimboOpen={isJimboOpen}
                 onTriggerBalatroIntro={handleTriggerBalatroIntro}
                 onJimboEncountered={handleJimboEncountered}
                 onClaimDaily={handleClaimDaily}
@@ -1733,6 +1792,13 @@ function FolioStudioApp() {
               )
             )}
 
+            {activeNav === 'daglatro' && daglatroUnlocked && (
+              <DaglatroCenter
+                unlockedJokerIds={unlockedBalatroJokerIds}
+                onOpenHelp={() => openSectionHelp('daglatro')}
+              />
+            )}
+
             {activeNav === 'trade' && (
               <TradeCenter
                 state={state}
@@ -1830,6 +1896,32 @@ function FolioStudioApp() {
               open={creditsOpen}
               balatroUnlocked={isBalatroRevealed}
               onClose={() => setCreditsOpen(false)}
+              onResetAllData={() => {
+                clearAllLocalData();
+                const fresh = createInitialCollectorState();
+                skipNextBookToastRef.current = true;
+                skipNextAchToastRef.current = true;
+                prevClaimedBookRef.current = fresh.claimedBookRewards;
+                prevUnlockedAchRef.current = fresh.unlockedAchievements;
+                prevGrantedMilestoneRef.current = fresh.grantedMilestoneCards ?? [];
+                setState(fresh);
+                setExpeditionState(createInitialExpeditionState());
+                setSeenAlerts({ marketIds: [], fusionIds: [] });
+                setSeenHelpSections([]);
+                setInspectingCard(null);
+                setWildcardOpen(false);
+                setActiveHelpSection(null);
+                setAchievementToast(null);
+                setReplayingArenaTutorial(false);
+                setPendingHiddenRefund(0);
+                setCollectionTabKey('cards');
+                setTheme('light');
+                setManualPerformanceModeEnabled(false);
+                setCreditsOpen(false);
+                setActiveNav('packs');
+                setResetEpoch((prev) => prev + 1);
+                showToast('Todos los datos han sido borrados.');
+              }}
             />
           </Suspense>
         )}

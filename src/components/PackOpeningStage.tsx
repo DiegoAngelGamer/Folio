@@ -37,10 +37,12 @@ import {
   buildBalatroPackCornerComment,
   getDialogueLineCharCount,
   JIMBO_FALLBACK_SPRITE_URL,
+  JIMBO_PACK_EVENT_INPUT_LOCK_MS,
   JIMBO_SPRITE_URL,
   sliceSegmentsAtCharCount,
   type JimboDialogueLine,
 } from '../utils/jimboLogic';
+import { preloadJimboAssets } from '../utils/jimboPreload';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import {
@@ -63,6 +65,7 @@ interface PackOpeningStageProps {
     'packsOpened' | 'packsOpenedByType' | 'balatroUnlocked' | 'jimboBaselinePacks'
   >;
   balatroIntroSeen?: boolean;
+  isJimboOpen?: boolean;
   onTriggerBalatroIntro?: () => void;
   onJimboEncountered?: () => void;
   onClaimDaily: () => void;
@@ -575,6 +578,7 @@ function BalatroSummaryCornerJimbo({
 
   useEffect(() => {
     setVisibleChars(0);
+    preloadJimboAssets();
     soundEngine.playJimboCrumple();
     soundEngine.playJimboSpeech('voice', true);
     const speed = line.typingSpeedMs ?? 22;
@@ -771,6 +775,7 @@ export function PackOpeningStage({
   dailyStreak,
   packUnlockState,
   balatroIntroSeen = false,
+  isJimboOpen = false,
   onTriggerBalatroIntro,
   onJimboEncountered,
   onClaimDaily,
@@ -804,9 +809,12 @@ export function PackOpeningStage({
   const [celebratingToken, setCelebratingToken] = useState<PackTokenDrop | null>(null);
   const [vhsFlashActive, setVhsFlashActive] = useState(false);
   const [cornerJimboDismissed, setCornerJimboDismissed] = useState(false);
+  const [jimboRevealLockActive, setJimboRevealLockActive] = useState(false);
   const tokenAnnouncedRef = useRef(false);
   const jimboAnnouncedRef = useRef(false);
   const vhsFlashTimerRef = useRef<number>(0);
+  const jimboRevealLockTimerRef = useRef<number>(0);
+  const isJimboInputBlocked = isJimboOpen || jimboRevealLockActive;
 
   const tearDraggingRef = useRef<{
     active: boolean;
@@ -924,6 +932,7 @@ export function PackOpeningStage({
       cancelAnimationFrame(lenticularShowcaseRafRef.current);
       clearTimeout(exitTimeoutRef.current);
       clearTimeout(vhsFlashTimerRef.current);
+      clearTimeout(jimboRevealLockTimerRef.current);
       soundEngine.stopPackExplosionBuildup();
     };
   }, []);
@@ -931,6 +940,12 @@ export function PackOpeningStage({
   const triggerJimboReveal = useCallback(() => {
     if (jimboAnnouncedRef.current) return;
     jimboAnnouncedRef.current = true;
+    preloadJimboAssets();
+    setJimboRevealLockActive(true);
+    clearTimeout(jimboRevealLockTimerRef.current);
+    jimboRevealLockTimerRef.current = window.setTimeout(() => {
+      setJimboRevealLockActive(false);
+    }, JIMBO_PACK_EVENT_INPUT_LOCK_MS);
     setVhsFlashActive(true);
     clearTimeout(vhsFlashTimerRef.current);
     vhsFlashTimerRef.current = window.setTimeout(() => {
@@ -945,10 +960,12 @@ export function PackOpeningStage({
     if (!unlockStatus.unlocked || coins < pack.cost) return;
     void loadPack3DWrapper();
     setCornerJimboDismissed(false);
+    setJimboRevealLockActive(false);
     cancelAnimationFrame(tearSpringRafRef.current);
     cancelAnimationFrame(burstRafRef.current);
     clearTimeout(exitTimeoutRef.current);
     clearTimeout(vhsFlashTimerRef.current);
+    clearTimeout(jimboRevealLockTimerRef.current);
     soundEngine.stopPackExplosionBuildup();
     if (pack.id === 'balatro') {
       soundEngine.preloadPackExplosionSounds();
@@ -956,6 +973,9 @@ export function PackOpeningStage({
 
     const jimboChance = getJimboPackSpawnChance(packUnlockState, pack.id);
     const outcome = rollPackOutcome(pack.id, { jimboChance });
+    if (outcome.jimboDrop || jimboChance > 0 || pack.id === 'balatro') {
+      preloadJimboAssets();
+    }
     if (
       pack.id === 'umamusume' ||
       outcome.cards.some((inst) => CARD_MAP[inst.cardId]?.series === 'Umamusume')
@@ -974,6 +994,7 @@ export function PackOpeningStage({
     }
     if (outcome.jimboDrop && typeof Image !== 'undefined') {
       const img = new Image();
+      img.referrerPolicy = 'no-referrer';
       img.src = outcome.jimboDrop.imageUrl;
     }
 
@@ -1216,7 +1237,7 @@ export function PackOpeningStage({
 
   const advanceStackCard = useCallback(
     (direction: -1 | 1 = 1, velocityNorm = 0.65) => {
-      if (stage !== 'stack') return;
+      if (stage !== 'stack' || isJimboInputBlocked) return;
       const current = pendingItems[stackIndex];
       if (!current) return;
 
@@ -1274,11 +1295,11 @@ export function PackOpeningStage({
         }
       }
     },
-    [stage, pendingItems, pendingCards, stackIndex, topFinish.tier, onOpeningChange, selectedPackId]
+    [stage, isJimboInputBlocked, pendingItems, pendingCards, stackIndex, topFinish.tier, onOpeningChange, selectedPackId]
   );
 
   const revealRemainingCards = () => {
-    if (stage !== 'stack') return;
+    if (stage !== 'stack' || isJimboInputBlocked) return;
     if (pendingToken && !tokenAnnouncedRef.current) {
       tokenAnnouncedRef.current = true;
       soundEngine.playPirateTokenFanfare();
@@ -1315,7 +1336,7 @@ export function PackOpeningStage({
 
   // Keyboard shortcuts during ready & stack rituals
   useEffect(() => {
-    if ((stage !== 'ready' && stage !== 'stack') || celebratingToken) return;
+    if ((stage !== 'ready' && stage !== 'stack') || celebratingToken || isJimboInputBlocked) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')) {
@@ -1334,9 +1355,10 @@ export function PackOpeningStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, celebratingToken, completeTear, advanceStackCard]);
+  }, [stage, celebratingToken, isJimboInputBlocked, completeTear, advanceStackCard]);
 
   const handleTopCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isJimboInputBlocked) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const now = performance.now();
     cardDragRef.current = {
@@ -1488,7 +1510,14 @@ export function PackOpeningStage({
 
   useEffect(() => {
     preloadPackFeaturedPreviews(selectedPack.id);
-  }, [selectedPack.id, preloadPackFeaturedPreviews]);
+    if (
+      packUnlockState.balatroUnlocked ||
+      selectedPackId === 'balatro' ||
+      getJimboPackSpawnChance(packUnlockState, selectedPackId) > 0
+    ) {
+      preloadJimboAssets();
+    }
+  }, [selectedPack.id, selectedPackId, packUnlockState, preloadPackFeaturedPreviews]);
 
   // Summon Jimbo's full conversational intro in the Pack Selector the first time unlocked Balatro is selected
   useEffect(() => {
@@ -1498,6 +1527,7 @@ export function PackOpeningStage({
       selectedPackUnlock.unlocked &&
       !balatroIntroSeen
     ) {
+      preloadJimboAssets();
       onTriggerBalatroIntro?.();
     }
   }, [
@@ -2659,6 +2689,7 @@ export function PackOpeningStage({
                     type="button"
                     variant="outline"
                     size="sm"
+                    disabled={isJimboInputBlocked}
                     className={isSpectacleDark ? '!text-white !border-white/30 hover:!bg-white/10' : ''}
                     onClick={revealRemainingCards}
                   >
@@ -2669,6 +2700,7 @@ export function PackOpeningStage({
                   type="button"
                   variant={isSpectacleDark ? 'hazard' : 'primary'}
                   size="sm"
+                  disabled={isJimboInputBlocked}
                   onClick={() => advanceStackCard(1, 0.75)}
                   data-testid="next-card-btn"
                 >

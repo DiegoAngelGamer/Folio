@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { JimboScript } from '../utils/jimboLogic';
+import { preloadJimboAssets } from '../utils/jimboPreload';
 import { JimboDialogueOverlay } from '../components/JimboDialogueOverlay';
 
 interface ActiveJimboSession {
@@ -30,11 +31,16 @@ export function useJimbo(): JimboContextValue {
 export function JimboProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<ActiveJimboSession | null>(null);
 
+  useEffect(() => {
+    preloadJimboAssets();
+  }, []);
+
   const summonJimbo = useCallback(
     (
       script: JimboScript,
       callbacks?: { onComplete?: () => void; onDismiss?: () => void }
     ) => {
+      preloadJimboAssets();
       setSession({
         script,
         onComplete: callbacks?.onComplete,
