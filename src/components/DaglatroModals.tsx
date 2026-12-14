@@ -4,16 +4,22 @@ import {
   ANTE_BASE_CHIPS,
   BIG_BLIND_ICON_URL,
   EDITION_SPECS,
+  ENHANCEMENT_SPECS,
   JOKER_SPECS,
   PLANET_MAP,
   POKER_HAND_ORDER,
   POKER_HAND_SPECS,
+  SEAL_SPECS,
   SMALL_BLIND_ICON_URL,
+  VOUCHER_MAP,
   type JokerSpec,
 } from '../data/daglatroCatalog';
 import {
+  formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
+  getCardEnhancement,
+  getCardSeal,
   getHandChipsAndMult,
   getPlayingCardEdition,
   getSuitSymbol,
@@ -49,7 +55,7 @@ export function DaglatroRunInfoModal({
   run: DaglatroRunState;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'hands' | 'blinds' | 'deck'>('hands');
+  const [tab, setTab] = useState<'hands' | 'blinds' | 'deck' | 'vouchers'>('hands');
   const activeBoss = getActiveBossSpec({
     ante: run.ante,
     blindType: 'boss',
@@ -57,18 +63,23 @@ export function DaglatroRunInfoModal({
   });
   const baseChips = ANTE_BASE_CHIPS[Math.min(ANTE_BASE_CHIPS.length - 1, Math.max(0, run.ante - 1))];
 
-  const deckCounts = useMemo(() => {
+  const { deckCounts, stoneCards } = useMemo(() => {
     const bySuit = Object.fromEntries(SUITS.map((s) => [s, [] as typeof run.deck])) as Record<
       (typeof SUITS)[number],
       typeof run.deck
     >;
+    const stones: typeof run.deck = [];
     for (const c of run.deck) {
-      bySuit[c.suit].push(c);
+      if (getCardEnhancement(c) === 'stone') {
+        stones.push(c);
+      } else {
+        bySuit[c.suit].push(c);
+      }
     }
     for (const s of SUITS) {
       bySuit[s].sort((a, b) => b.rank - a.rank);
     }
-    return bySuit;
+    return { deckCounts: bySuit, stoneCards: stones };
   }, [run.deck]);
 
   const drawIds = useMemo(() => new Set(run.drawPile.map((c) => c.id)), [run.drawPile]);
@@ -109,7 +120,8 @@ export function DaglatroRunInfoModal({
             {[
               { id: 'hands' as const, label: 'Manos de Póker (10)' },
               { id: 'blinds' as const, label: 'Blinds del Ante' },
-              { id: 'deck' as const, label: `Baraja (${run.deck.length} cartas)` },
+              { id: 'deck' as const, label: `Baraja (${run.deck.length})` },
+              { id: 'vouchers' as const, label: `Vales (${run.vouchers.length})` },
             ].map((item) => (
               <button
                 key={item.id}
@@ -261,6 +273,38 @@ export function DaglatroRunInfoModal({
                   <span>En mano: {run.hand.length}</span>
                   <span>Descarte: {run.discardPile.length}</span>
                 </div>
+                {stoneCards.length > 0 && (
+                  <div className="p-3 bg-[#161B24] border border-white/15 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="text-[#CBD5E1]">Stone Cards (sin rango ni palo)</span>
+                      <span className="font-mono-num text-white/60">{stoneCards.length} cartas</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {stoneCards.map((c) => {
+                        const inDraw = drawIds.has(c.id);
+                        const ed = getPlayingCardEdition(c);
+                        const seal = getCardSeal(c);
+                        return (
+                          <span
+                            key={c.id}
+                            title={formatCardLabel(c)}
+                            className={`px-2 py-0.5 text-[11px] font-mono-num border inline-flex items-center gap-1 ${
+                              inDraw
+                                ? 'bg-[#334155] text-white border-white/60 font-bold'
+                                : 'bg-white/5 text-white/45 border-white/10'
+                            }`}
+                          >
+                            <span>STONE +50C</span>
+                            {ed !== 'base' && <span>·{EDITION_SPECS[ed].shortLabel}</span>}
+                            {seal !== 'none' && (
+                              <span className="text-[#FDE68A]">[{SEAL_SPECS[seal].shortLabel}]</span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {SUITS.map((suit) => {
                     const isRed = suit === 'Hearts' || suit === 'Diamonds';
@@ -279,14 +323,22 @@ export function DaglatroRunInfoModal({
                             const inDraw = drawIds.has(c.id);
                             const ed = getPlayingCardEdition(c);
                             const edSpec = EDITION_SPECS[ed];
-                            const titleParts: string[] = [];
+                            const enh = getCardEnhancement(c);
+                            const seal = getCardSeal(c);
+                            const titleParts: string[] = [formatCardLabel(c)];
+                            if (enh !== 'none') {
+                              titleParts.push(`${ENHANCEMENT_SPECS[enh].name} (${ENHANCEMENT_SPECS[enh].effectEs})`);
+                            }
                             if (ed !== 'base') titleParts.push(`${edSpec.name} (${edSpec.effectEs})`);
+                            if (seal !== 'none') {
+                              titleParts.push(`${SEAL_SPECS[seal].name} (${SEAL_SPECS[seal].effectEs})`);
+                            }
                             if (c.extraChips > 0) titleParts.push(`+${c.extraChips} Chips extra`);
                             return (
                               <span
                                 key={c.id}
-                                title={titleParts.length > 0 ? titleParts.join(' · ') : undefined}
-                                className={`px-1.5 py-0.5 text-[11px] font-mono-num border ${
+                                title={titleParts.join(' · ')}
+                                className={`px-1.5 py-0.5 text-[11px] font-mono-num border inline-flex items-center gap-0.5 ${
                                   ed === 'polychrome'
                                     ? 'border-[#F472B6]'
                                     : ed === 'holographic'
@@ -300,9 +352,16 @@ export function DaglatroRunInfoModal({
                                     : 'bg-white/5 text-white/40 border-white/10'
                                 }`}
                               >
-                                {formatRankLabel(c.rank)}
+                                <span>{formatRankLabel(c.rank)}</span>
                                 {c.extraChips > 0 ? `+${c.extraChips}` : ''}
+                                {enh !== 'none' ? `·${ENHANCEMENT_SPECS[enh].shortLabel}` : ''}
                                 {ed !== 'base' ? `·${edSpec.shortLabel}` : ''}
+                                {seal !== 'none' && (
+                                  <span
+                                    className="inline-block w-2 h-2 rounded-full ml-0.5 border border-black/40"
+                                    style={{ backgroundColor: SEAL_SPECS[seal].colorHex }}
+                                  />
+                                )}
                               </span>
                             );
                           })}
@@ -311,6 +370,47 @@ export function DaglatroRunInfoModal({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {tab === 'vouchers' && (
+              <div className="space-y-3">
+                {run.vouchers.length === 0 ? (
+                  <div className="p-6 bg-[#161B24] border border-dashed border-white/15 text-center text-xs text-white/65">
+                    Aún no has canjeado ningún Vale en esta partida. Cada Ante ofrece 1 Vale en la Tienda por $10 base.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {run.vouchers.map((vId) => {
+                      const v = VOUCHER_MAP[vId];
+                      if (!v) return null;
+                      return (
+                        <div
+                          key={vId}
+                          className="p-3 bg-[#161B24] border border-[#FFE600]/40 flex items-center gap-3"
+                        >
+                          <img
+                            src={v.imageUrl}
+                            alt={v.name}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-14 object-contain shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-display text-sm font-bold text-[#FFE600] truncate">
+                                {v.name}
+                              </span>
+                              <span className="px-1.5 py-0.5 bg-white/10 text-[10px] font-mono-num text-white/75">
+                                Tier {v.tier}
+                              </span>
+                            </div>
+                            <p className="text-xs text-white/80 leading-snug mt-0.5">{v.descriptionEs}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -328,20 +328,162 @@ export const PLANET_MAP: Record<PlanetId, PlanetCardSpec> = Object.fromEntries(
   PLANET_CARDS.map((p) => [p.id, p])
 ) as Record<PlanetId, PlanetCardSpec>;
 
+export type CardEnhancement =
+  | 'none'
+  | 'bonus'
+  | 'mult'
+  | 'wild'
+  | 'glass'
+  | 'steel'
+  | 'stone'
+  | 'gold'
+  | 'lucky';
+
+export interface EnhancementSpec {
+  id: CardEnhancement;
+  name: string;
+  shortLabel: string;
+  effectEs: string;
+  accentHex: string;
+}
+
+export const ENHANCEMENT_SPECS: Record<CardEnhancement, EnhancementSpec> = {
+  none: {
+    id: 'none',
+    name: 'Normal',
+    shortLabel: '',
+    effectEs: 'Sin mejora aplicada',
+    accentHex: '#64748B',
+  },
+  bonus: {
+    id: 'bonus',
+    name: 'Bonus Card',
+    shortLabel: '+30C',
+    effectEs: '+30 Chips adicionales al puntuar.',
+    accentHex: '#0284C7',
+  },
+  mult: {
+    id: 'mult',
+    name: 'Mult Card',
+    shortLabel: '+4M',
+    effectEs: '+4 Mult adicionales al puntuar.',
+    accentHex: '#DC2626',
+  },
+  wild: {
+    id: 'wild',
+    name: 'Wild Card',
+    shortLabel: 'WILD',
+    effectEs: 'Cuenta como los 4 palos (♠ ♥ ♣ ♦) simultáneamente.',
+    accentHex: '#10B981',
+  },
+  glass: {
+    id: 'glass',
+    name: 'Glass Card',
+    shortLabel: 'X2M',
+    effectEs: 'X2 Mult al puntuar; 1 entre 4 prob. de destruirse al resolverse.',
+    accentHex: '#38BDF8',
+  },
+  steel: {
+    id: 'steel',
+    name: 'Steel Card',
+    shortLabel: 'X1.5',
+    effectEs: 'X1.5 Mult mientras permanece en tu mano al puntuar.',
+    accentHex: '#94A3B8',
+  },
+  stone: {
+    id: 'stone',
+    name: 'Stone Card',
+    shortLabel: 'STONE',
+    effectEs: '+50 Chips, sin rango ni palo; siempre puntúa al jugarse.',
+    accentHex: '#78716C',
+  },
+  gold: {
+    id: 'gold',
+    name: 'Gold Card',
+    shortLabel: 'GOLD',
+    effectEs: 'Otorga $3 al final de la ronda si permanece en tu mano.',
+    accentHex: '#F59E0B',
+  },
+  lucky: {
+    id: 'lucky',
+    name: 'Lucky Card',
+    shortLabel: 'LUCKY',
+    effectEs: 'Al puntuar: 1/5 prob. +20 Mult y 1/15 prob. +$20.',
+    accentHex: '#22C55E',
+  },
+};
+
+export type CardSeal = 'none' | 'red' | 'blue' | 'gold' | 'purple';
+
+export interface SealSpec {
+  id: CardSeal;
+  name: string;
+  shortLabel: string;
+  effectEs: string;
+  colorHex: string;
+}
+
+export const SEAL_SPECS: Record<CardSeal, SealSpec> = {
+  none: {
+    id: 'none',
+    name: 'Sin sello',
+    shortLabel: '',
+    effectEs: 'Sin sello aplicado',
+    colorHex: '#64748B',
+  },
+  red: {
+    id: 'red',
+    name: 'Red Seal',
+    shortLabel: 'R',
+    effectEs: 'Reactiva la carta 1 vez adicional (al puntuar y en mano).',
+    colorHex: '#EF4444',
+  },
+  blue: {
+    id: 'blue',
+    name: 'Blue Seal',
+    shortLabel: 'B',
+    effectEs: 'Si queda en tu mano al ganar la ronda, crea el Planeta de tu última mano.',
+    colorHex: '#3B82F6',
+  },
+  gold: {
+    id: 'gold',
+    name: 'Gold Seal',
+    shortLabel: 'G',
+    effectEs: 'Otorga $3 cada vez que esta carta se juega y puntúa.',
+    colorHex: '#F59E0B',
+  },
+  purple: {
+    id: 'purple',
+    name: 'Purple Seal',
+    shortLabel: 'P',
+    effectEs: 'Crea 1 carta de Tarot aleatoria al ser descartada.',
+    colorHex: '#A855F7',
+  },
+};
+
 export type TarotId =
   | 'the-fool'
+  | 'the-magician'
   | 'the-high-priestess'
+  | 'the-empress'
   | 'the-emperor'
+  | 'the-hierophant'
+  | 'the-lovers'
+  | 'the-chariot'
+  | 'justice'
   | 'the-hermit'
-  | 'temperance'
+  | 'the-wheel-of-fortune'
   | 'strength'
   | 'the-hanged-man'
   | 'death'
+  | 'temperance'
+  | 'the-devil'
+  | 'the-tower'
   | 'the-star'
   | 'the-moon'
   | 'the-sun'
-  | 'the-world'
-  | 'the-wheel-of-fortune';
+  | 'judgement'
+  | 'the-world';
 
 export interface TarotCardSpec {
   id: TarotId;
@@ -366,6 +508,16 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     imageUrl: 'https://balatrowiki.org/images/The_Fool.png',
   },
   {
+    id: 'the-magician',
+    name: 'The Magician',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 2,
+    descriptionEs: 'Convierte hasta 2 cartas seleccionadas en Lucky Cards.',
+    imageUrl: 'https://balatrowiki.org/images/The_Magician.png',
+  },
+  {
     id: 'the-high-priestess',
     name: 'The High Priestess',
     cost: 3,
@@ -374,6 +526,16 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     maxSelect: 0,
     descriptionEs: 'Crea hasta 2 cartas de Planeta aleatorias (si tienes espacio en consumibles).',
     imageUrl: 'https://balatrowiki.org/images/The_High_Priestess.png',
+  },
+  {
+    id: 'the-empress',
+    name: 'The Empress',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 2,
+    descriptionEs: 'Convierte hasta 2 cartas seleccionadas en Mult Cards (+4 Mult).',
+    imageUrl: 'https://balatrowiki.org/images/The_Empress.png',
   },
   {
     id: 'the-emperor',
@@ -386,6 +548,46 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     imageUrl: 'https://balatrowiki.org/images/The_Emperor.png',
   },
   {
+    id: 'the-hierophant',
+    name: 'The Hierophant',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 2,
+    descriptionEs: 'Convierte hasta 2 cartas seleccionadas en Bonus Cards (+30 Chips).',
+    imageUrl: 'https://balatrowiki.org/images/The_Hierophant.png',
+  },
+  {
+    id: 'the-lovers',
+    name: 'The Lovers',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Convierte 1 carta seleccionada en Wild Card (todos los palos).',
+    imageUrl: 'https://balatrowiki.org/images/The_Lovers.png',
+  },
+  {
+    id: 'the-chariot',
+    name: 'The Chariot',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Convierte 1 carta seleccionada en Steel Card (X1.5 Mult en mano).',
+    imageUrl: 'https://balatrowiki.org/images/The_Chariot.png',
+  },
+  {
+    id: 'justice',
+    name: 'Justice',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Convierte 1 carta seleccionada en Glass Card (X2 Mult, 1/4 rotura).',
+    imageUrl: 'https://balatrowiki.org/images/Justice.png',
+  },
+  {
     id: 'the-hermit',
     name: 'The Hermit',
     cost: 3,
@@ -396,14 +598,14 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     imageUrl: 'https://balatrowiki.org/images/The_Hermit.png',
   },
   {
-    id: 'temperance',
-    name: 'Temperance',
+    id: 'the-wheel-of-fortune',
+    name: 'The Wheel of Fortune',
     cost: 3,
     sellValue: 1,
     minSelect: 0,
     maxSelect: 0,
-    descriptionEs: 'Otorga el valor de venta total de todos tus Comodines equipados (máx. $50).',
-    imageUrl: 'https://balatrowiki.org/images/Temperance.png',
+    descriptionEs: '1 de cada 4 probabilidades de añadir edición Foil, Holographic o Polychrome a un Comodín equipado sin edición.',
+    imageUrl: 'https://balatrowiki.org/images/The_Wheel_of_Fortune.png',
   },
   {
     id: 'strength',
@@ -436,6 +638,36 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     imageUrl: 'https://balatrowiki.org/images/Death.png',
   },
   {
+    id: 'temperance',
+    name: 'Temperance',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Otorga el valor de venta total de todos tus Comodines equipados (máx. $50).',
+    imageUrl: 'https://balatrowiki.org/images/Temperance.png',
+  },
+  {
+    id: 'the-devil',
+    name: 'The Devil',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Convierte 1 carta seleccionada en Gold Card (+$3 en mano al ganar ronda).',
+    imageUrl: 'https://balatrowiki.org/images/The_Devil.png',
+  },
+  {
+    id: 'the-tower',
+    name: 'The Tower',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Convierte 1 carta seleccionada en Stone Card (+50 Chips, sin rango ni palo).',
+    imageUrl: 'https://balatrowiki.org/images/The_Tower.png',
+  },
+  {
     id: 'the-star',
     name: 'The Star',
     cost: 3,
@@ -466,6 +698,16 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     imageUrl: 'https://balatrowiki.org/images/The_Sun.png',
   },
   {
+    id: 'judgement',
+    name: 'Judgement',
+    cost: 3,
+    sellValue: 1,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Crea 1 Comodín aleatorio de tu colección descubierta (si hay espacio).',
+    imageUrl: 'https://balatrowiki.org/images/Judgement.png',
+  },
+  {
     id: 'the-world',
     name: 'The World',
     cost: 3,
@@ -475,32 +717,574 @@ export const TAROT_CARDS: TarotCardSpec[] = [
     descriptionEs: 'Convierte hasta 3 cartas seleccionadas al palo Spades (♠).',
     imageUrl: 'https://balatrowiki.org/images/The_World.png',
   },
-  {
-    id: 'the-wheel-of-fortune',
-    name: 'The Wheel of Fortune',
-    cost: 3,
-    sellValue: 1,
-    minSelect: 0,
-    maxSelect: 0,
-    descriptionEs: '1 de cada 4 probabilidades de añadir edición Foil, Holographic o Polychrome a un Comodín equipado sin edición.',
-    imageUrl: 'https://balatrowiki.org/images/The_Wheel_of_Fortune.png',
-  },
 ];
 
 export const TAROT_MAP: Record<TarotId, TarotCardSpec> = Object.fromEntries(
   TAROT_CARDS.map((t) => [t.id, t])
 ) as Record<TarotId, TarotCardSpec>;
 
+export type SpectralId =
+  | 'familiar'
+  | 'grim'
+  | 'incantation'
+  | 'talisman'
+  | 'aura'
+  | 'wraith'
+  | 'sigil'
+  | 'ouija'
+  | 'ectoplasm'
+  | 'immolate'
+  | 'ankh'
+  | 'deja-vu'
+  | 'hex'
+  | 'trance'
+  | 'medium'
+  | 'cryptid'
+  | 'the-soul'
+  | 'black-hole';
+
+export interface SpectralCardSpec {
+  id: SpectralId;
+  name: string;
+  cost: number;
+  sellValue: number;
+  minSelect: number;
+  maxSelect: number;
+  rareOnly?: boolean;
+  descriptionEs: string;
+  imageUrl: string;
+}
+
+export const SPECTRAL_CARDS: SpectralCardSpec[] = [
+  {
+    id: 'familiar',
+    name: 'Familiar',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Destruye 1 carta aleatoria de tu mano y añade 3 figuras (J, Q, K) mejoradas aleatorias.',
+    imageUrl: 'https://balatrowiki.org/images/Familiar.png',
+  },
+  {
+    id: 'grim',
+    name: 'Grim',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Destruye 1 carta aleatoria de tu mano y añade 2 Ases mejorados aleatorios.',
+    imageUrl: 'https://balatrowiki.org/images/Grim.png',
+  },
+  {
+    id: 'incantation',
+    name: 'Incantation',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Destruye 1 carta aleatoria de tu mano y añade 4 cartas numeradas (2–10) mejoradas aleatorias.',
+    imageUrl: 'https://balatrowiki.org/images/Incantation.png',
+  },
+  {
+    id: 'talisman',
+    name: 'Talisman',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Aplica un Gold Seal (+$3 al puntuar) a 1 carta seleccionada de tu mano.',
+    imageUrl: 'https://balatrowiki.org/images/Talisman.png',
+  },
+  {
+    id: 'aura',
+    name: 'Aura',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Añade edición Foil, Holographic o Polychrome a 1 carta seleccionada de tu mano.',
+    imageUrl: 'https://balatrowiki.org/images/Aura.png',
+  },
+  {
+    id: 'wraith',
+    name: 'Wraith',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Crea un Comodín Rare aleatorio (de tus descubiertos) y deja tu dinero en $0.',
+    imageUrl: 'https://balatrowiki.org/images/Wraith.png',
+  },
+  {
+    id: 'sigil',
+    name: 'Sigil',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Convierte todas las cartas de tu mano actual a un único palo aleatorio.',
+    imageUrl: 'https://balatrowiki.org/images/Sigil.png',
+  },
+  {
+    id: 'ouija',
+    name: 'Ouija',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Convierte todas las cartas de tu mano actual a un único rango aleatorio (-1 tamaño de mano).',
+    imageUrl: 'https://balatrowiki.org/images/Ouija.png',
+  },
+  {
+    id: 'ectoplasm',
+    name: 'Ectoplasm',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Añade Negative a un Comodín aleatorio sin edición (-1 tamaño de mano acumulativo).',
+    imageUrl: 'https://balatrowiki.org/images/Ectoplasm.png',
+  },
+  {
+    id: 'immolate',
+    name: 'Immolate',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Destruye 5 cartas aleatorias de tu mano y otorga +$20.',
+    imageUrl: 'https://balatrowiki.org/images/Immolate.png',
+  },
+  {
+    id: 'ankh',
+    name: 'Ankh',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Crea una copia de 1 Comodín aleatorio (sin Negative) y destruye los demás Comodines.',
+    imageUrl: 'https://balatrowiki.org/images/Ankh.png',
+  },
+  {
+    id: 'deja-vu',
+    name: 'Deja Vu',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Aplica un Red Seal (+1 reactivación) a 1 carta seleccionada de tu mano.',
+    imageUrl: 'https://balatrowiki.org/images/Deja_Vu.png',
+  },
+  {
+    id: 'hex',
+    name: 'Hex',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    descriptionEs: 'Añade Polychrome a 1 Comodín aleatorio y destruye todos los demás Comodines.',
+    imageUrl: 'https://balatrowiki.org/images/Hex.png',
+  },
+  {
+    id: 'trance',
+    name: 'Trance',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Aplica un Blue Seal (Planeta al ganar ronda) a 1 carta seleccionada de tu mano.',
+    imageUrl: 'https://balatrowiki.org/images/Trance.png',
+  },
+  {
+    id: 'medium',
+    name: 'Medium',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Aplica un Purple Seal (Tarot al descartar) a 1 carta seleccionada de tu mano.',
+    imageUrl: 'https://balatrowiki.org/images/Medium.png',
+  },
+  {
+    id: 'cryptid',
+    name: 'Cryptid',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 1,
+    maxSelect: 1,
+    descriptionEs: 'Crea 2 copias exactas de 1 carta seleccionada en tu mano y baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Cryptid.png',
+  },
+  {
+    id: 'the-soul',
+    name: 'The Soul',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    rareOnly: true,
+    descriptionEs: 'Crea un Comodín Legendary aleatorio de tu colección descubierta.',
+    imageUrl: 'https://balatrowiki.org/images/The_Soul.png',
+  },
+  {
+    id: 'black-hole',
+    name: 'Black Hole',
+    cost: 4,
+    sellValue: 2,
+    minSelect: 0,
+    maxSelect: 0,
+    rareOnly: true,
+    descriptionEs: 'Sube +1 nivel todas las manos de póker de la partida.',
+    imageUrl: 'https://balatrowiki.org/images/Black_Hole.png',
+  },
+];
+
+export const SPECTRAL_MAP: Record<SpectralId, SpectralCardSpec> = Object.fromEntries(
+  SPECTRAL_CARDS.map((s) => [s.id, s])
+) as Record<SpectralId, SpectralCardSpec>;
+
+export type VoucherId =
+  | 'overstock'
+  | 'overstock-plus'
+  | 'clearance-sale'
+  | 'liquidation'
+  | 'hone'
+  | 'glow-up'
+  | 'reroll-surplus'
+  | 'reroll-glut'
+  | 'crystal-ball'
+  | 'omen-globe'
+  | 'telescope'
+  | 'observatory'
+  | 'grabber'
+  | 'nacho-tong'
+  | 'wasteful'
+  | 'recyclomancy'
+  | 'tarot-merchant'
+  | 'tarot-tycoon'
+  | 'planet-merchant'
+  | 'planet-tycoon'
+  | 'seed-money'
+  | 'money-tree'
+  | 'blank'
+  | 'antimatter'
+  | 'magic-trick'
+  | 'illusion'
+  | 'hieroglyph'
+  | 'petroglyph'
+  | 'directors-cut'
+  | 'retcon'
+  | 'paint-brush'
+  | 'palette';
+
+export interface VoucherSpec {
+  id: VoucherId;
+  name: string;
+  tier: 1 | 2;
+  requires?: VoucherId;
+  cost: number;
+  descriptionEs: string;
+  imageUrl: string;
+}
+
+export const VOUCHERS: VoucherSpec[] = [
+  {
+    id: 'overstock',
+    name: 'Overstock',
+    tier: 1,
+    cost: 10,
+    descriptionEs: '+1 espacio de cartas disponible en la tienda (de 2 a 3).',
+    imageUrl: 'https://balatrowiki.org/images/Overstock.png',
+  },
+  {
+    id: 'overstock-plus',
+    name: 'Overstock Plus',
+    tier: 2,
+    requires: 'overstock',
+    cost: 10,
+    descriptionEs: '+1 espacio adicional de cartas disponible en la tienda (hasta 4).',
+    imageUrl: 'https://balatrowiki.org/images/Overstock_Plus.png',
+  },
+  {
+    id: 'clearance-sale',
+    name: 'Clearance Sale',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Todas las cartas, sobres y vales cuestan un 25% menos.',
+    imageUrl: 'https://balatrowiki.org/images/Clearance_Sale.png',
+  },
+  {
+    id: 'liquidation',
+    name: 'Liquidation',
+    tier: 2,
+    requires: 'clearance-sale',
+    cost: 10,
+    descriptionEs: 'Todas las cartas, sobres y vales cuestan un 50% menos.',
+    imageUrl: 'https://balatrowiki.org/images/Liquidation.png',
+  },
+  {
+    id: 'hone',
+    name: 'Hone',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Las cartas Foil, Holographic y Polychrome aparecen 2× más seguido.',
+    imageUrl: 'https://balatrowiki.org/images/Hone.png',
+  },
+  {
+    id: 'glow-up',
+    name: 'Glow Up',
+    tier: 2,
+    requires: 'hone',
+    cost: 10,
+    descriptionEs: 'Las cartas Foil, Holographic y Polychrome aparecen 4× más seguido.',
+    imageUrl: 'https://balatrowiki.org/images/Glow_Up.png',
+  },
+  {
+    id: 'reroll-surplus',
+    name: 'Reroll Surplus',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Los Rerolls de la tienda cuestan $2 menos ($3 base).',
+    imageUrl: 'https://balatrowiki.org/images/Reroll_Surplus.png',
+  },
+  {
+    id: 'reroll-glut',
+    name: 'Reroll Glut',
+    tier: 2,
+    requires: 'reroll-surplus',
+    cost: 10,
+    descriptionEs: 'Los Rerolls de la tienda cuestan $2 adicionales menos ($1 base).',
+    imageUrl: 'https://balatrowiki.org/images/Reroll_Glut.png',
+  },
+  {
+    id: 'crystal-ball',
+    name: 'Crystal Ball',
+    tier: 1,
+    cost: 10,
+    descriptionEs: '+1 espacio de consumibles (de 2 a 3).',
+    imageUrl: 'https://balatrowiki.org/images/Crystal_Ball.png',
+  },
+  {
+    id: 'omen-globe',
+    name: 'Omen Globe',
+    tier: 2,
+    requires: 'crystal-ball',
+    cost: 10,
+    descriptionEs: 'Las cartas Espectrales pueden aparecer dentro de Arcana Packs.',
+    imageUrl: 'https://balatrowiki.org/images/Omen_Globe.png',
+  },
+  {
+    id: 'telescope',
+    name: 'Telescope',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Los Celestial Packs incluyen siempre la carta de Planeta de tu mano más jugada.',
+    imageUrl: 'https://balatrowiki.org/images/Telescope.png',
+  },
+  {
+    id: 'observatory',
+    name: 'Observatory',
+    tier: 2,
+    requires: 'telescope',
+    cost: 10,
+    descriptionEs: 'Las cartas de Planeta guardadas en consumibles otorgan X1.5 Mult al jugar su mano.',
+    imageUrl: 'https://balatrowiki.org/images/Observatory.png',
+  },
+  {
+    id: 'grabber',
+    name: 'Grabber',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Gana +1 Mano por ronda de forma permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Grabber.png',
+  },
+  {
+    id: 'nacho-tong',
+    name: 'Nacho Tong',
+    tier: 2,
+    requires: 'grabber',
+    cost: 10,
+    descriptionEs: 'Gana +1 Mano adicional por ronda de forma permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Nacho_Tong.png',
+  },
+  {
+    id: 'wasteful',
+    name: 'Wasteful',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Gana +1 Descarte por ronda de forma permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Wasteful.png',
+  },
+  {
+    id: 'recyclomancy',
+    name: 'Recyclomancy',
+    tier: 2,
+    requires: 'wasteful',
+    cost: 10,
+    descriptionEs: 'Gana +1 Descarte adicional por ronda de forma permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Recyclomancy.png',
+  },
+  {
+    id: 'tarot-merchant',
+    name: 'Tarot Merchant',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Las cartas de Tarot aparecen 2× más seguido en la tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Tarot_Merchant.png',
+  },
+  {
+    id: 'tarot-tycoon',
+    name: 'Tarot Tycoon',
+    tier: 2,
+    requires: 'tarot-merchant',
+    cost: 10,
+    descriptionEs: 'Las cartas de Tarot aparecen 4× más seguido en la tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Tarot_Tycoon.png',
+  },
+  {
+    id: 'planet-merchant',
+    name: 'Planet Merchant',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Las cartas de Planeta aparecen 2× más seguido en la tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Planet_Merchant.png',
+  },
+  {
+    id: 'planet-tycoon',
+    name: 'Planet Tycoon',
+    tier: 2,
+    requires: 'planet-merchant',
+    cost: 10,
+    descriptionEs: 'Las cartas de Planeta aparecen 4× más seguido en la tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Planet_Tycoon.png',
+  },
+  {
+    id: 'seed-money',
+    name: 'Seed Money',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Sube el límite de interés por ronda a $10 (con $50+).',
+    imageUrl: 'https://balatrowiki.org/images/Seed_Money.png',
+  },
+  {
+    id: 'money-tree',
+    name: 'Money Tree',
+    tier: 2,
+    requires: 'seed-money',
+    cost: 10,
+    descriptionEs: 'Sube el límite de interés por ronda a $20 (con $100+).',
+    imageUrl: 'https://balatrowiki.org/images/Money_Tree.png',
+  },
+  {
+    id: 'blank',
+    name: 'Blank',
+    tier: 1,
+    cost: 10,
+    descriptionEs: '¿No hace nada...? Desbloquea el camino hacia Antimatter.',
+    imageUrl: 'https://balatrowiki.org/images/Blank.png',
+  },
+  {
+    id: 'antimatter',
+    name: 'Antimatter',
+    tier: 2,
+    requires: 'blank',
+    cost: 10,
+    descriptionEs: '+1 espacio permanente de Comodín equipado.',
+    imageUrl: 'https://balatrowiki.org/images/Antimatter.png',
+  },
+  {
+    id: 'magic-trick',
+    name: 'Magic Trick',
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Permite que aparezcan cartas de juego en los espacios superiores de la tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Magic_Trick.png',
+  },
+  {
+    id: 'illusion',
+    name: 'Illusion',
+    tier: 2,
+    requires: 'magic-trick',
+    cost: 10,
+    descriptionEs: 'Las cartas de juego de la tienda pueden venir con Mejoras, Ediciones y Sellos.',
+    imageUrl: 'https://balatrowiki.org/images/Illusion.png',
+  },
+  {
+    id: 'hieroglyph',
+    name: 'Hieroglyph',
+    tier: 1,
+    cost: 10,
+    descriptionEs: '-1 Ante en la partida actual, pero -1 Mano por ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Hieroglyph.png',
+  },
+  {
+    id: 'petroglyph',
+    name: 'Petroglyph',
+    tier: 2,
+    requires: 'hieroglyph',
+    cost: 10,
+    descriptionEs: '-1 Ante adicional en la partida actual, pero -1 Descarte por ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Petroglyph.png',
+  },
+  {
+    id: 'directors-cut',
+    name: "Director's Cut",
+    tier: 1,
+    cost: 10,
+    descriptionEs: 'Permite cambiar la Boss Blind actual 1 vez por Ante por $10.',
+    imageUrl: 'https://balatrowiki.org/images/Director%27s_Cut.png',
+  },
+  {
+    id: 'retcon',
+    name: 'Retcon',
+    tier: 2,
+    requires: 'directors-cut',
+    cost: 10,
+    descriptionEs: 'Permite cambiar la Boss Blind ilimitadas veces por $10.',
+    imageUrl: 'https://balatrowiki.org/images/Retcon.png',
+  },
+  {
+    id: 'paint-brush',
+    name: 'Paint Brush',
+    tier: 1,
+    cost: 10,
+    descriptionEs: '+1 tamaño de mano permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Paint_Brush.png',
+  },
+  {
+    id: 'palette',
+    name: 'Palette',
+    tier: 2,
+    requires: 'paint-brush',
+    cost: 10,
+    descriptionEs: '+1 tamaño de mano adicional permanente.',
+    imageUrl: 'https://balatrowiki.org/images/Palette.png',
+  },
+];
+
+export const VOUCHER_MAP: Record<VoucherId, VoucherSpec> = Object.fromEntries(
+  VOUCHERS.map((v) => [v.id, v])
+) as Record<VoucherId, VoucherSpec>;
+
 export type BoosterPackId =
+  | 'arcana-normal'
+  | 'arcana-jumbo'
+  | 'arcana-mega'
+  | 'celestial-normal'
+  | 'celestial-jumbo'
+  | 'celestial-mega'
+  | 'standard-normal'
+  | 'standard-jumbo'
+  | 'standard-mega'
   | 'buffoon-normal'
   | 'buffoon-jumbo'
   | 'buffoon-mega'
-  | 'celestial-normal'
-  | 'celestial-jumbo'
-  | 'arcana-normal'
-  | 'arcana-jumbo';
+  | 'spectral-normal'
+  | 'spectral-jumbo'
+  | 'spectral-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -509,40 +1293,44 @@ export interface BoosterPackSpec {
   cost: number;
   optionCount: number;
   pickCount: number;
+  shopWeight: number;
   descriptionEs: string;
   imageUrl: string;
 }
 
 export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
   {
-    id: 'buffoon-normal',
-    kind: 'buffoon',
-    name: 'Buffoon Pack',
+    id: 'arcana-normal',
+    kind: 'arcana',
+    name: 'Arcana Pack',
     cost: 4,
-    optionCount: 2,
+    optionCount: 3,
     pickCount: 1,
-    descriptionEs: 'Elige 1 de entre 2 Comodines aleatorios del pool completo (150).',
-    imageUrl: 'https://balatrowiki.org/images/Buffoon_Normal_1.png',
+    shopWeight: 4,
+    descriptionEs: 'Elige 1 de entre 3 cartas de Tarot y úsala al instante.',
+    imageUrl: 'https://balatrowiki.org/images/Arcana_Normal_1.png',
   },
   {
-    id: 'buffoon-jumbo',
-    kind: 'buffoon',
-    name: 'Jumbo Buffoon Pack',
+    id: 'arcana-jumbo',
+    kind: 'arcana',
+    name: 'Jumbo Arcana Pack',
     cost: 6,
-    optionCount: 4,
+    optionCount: 5,
     pickCount: 1,
-    descriptionEs: 'Elige 1 de entre 4 Comodines aleatorios del pool completo (150).',
-    imageUrl: 'https://balatrowiki.org/images/Buffoon_Jumbo_1.png',
+    shopWeight: 2,
+    descriptionEs: 'Elige 1 de entre 5 cartas de Tarot para moldear tu baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Arcana_Jumbo_1.png',
   },
   {
-    id: 'buffoon-mega',
-    kind: 'buffoon',
-    name: 'Mega Buffoon Pack',
+    id: 'arcana-mega',
+    kind: 'arcana',
+    name: 'Mega Arcana Pack',
     cost: 8,
-    optionCount: 4,
+    optionCount: 5,
     pickCount: 2,
-    descriptionEs: 'Elige hasta 2 de entre 4 Comodines aleatorios del pool completo (150).',
-    imageUrl: 'https://balatrowiki.org/images/Buffoon_Mega_1.png',
+    shopWeight: 0.5,
+    descriptionEs: 'Elige hasta 2 de entre 5 cartas de Tarot para moldear tu baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Arcana_Mega_1.png',
   },
   {
     id: 'celestial-normal',
@@ -551,6 +1339,7 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     cost: 4,
     optionCount: 3,
     pickCount: 1,
+    shopWeight: 4,
     descriptionEs: 'Elige 1 de entre 3 cartas de Planeta para subir una mano.',
     imageUrl: 'https://balatrowiki.org/images/Celestial_Normal_1.png',
   },
@@ -561,28 +1350,119 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     cost: 6,
     optionCount: 5,
     pickCount: 1,
+    shopWeight: 2,
     descriptionEs: 'Elige 1 de entre 5 cartas de Planeta para subir una mano.',
     imageUrl: 'https://balatrowiki.org/images/Celestial_Jumbo_1.png',
   },
   {
-    id: 'arcana-normal',
-    kind: 'arcana',
-    name: 'Arcana Pack',
+    id: 'celestial-mega',
+    kind: 'celestial',
+    name: 'Mega Celestial Pack',
+    cost: 8,
+    optionCount: 5,
+    pickCount: 2,
+    shopWeight: 0.5,
+    descriptionEs: 'Elige hasta 2 de entre 5 cartas de Planeta para subir tus manos.',
+    imageUrl: 'https://balatrowiki.org/images/Celestial_Mega_1.png',
+  },
+  {
+    id: 'standard-normal',
+    kind: 'standard',
+    name: 'Standard Pack',
     cost: 4,
     optionCount: 3,
     pickCount: 1,
-    descriptionEs: 'Elige 1 de entre 3 cartas de Tarot y guárdala o úsala.',
-    imageUrl: 'https://balatrowiki.org/images/Arcana_Normal_1.png',
+    shopWeight: 4,
+    descriptionEs: 'Elige 1 de entre 3 cartas de juego (pueden incluir Mejoras, Ediciones o Sellos).',
+    imageUrl: 'https://balatrowiki.org/images/Standard_Normal_1.png',
   },
   {
-    id: 'arcana-jumbo',
-    kind: 'arcana',
-    name: 'Jumbo Arcana Pack',
+    id: 'standard-jumbo',
+    kind: 'standard',
+    name: 'Jumbo Standard Pack',
     cost: 6,
     optionCount: 5,
     pickCount: 1,
-    descriptionEs: 'Elige 1 de entre 5 cartas de Tarot para moldear tu baraja.',
-    imageUrl: 'https://balatrowiki.org/images/Arcana_Jumbo_1.png',
+    shopWeight: 2,
+    descriptionEs: 'Elige 1 de entre 5 cartas de juego para añadir a tu baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Standard_Jumbo_1.png',
+  },
+  {
+    id: 'standard-mega',
+    kind: 'standard',
+    name: 'Mega Standard Pack',
+    cost: 8,
+    optionCount: 5,
+    pickCount: 2,
+    shopWeight: 0.5,
+    descriptionEs: 'Elige hasta 2 de entre 5 cartas de juego para añadir a tu baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Standard_Mega_1.png',
+  },
+  {
+    id: 'buffoon-normal',
+    kind: 'buffoon',
+    name: 'Buffoon Pack',
+    cost: 4,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 1.2,
+    descriptionEs: 'Elige 1 de entre 2 Comodines de tu colección descubierta.',
+    imageUrl: 'https://balatrowiki.org/images/Buffoon_Normal_1.png',
+  },
+  {
+    id: 'buffoon-jumbo',
+    kind: 'buffoon',
+    name: 'Jumbo Buffoon Pack',
+    cost: 6,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.6,
+    descriptionEs: 'Elige 1 de entre 4 Comodines de tu colección descubierta.',
+    imageUrl: 'https://balatrowiki.org/images/Buffoon_Jumbo_1.png',
+  },
+  {
+    id: 'buffoon-mega',
+    kind: 'buffoon',
+    name: 'Mega Buffoon Pack',
+    cost: 8,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.15,
+    descriptionEs: 'Elige hasta 2 de entre 4 Comodines de tu colección descubierta.',
+    imageUrl: 'https://balatrowiki.org/images/Buffoon_Mega_1.png',
+  },
+  {
+    id: 'spectral-normal',
+    kind: 'spectral',
+    name: 'Spectral Pack',
+    cost: 4,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 0.6,
+    descriptionEs: 'Elige 1 de entre 2 Cartas Espectrales de alto impacto.',
+    imageUrl: 'https://balatrowiki.org/images/Spectral_Normal_1.png',
+  },
+  {
+    id: 'spectral-jumbo',
+    kind: 'spectral',
+    name: 'Jumbo Spectral Pack',
+    cost: 6,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.3,
+    descriptionEs: 'Elige 1 de entre 4 Cartas Espectrales para transformar la partida.',
+    imageUrl: 'https://balatrowiki.org/images/Spectral_Jumbo_1.png',
+  },
+  {
+    id: 'spectral-mega',
+    kind: 'spectral',
+    name: 'Mega Spectral Pack',
+    cost: 8,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.07,
+    descriptionEs: 'Elige hasta 2 de entre 4 Cartas Espectrales para transformar la partida.',
+    imageUrl: 'https://balatrowiki.org/images/Spectral_Mega_1.png',
   },
 ];
 
@@ -974,22 +1854,8 @@ export interface JokerSpec {
 }
 
 const JOKER_MVP_NOTES: Record<string, string> = {
-  'bal-024-marble-joker': 'Adaptado MVP: añade a tu baraja una carta de +50 Chips extra al iniciar Blind.',
-  'bal-032-steel-joker': 'Adaptado MVP: otorga X1.2 Mult base + X0.1 Mult por cada carta mejorada con Chips extra.',
-  'bal-054-sixth-sense': 'Adaptado MVP: si la primera mano es un 6 solitario, lo destruye y crea un Tarot o Planeta.',
-  'bal-066-s-ance': 'Adaptado MVP: si juegas Straight Flush, crea hasta 2 consumibles (Tarot/Planeta) aleatorios.',
-  'bal-068-vampire': 'Adaptado MVP: absorbe Chips extra (+X0.25 Mult) de cartas potenciadas al puntuar.',
-  'bal-076-midas-mask': 'Adaptado MVP: cada figura puntuada otorga +$1 una vez por ronda.',
-  'bal-089-stone-joker': 'Adaptado MVP: +25 Chips por cada carta con Chips extra en tu baraja.',
-  'bal-091-lucky-cat': 'Adaptado MVP: gana +X0.25 Mult cada vez que se activa una probabilidad (1 en N) en tu turno.',
-  'bal-094-diet-cola': 'Adaptado MVP: véndelo para ganar +$5 y 1 Reroll gratis en la próxima tienda.',
-  'bal-106-golden-ticket': 'Adaptado MVP: las cartas A, K, Q, J de Diamonds/Hearts puntúan +$1 al jugarse.',
-  'bal-112-certificate': 'Adaptado MVP: al empezar Blind añade a tu mano una carta aleatoria con +20 Chips extra.',
-  'bal-114-throwback': 'Adaptado MVP: gana +X0.25 Mult por cada Boss Blind derrotada en esta partida.',
-  'bal-120-glass-joker': 'Adaptado MVP: gana +X0.5 Mult por cada carta destruida durante la partida.',
-  'bal-137-invisible-joker': 'Adaptado MVP: tras 2 rondas, véndelo para duplicar un Comodín aleatorio (si tenía Negative, la copia pierde Negative).',
-  'bal-141-driver-s-license': 'Adaptado MVP: X3 Mult si posees al menos 8 cartas modificadas (Chips extra) o 3 Comodines raros/escalados.',
-  'bal-150-perkeo': 'Adaptado MVP: al salir de la tienda, crea una copia Negative extra (+0 espacios) de 1 consumible aleatorio que poseas.',
+  'bal-094-diet-cola': 'Adaptado: véndelo para ganar +$5 y 1 Reroll gratis en la próxima tienda.',
+  'bal-114-throwback': 'Adaptado: gana +X0.25 Mult por cada Boss Blind derrotada en esta partida.',
 };
 
 function parseJokerCost(lore: string, rarity: BalatroJokerRarity): number {

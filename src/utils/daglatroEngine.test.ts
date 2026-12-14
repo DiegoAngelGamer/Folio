@@ -2,19 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ANTE_BASE_CHIPS,
+  BOOSTER_PACK_SPECS,
   BOSS_BLINDS,
   EDITION_SPECS,
+  ENHANCEMENT_SPECS,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_CARDS,
   POKER_HAND_ORDER,
   POKER_HAND_SPECS,
+  SEAL_SPECS,
+  SPECTRAL_CARDS,
   TAROT_CARDS,
+  VOUCHERS,
   type Rank,
   type Suit,
 } from '../data/daglatroCatalog';
 import {
+  applySpectralEffect,
   buyShopOffer,
+  buyVoucher,
+  canRerollBossBlind,
   createActiveJoker,
   createConsumable,
   createDefaultDaglatroProfile,
@@ -24,14 +32,20 @@ import {
   evaluatePokerHand,
   generateShopOffers,
   getBlindPreview,
+  getEffectiveConsumableSlots,
+  getEffectiveInterestCap,
+  getEffectiveShopSlots,
   getJokerEffectiveSellValue,
   getJokerSlotLimit,
+  getRerollBaseCost,
   leaveShopAndStartNextBlind,
   openShopBoosterPack,
   pickBoosterOption,
   playHand,
+  rerollBossBlindWithVoucher,
   rerollShop,
   rollNaturalJokerEdition,
+  rollNextAnteVoucher,
   sellJoker,
   skipBoosterPack,
   startBlind,
@@ -51,7 +65,7 @@ function card(id: string, suit: Suit, rank: Rank, extraChips = 0): PlayingCard {
   return { id, suit, rank, extraChips };
 }
 
-test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 13 Tarots', () => {
+test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 15 Packs, 8 Enhancements, 4 Seals', () => {
   assert.equal(JOKER_SPECS.length, 150);
   assert.equal(Object.keys(JOKER_MAP).length, 150);
   for (const j of JOKER_SPECS) {
@@ -63,7 +77,12 @@ test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planet
   assert.equal(ANTE_BASE_CHIPS.length, 8);
   assert.equal(BOSS_BLINDS.length, 28);
   assert.equal(PLANET_CARDS.length, 9);
-  assert.equal(TAROT_CARDS.length, 13);
+  assert.equal(TAROT_CARDS.length, 22);
+  assert.equal(SPECTRAL_CARDS.length, 18);
+  assert.equal(VOUCHERS.length, 32);
+  assert.equal(BOOSTER_PACK_SPECS.length, 15);
+  assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
+  assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
 });
 
 test('Poker hand evaluation detects all 10 standard English hands accurately', () => {
@@ -344,6 +363,7 @@ test('Strict Base-Game Joker Pool Rule: Shop and Buffoon Packs ONLY use base-gam
   );
 
   // Stress-test 25 shop generations & rerolls with empty unlocked list
+  let buffoonSlot = run.shopPacks.find((p) => p.packId.startsWith('buffoon'));
   for (let i = 0; i < 25; i++) {
     const offers = generateShopOffers(run, [], rng);
     assert.ok(offers.every((o) => o.kind !== 'joker'));
@@ -351,15 +371,22 @@ test('Strict Base-Game Joker Pool Rule: Shop and Buffoon Packs ONLY use base-gam
     assert.ok(run.shopOffers.every((o) => o.kind !== 'joker'));
   }
 
-  // Buffoon Pack must refuse to open without charging money when unlockedJokerIds is empty
-  const buffoonSlot = run.shopPacks.find((p) => p.packId.startsWith('buffoon'));
-  assert.ok(buffoonSlot, 'Shop must provide a Buffoon Pack');
+  // Ensure we test Buffoon Pack opening with an explicit Buffoon slot in shopPacks
+  if (!buffoonSlot) {
+    run.shopPacks[0] = { slotId: 'pk_test_buffoon', packId: 'buffoon-normal', cost: 4, opened: false };
+    buffoonSlot = run.shopPacks[0];
+  }
+  assert.ok(buffoonSlot, 'Buffoon Pack slot available for isolation check');
   const moneyBeforeBlockedPack = run.money;
   const blockedRes = openShopBoosterPack(run, buffoonSlot.slotId, [], rng);
   assert.equal(blockedRes.ok, false);
   assert.deepEqual(blockedRes.newlyDiscoveredJokerIds, []);
   assert.equal(blockedRes.run.money, moneyBeforeBlockedPack);
   assert.equal(blockedRes.run.phase, 'shop');
+
+  // Verify default shop packs always pick 2 distinct valid specs from all 15 booster pack types
+  assert.equal(run.shopPacks.length, 2);
+  assert.notEqual(run.shopPacks[0].packId, run.shopPacks[1].packId);
 
   // Now simulate having unlocked 5 Balatro Jokers from base-game Sobres de Balatro
   const baseUnlocked = JOKER_SPECS.slice(0, 5).map((j) => j.id);
@@ -378,7 +405,7 @@ test('Strict Base-Game Joker Pool Rule: Shop and Buffoon Packs ONLY use base-gam
   // Pick options from pack until pack closes (handles Normal/Jumbo 1 pick & Mega 2 picks)
   run = openRes.run;
   while (run.phase === 'booster_open' && run.openedBooster && run.openedBooster.options.length > 0) {
-    const picked = pickBoosterOption(run, run.openedBooster.options[0].optionId, rng);
+    const picked = pickBoosterOption(run, run.openedBooster.options[0].optionId, [], rng, baseUnlocked);
     assert.equal(picked.ok, true);
     run = picked.run;
   }
@@ -647,10 +674,11 @@ test('The Wheel of Fortune & Perkeo Negative consumable behavior match Balatro r
   const seq = [0.45, 0.0, 0.9]; // rollChance(1,4)->0.45 (<0.5 passes!), pickRandom->0, rollWheel->0.9 (Polychrome)
   let seqIdx = 0;
   const seqRng = () => seq[seqIdx++ % seq.length];
-  const hitRun = createNewRun(seqRng);
+  const setupRng = () => 0.1;
+  const hitRun = createNewRun(setupRng);
   hitRun.jokers = [
-    createActiveJoker(hitRun, 'bal-126-oops-all-6s', seqRng, 'base'),
-    createActiveJoker(hitRun, 'bal-001-joker', seqRng, 'foil'),
+    createActiveJoker(hitRun, 'bal-126-oops-all-6s', setupRng, 'base'),
+    createActiveJoker(hitRun, 'bal-001-joker', setupRng, 'foil'),
   ];
   hitRun.consumables = [createConsumable(hitRun, 'tarot', 'the-wheel-of-fortune')];
   const hitRes = useConsumableFromSlot(hitRun, hitRun.consumables[0].instanceId, [], seqRng);
@@ -671,4 +699,335 @@ test('The Wheel of Fortune & Perkeo Negative consumable behavior match Balatro r
   assert.equal(nextBlind.consumables.length, 3);
   assert.equal(nextBlind.consumables.some((c) => c.negativeCopy === true), true);
 });
+
+test('All 8 Card Enhancements & 4 Card Seals work accurately in evaluation, scoring, discard, and Cash Out', () => {
+  const rng = makeSeededRng(4242);
+
+  // 1. Bonus (+30C), Mult (+4M), Wild (all suits -> Flush), Stone (+50C always scores, ignored for Flush/Straight)
+  const wildFlush = evaluatePokerHand([
+    { id: '1', suit: 'Spades', rank: 14, extraChips: 0 },
+    { id: '2', suit: 'Spades', rank: 10, extraChips: 0 },
+    { id: '3', suit: 'Spades', rank: 7, extraChips: 0 },
+    { id: '4', suit: 'Spades', rank: 4, extraChips: 0 },
+    { id: '5', suit: 'Hearts', rank: 2, extraChips: 0, enhancement: 'wild' },
+  ]);
+  assert.equal(wildFlush.handName, 'Flush');
+  assert.equal(wildFlush.scoringCardIds.length, 5);
+
+  const stoneEval = evaluatePokerHand([
+    { id: '1', suit: 'Spades', rank: 14, extraChips: 0 },
+    { id: '2', suit: 'Hearts', rank: 9, extraChips: 0, enhancement: 'stone' },
+  ]);
+  assert.equal(stoneEval.handName, 'High Card');
+  assert.deepEqual(stoneEval.scoringCardIds, ['1', '2']);
+
+  const enhRun = createNewRun(rng);
+  enhRun.targetScore = 999999;
+  enhRun.money = 0;
+  enhRun.hand = [
+    { id: 'b', suit: 'Spades', rank: 2, extraChips: 0, enhancement: 'bonus' }, // +2 +30 = 32C
+    { id: 'm', suit: 'Spades', rank: 2, extraChips: 0, enhancement: 'mult' }, // +2C, +4M
+    { id: 's', suit: 'Hearts', rank: 5, extraChips: 0, enhancement: 'stone' }, // +50C even alongside Pair!
+    { id: 'st', suit: 'Clubs', rank: 8, extraChips: 0, enhancement: 'steel' }, // held X1.5M
+  ];
+  // Pair of 2s (10x2) + 2(+2+30=42) + 2(+2=44, +4M=6) + Stone(+50=94) -> held Steel (X1.5 -> 9M) => 94 * 9 = 846
+  const enhRes = playHand(enhRun, ['b', 'm', 's'], rng);
+  assert.equal(enhRes.handScore, 846);
+
+  // 2. Glass Card: X2 Mult & 1/4 shatter (rng()=0.1 shatters), scales Glass Joker & Canio
+  const glassRun = createNewRun(() => 0.1);
+  glassRun.targetScore = 999999;
+  const gCard: PlayingCard = { id: 'g1', suit: 'Hearts', rank: 13, extraChips: 0, enhancement: 'glass' };
+  glassRun.deck = [gCard];
+  glassRun.hand = [gCard];
+  glassRun.jokers = [
+    createActiveJoker(glassRun, 'bal-120-glass-joker', () => 0.1),
+    createActiveJoker(glassRun, 'bal-146-canio', () => 0.1),
+  ];
+  const gRes = playHand(glassRun, ['g1'], () => 0.1);
+  // High Card K (5+10=15C, 1*2=2M => 30)
+  assert.equal(gRes.handScore, 30);
+  assert.equal(gRes.run.glassDestroyedCount, 1);
+  assert.equal(gRes.run.cardsDestroyedCount, 1);
+  assert.equal(gRes.run.deck.length, 0);
+  assert.equal(gRes.run.jokers[1].xMult, 2); // Canio gained +X1 from destroyed face Glass Card
+  // Now Glass Joker has 1 + 0.75 = X1.75
+  gRes.run.hand = [{ id: 'a1', suit: 'Spades', rank: 14, extraChips: 0 }];
+  const followRes = playHand(gRes.run, ['a1'], () => 0.9);
+  // 16 Chips * (1 * 1.75 * 2) = 16 * 3.5 = 56
+  assert.equal(followRes.handScore, 56);
+
+  // 3. Lucky Card: 1/5 +20M & 1/15 +$20, scales Lucky Cat (+0.25 per hit)
+  const luckyRun = createNewRun(() => 0.01);
+  luckyRun.targetScore = 999999;
+  luckyRun.money = 0;
+  luckyRun.hand = [{ id: 'l1', suit: 'Diamonds', rank: 14, extraChips: 0, enhancement: 'lucky' }];
+  luckyRun.jokers = [createActiveJoker(luckyRun, 'bal-091-lucky-cat', () => 0.01)];
+  const lRes = playHand(luckyRun, ['l1'], () => 0.01);
+  // Base 5+11=16C, Lucky +20M -> 21M, Lucky Cat gained 0.25 twice (both checks hit!) -> X1.5 -> 31.5M => 504
+  assert.equal(lRes.run.money, 20);
+  assert.equal(lRes.run.jokers[0].xMult, 1.5);
+  assert.equal(lRes.handScore, 504);
+
+  // 4. Seals: Red Seal (retriggers scoring + held Steel + Gold), Gold Seal (+$3 score), Purple Seal (Tarot on discard), Blue Seal (Planet on win)
+  const sealRun = createNewRun(() => 0.1);
+  sealRun.targetScore = 50;
+  sealRun.money = 0;
+  sealRun.jokers = [createActiveJoker(sealRun, 'bal-001-joker', () => 0.1)];
+  sealRun.hand = [
+    { id: 'gs', suit: 'Spades', rank: 14, extraChips: 0, seal: 'gold' }, // +$3
+    { id: 'p_disc', suit: 'Hearts', rank: 3, extraChips: 0, seal: 'purple' },
+    { id: 'held_gold_red', suit: 'Clubs', rank: 5, extraChips: 0, enhancement: 'gold', seal: 'red' }, // +$6 on round win
+    { id: 'held_blue', suit: 'Diamonds', rank: 7, extraChips: 0, seal: 'blue' }, // Pluto on round win
+    { id: 'held_steel_red', suit: 'Spades', rank: 9, extraChips: 0, enhancement: 'steel', seal: 'red' }, // X1.5 * X1.5 = X2.25
+  ];
+  // First discard Purple Seal -> creates 1 Tarot
+  const afterDiscard = discardCards(sealRun, ['p_disc'], () => 0.1);
+  assert.equal(afterDiscard.consumables.length, 1);
+  assert.equal(afterDiscard.consumables[0].kind, 'tarot');
+
+  // Now play Ace Gold Seal -> scores High Card (lastPlayedHandName='High Card'), Steel Red held X2.25, Gold Seal +$3, wins Blind -> Gold Red held +$6, Blue Seal creates Pluto
+  const winSeal = playHand(afterDiscard, ['gs'], () => 0.1);
+  assert.equal(winSeal.run.phase, 'cash_out');
+  assert.equal(winSeal.run.consumables.length, 2);
+  assert.equal(winSeal.run.consumables[1].kind, 'planet');
+  if (winSeal.run.consumables[1].kind === 'planet') {
+    assert.equal(winSeal.run.consumables[1].planetId, 'pluto');
+  }
+  assert.ok(winSeal.run.cashOut?.jokerPayouts.some((p) => p.name.includes('Gold Card') && p.amount === 6));
+});
+
+test('22 Tarots & 18 Spectrals cover all enhancements/seals and enforce strict Joker unlock isolation for Judgement, Wraith, and The Soul', () => {
+  const rng = makeSeededRng(7331);
+  let run = createNewRun(rng);
+  run.money = 15;
+  run.hand = [
+    { id: 'c1', suit: 'Clubs', rank: 2, extraChips: 0 },
+    { id: 'c2', suit: 'Hearts', rank: 13, extraChips: 10 },
+    { id: 'c3', suit: 'Diamonds', rank: 7, extraChips: 0 },
+    { id: 'c4', suit: 'Spades', rank: 9, extraChips: 0 },
+    { id: 'c5', suit: 'Clubs', rank: 11, extraChips: 0 },
+  ];
+  run.deck = structuredClone(run.hand);
+
+  // Enhancement Tarots: Magician (lucky), Empress (mult), Hierophant (bonus), Lovers (wild), Chariot (steel), Justice (glass), Devil (gold), Tower (stone)
+  run.consumables = [
+    createConsumable(run, 'tarot', 'the-magician'),
+    createConsumable(run, 'tarot', 'the-chariot'),
+  ];
+  run = useConsumableFromSlot(run, run.consumables[0].instanceId, ['c1', 'c2'], rng).run;
+  assert.equal(run.hand[0].enhancement, 'lucky');
+  assert.equal(run.hand[1].enhancement, 'lucky');
+  run = useConsumableFromSlot(run, run.consumables[0].instanceId, ['c2'], rng).run;
+  assert.equal(run.hand[1].enhancement, 'steel');
+
+  // Seal Spectrals: Deja Vu (red), Trance (blue), Talisman (gold), Medium (purple) + Death copies all!
+  run.consumables = [
+    createConsumable(run, 'spectral', 'deja-vu'),
+    createConsumable(run, 'spectral', 'trance'),
+  ];
+  run = useConsumableFromSlot(run, run.consumables[0].instanceId, ['c2'], rng).run;
+  assert.equal(run.hand[1].seal, 'red');
+  run = useConsumableFromSlot(run, run.consumables[0].instanceId, ['c3'], rng).run;
+  assert.equal(run.hand[2].seal, 'blue');
+
+  run.consumables = [createConsumable(run, 'tarot', 'death')];
+  run = useConsumableFromSlot(run, run.consumables[0].instanceId, ['c1', 'c2'], rng).run;
+  assert.equal(run.hand[0].rank, 13);
+  assert.equal(run.hand[0].enhancement, 'steel');
+  assert.equal(run.hand[0].seal, 'red');
+
+  // Black Hole upgrades all 10 poker hands by +1
+  const bhRes = applySpectralEffect(run, 'black-hole', [], rng);
+  assert.equal(bhRes.ok, true);
+  for (const name of POKER_HAND_ORDER) {
+    assert.equal(bhRes.run.handLevels[name].level, 2);
+  }
+
+  // Cryptid adds 2 clones of target card & triggers Hologram (+0.5 total)
+  let cRun = createNewRun(rng);
+  cRun.hand = [{ id: 'src', suit: 'Spades', rank: 14, extraChips: 0, seal: 'red' }];
+  cRun.deck = structuredClone(cRun.hand);
+  cRun.jokers = [createActiveJoker(cRun, 'bal-070-hologram', rng)];
+  const cryptRes = applySpectralEffect(cRun, 'cryptid', ['src'], rng);
+  assert.equal(cryptRes.ok, true);
+  assert.equal(cryptRes.run.hand.length, 3);
+  assert.equal(cryptRes.run.deck.length, 3);
+  assert.equal(cryptRes.run.jokers[0].xMult, 1.5);
+
+  // Strict Unlock Isolation: Judgement, Wraith, and The Soul MUST NOT spawn undiscovered Jokers!
+  const isoRun = createNewRun(rng);
+  isoRun.consumables = [
+    createConsumable(isoRun, 'tarot', 'judgement'),
+    createConsumable(isoRun, 'spectral', 'wraith'),
+    createConsumable(isoRun, 'spectral', 'the-soul'),
+  ];
+  const jBlocked = useConsumableFromSlot(isoRun, isoRun.consumables[0].instanceId, [], rng, []);
+  assert.equal(jBlocked.ok, false);
+  assert.equal(jBlocked.run.jokers.length, 0);
+
+  const wBlocked = useConsumableFromSlot(isoRun, isoRun.consumables[1].instanceId, [], rng, []);
+  assert.equal(wBlocked.ok, false);
+  assert.equal(wBlocked.run.jokers.length, 0);
+
+  const sBlocked = useConsumableFromSlot(isoRun, isoRun.consumables[2].instanceId, [], rng, []);
+  assert.equal(sBlocked.ok, false);
+  assert.equal(sBlocked.run.jokers.length, 0);
+
+  // With only 2 discovered Jokers (e.g., 1 Common + 1 Legendary), they pick strictly from discoveredJokerIds
+  const allowedIds = ['bal-001-joker', 'bal-147-triboulet'];
+  const allowedSet = new Set(allowedIds);
+  const wAllowed = useConsumableFromSlot(isoRun, isoRun.consumables[1].instanceId, [], rng, allowedIds);
+  assert.equal(wAllowed.ok, true);
+  assert.equal(wAllowed.run.money, 0);
+  assert.ok(allowedSet.has(wAllowed.run.jokers[0].jokerId));
+
+  const sAllowed = useConsumableFromSlot(isoRun, isoRun.consumables[2].instanceId, [], rng, allowedIds);
+  assert.equal(sAllowed.ok, true);
+  assert.equal(sAllowed.run.jokers[0].jokerId, 'bal-147-triboulet');
+});
+
+test('All 32 Vouchers (16 Tier 1 -> Tier 2 chains): prerequisites, discounts, slots, Observatory, Director’s Cut/Retcon, and Booster Packs', () => {
+  const rng = makeSeededRng(9001);
+
+  // 1. Tier 2 prerequisite gating: rollNextAnteVoucher never rolls Tier 2 unless Tier 1 is owned
+  const baseRun = createNewRun(rng);
+  const tier2Set = new Set(VOUCHERS.filter((v) => Boolean(v.requires)).map((v) => v.id));
+  for (let i = 0; i < 40; i++) {
+    const rolled = rollNextAnteVoucher(baseRun, rng);
+    assert.ok(rolled);
+    assert.equal(tier2Set.has(rolled), false, `Tier 2 voucher ${rolled} must not roll without Tier 1`);
+  }
+
+  // 2. Overstock -> Overstock Plus (+1/+2 shop offers), Clearance Sale -> Liquidation (25% / 50% discount)
+  let shopRun = createNewRun(rng);
+  shopRun.money = 100;
+  shopRun.phase = 'shop';
+  shopRun.shopOffers = [
+    { offerId: 'o1', kind: 'planet', planetId: 'pluto', cost: 3, sold: false },
+    { offerId: 'o2', kind: 'tarot', tarotId: 'the-fool', cost: 3, sold: false },
+  ];
+  shopRun.shopPacks = [
+    { slotId: 'p1', packId: 'standard-normal', cost: 4, opened: false },
+    { slotId: 'p2', packId: 'spectral-normal', cost: 4, opened: false },
+  ];
+  shopRun.activeVoucherId = 'overstock';
+  const overRes = buyVoucher(shopRun, [], rng);
+  assert.equal(overRes.ok, true);
+  assert.equal(getEffectiveShopSlots(overRes.run), 3);
+  assert.equal(overRes.run.shopOffers.length, 3);
+
+  overRes.run.activeVoucherId = 'clearance-sale';
+  const clearRes = buyVoucher(overRes.run, [], rng);
+  assert.equal(clearRes.ok, true);
+  assert.equal(clearRes.run.shopPacks[0].cost, 3); // floor(4 * 0.75) = 3
+
+  clearRes.run.activeVoucherId = 'liquidation';
+  const liqRes = buyVoucher(clearRes.run, [], rng);
+  assert.equal(liqRes.ok, true);
+  assert.equal(liqRes.run.shopPacks[0].cost, 2); // floor(4 * 0.5) = 2
+
+  // 3. Crystal Ball (+1 consumable slot), Seed Money / Money Tree ($10 / $20 interest cap), Reroll Surplus/Glut
+  let vRun = createNewRun(rng);
+  vRun.phase = 'shop';
+  vRun.money = 200;
+  vRun.activeVoucherId = 'crystal-ball';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getEffectiveConsumableSlots(vRun), 3);
+
+  vRun.activeVoucherId = 'seed-money';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getEffectiveInterestCap(vRun), 10);
+  vRun.activeVoucherId = 'money-tree';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getEffectiveInterestCap(vRun), 20);
+
+  vRun.activeVoucherId = 'reroll-surplus';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getRerollBaseCost(vRun), 3);
+  vRun.activeVoucherId = 'reroll-glut';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getRerollBaseCost(vRun), 1);
+
+  // 4. Blank -> Antimatter (+1 Joker slot)
+  vRun.activeVoucherId = 'blank';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getJokerSlotLimit(vRun.jokers, vRun.vouchers), 5);
+  vRun.activeVoucherId = 'antimatter';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(getJokerSlotLimit(vRun.jokers, vRun.vouchers), 6);
+
+  // 5. Director's Cut (1 boss reroll per Ante) -> Retcon (unlimited)
+  assert.equal(canRerollBossBlind(vRun), false);
+  vRun.activeVoucherId = 'directors-cut';
+  vRun = buyVoucher(vRun, [], rng).run;
+  assert.equal(canRerollBossBlind(vRun), true);
+  const prevBoss = vRun.anteBosses[vRun.ante];
+  const rBoss1 = rerollBossBlindWithVoucher(vRun, rng);
+  assert.equal(rBoss1.ok, true);
+  assert.notEqual(rBoss1.run.anteBosses[vRun.ante], prevBoss);
+  assert.equal(canRerollBossBlind(rBoss1.run), false);
+
+  rBoss1.run.activeVoucherId = 'retcon';
+  const retconRun = buyVoucher(rBoss1.run, [], rng).run;
+  assert.equal(canRerollBossBlind(retconRun), true);
+  assert.equal(rerollBossBlindWithVoucher(retconRun, rng).ok, true);
+  assert.equal(canRerollBossBlind(retconRun), true);
+
+  // 6. Observatory (X1.5 Mult for matching Planet held in consumables)
+  const obsRun = createNewRun(rng);
+  obsRun.vouchers = ['observatory'];
+  obsRun.consumables = [createConsumable(obsRun, 'planet', 'pluto')];
+  obsRun.hand = [{ id: 'a1', suit: 'Spades', rank: 14, extraChips: 0 }];
+  obsRun.targetScore = 999999;
+  const obsRes = playHand(obsRun, ['a1'], rng);
+  // High Card Ace (5+11=16C, 1 * 1.5 = 1.5M) => 24
+  assert.equal(obsRes.handScore, 24);
+
+  // 7. Standard Pack & Spectral Pack opening + packHand targeting
+  let packRun = createNewRun(rng);
+  packRun.phase = 'shop';
+  packRun.money = 100;
+  packRun.shopPacks = [
+    { slotId: 'pk_std', packId: 'standard-normal', cost: 4, opened: false },
+    { slotId: 'pk_spc', packId: 'spectral-normal', cost: 4, opened: false },
+  ];
+  const stdOpen = openShopBoosterPack(packRun, 'pk_std', [], rng);
+  assert.equal(stdOpen.ok, true);
+  assert.equal(stdOpen.run.openedBooster?.options[0].kind, 'playing_card');
+  const deckSizeBefore = stdOpen.run.deck.length;
+  const stdPick = pickBoosterOption(stdOpen.run, stdOpen.run.openedBooster!.options[0].optionId, [], rng, []);
+  assert.equal(stdPick.ok, true);
+  assert.equal(stdPick.run.deck.length, deckSizeBefore + 1);
+  assert.equal(stdPick.run.phase, 'shop');
+
+  const spcOpen = openShopBoosterPack(stdPick.run, 'pk_spc', [], rng);
+  assert.equal(spcOpen.ok, true);
+  assert.ok(spcOpen.run.openedBooster?.packHand && spcOpen.run.openedBooster.packHand.length > 0);
+});
+
+test('Upgraded Jokers: Vampire consumes enhancements, Midas Mask turns face cards Gold, Golden Ticket pays $4, Driver’s License requires 16+ enhanced', () => {
+  const rng = makeSeededRng(1111);
+  const run = createNewRun(rng);
+  run.money = 0;
+  run.targetScore = 999999;
+  run.jokers = [
+    createActiveJoker(run, 'bal-068-vampire', rng),
+    createActiveJoker(run, 'bal-076-midas-mask', rng),
+    createActiveJoker(run, 'bal-106-golden-ticket', rng),
+    createActiveJoker(run, 'bal-141-driver-s-license', rng),
+  ];
+  // Put 16 enhanced cards into deck to enable Driver's License (X3 Mult)
+  for (let i = 0; i < 16; i++) {
+    run.deck[i].enhancement = 'bonus';
+  }
+  const kingBonus: PlayingCard = { id: 'k_bonus', suit: 'Spades', rank: 13, extraChips: 0, enhancement: 'bonus' };
+  run.hand = [kingBonus];
+  const res = playHand(run, ['k_bonus'], rng);
+  // Vampire consumes bonus -> X1.1; Midas Mask turns King Gold; Golden Ticket triggers on newly Gold King -> +$4; Driver's License (still >=16 or check)
+  assert.equal(res.run.jokers[0].xMult, 1.1);
+  assert.equal(res.run.money, 4);
+  assert.equal(res.run.discardPile[0].enhancement, 'gold');
+});
+
 

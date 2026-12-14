@@ -22,11 +22,16 @@ import {
   BALATRO_CARD_MAP,
   BOOSTER_PACK_MAP,
   EDITION_SPECS,
+  ENHANCEMENT_SPECS,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_MAP,
+  SEAL_SPECS,
+  SPECTRAL_MAP,
   TAROT_MAP,
+  VOUCHER_MAP,
   type CardEdition,
+  type CardEnhancement,
 } from '../data/daglatroCatalog';
 import {
   BALATRO_CARD_BACK_URL,
@@ -40,29 +45,39 @@ import {
 } from '../services/storageService';
 import {
   buyShopOffer,
+  buyVoucher,
+  canRerollBossBlind,
   createDefaultDaglatroProfile,
   createNewRun,
   discardCards,
   enterShopFromCashOut,
+  formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
   getBlindPreview,
+  getCardEnhancement,
+  getCardSeal,
+  getEffectiveConsumableSlots,
+  getEffectiveShopSlots,
   getJokerEdition,
   getJokerEffectiveSellValue,
   getJokerLiveBadge,
   getJokerSlotLimit,
   getPackCost,
   getPlayingCardEdition,
+  getPlayingCardShopCost,
   getSuitSymbol,
+  getVoucherCost,
+  hasVoucher,
   isCardDebuffed,
   leaveShopAndStartNextBlind,
-  MAX_CONSUMABLE_SLOTS,
   openShopBoosterPack,
   pickBoosterOption,
   playHand,
   previewSelectedHand,
   reorderHandCards,
   reorderJokers,
+  rerollBossBlindWithVoucher,
   rerollShop,
   sellConsumable,
   sellJoker,
@@ -120,6 +135,17 @@ const EDITION_BADGE_CLS: Record<Exclude<CardEdition, 'base'>, string> = {
   negative: 'bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80',
 };
 
+const ENHANCEMENT_BADGE_CLS: Record<Exclude<CardEnhancement, 'none'>, string> = {
+  bonus: 'bg-[#0284C7] text-white border border-[#7DD3FC]/70',
+  mult: 'bg-[#DC2626] text-white border border-[#FCA5A5]/70',
+  wild: 'bg-gradient-to-r from-[#EF4444] via-[#22C55E] to-[#3B82F6] text-white border border-white/70',
+  glass: 'bg-[#E0F2FE] text-[#0369A1] border border-[#7DD3FC]',
+  steel: 'bg-[#475569] text-[#F8FAFC] border border-[#CBD5E1]',
+  stone: 'bg-[#334155] text-[#F1F5F9] border border-[#94A3B8]',
+  gold: 'bg-[#D97706] text-[#FEF9C3] border border-[#FDE047]',
+  lucky: 'bg-[#15803D] text-[#DCFCE7] border border-[#86EFAC]',
+};
+
 function PlayingCardTile({
   card,
   selected,
@@ -151,6 +177,9 @@ function PlayingCardTile({
   const rankStr = formatRankLabel(card.rank);
   const edition = getPlayingCardEdition(card);
   const editionSpec = EDITION_SPECS[edition];
+  const enhancement = getCardEnhancement(card);
+  const seal = getCardSeal(card);
+  const isStone = enhancement === 'stone';
   const cardImgUrl = getPlayingCardImageUrl(card.suit, card.rank);
   const widthCls = compact
     ? 'w-[76px] sm:w-[86px] aspect-[142/190]'
@@ -234,12 +263,37 @@ function PlayingCardTile({
       ? 'ring-2 ring-[#F472B6] shadow-[0_0_16px_rgba(244,114,182,0.48)]'
       : '';
 
-  const cardTooltip =
-    edition !== 'base'
-      ? `${rankStr}${symbol} · ${editionSpec.name} (${editionSpec.effectEs})`
-      : card.extraChips > 0
-      ? `${rankStr}${symbol} (+${card.extraChips} Chips extra)`
-      : `${rankStr}${symbol}`;
+  const tooltipParts: string[] = [isStone ? 'Stone Card (+50 Chips)' : `${rankStr}${symbol}`];
+  if (enhancement !== 'none' && !isStone) {
+    tooltipParts.push(`${ENHANCEMENT_SPECS[enhancement].name} (${ENHANCEMENT_SPECS[enhancement].effectEs})`);
+  }
+  if (edition !== 'base') {
+    tooltipParts.push(`${editionSpec.name} (${editionSpec.effectEs})`);
+  }
+  if (seal !== 'none') {
+    tooltipParts.push(`${SEAL_SPECS[seal].name} (${SEAL_SPECS[seal].effectEs})`);
+  }
+  if (card.extraChips > 0) {
+    tooltipParts.push(`+${card.extraChips} Chips extra`);
+  }
+  const cardTooltip = tooltipParts.join(' · ');
+
+  const enhancementTintCls =
+    enhancement === 'gold'
+      ? 'bg-gradient-to-br from-[#FDE047]/35 via-[#F59E0B]/20 to-[#B45309]/35'
+      : enhancement === 'steel'
+      ? 'bg-gradient-to-br from-[#E2E8F0]/40 via-[#94A3B8]/30 to-[#475569]/40'
+      : enhancement === 'glass'
+      ? 'bg-gradient-to-tr from-[#E0F2FE]/45 via-white/25 to-[#BAE6FD]/50'
+      : enhancement === 'wild'
+      ? 'bg-gradient-to-br from-[#F43F5E]/15 via-[#22C55E]/15 to-[#3B82F6]/20'
+      : enhancement === 'lucky'
+      ? 'bg-gradient-to-br from-[#22C55E]/20 via-transparent to-[#16A34A]/25'
+      : enhancement === 'bonus'
+      ? 'bg-gradient-to-br from-[#38BDF8]/20 via-transparent to-[#0284C7]/25'
+      : enhancement === 'mult'
+      ? 'bg-gradient-to-br from-[#EF4444]/20 via-transparent to-[#B91C1C]/25'
+      : '';
 
   return (
     <div
@@ -277,13 +331,31 @@ function PlayingCardTile({
             : `${editionRingCls} hover:-translate-y-1.5 drop-shadow-[0_3px_6px_rgba(0,0,0,0.26)]`
         } bg-transparent relative overflow-hidden transition-transform cursor-pointer select-none p-0 border-0`}
       >
-        <img
-          src={cardImgUrl}
-          alt={cardTooltip}
-          draggable={false}
-          style={{ imageRendering: 'pixelated' }}
-          className="w-full h-full object-fill pointer-events-none select-none block"
-        />
+        {isStone ? (
+          <div className="w-full h-full bg-gradient-to-br from-[#64748B] via-[#475569] to-[#334155] border-2 border-[#CBD5E1]/75 text-white flex flex-col items-center justify-center gap-1 p-1.5 shadow-inner">
+            <span className="font-display text-xs sm:text-sm font-bold tracking-widest text-[#F1F5F9]">
+              STONE
+            </span>
+            <span className="px-1.5 py-0.5 bg-[#0077CC] text-white font-mono-num text-[10px] font-bold">
+              +50C
+            </span>
+          </div>
+        ) : (
+          <img
+            src={cardImgUrl}
+            alt={cardTooltip}
+            draggable={false}
+            style={{ imageRendering: 'pixelated' }}
+            className="w-full h-full object-fill pointer-events-none select-none block"
+          />
+        )}
+
+        {enhancementTintCls && (
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 pointer-events-none ${enhancementTintCls}`}
+          />
+        )}
 
         {editionOverlayStyle && (
           <div
@@ -293,17 +365,34 @@ function PlayingCardTile({
           />
         )}
 
+        {seal !== 'none' && (
+          <span
+            title={`${SEAL_SPECS[seal].name}: ${SEAL_SPECS[seal].effectEs}`}
+            className="absolute top-1 left-1 z-20 w-4 h-4 rounded-full border-2 border-white/95 shadow-md flex items-center justify-center font-mono-num text-[8px] font-bold text-[#111316]"
+            style={{ backgroundColor: SEAL_SPECS[seal].colorHex }}
+          >
+            {seal === 'gold' ? '$' : seal[0].toUpperCase()}
+          </span>
+        )}
+
         {card.extraChips > 0 && (
           <span className="absolute top-1 right-1 z-10 px-1 py-0.5 bg-[#0077CC] text-white font-mono-num text-[9px] font-bold leading-none shadow">
             +{card.extraChips}
           </span>
         )}
 
-        {(forced || edition !== 'base') && (
-          <div className="absolute bottom-1 left-1 z-10 flex items-center gap-1 pointer-events-none">
+        {(forced || edition !== 'base' || (enhancement !== 'none' && !isStone)) && (
+          <div className="absolute bottom-1 left-1 right-1 z-10 flex flex-wrap items-center gap-0.5 pointer-events-none">
             {forced && (
               <span className="px-1 py-0.5 bg-[#0284C7] text-white font-mono-num text-[8px] font-bold leading-none shadow">
                 BELL
+              </span>
+            )}
+            {enhancement !== 'none' && !isStone && (
+              <span
+                className={`px-1 py-0.5 font-mono-num text-[8px] font-bold leading-none shadow ${ENHANCEMENT_BADGE_CLS[enhancement]}`}
+              >
+                {ENHANCEMENT_SPECS[enhancement].shortLabel}
               </span>
             )}
             {edition !== 'base' && (
@@ -349,6 +438,7 @@ export function DaglatroCenter({
         ...base,
         ...saved,
         handLevels: { ...base.handLevels, ...(saved.handLevels ?? {}) },
+        vouchers: Array.isArray(saved.vouchers) ? saved.vouchers : [],
         playedHandTypesThisRound: Array.isArray(saved.playedHandTypesThisRound)
           ? saved.playedHandTypesThisRound
           : [],
@@ -369,6 +459,7 @@ export function DaglatroCenter({
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>(() =>
     run.forcedCardId ? [run.forcedCardId] : []
   );
+  const [packSelectedCardIds, setPackSelectedCardIds] = useState<string[]>([]);
   const [hoveredJoker, setHoveredJoker] = useState<{
     instanceId: string;
     rect: { left: number; top: number; width: number; height: number };
@@ -376,7 +467,7 @@ export function DaglatroCenter({
   const [confirmSellJokerId, setConfirmSellJokerId] = useState<string | null>(null);
   const [editionAnimJokerId, setEditionAnimJokerId] = useState<string | null>(null);
   const [nopePulse, setNopePulse] = useState(false);
-  const [armedTarotId, setArmedTarotId] = useState<string | null>(null);
+  const [armedConsumableId, setArmedConsumableId] = useState<string | null>(null);
   const [runInfoOpen, setRunInfoOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | 'instant'>('1x');
@@ -478,9 +569,12 @@ export function DaglatroCenter({
 
   // Keep Cerulean Bell forced card selected while in playing phase
   useEffect(() => {
+    if (run.phase !== 'booster_open') {
+      setPackSelectedCardIds([]);
+    }
     if (run.phase !== 'playing') {
       setSelectedCardIds([]);
-      setArmedTarotId(null);
+      setArmedConsumableId(null);
       return;
     }
     const validIds = new Set(run.hand.map((c) => c.id));
@@ -706,26 +800,33 @@ export function DaglatroCenter({
 
   const handleUseConsumable = (item: ConsumableInstance) => {
     if (scoringPlayback) return;
-    if (item.kind === 'tarot') {
-      const spec = TAROT_MAP[item.tarotId];
+    if (item.kind === 'tarot' || item.kind === 'spectral') {
+      const spec =
+        item.kind === 'tarot' ? TAROT_MAP[item.tarotId] : SPECTRAL_MAP[item.spectralId];
       if (spec.maxSelect > 0) {
         if (
           orderedSelectedIds.length < spec.minSelect ||
           orderedSelectedIds.length > spec.maxSelect
         ) {
-          setArmedTarotId(item.instanceId);
+          setArmedConsumableId(item.instanceId);
           soundEngine.playUiSwitch('tab');
           return;
         }
       }
     }
-    const res = useConsumableFromSlot(run, item.instanceId, orderedSelectedIds);
+    const res = useConsumableFromSlot(
+      run,
+      item.instanceId,
+      orderedSelectedIds,
+      Math.random,
+      unlockedJokerIds
+    );
     if (res.ok) {
       const handledWheel = handleWheelResultFeedback(res.wheelResult);
       if (!handledWheel) {
         soundEngine.playDaglatroConsumable();
       }
-      setArmedTarotId(null);
+      setArmedConsumableId(null);
       setRun(res.run);
       setSelectedCardIds([]);
     } else {
@@ -738,7 +839,8 @@ export function DaglatroCenter({
     soundEngine.playUiSwitch('confirm');
     setScoringPlayback(null);
     setSelectedCardIds([]);
-    setArmedTarotId(null);
+    setPackSelectedCardIds([]);
+    setArmedConsumableId(null);
     setHoveredJoker(null);
     setConfirmSellJokerId(null);
     setRun(createNewRun());
@@ -752,11 +854,22 @@ export function DaglatroCenter({
     [run.jokers, hoveredJoker]
   );
 
-  const jokerSlotLimit = useMemo(() => getJokerSlotLimit(run.jokers), [run.jokers]);
+  const jokerSlotLimit = useMemo(
+    () => getJokerSlotLimit(run.jokers, run.vouchers),
+    [run.jokers, run.vouchers]
+  );
 
-  const armedTarot = useMemo(
-    () => run.consumables.find((c) => c.instanceId === armedTarotId && c.kind === 'tarot') ?? null,
-    [run.consumables, armedTarotId]
+  const consumableSlotLimit = useMemo(
+    () => getEffectiveConsumableSlots(run),
+    [run]
+  );
+
+  const armedConsumable = useMemo(
+    () =>
+      run.consumables.find(
+        (c) => c.instanceId === armedConsumableId && (c.kind === 'tarot' || c.kind === 'spectral')
+      ) ?? null,
+    [run.consumables, armedConsumableId]
   );
 
   const discoveredPct = Math.round((unlockedJokerIds.length / JOKER_SPECS.length) * 100);
@@ -1151,43 +1264,62 @@ export function DaglatroCenter({
               )}
             </ChamferPanel>
 
-            {/* Consumables (Planetas & Tarot) */}
+            {/* Consumables (Planetas, Tarot & Espectrales) */}
             <ChamferPanel variant="light" cut="md" innerClassName="p-3 sm:p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-bold tracking-tight">
-                  Consumibles ({run.consumables.filter((c) => !c.negativeCopy).length}/{MAX_CONSUMABLE_SLOTS})
+                  Consumibles ({run.consumables.filter((c) => !c.negativeCopy).length}/{consumableSlotLimit})
                 </h3>
+                {hasVoucher(run, 'observatory') && (
+                  <span
+                    title="Vale Observatory activo: cada Planeta aquí otorga X1.5 Mult al jugar su mano"
+                    className="px-1.5 py-0.5 bg-[#0284C7] text-white text-[9px] font-mono-num font-bold"
+                  >
+                    OBS X1.5
+                  </span>
+                )}
               </div>
 
               {run.consumables.length === 0 ? (
                 <div className="h-[132px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-3">
-                  Sin Planetas o Tarot guardados.
+                  Sin Planetas, Tarot o Espectrales guardados.
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div
+                  className={`grid gap-2 ${
+                    consumableSlotLimit >= 3 || run.consumables.length >= 3
+                      ? 'grid-cols-3'
+                      : 'grid-cols-2'
+                  }`}
+                >
                   {run.consumables.map((c) => {
                     const isPlanet = c.kind === 'planet';
+                    const isSpectral = c.kind === 'spectral';
                     const pSpec = isPlanet ? PLANET_MAP[c.planetId] : null;
-                    const tSpec = !isPlanet ? TAROT_MAP[c.tarotId] : null;
-                    const name = pSpec?.name ?? tSpec?.name ?? '';
+                    const sSpec = isSpectral ? SPECTRAL_MAP[c.spectralId] : null;
+                    const tSpec = c.kind === 'tarot' ? TAROT_MAP[c.tarotId] : null;
+                    const name = pSpec?.name ?? sSpec?.name ?? tSpec?.name ?? '';
                     const desc = pSpec
                       ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                      : tSpec?.descriptionEs ?? '';
-                    const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
+                      : sSpec?.descriptionEs ?? tSpec?.descriptionEs ?? '';
+                    const imgUrl = pSpec?.imageUrl ?? sSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
                     const sellVal = Math.max(
                       1,
-                      (pSpec?.sellValue ?? tSpec?.sellValue ?? 1) + c.sellBonus
+                      (pSpec?.sellValue ?? sSpec?.sellValue ?? tSpec?.sellValue ?? 1) + c.sellBonus
                     );
-                    const isArmed = armedTarotId === c.instanceId;
+                    const isArmed = armedConsumableId === c.instanceId;
                     const isNegCopy = Boolean(c.negativeCopy);
+                    const compactConsumable = consumableSlotLimit >= 3 || run.consumables.length >= 3;
 
                     return (
                       <div
                         key={c.instanceId}
                         title={isNegCopy ? `${desc} (Copia Negative de Perkeo: +0 espacios)` : desc}
-                        className={`p-2 ${
+                        className={`${compactConsumable ? 'p-1.5' : 'p-2'} ${
                           isNegCopy
                             ? 'bg-[#090D14] border-[#22D3EE]/80 shadow-[inset_0_0_16px_rgba(34,211,238,0.22)]'
+                            : isSpectral
+                            ? 'bg-[#111928] border-[#38BDF8]/40'
                             : 'bg-[#161B24] border-white/15'
                         } text-white border ${
                           isArmed ? 'border-[#FFE600] ring-1 ring-[#FFE600]' : ''
@@ -1200,10 +1332,12 @@ export function DaglatroCenter({
                                 ? 'text-[#67E8F9] font-bold'
                                 : isPlanet
                                 ? 'text-[#38BDF8]'
+                                : isSpectral
+                                ? 'text-[#22D3EE] font-bold'
                                 : 'text-[#C084FC]'
                             }
                           >
-                            {isNegCopy ? 'NEG' : isPlanet ? 'Planeta' : 'Tarot'}
+                            {isNegCopy ? 'NEG' : isPlanet ? 'Planeta' : isSpectral ? 'Espectral' : 'Tarot'}
                           </span>
                           <span className="text-[#FBBF24]">${sellVal}</span>
                         </div>
@@ -1339,36 +1473,42 @@ export function DaglatroCenter({
             {/* PHASE 2: ACTIVE PLAYING STAGE (IDLE) */}
             {!scoringPlayback && run.phase === 'playing' && (
               <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-2">
-                {armedTarot && armedTarot.kind === 'tarot' ? (
-                  <div className="p-3 bg-[#1E1B2E] text-white border border-[#C084FC] max-w-lg w-full space-y-2">
-                    <div className="font-display text-sm font-bold text-[#E9D5FF]">
-                      Tarot armado: {TAROT_MAP[armedTarot.tarotId].name}
-                    </div>
-                    <p className="text-xs text-white/80">
-                      {TAROT_MAP[armedTarot.tarotId].descriptionEs}
-                    </p>
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <TacticalButton
-                        variant="hazard"
-                        size="sm"
-                        disabled={
-                          orderedSelectedIds.length < TAROT_MAP[armedTarot.tarotId].minSelect ||
-                          orderedSelectedIds.length > TAROT_MAP[armedTarot.tarotId].maxSelect
-                        }
-                        onClick={() => handleUseConsumable(armedTarot)}
-                      >
-                        Aplicar ({orderedSelectedIds.length}/
-                        {TAROT_MAP[armedTarot.tarotId].maxSelect})
-                      </TacticalButton>
-                      <TacticalButton
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setArmedTarotId(null)}
-                      >
-                        Cancelar
-                      </TacticalButton>
-                    </div>
-                  </div>
+                {armedConsumable && (armedConsumable.kind === 'tarot' || armedConsumable.kind === 'spectral') ? (
+                  (() => {
+                    const aSpec =
+                      armedConsumable.kind === 'tarot'
+                        ? TAROT_MAP[armedConsumable.tarotId]
+                        : SPECTRAL_MAP[armedConsumable.spectralId];
+                    return (
+                      <div className="p-3 bg-[#1E1B2E] text-white border border-[#C084FC] max-w-lg w-full space-y-2">
+                        <div className="font-display text-sm font-bold text-[#E9D5FF]">
+                          {armedConsumable.kind === 'spectral' ? 'Espectral armado' : 'Tarot armado'}:{' '}
+                          {aSpec.name}
+                        </div>
+                        <p className="text-xs text-white/80">{aSpec.descriptionEs}</p>
+                        <div className="flex items-center justify-center gap-2 pt-1">
+                          <TacticalButton
+                            variant="hazard"
+                            size="sm"
+                            disabled={
+                              orderedSelectedIds.length < aSpec.minSelect ||
+                              orderedSelectedIds.length > aSpec.maxSelect
+                            }
+                            onClick={() => handleUseConsumable(armedConsumable)}
+                          >
+                            Aplicar ({orderedSelectedIds.length}/{aSpec.maxSelect})
+                          </TacticalButton>
+                          <TacticalButton
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setArmedConsumableId(null)}
+                          >
+                            Cancelar
+                          </TacticalButton>
+                        </div>
+                      </div>
+                    );
+                  })()
                 ) : orderedSelectedIds.length > 0 ? (
                   <div className="space-y-2">
                     <div className="text-xs font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
@@ -1449,7 +1589,7 @@ export function DaglatroCenter({
               </div>
             )}
 
-            {/* PHASE 4: SHOP */}
+            {/* PHASE 4: SHOP (3-ZONE BALATRO LAYOUT) */}
             {!scoringPlayback && run.phase === 'shop' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1457,6 +1597,9 @@ export function DaglatroCenter({
                     <ShoppingBag className="w-4 h-4 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
                     <span className="font-display text-base font-bold text-[#111316] dark:text-white">
                       Tienda · Ante {run.ante}
+                    </span>
+                    <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
+                      ({getEffectiveShopSlots(run)} espacios · {run.vouchers.length} vales)
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1496,173 +1639,326 @@ export function DaglatroCenter({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {/* Individual Card Offers */}
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-                      Cartas individuales
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {run.shopOffers.map((offer) => {
-                        if (offer.kind === 'joker') {
-                          const spec = JOKER_MAP[offer.jokerId];
-                          const baseCard = BALATRO_CARD_MAP[offer.jokerId];
-                          const offerEdition = offer.edition ?? 'base';
-                          const editionSpec = EDITION_SPECS[offerEdition];
-                          return (
-                            <div
-                              key={offer.offerId}
-                              className={`p-2.5 bg-[#161B24] text-white border ${
-                                offer.sold
-                                  ? 'border-white/10 opacity-45'
-                                  : RARITY_BORDER_CLS[spec?.rarity ?? 'Common']
-                              } flex flex-col justify-between gap-2`}
-                            >
-                              <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
-                                <div className="flex items-center gap-1 min-w-0">
-                                  <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec?.rarity ?? 'Common']}`}>
-                                    {spec?.rarity}
-                                  </span>
-                                  {offerEdition !== 'base' && (
-                                    <span className={`px-1 py-0.5 font-bold ${EDITION_BADGE_CLS[offerEdition]}`}>
-                                      {editionSpec.shortLabel}
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-[#FBBF24] font-bold text-xs shrink-0">${offer.cost}</span>
-                              </div>
-                              <div className="flex flex-col items-center text-center gap-1.5">
-                                {baseCard ? (
-                                  <div className="w-[72px] py-1">
-                                    <CollectibleCard
-                                      card={baseCard}
-                                      finishId={editionSpec.finishId}
-                                      serial={spec?.number ?? 1}
-                                      interactiveTilt
-                                      enableWebGL={false}
-                                      fluidSize
-                                      eager
-                                    />
-                                  </div>
-                                ) : (
-                                  <img
-                                    src={spec?.imageUrl}
-                                    alt={spec?.name}
-                                    referrerPolicy="no-referrer"
-                                    className="w-12 h-16 object-contain"
-                                  />
-                                )}
-                                <div className="text-xs font-bold leading-tight">{spec?.name}</div>
-                                <p className="text-[10px] text-white/70 line-clamp-2">
-                                  {offerEdition !== 'base'
-                                    ? `${editionSpec.name} (${editionSpec.effectEs}) · ${spec?.effectText ?? ''}`
-                                    : spec?.effectText}
-                                </p>
-                              </div>
-                              <TacticalButton
-                                variant="hazard"
-                                size="sm"
-                                disabled={offer.sold}
-                                onClick={() => {
-                                  const res = buyShopOffer(run, offer.offerId, 'keep');
-                                  if (res.ok) {
-                                    const boughtJoker = res.run.jokers[res.run.jokers.length - 1];
-                                    if (offerEdition !== 'base' && boughtJoker) {
-                                      triggerEditionAnimation(boughtJoker.instanceId, offerEdition);
-                                    } else {
-                                      soundEngine.playDaglatroCashOut();
-                                    }
-                                    setRun(res.run);
-                                  } else {
-                                    setRun((prev) => ({ ...prev, statusBanner: res.message }));
-                                  }
-                                }}
-                              >
-                                {offer.sold ? 'Vendido' : `Comprar $${offer.cost}`}
-                              </TacticalButton>
-                            </div>
-                          );
-                        }
-
-                        const isPlanet = offer.kind === 'planet';
-                        const pSpec = isPlanet ? PLANET_MAP[offer.planetId] : null;
-                        const tSpec = !isPlanet ? TAROT_MAP[offer.tarotId] : null;
-                        const name = pSpec?.name ?? tSpec?.name ?? '';
-                        const desc = pSpec
-                          ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                          : tSpec?.descriptionEs ?? '';
-                        const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
-                        const canDirectUse = isPlanet || (tSpec?.maxSelect ?? 1) === 0;
-
+                {/* ZONE 1: TOP INDIVIDUAL CARD OFFERS */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                    Zona superior · Comodines, Consumibles{hasVoucher(run, 'magic-trick') ? ' y Cartas de Juego' : ''}
+                  </div>
+                  <div
+                    className={`grid grid-cols-2 ${
+                      run.shopOffers.length >= 4
+                        ? 'lg:grid-cols-4'
+                        : run.shopOffers.length === 3
+                        ? 'sm:grid-cols-3'
+                        : 'sm:grid-cols-2'
+                    } gap-2.5`}
+                  >
+                    {run.shopOffers.map((offer) => {
+                      if (offer.kind === 'joker') {
+                        const spec = JOKER_MAP[offer.jokerId];
+                        const baseCard = BALATRO_CARD_MAP[offer.jokerId];
+                        const offerEdition = offer.edition ?? 'base';
+                        const editionSpec = EDITION_SPECS[offerEdition];
                         return (
                           <div
                             key={offer.offerId}
                             className={`p-2.5 bg-[#161B24] text-white border ${
-                              offer.sold ? 'border-white/10 opacity-45' : 'border-white/15'
+                              offer.sold
+                                ? 'border-white/10 opacity-45'
+                                : RARITY_BORDER_CLS[spec?.rarity ?? 'Common']
+                            } flex flex-col justify-between gap-2`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
+                              <div className="flex items-center gap-1 min-w-0">
+                                <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec?.rarity ?? 'Common']}`}>
+                                  {spec?.rarity}
+                                </span>
+                                {offerEdition !== 'base' && (
+                                  <span className={`px-1 py-0.5 font-bold ${EDITION_BADGE_CLS[offerEdition]}`}>
+                                    {editionSpec.shortLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[#FBBF24] font-bold text-xs shrink-0">${offer.cost}</span>
+                            </div>
+                            <div className="flex flex-col items-center text-center gap-1.5">
+                              {baseCard ? (
+                                <div className="w-[72px] py-1">
+                                  <CollectibleCard
+                                    card={baseCard}
+                                    finishId={editionSpec.finishId}
+                                    serial={spec?.number ?? 1}
+                                    interactiveTilt
+                                    enableWebGL={false}
+                                    fluidSize
+                                    eager
+                                  />
+                                </div>
+                              ) : (
+                                <img
+                                  src={spec?.imageUrl}
+                                  alt={spec?.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-16 object-contain"
+                                />
+                              )}
+                              <div className="text-xs font-bold leading-tight">{spec?.name}</div>
+                              <p className="text-[10px] text-white/70 line-clamp-2">
+                                {offerEdition !== 'base'
+                                  ? `${editionSpec.name} (${editionSpec.effectEs}) · ${spec?.effectText ?? ''}`
+                                  : spec?.effectText}
+                              </p>
+                            </div>
+                            <TacticalButton
+                              variant="hazard"
+                              size="sm"
+                              disabled={offer.sold}
+                              onClick={() => {
+                                const res = buyShopOffer(
+                                  run,
+                                  offer.offerId,
+                                  'keep',
+                                  Math.random,
+                                  unlockedJokerIds
+                                );
+                                if (res.ok) {
+                                  const boughtJoker = res.run.jokers[res.run.jokers.length - 1];
+                                  if (offerEdition !== 'base' && boughtJoker) {
+                                    triggerEditionAnimation(boughtJoker.instanceId, offerEdition);
+                                  } else {
+                                    soundEngine.playDaglatroCashOut();
+                                  }
+                                  setRun(res.run);
+                                } else {
+                                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                                }
+                              }}
+                            >
+                              {offer.sold ? 'Vendido' : `Comprar $${offer.cost}`}
+                            </TacticalButton>
+                          </div>
+                        );
+                      }
+
+                      if (offer.kind === 'playing_card') {
+                        const cardCost = offer.cost ?? getPlayingCardShopCost(offer.card, run);
+                        return (
+                          <div
+                            key={offer.offerId}
+                            className={`p-2.5 bg-[#161B24] text-white border ${
+                              offer.sold ? 'border-white/10 opacity-45' : 'border-[#38BDF8]/45'
                             } flex flex-col justify-between gap-2`}
                           >
                             <div className="flex items-center justify-between text-[10px] font-mono-num">
-                              <span className={isPlanet ? 'text-[#38BDF8]' : 'text-[#C084FC]'}>
-                                {isPlanet ? 'Planeta' : 'Tarot'}
-                              </span>
-                              <span className="text-[#FBBF24] font-bold text-xs">${offer.cost}</span>
+                              <span className="text-[#93C5FD] font-bold">Carta de Juego</span>
+                              <span className="text-[#FBBF24] font-bold text-xs">${cardCost}</span>
                             </div>
-                            <div className="flex flex-col items-center text-center gap-1">
-                              <img
-                                src={imgUrl}
-                                alt={name}
-                                referrerPolicy="no-referrer"
-                                className="w-12 h-16 object-contain"
-                              />
-                              <div className="text-xs font-bold leading-tight">{name}</div>
-                              <p className="text-[10px] text-white/70 line-clamp-2">{desc}</p>
+                            <div className="flex flex-col items-center text-center gap-1.5">
+                              <PlayingCardTile card={offer.card} compact />
+                              <div className="text-[11px] font-bold leading-tight">
+                                {formatCardLabel(offer.card)}
+                              </div>
                             </div>
-                            <div className="flex gap-1">
-                              {canDirectUse && (
-                                <button
-                                  type="button"
-                                  disabled={offer.sold}
-                                  onClick={() => {
-                                    const res = buyShopOffer(run, offer.offerId, 'buy_and_use');
-                                    if (res.ok) {
-                                      const handledWheel = handleWheelResultFeedback(res.wheelResult);
-                                      if (!handledWheel) {
-                                        soundEngine.playDaglatroConsumable();
-                                      }
-                                      setRun(res.run);
-                                    } else {
-                                      setRun((prev) => ({ ...prev, statusBanner: res.message }));
-                                    }
-                                  }}
-                                  className="flex-1 py-1.5 bg-[#FFE600] text-[#111316] text-[11px] font-mono-num font-bold hover:bg-white disabled:opacity-40 cursor-pointer"
-                                >
-                                  {offer.sold ? 'Vendido' : 'Usar'}
-                                </button>
-                              )}
+                            <TacticalButton
+                              variant="hazard"
+                              size="sm"
+                              disabled={offer.sold}
+                              onClick={() => {
+                                const res = buyShopOffer(
+                                  run,
+                                  offer.offerId,
+                                  'keep',
+                                  Math.random,
+                                  unlockedJokerIds
+                                );
+                                if (res.ok) {
+                                  soundEngine.playDaglatroCashOut();
+                                  setRun(res.run);
+                                } else {
+                                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                                }
+                              }}
+                            >
+                              {offer.sold ? 'Comprada' : `Añadir al mazo $${cardCost}`}
+                            </TacticalButton>
+                          </div>
+                        );
+                      }
+
+                      const isPlanet = offer.kind === 'planet';
+                      const pSpec = isPlanet ? PLANET_MAP[offer.planetId] : null;
+                      const tSpec = !isPlanet ? TAROT_MAP[offer.tarotId] : null;
+                      const name = pSpec?.name ?? tSpec?.name ?? '';
+                      const desc = pSpec
+                        ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
+                        : tSpec?.descriptionEs ?? '';
+                      const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
+                      const canDirectUse = isPlanet || (tSpec?.maxSelect ?? 1) === 0;
+
+                      return (
+                        <div
+                          key={offer.offerId}
+                          className={`p-2.5 bg-[#161B24] text-white border ${
+                            offer.sold ? 'border-white/10 opacity-45' : 'border-white/15'
+                          } flex flex-col justify-between gap-2`}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-mono-num">
+                            <span className={isPlanet ? 'text-[#38BDF8]' : 'text-[#C084FC]'}>
+                              {isPlanet ? 'Planeta' : 'Tarot'}
+                            </span>
+                            <span className="text-[#FBBF24] font-bold text-xs">${offer.cost}</span>
+                          </div>
+                          <div className="flex flex-col items-center text-center gap-1">
+                            <img
+                              src={imgUrl}
+                              alt={name}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-16 object-contain"
+                            />
+                            <div className="text-xs font-bold leading-tight">{name}</div>
+                            <p className="text-[10px] text-white/70 line-clamp-2">{desc}</p>
+                          </div>
+                          <div className="flex gap-1">
+                            {canDirectUse && (
                               <button
                                 type="button"
                                 disabled={offer.sold}
                                 onClick={() => {
-                                  const res = buyShopOffer(run, offer.offerId, 'keep');
+                                  const res = buyShopOffer(
+                                    run,
+                                    offer.offerId,
+                                    'buy_and_use',
+                                    Math.random,
+                                    unlockedJokerIds
+                                  );
                                   if (res.ok) {
-                                    soundEngine.playDaglatroCashOut();
+                                    const handledWheel = handleWheelResultFeedback(res.wheelResult);
+                                    if (!handledWheel) {
+                                      soundEngine.playDaglatroConsumable();
+                                    }
                                     setRun(res.run);
                                   } else {
                                     setRun((prev) => ({ ...prev, statusBanner: res.message }));
                                   }
                                 }}
-                                className="flex-1 py-1.5 bg-white/15 text-white text-[11px] font-mono-num font-bold hover:bg-white/25 disabled:opacity-40 cursor-pointer"
+                                className="flex-1 py-1.5 bg-[#FFE600] text-[#111316] text-[11px] font-mono-num font-bold hover:bg-white disabled:opacity-40 cursor-pointer"
                               >
-                                {offer.sold ? 'Vendido' : 'Guardar'}
+                                {offer.sold ? 'Vendido' : 'Usar'}
                               </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={offer.sold}
+                              onClick={() => {
+                                const res = buyShopOffer(
+                                  run,
+                                  offer.offerId,
+                                  'keep',
+                                  Math.random,
+                                  unlockedJokerIds
+                                );
+                                if (res.ok) {
+                                  soundEngine.playDaglatroCashOut();
+                                  setRun(res.run);
+                                } else {
+                                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                                }
+                              }}
+                              className="flex-1 py-1.5 bg-white/15 text-white text-[11px] font-mono-num font-bold hover:bg-white/25 disabled:opacity-40 cursor-pointer"
+                            >
+                              {offer.sold ? 'Vendido' : 'Guardar'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* ZONES 2 & 3: VOUCHER SLOT (BOTTOM-LEFT) + BOOSTER PACKS (BOTTOM-RIGHT) */}
+                <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3">
+                  {/* ZONE 2: ANTE VOUCHER + BOSS REROLL */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                      Vale del Ante {run.ante}
+                    </div>
+                    {run.activeVoucherId ? (
+                      (() => {
+                        const vSpec = VOUCHER_MAP[run.activeVoucherId];
+                        const vCost = getVoucherCost(run.activeVoucherId, run);
+                        return (
+                          <div
+                            data-testid="daglatro-voucher-slot"
+                            className="p-2.5 bg-[#161B24] text-white border border-[#FFE600]/60 flex flex-col justify-between gap-2"
+                          >
+                            <div className="flex items-center justify-between text-[10px] font-mono-num">
+                              <span className="px-1.5 py-0.5 bg-[#FFE600]/15 text-[#FFE600] font-bold">
+                                VALE · TIER {vSpec.tier}
+                              </span>
+                              <span className="text-[#FBBF24] font-bold text-xs">${vCost}</span>
                             </div>
+                            <div className="flex flex-col items-center text-center gap-1">
+                              <img
+                                src={vSpec.imageUrl}
+                                alt={vSpec.name}
+                                referrerPolicy="no-referrer"
+                                className="w-12 h-16 object-contain"
+                              />
+                              <div className="text-xs font-bold leading-tight">{vSpec.name}</div>
+                              <p className="text-[10px] text-white/75 leading-snug">
+                                {vSpec.descriptionEs}
+                              </p>
+                            </div>
+                            <TacticalButton
+                              variant="hazard"
+                              size="sm"
+                              onClick={() => {
+                                const res = buyVoucher(run, unlockedJokerIds);
+                                if (res.ok) {
+                                  soundEngine.playDaglatroConsumable();
+                                  setRun(res.run);
+                                } else {
+                                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                                }
+                              }}
+                            >
+                              Canjear ${vCost}
+                            </TacticalButton>
                           </div>
                         );
-                      })}
-                    </div>
+                      })()
+                    ) : (
+                      <div
+                        data-testid="daglatro-voucher-slot"
+                        className="p-4 bg-[#12161E] text-white/60 border border-dashed border-white/15 text-center text-xs space-y-1"
+                      >
+                        <div className="font-bold text-white/80">Vale canjeado</div>
+                        <p className="text-[11px]">
+                          El siguiente Vale aparecerá tras derrotar al Boss Blind de este Ante.
+                        </p>
+                      </div>
+                    )}
+
+                    {canRerollBossBlind(run) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = rerollBossBlindWithVoucher(run);
+                          if (res.ok) {
+                            soundEngine.playUiSwitch('confirm');
+                            setRun(res.run);
+                          } else {
+                            setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                          }
+                        }}
+                        className="w-full py-1.5 px-2.5 bg-[#281920] hover:bg-[#3A1E29] text-[#FCA5A5] border border-[#F87171]/60 text-[11px] font-mono-num font-bold cursor-pointer transition-colors"
+                      >
+                        Cambiar Boss Blind ($10)
+                      </button>
+                    )}
                   </div>
 
-                  {/* Booster Packs */}
+                  {/* ZONE 3: BOOSTER PACKS */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                       Sobres (Booster Packs)
@@ -1670,7 +1966,27 @@ export function DaglatroCenter({
                     <div className="grid grid-cols-2 gap-2.5">
                       {run.shopPacks.map((slot) => {
                         const spec = BOOSTER_PACK_MAP[slot.packId];
-                        const cost = getPackCost(slot.packId, run.jokers);
+                        const cost = getPackCost(slot.packId, run.jokers, run.vouchers);
+                        const kindLabel =
+                          spec.kind === 'buffoon'
+                            ? `${unlockedJokerIds.length}/150 Jokers`
+                            : spec.kind === 'celestial'
+                            ? 'Celestial'
+                            : spec.kind === 'arcana'
+                            ? 'Arcana'
+                            : spec.kind === 'standard'
+                            ? 'Estándar'
+                            : 'Espectral';
+                        const kindCls =
+                          spec.kind === 'buffoon'
+                            ? 'text-[#FFE600] font-bold'
+                            : spec.kind === 'celestial'
+                            ? 'text-[#38BDF8]'
+                            : spec.kind === 'standard'
+                            ? 'text-[#93C5FD]'
+                            : spec.kind === 'spectral'
+                            ? 'text-[#22D3EE] font-bold'
+                            : 'text-[#C084FC]';
                         return (
                           <div
                             key={slot.slotId}
@@ -1679,21 +1995,13 @@ export function DaglatroCenter({
                                 ? 'border-white/10 opacity-45'
                                 : spec.kind === 'buffoon'
                                 ? 'border-[#FFE600]/65'
+                                : spec.kind === 'spectral'
+                                ? 'border-[#22D3EE]/60'
                                 : 'border-white/20'
                             } flex flex-col justify-between gap-2`}
                           >
                             <div className="flex items-center justify-between text-[10px] font-mono-num">
-                              <span
-                                className={
-                                  spec.kind === 'buffoon'
-                                    ? 'text-[#FFE600] font-bold'
-                                    : spec.kind === 'celestial'
-                                    ? 'text-[#38BDF8]'
-                                    : 'text-[#C084FC]'
-                                }
-                              >
-                                {spec.kind === 'buffoon' ? `${unlockedJokerIds.length}/150 Jokers` : spec.kind}
-                              </span>
+                              <span className={kindCls}>{kindLabel}</span>
                               <span className="text-[#FBBF24] font-bold text-xs">${cost}</span>
                             </div>
                             <div className="flex flex-col items-center text-center gap-1">
@@ -1720,6 +2028,7 @@ export function DaglatroCenter({
                                 );
                                 if (res.ok) {
                                   soundEngine.playFoilTear();
+                                  setPackSelectedCardIds([]);
                                   setRun(res.run);
                                 } else {
                                   setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -1750,7 +2059,10 @@ export function DaglatroCenter({
                       {BOOSTER_PACK_MAP[run.openedBooster.packId].name}
                     </h3>
                     <p className="text-xs font-mono-num text-[#525866] dark:text-[#94A3B8]">
-                      Elige {run.openedBooster.picksRemaining} carta(s) de tu pool desbloqueado en Sobres ({unlockedJokerIds.length}/150)
+                      Elige {run.openedBooster.picksRemaining} carta(s)
+                      {run.openedBooster.packHand
+                        ? ` · Selecciona cartas de tu mano abajo para aplicar Tarots o Espectrales (${packSelectedCardIds.length} sel.)`
+                        : ''}
                     </p>
                   </div>
                   <TacticalButton
@@ -1758,6 +2070,7 @@ export function DaglatroCenter({
                     size="sm"
                     onClick={() => {
                       soundEngine.playUiSwitch('tab');
+                      setPackSelectedCardIds([]);
                       setRun((prev) => skipBoosterPack(prev));
                     }}
                   >
@@ -1823,7 +2136,13 @@ export function DaglatroCenter({
                             variant="hazard"
                             size="sm"
                             onClick={() => {
-                              const res = pickBoosterOption(run, opt.optionId);
+                              const res = pickBoosterOption(
+                                run,
+                                opt.optionId,
+                                packSelectedCardIds,
+                                Math.random,
+                                unlockedJokerIds
+                              );
                               if (res.ok) {
                                 const addedJoker = res.run.jokers[res.run.jokers.length - 1];
                                 if (optEdition !== 'base' && addedJoker) {
@@ -1831,6 +2150,7 @@ export function DaglatroCenter({
                                 } else {
                                   soundEngine.playDaglatroCardSelect(true);
                                 }
+                                setPackSelectedCardIds([]);
                                 setRun(res.run);
                               } else {
                                 setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -1843,23 +2163,83 @@ export function DaglatroCenter({
                       );
                     }
 
+                    if (opt.kind === 'playing_card') {
+                      return (
+                        <div
+                          key={opt.optionId}
+                          className="p-3 bg-[#161B24] text-white border border-[#38BDF8]/50 flex flex-col justify-between gap-2"
+                        >
+                          <div className="text-[10px] font-mono-num text-[#93C5FD] font-bold">
+                            Carta Estándar
+                          </div>
+                          <div className="flex flex-col items-center text-center gap-1.5">
+                            <PlayingCardTile card={opt.card} compact />
+                            <div className="text-xs font-bold leading-tight">
+                              {formatCardLabel(opt.card)}
+                            </div>
+                          </div>
+                          <TacticalButton
+                            variant="hazard"
+                            size="sm"
+                            onClick={() => {
+                              const res = pickBoosterOption(
+                                run,
+                                opt.optionId,
+                                [],
+                                Math.random,
+                                unlockedJokerIds
+                              );
+                              if (res.ok) {
+                                soundEngine.playDaglatroCardSelect(true);
+                                setPackSelectedCardIds([]);
+                                setRun(res.run);
+                              } else {
+                                setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                              }
+                            }}
+                          >
+                            Añadir al mazo
+                          </TacticalButton>
+                        </div>
+                      );
+                    }
+
                     const isPlanet = opt.kind === 'planet';
+                    const isSpectral = opt.kind === 'spectral';
                     const pSpec = isPlanet ? PLANET_MAP[opt.planetId] : null;
-                    const tSpec = !isPlanet ? TAROT_MAP[opt.tarotId] : null;
-                    const name = pSpec?.name ?? tSpec?.name ?? '';
+                    const sSpec = isSpectral ? SPECTRAL_MAP[opt.spectralId] : null;
+                    const tSpec = opt.kind === 'tarot' ? TAROT_MAP[opt.tarotId] : null;
+                    const name = pSpec?.name ?? sSpec?.name ?? tSpec?.name ?? '';
                     const desc = pSpec
                       ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                      : tSpec?.descriptionEs ?? '';
-                    const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
+                      : sSpec?.descriptionEs ?? tSpec?.descriptionEs ?? '';
+                    const imgUrl = pSpec?.imageUrl ?? sSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
+                    const minSel = sSpec?.minSelect ?? tSpec?.minSelect ?? 0;
+                    const maxSel = sSpec?.maxSelect ?? tSpec?.maxSelect ?? 0;
+                    const hasValidSelection =
+                      maxSel === 0 ||
+                      (packSelectedCardIds.length >= minSel && packSelectedCardIds.length <= maxSel);
 
                     return (
                       <div
                         key={opt.optionId}
-                        className="p-3 bg-[#161B24] text-white border border-white/20 flex flex-col justify-between gap-2"
+                        className={`p-3 ${
+                          isSpectral
+                            ? 'bg-[#111928] border-[#22D3EE]/50'
+                            : 'bg-[#161B24] border-white/20'
+                        } text-white border flex flex-col justify-between gap-2`}
                       >
                         <div className="text-[10px] font-mono-num">
-                          <span className={isPlanet ? 'text-[#38BDF8]' : 'text-[#C084FC]'}>
-                            {isPlanet ? 'Planeta' : 'Tarot'}
+                          <span
+                            className={
+                              isPlanet
+                                ? 'text-[#38BDF8]'
+                                : isSpectral
+                                ? 'text-[#22D3EE] font-bold'
+                                : 'text-[#C084FC]'
+                            }
+                          >
+                            {isPlanet ? 'Planeta' : isSpectral ? 'Espectral' : 'Tarot'}
                           </span>
                         </div>
                         <div className="flex flex-col items-center text-center gap-1.5">
@@ -1873,27 +2253,82 @@ export function DaglatroCenter({
                           <p className="text-[11px] text-white/75 leading-snug">{desc}</p>
                         </div>
                         <TacticalButton
-                          variant="hazard"
+                          variant={hasValidSelection ? 'hazard' : 'outline'}
                           size="sm"
                           onClick={() => {
-                            const res = pickBoosterOption(run, opt.optionId);
+                            const res = pickBoosterOption(
+                              run,
+                              opt.optionId,
+                              packSelectedCardIds,
+                              Math.random,
+                              unlockedJokerIds
+                            );
                             if (res.ok) {
                               const handledWheel = handleWheelResultFeedback(res.wheelResult);
                               if (!handledWheel) {
                                 soundEngine.playDaglatroConsumable();
                               }
+                              setPackSelectedCardIds([]);
                               setRun(res.run);
                             } else {
                               setRun((prev) => ({ ...prev, statusBanner: res.message }));
                             }
                           }}
                         >
-                          Elegir
+                          {maxSel === 0
+                            ? 'Usar'
+                            : hasValidSelection
+                            ? `Aplicar (${packSelectedCardIds.length})`
+                            : opt.kind === 'tarot' && packSelectedCardIds.length === 0
+                            ? 'Guardar / Sel.'
+                            : `Elige ${minSel === maxSel ? minSel : `${minSel}–${maxSel}`}`}
                         </TacticalButton>
                       </div>
                     );
                   })}
                 </div>
+
+                {run.openedBooster.packHand && run.openedBooster.packHand.length > 0 && (
+                  <div className="pt-3 border-t border-[#CBD2D9] dark:border-[#2E3644] space-y-2">
+                    <div className="flex items-center justify-between text-xs font-mono-num">
+                      <span className="font-bold text-[#111316] dark:text-white">
+                        Mano del sobre ({run.openedBooster.packHand.length} cartas)
+                      </span>
+                      {packSelectedCardIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPackSelectedCardIds([])}
+                          className="text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer"
+                        >
+                          Limpiar selección ({packSelectedCardIds.length})
+                        </button>
+                      )}
+                    </div>
+                    <div className="pt-3 pb-1 overflow-x-auto tactical-scroll">
+                      <div className="flex items-end justify-start sm:justify-center gap-2 min-w-max px-2">
+                        {run.openedBooster.packHand.map((c) => {
+                          const isSel = packSelectedCardIds.includes(c.id);
+                          return (
+                            <PlayingCardTile
+                              key={c.id}
+                              card={c}
+                              compact
+                              selected={isSel}
+                              onClick={() => {
+                                soundEngine.playDaglatroCardSelect(!isSel);
+                                setPackSelectedCardIds((prev) =>
+                                  prev.includes(c.id)
+                                    ? prev.filter((id) => id !== c.id)
+                                    : [...prev, c.id].slice(-3)
+                                );
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

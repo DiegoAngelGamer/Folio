@@ -1149,7 +1149,7 @@ export function DaglatroJimboTutorial({
                           {run.consumables.map((c) => {
                             const isPlanet = c.kind === 'planet';
                             const pSpec = isPlanet ? PLANET_MAP[c.planetId] : null;
-                            const tSpec = !isPlanet ? TAROT_MAP[c.tarotId] : null;
+                            const tSpec = c.kind === 'tarot' ? TAROT_MAP[c.tarotId] : null;
                             const name = pSpec?.name ?? tSpec?.name ?? '';
                             const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
                             return (
@@ -1435,7 +1435,7 @@ export function DaglatroJimboTutorial({
 
                             const isPlanet = offer.kind === 'planet';
                             const pSpec = isPlanet ? PLANET_MAP[offer.planetId] : null;
-                            const tSpec = !isPlanet ? TAROT_MAP[offer.tarotId] : null;
+                            const tSpec = offer.kind === 'tarot' ? TAROT_MAP[offer.tarotId] : null;
                             const name = pSpec?.name ?? tSpec?.name ?? '';
                             const desc = pSpec
                               ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`

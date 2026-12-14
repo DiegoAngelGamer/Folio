@@ -183,23 +183,45 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
   run.consumables = [
     { instanceId: 'con_1', kind: 'planet', planetId: 'jupiter', sellBonus: 1, negativeCopy: true },
     { instanceId: 'con_2', kind: 'tarot', tarotId: 'the-wheel-of-fortune', sellBonus: 0 },
+    { instanceId: 'con_3', kind: 'spectral', spectralId: 'aura', sellBonus: 0 },
   ];
-  run.hand[0] = { ...run.hand[0], edition: 'foil', extraChips: 30 };
-  run.hand[1] = { ...run.hand[1], edition: 'holographic', faceDown: true };
+  run.vouchers = ['overstock', 'crystal-ball', 'magic-trick'];
+  run.activeVoucherId = 'overstock-plus';
+  run.ectoplasmUses = 1;
+  run.bossRerollsUsedThisAnte = 1;
+  run.glassDestroyedCount = 2;
+  run.hand[0] = { ...run.hand[0], edition: 'foil', extraChips: 30, enhancement: 'glass', seal: 'red' };
+  run.hand[1] = { ...run.hand[1], edition: 'holographic', faceDown: true, enhancement: 'steel', seal: 'blue' };
+  run.deck[0] = { ...run.deck[0], enhancement: 'gold', seal: 'purple' };
+  run.deck[1] = { ...run.deck[1], enhancement: 'stone', seal: 'gold' };
   run.phase = 'playing';
   run = playHand(run, [run.hand[0].id, run.hand[1].id], () => 0.5).run;
   run.shopOffers = [
     { offerId: 'off_1', kind: 'joker', jokerId: 'bal-002-greedy-joker', edition: 'foil', cost: 7, sold: false },
     { offerId: 'off_2', kind: 'planet', planetId: 'earth', cost: 3, sold: true },
     { offerId: 'off_3', kind: 'tarot', tarotId: 'the-fool', cost: 3, sold: false },
+    {
+      offerId: 'off_4',
+      kind: 'playing_card',
+      card: { id: 'c_shop_1', suit: 'Hearts', rank: 14, extraChips: 0, edition: 'polychrome', enhancement: 'lucky', seal: 'gold' },
+      cost: 6,
+      sold: false,
+    },
   ];
   run.openedBooster = {
-    packId: 'buffoon-normal',
+    packId: 'spectral-normal',
     picksRemaining: 1,
     options: [
       { optionId: 'opt_1', kind: 'joker', jokerId: 'bal-004-wrathful-joker', edition: 'holographic' },
       { optionId: 'opt_2', kind: 'tarot', tarotId: 'the-hermit' },
+      { optionId: 'opt_3', kind: 'spectral', spectralId: 'deja-vu' },
+      {
+        optionId: 'opt_4',
+        kind: 'playing_card',
+        card: { id: 'c_std_1', suit: 'Clubs', rank: 13, extraChips: 0, enhancement: 'wild', seal: 'red' },
+      },
     ],
+    packHand: [run.deck[0], run.deck[1]],
   };
   run.cashOut = {
     blindName: 'Small Blind',

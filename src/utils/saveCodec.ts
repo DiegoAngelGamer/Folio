@@ -10,16 +10,22 @@ import {
   JOKER_SPECS,
   PLANET_CARDS,
   POKER_HAND_ORDER,
+  SPECTRAL_CARDS,
   TAROT_CARDS,
+  VOUCHERS,
   type BoosterPackId,
   type BossBlindId,
   type CardEdition,
+  type CardEnhancement,
+  type CardSeal,
   type PlanetId,
   type PlayingCardEdition,
   type PokerHandName,
   type Rank,
+  type SpectralId,
   type Suit,
   type TarotId,
+  type VoucherId,
 } from '../data/daglatroCatalog';
 import { FINISHES, PACKS } from '../data/finishes';
 import type { SeenAlertsState, ThemeMode } from '../services/storageService';
@@ -193,6 +199,18 @@ const DAGLATRO_PHASES: DaglatroPhase[] = [
   'game_over',
 ];
 const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative'];
+const CARD_ENHANCEMENTS: CardEnhancement[] = [
+  'none',
+  'bonus',
+  'mult',
+  'wild',
+  'glass',
+  'steel',
+  'stone',
+  'gold',
+  'lucky',
+];
+const CARD_SEALS: CardSeal[] = ['none', 'red', 'blue', 'gold', 'purple'];
 const BOSS_BLIND_IDS: BossBlindId[] = BOSS_BLINDS.map((b) => b.id);
 const BOSS_BLIND_INDEX = new Map<string, number>(BOSS_BLIND_IDS.map((id, i) => [id, i]));
 const JOKER_IDS: string[] = JOKER_SPECS.map((j) => j.id);
@@ -201,6 +219,10 @@ const PLANET_IDS: PlanetId[] = PLANET_CARDS.map((p) => p.id);
 const PLANET_INDEX = new Map<string, number>(PLANET_IDS.map((id, i) => [id, i]));
 const TAROT_IDS: TarotId[] = TAROT_CARDS.map((t) => t.id);
 const TAROT_INDEX = new Map<string, number>(TAROT_IDS.map((id, i) => [id, i]));
+const SPECTRAL_IDS: SpectralId[] = SPECTRAL_CARDS.map((s) => s.id);
+const SPECTRAL_INDEX = new Map<string, number>(SPECTRAL_IDS.map((id, i) => [id, i]));
+const VOUCHER_IDS: VoucherId[] = VOUCHERS.map((v) => v.id);
+const VOUCHER_INDEX = new Map<string, number>(VOUCHER_IDS.map((id, i) => [id, i]));
 const BOOSTER_IDS: BoosterPackId[] = BOOSTER_PACK_SPECS.map((b) => b.id);
 const BOOSTER_INDEX = new Map<string, number>(BOOSTER_IDS.map((id, i) => [id, i]));
 const POKER_HAND_INDEX = new Map<PokerHandName, number>(POKER_HAND_ORDER.map((h, i) => [h, i]));
@@ -496,10 +518,28 @@ function writePlayingCard(w: BinaryWriter, card: PlayingCard): void {
   const editionIdx = CARD_EDITIONS.indexOf(card.edition ?? 'base');
   const hasExplicitEdition = card.edition !== undefined;
   const hasExplicitFaceDown = card.faceDown !== undefined;
-  // Byte 0: suit (2b) | rank (4b) | hasExplicitEdition (1b) | hasExplicitFaceDown (1b)
-  w.writeByte((suitIdx & 0x03) | ((rankCode & 0x0f) << 2) | (hasExplicitEdition ? 0x40 : 0) | (hasExplicitFaceDown ? 0x80 : 0));
-  if (hasExplicitEdition || hasExplicitFaceDown) {
-    w.writeByte(((editionIdx >= 0 ? editionIdx : 0) & 0x07) | (card.faceDown ? 0x08 : 0));
+  const hasExplicitEnh = card.enhancement !== undefined;
+  const hasExplicitSeal = card.seal !== undefined;
+  const hasEdOrFace = hasExplicitEdition || hasExplicitFaceDown;
+  const hasEnhOrSeal = hasExplicitEnh || hasExplicitSeal;
+  // Byte 0: suit (2b) | rank (4b) | hasEdOrFace (1b) | hasEnhOrSeal (1b)
+  w.writeByte((suitIdx & 0x03) | ((rankCode & 0x0f) << 2) | (hasEdOrFace ? 0x40 : 0) | (hasEnhOrSeal ? 0x80 : 0));
+  if (hasEdOrFace) {
+    w.writeByte(
+      ((editionIdx >= 0 ? editionIdx : 0) & 0x07) |
+        (hasExplicitEdition ? 0x08 : 0) |
+        (hasExplicitFaceDown ? 0x10 : 0) |
+        (card.faceDown ? 0x20 : 0)
+    );
+  }
+  if (hasEnhOrSeal) {
+    w.writeByte((hasExplicitEnh ? 0x01 : 0) | (hasExplicitSeal ? 0x02 : 0));
+    if (hasExplicitEnh) {
+      w.writeByte(Math.max(0, CARD_ENHANCEMENTS.indexOf(card.enhancement ?? 'none')));
+    }
+    if (hasExplicitSeal) {
+      w.writeByte(Math.max(0, CARD_SEALS.indexOf(card.seal ?? 'none')));
+    }
   }
   w.writeNumber(card.extraChips);
   if (/^c_[1-9]\d*$/.test(card.id)) {
@@ -515,20 +555,31 @@ function readPlayingCard(r: BinaryReader): PlayingCard {
   const b0 = r.readByte();
   const suitIdx = b0 & 0x03;
   const rankCode = (b0 >> 2) & 0x0f;
-  const hasExplicitEdition = (b0 & 0x40) !== 0;
-  const hasExplicitFaceDown = (b0 & 0x80) !== 0;
+  const hasEdOrFace = (b0 & 0x40) !== 0;
+  const hasEnhOrSeal = (b0 & 0x80) !== 0;
   const suit = SUITS[suitIdx] ?? 'Spades';
   const rank = Math.min(14, Math.max(2, rankCode + 2)) as Rank;
   let edition: PlayingCardEdition | undefined;
   let faceDown: boolean | undefined;
-  if (hasExplicitEdition || hasExplicitFaceDown) {
+  if (hasEdOrFace) {
     const b1 = r.readByte();
-    if (hasExplicitEdition) {
+    if ((b1 & 0x08) !== 0) {
       const ed = CARD_EDITIONS[b1 & 0x07] ?? 'base';
       edition = ed === 'negative' ? 'base' : ed;
     }
-    if (hasExplicitFaceDown) {
-      faceDown = (b1 & 0x08) !== 0;
+    if ((b1 & 0x10) !== 0) {
+      faceDown = (b1 & 0x20) !== 0;
+    }
+  }
+  let enhancement: CardEnhancement | undefined;
+  let seal: CardSeal | undefined;
+  if (hasEnhOrSeal) {
+    const b2 = r.readByte();
+    if ((b2 & 0x01) !== 0) {
+      enhancement = CARD_ENHANCEMENTS[r.readByte()] ?? 'none';
+    }
+    if ((b2 & 0x02) !== 0) {
+      seal = CARD_SEALS[r.readByte()] ?? 'none';
     }
   }
   const extraChips = r.readNumber();
@@ -537,6 +588,8 @@ function readPlayingCard(r: BinaryReader): PlayingCard {
   const out: PlayingCard = { id, suit, rank, extraChips };
   if (edition !== undefined) out.edition = edition;
   if (faceDown !== undefined) out.faceDown = faceDown;
+  if (enhancement !== undefined) out.enhancement = enhancement;
+  if (seal !== undefined) out.seal = seal;
   return out;
 }
 
@@ -547,7 +600,9 @@ function playingCardsEqual(a: PlayingCard, b: PlayingCard): boolean {
     a.rank === b.rank &&
     a.extraChips === b.extraChips &&
     a.edition === b.edition &&
-    a.faceDown === b.faceDown
+    a.faceDown === b.faceDown &&
+    a.enhancement === b.enhancement &&
+    a.seal === b.seal
   );
 }
 
@@ -659,10 +714,13 @@ function readActiveJoker(r: BinaryReader): ActiveJoker {
 
 function writeConsumable(w: BinaryWriter, c: ConsumableInstance): void {
   w.writeString(c.instanceId);
+  const kindCode = c.kind === 'planet' ? 0 : c.kind === 'tarot' ? 1 : 2;
   const negCode = c.negativeCopy === undefined ? 0 : c.negativeCopy ? 2 : 1;
-  w.writeByte((c.kind === 'tarot' ? 1 : 0) | (negCode << 1));
+  w.writeByte(kindCode | (negCode << 2));
   if (c.kind === 'planet') {
     w.writeIndexed(c.planetId, PLANET_INDEX);
+  } else if (c.kind === 'spectral') {
+    w.writeIndexed(c.spectralId, SPECTRAL_INDEX);
   } else {
     w.writeIndexed(c.tarotId, TAROT_INDEX);
   }
@@ -672,21 +730,29 @@ function writeConsumable(w: BinaryWriter, c: ConsumableInstance): void {
 function readConsumable(r: BinaryReader): ConsumableInstance {
   const instanceId = r.readString();
   const meta = r.readByte();
-  const isTarot = (meta & 0x01) !== 0;
-  const negCode = (meta >> 1) & 0x03;
-  const base = isTarot
-    ? ({
-        instanceId,
-        kind: 'tarot',
-        tarotId: r.readIndexed(TAROT_IDS) as TarotId,
-        sellBonus: 0,
-      } as ConsumableInstance)
-    : ({
-        instanceId,
-        kind: 'planet',
-        planetId: r.readIndexed(PLANET_IDS) as PlanetId,
-        sellBonus: 0,
-      } as ConsumableInstance);
+  const kindCode = meta & 0x03;
+  const negCode = (meta >> 2) & 0x03;
+  const base: ConsumableInstance =
+    kindCode === 0
+      ? {
+          instanceId,
+          kind: 'planet',
+          planetId: r.readIndexed(PLANET_IDS) as PlanetId,
+          sellBonus: 0,
+        }
+      : kindCode === 1
+      ? {
+          instanceId,
+          kind: 'tarot',
+          tarotId: r.readIndexed(TAROT_IDS) as TarotId,
+          sellBonus: 0,
+        }
+      : {
+          instanceId,
+          kind: 'spectral',
+          spectralId: r.readIndexed(SPECTRAL_IDS) as SpectralId,
+          sellBonus: 0,
+        };
   base.sellBonus = r.readNumber();
   if (negCode === 1) base.negativeCopy = false;
   else if (negCode === 2) base.negativeCopy = true;
@@ -791,9 +857,12 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
     } else if (offer.kind === 'planet') {
       w.writeByte(1 | (offer.sold ? 0x10 : 0));
       w.writeIndexed(offer.planetId, PLANET_INDEX);
-    } else {
+    } else if (offer.kind === 'tarot') {
       w.writeByte(2 | (offer.sold ? 0x10 : 0));
       w.writeIndexed(offer.tarotId, TAROT_INDEX);
+    } else {
+      w.writeByte(3 | (offer.sold ? 0x10 : 0));
+      writePlayingCard(w, offer.card);
     }
     w.writeNumber(offer.cost);
   }
@@ -827,10 +896,22 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
       } else if (opt.kind === 'planet') {
         w.writeByte(1);
         w.writeIndexed(opt.planetId, PLANET_INDEX);
-      } else {
+      } else if (opt.kind === 'tarot') {
         w.writeByte(2);
         w.writeIndexed(opt.tarotId, TAROT_INDEX);
+      } else if (opt.kind === 'spectral') {
+        w.writeByte(3);
+        w.writeIndexed(opt.spectralId, SPECTRAL_INDEX);
+      } else {
+        w.writeByte(4);
+        writePlayingCard(w, opt.card);
       }
+    }
+    if (run.openedBooster.packHand !== undefined) {
+      w.writeBool(true);
+      writeDeckLinkedCardPile(w, run.openedBooster.packHand, run.deck);
+    } else {
+      w.writeBool(false);
     }
   }
 
@@ -890,6 +971,16 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
   w.writeNumber(run.bestHandScore);
   w.writeString(run.statusBanner);
   w.writeNumber(run.nextUid);
+  w.writeIndexedArray(run.vouchers, VOUCHER_INDEX);
+  if (run.activeVoucherId === null) {
+    w.writeBool(false);
+  } else {
+    w.writeBool(true);
+    w.writeIndexed(run.activeVoucherId, VOUCHER_INDEX);
+  }
+  w.writeNumber(run.ectoplasmUses);
+  w.writeNumber(run.bossRerollsUsedThisAnte);
+  w.writeNumber(run.glassDestroyedCount);
 }
 
 function readDaglatroRun(r: BinaryReader): DaglatroRunState {
@@ -992,10 +1083,14 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
       const planetId = r.readIndexed(PLANET_IDS) as PlanetId;
       const cost = r.readNumber();
       shopOffers[i] = { offerId, kind: 'planet', planetId, cost, sold };
-    } else {
+    } else if (kindCode === 2) {
       const tarotId = r.readIndexed(TAROT_IDS) as TarotId;
       const cost = r.readNumber();
       shopOffers[i] = { offerId, kind: 'tarot', tarotId, cost, sold };
+    } else {
+      const card = readPlayingCard(r);
+      const cost = r.readNumber();
+      shopOffers[i] = { offerId, kind: 'playing_card', card, cost, sold };
     }
   }
 
@@ -1023,7 +1118,7 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
     for (let i = 0; i < optCount; i++) {
       const optionId = r.readString();
       const tag = r.readByte();
-      const kindCode = tag & 0x03;
+      const kindCode = tag & 0x07;
       const hasEd = (tag & 0x10) !== 0;
       if (kindCode === 0) {
         const jokerId = r.readIndexed(JOKER_IDS);
@@ -1038,15 +1133,32 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
           kind: 'planet',
           planetId: r.readIndexed(PLANET_IDS) as PlanetId,
         };
-      } else {
+      } else if (kindCode === 2) {
         options[i] = {
           optionId,
           kind: 'tarot',
           tarotId: r.readIndexed(TAROT_IDS) as TarotId,
         };
+      } else if (kindCode === 3) {
+        options[i] = {
+          optionId,
+          kind: 'spectral',
+          spectralId: r.readIndexed(SPECTRAL_IDS) as SpectralId,
+        };
+      } else {
+        options[i] = {
+          optionId,
+          kind: 'playing_card',
+          card: readPlayingCard(r),
+        };
       }
     }
-    openedBooster = { packId, picksRemaining, options };
+    const hasPackHand = r.readBool();
+    const packHand = hasPackHand ? readDeckLinkedCardPile(r, deck) : undefined;
+    openedBooster =
+      packHand !== undefined
+        ? { packId, picksRemaining, options, packHand }
+        : { packId, picksRemaining, options };
   }
 
   let cashOut: CashOutBreakdown | null = null;
@@ -1125,6 +1237,11 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   const bestHandScore = r.readNumber();
   const statusBanner = r.readString();
   const nextUid = r.readNumber();
+  const vouchers = r.readIndexedArray(VOUCHER_IDS) as VoucherId[];
+  const activeVoucherId = r.readBool() ? (r.readIndexed(VOUCHER_IDS) as VoucherId) : null;
+  const ectoplasmUses = r.readNumber();
+  const bossRerollsUsedThisAnte = r.readNumber();
+  const glassDestroyedCount = r.readNumber();
 
   return {
     runId,
@@ -1154,6 +1271,11 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
     discardPile,
     jokers,
     consumables,
+    vouchers,
+    activeVoucherId,
+    ectoplasmUses,
+    bossRerollsUsedThisAnte,
+    glassDestroyedCount,
     handLevels,
     shopOffers,
     shopPacks,
