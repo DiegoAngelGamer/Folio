@@ -2,6 +2,8 @@ import {
   ACHIEVEMENTS,
   ALL_COLLECTIBLE_CARDS,
   BALATRO_CARDS,
+  BOOK_SERIES,
+  PRODIGIOUS_CARDS,
   WILDCARD_CARD,
 } from '../data/catalog';
 import {
@@ -48,12 +50,19 @@ import {
   type ShopOfferItem,
   type ShopPackSlot,
 } from './daglatroEngine';
-import { EXPEDITION_MISSION_POOL, type ExpeditionBoardState } from './expeditionLogic';
+import {
+  createInitialExpeditionState,
+  EXPEDITION_MISSION_POOL,
+  type ExpeditionBoardState,
+} from './expeditionLogic';
+import { ARENA_CUPS } from './pokemonArenaLogic';
 
 export const SAVE_TEXT_PREFIX = 'FOLIO1:';
 const CODEC_BINARY_MAGIC_0 = 0x46; // 'F'
-const CODEC_BINARY_MAGIC_1 = 0x31; // '1'
-const ENVELOPE_VERSION = 1;
+const CODEC_BINARY_MAGIC_1_V1 = 0x31; // '1'
+const CODEC_BINARY_MAGIC_1_V2 = 0x32; // '2'
+const LEGACY_ENVELOPE_VERSION = 1;
+const ENVELOPE_VERSION = 2;
 const FLAG_PASSPHRASE = 0x01;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
@@ -180,13 +189,16 @@ const HELP_SECTION_IDS: string[] = [
 ];
 const HELP_SECTION_INDEX = new Map<string, number>(HELP_SECTION_IDS.map((id, i) => [id, i]));
 
-const ARENA_CUP_IDS: string[] = [
+const LEGACY_V1_ARENA_CUP_IDS: string[] = [
   'copa-kanto-151',
   'copa-pikachu-cosplay',
   'copa-eeveelution',
   'copa-maestria-elemental',
   'copa-campeon-liga',
 ];
+const ARENA_CUP_IDS: string[] = Array.from(
+  new Set([...ARENA_CUPS.map((c) => c.id), ...LEGACY_V1_ARENA_CUP_IDS])
+);
 const ARENA_CUP_INDEX = new Map<string, number>(ARENA_CUP_IDS.map((id, i) => [id, i]));
 
 const BLIND_TYPES: BlindType[] = ['small', 'big', 'boss'];
@@ -364,6 +376,12 @@ class BinaryWriter {
     this.writeString(value);
   }
 
+  writeRawBytes(bytes: Uint8Array): void {
+    this.ensure(bytes.length);
+    this.buf.set(bytes, this.len);
+    this.len += bytes.length;
+  }
+
   toUint8Array(): Uint8Array<ArrayBuffer> {
     const out = new Uint8Array(new ArrayBuffer(this.len));
     out.set(this.buf.subarray(0, this.len));
@@ -387,6 +405,18 @@ class BinaryReader {
     if (bytes < 0 || this.offset + bytes > this.buf.length) {
       throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Archivo de partida truncado o corrupto.');
     }
+  }
+
+  skip(bytes: number): void {
+    this.assertAvailable(bytes);
+    this.offset += bytes;
+  }
+
+  readSlice(bytes: number): Uint8Array {
+    this.assertAvailable(bytes);
+    const slice = this.buf.subarray(this.offset, this.offset + bytes);
+    this.offset += bytes;
+    return slice;
   }
 
   readByte(): number {
@@ -453,7 +483,7 @@ class BinaryReader {
     if (code === 0) return this.readString();
     const idx = code - 1;
     if (idx >= list.length) {
-      throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Índice de catálogo inválido en partida.');
+      return `__unknown_idx_${idx}`;
     }
     return list[idx];
   }
@@ -1304,11 +1334,11 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   };
 }
 
-export function serializeSavePayloadBinary(payload: FullGameSavePayload): Uint8Array<ArrayBuffer> {
+export function serializeSavePayloadBinaryV1(payload: FullGameSavePayload): Uint8Array<ArrayBuffer> {
   const w = new BinaryWriter(2048);
   w.writeByte(CODEC_BINARY_MAGIC_0);
-  w.writeByte(CODEC_BINARY_MAGIC_1);
-  w.writeByte(ENVELOPE_VERSION);
+  w.writeByte(CODEC_BINARY_MAGIC_1_V1);
+  w.writeByte(LEGACY_ENVELOPE_VERSION);
 
   const c = payload.collector;
 
@@ -1551,16 +1581,9 @@ export function serializeSavePayloadBinary(payload: FullGameSavePayload): Uint8A
   return w.toUint8Array();
 }
 
-export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePayload {
-  const r = new BinaryReader(bytes);
-  if (
-    r.readByte() !== CODEC_BINARY_MAGIC_0 ||
-    r.readByte() !== CODEC_BINARY_MAGIC_1
-  ) {
-    throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Cabecera binaria de partida inválida.');
-  }
+function deserializeSavePayloadBinaryV1(r: BinaryReader): FullGameSavePayload {
   const version = r.readByte();
-  if (version !== ENVELOPE_VERSION) {
+  if (version !== LEGACY_ENVELOPE_VERSION) {
     throw new SaveCodecError(
       'UNSUPPORTED_VERSION',
       `Versión de archivo (${version}) no compatible con esta versión de Folio.`
@@ -1575,7 +1598,7 @@ export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePay
   const lastDailyClaim = r.readDateKey();
 
   const boolMask = r.readVarUint();
-  const hasBit = (bit: number) => (boolMask & (1 << bit)) !== 0;
+  const hasBit = (bit: number) => Math.floor(boolMask / 2 ** bit) % 2 === 1;
 
   const tokensFound = readOptionalNumber(r);
   const expeditionsCompleted = readOptionalNumber(r);
@@ -1685,7 +1708,7 @@ export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePay
     ? (r.readIndexedArray(FINISH_IDS) as FinishId[])
     : undefined;
   const grantedMilestoneCards = hasBit(21) ? r.readIndexedArray(CATALOG_CARD_IDS) : undefined;
-  const arenaClaimedCups = hasBit(22) ? r.readIndexedArray(ARENA_CUP_IDS) : undefined;
+  const arenaClaimedCups = hasBit(22) ? r.readIndexedArray(LEGACY_V1_ARENA_CUP_IDS) : undefined;
   const unlockedBalatroJokerIds = hasBit(23) ? r.readIndexedArray(BALATRO_CARD_IDS) : undefined;
 
   let marketLockedKeys: string[] | undefined;
@@ -1810,10 +1833,6 @@ export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePay
   const seenHelpSections = r.readIndexedArray(HELP_SECTION_IDS);
   const tradeDisplayName = r.readString();
 
-  if (r.remaining !== 0) {
-    throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Datos sobrantes inesperados en la partida.');
-  }
-
   return {
     collector,
     expedition,
@@ -1825,6 +1844,744 @@ export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePay
     themeMode: hasBit(17) ? 'dark' : 'light',
     performanceMode: hasBit(18),
   };
+}
+
+// ---------- V2 Schema-Resilient Binary Format (String Table + TLV + Tagged Records) ----------
+
+const TLV_COLLECTOR_SCALARS = 1;
+const TLV_COLLECTOR_CARDS = 2;
+const TLV_COLLECTOR_SLOTS = 3;
+const TLV_EXPEDITION = 4;
+const TLV_DAGLATRO_PROFILE = 5;
+const TLV_DAGLATRO_RUN = 6;
+const TLV_UI_AND_ALERTS = 7;
+
+const TAG_UNDEFINED = 0;
+const TAG_NULL = 1;
+const TAG_FALSE = 2;
+const TAG_TRUE = 3;
+const TAG_NUMBER = 4;
+const TAG_STR_IDX = 5;
+const TAG_STR_RAW = 6;
+const TAG_ARRAY = 7;
+const TAG_OBJECT = 8;
+
+const V2_COLLECTOR_SCALAR_ZERO: Record<string, unknown> = {
+  coins: 0,
+  packsOpened: 0,
+  packsOpenedByType: {},
+  tradesCompleted: 0,
+  duplicatesSold: 0,
+  dailyStreak: 0,
+  lastDailyClaim: '',
+  unlockedAchievements: [],
+  claimedAchievements: [],
+  claimedBookRewards: [],
+  inspectedWildcard: false,
+  deepInspectUsed: false,
+  tokensFound: 0,
+  wildcardFinishesTested: [],
+  inspectorLightFlickered: false,
+  forensicModeUsed: false,
+  inspectorFlipFidgetUsed: false,
+  expeditionsCompleted: 0,
+  fusionsCompleted: 0,
+  prodigiousFusionsCompleted: 0,
+  grantedMilestoneCards: [],
+  arenaWins: 0,
+  arenaTowerRecord: 0,
+  arenaClaimedCups: [],
+  arenaTutorialCompleted: false,
+  daglatroTutorialCompleted: false,
+  daglatroMusicPromptSeen: false,
+  daglatroMusicEnabled: false,
+  jimboBalatroIntroSeen: false,
+  balatroUnlocked: false,
+  jimboBaselinePacks: null,
+  unlockedBalatroJokerIds: [],
+  marketLockedKeys: [],
+  seenFeatureUnlocks: [],
+};
+
+const V2_EXPEDITION_ZERO: Record<string, unknown> = {
+  missionIds: [],
+  expiresAt: 0,
+  activeExpedition: null,
+  completedCount: 0,
+};
+
+const V2_DAGLATRO_PROFILE_ZERO: Record<string, unknown> = {
+  discoveredJokerIds: [],
+  runsPlayed: 0,
+  runsWon: 0,
+  bestScore: 0,
+  highestAnte: 1,
+};
+
+const V2_UI_ZERO: Record<string, unknown> = {
+  seenAlerts: { marketIds: [], fusionIds: [] },
+  seenHelpSections: [],
+  tradeDisplayName: 'Coleccionista',
+  themeMode: 'light',
+  performanceMode: false,
+};
+
+class StringTableBuilder {
+  private readonly list: string[] = [];
+  private readonly indexMap = new Map<string, number>();
+
+  intern(str: string): number {
+    const existing = this.indexMap.get(str);
+    if (existing !== undefined) return existing;
+    const idx = this.list.length;
+    this.list.push(str);
+    this.indexMap.set(str, idx);
+    return idx;
+  }
+
+  get strings(): readonly string[] {
+    return this.list;
+  }
+}
+
+function cloneJsonLike<T>(val: T): T {
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map((item) => cloneJsonLike(item)) as unknown as T;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    out[k] = cloneJsonLike(v);
+  }
+  return out as T;
+}
+
+function jsonValueEquals(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!jsonValueEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!(k in objB)) return false;
+    if (!jsonValueEquals(objA[k], objB[k])) return false;
+  }
+  return true;
+}
+
+function writeTaggedValue(w: BinaryWriter, val: unknown, st: StringTableBuilder): void {
+  if (val === undefined) {
+    w.writeByte(TAG_UNDEFINED);
+    return;
+  }
+  if (val === null) {
+    w.writeByte(TAG_NULL);
+    return;
+  }
+  if (val === false) {
+    w.writeByte(TAG_FALSE);
+    return;
+  }
+  if (val === true) {
+    w.writeByte(TAG_TRUE);
+    return;
+  }
+  if (typeof val === 'number') {
+    w.writeByte(TAG_NUMBER);
+    w.writeNumber(val);
+    return;
+  }
+  if (typeof val === 'string') {
+    if (val.length <= 48) {
+      w.writeByte(TAG_STR_IDX);
+      w.writeVarUint(st.intern(val));
+    } else {
+      w.writeByte(TAG_STR_RAW);
+      w.writeString(val);
+    }
+    return;
+  }
+  if (Array.isArray(val)) {
+    w.writeByte(TAG_ARRAY);
+    w.writeVarUint(val.length);
+    for (let i = 0; i < val.length; i++) {
+      writeTaggedValue(w, val[i], st);
+    }
+    return;
+  }
+  if (typeof val === 'object') {
+    const entries = Object.entries(val as Record<string, unknown>);
+    w.writeByte(TAG_OBJECT);
+    w.writeVarUint(entries.length);
+    for (const [k, v] of entries) {
+      w.writeVarUint(st.intern(k));
+      writeTaggedValue(w, v, st);
+    }
+    return;
+  }
+  w.writeByte(TAG_UNDEFINED);
+}
+
+function readTaggedValue(r: BinaryReader, strings: readonly string[]): unknown {
+  const tag = r.readByte();
+  switch (tag) {
+    case TAG_UNDEFINED:
+      return undefined;
+    case TAG_NULL:
+      return null;
+    case TAG_FALSE:
+      return false;
+    case TAG_TRUE:
+      return true;
+    case TAG_NUMBER:
+      return r.readNumber();
+    case TAG_STR_IDX: {
+      const idx = r.readVarUint();
+      return idx < strings.length ? strings[idx] : '';
+    }
+    case TAG_STR_RAW:
+      return r.readString();
+    case TAG_ARRAY: {
+      const len = r.readVarUint();
+      const out = new Array(len);
+      for (let i = 0; i < len; i++) {
+        out[i] = readTaggedValue(r, strings);
+      }
+      return out;
+    }
+    case TAG_OBJECT: {
+      const len = r.readVarUint();
+      const obj: Record<string, unknown> = {};
+      for (let i = 0; i < len; i++) {
+        const keyIdx = r.readVarUint();
+        const key = keyIdx < strings.length ? strings[keyIdx] : `__unk_key_${keyIdx}`;
+        const val = readTaggedValue(r, strings);
+        if (val !== undefined) {
+          obj[key] = val;
+        }
+      }
+      return obj;
+    }
+    default:
+      throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Etiqueta de valor inválida en partida.');
+  }
+}
+
+function writeDiffObject(
+  w: BinaryWriter,
+  obj: Record<string, unknown>,
+  baseline: Record<string, unknown>,
+  st: StringTableBuilder,
+  skipKeys?: Set<string>
+): void {
+  const diffs: Array<[string, unknown]> = [];
+  for (const [baseKey, baseVal] of Object.entries(baseline)) {
+    if (skipKeys?.has(baseKey)) continue;
+    if (!(baseKey in obj)) {
+      diffs.push([baseKey, undefined]);
+    } else if (!jsonValueEquals(obj[baseKey], baseVal)) {
+      diffs.push([baseKey, obj[baseKey]]);
+    }
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (skipKeys?.has(k)) continue;
+    if (k in baseline) continue;
+    diffs.push([k, v]);
+  }
+  w.writeVarUint(diffs.length);
+  for (const [k, v] of diffs) {
+    w.writeVarUint(st.intern(k));
+    writeTaggedValue(w, v, st);
+  }
+}
+
+function readDiffObject(
+  r: BinaryReader,
+  baseline: Record<string, unknown>,
+  strings: readonly string[]
+): Record<string, unknown> {
+  const out = cloneJsonLike(baseline);
+  const count = r.readVarUint();
+  for (let i = 0; i < count; i++) {
+    const keyIdx = r.readVarUint();
+    const key = keyIdx < strings.length ? strings[keyIdx] : `__unk_key_${keyIdx}`;
+    const val = readTaggedValue(r, strings);
+    if (val === undefined) {
+      delete out[key];
+    } else {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function writePlayingCardV2(w: BinaryWriter, card: PlayingCard, st: StringTableBuilder): void {
+  const suitIdx = SUIT_INDEX.get(card.suit) ?? 0;
+  const rankCode = Math.min(12, Math.max(0, card.rank - 2));
+  const hasEd = card.edition !== undefined;
+  const hasFaceDown = card.faceDown !== undefined;
+  const hasEnh = card.enhancement !== undefined;
+  const hasSeal = card.seal !== undefined;
+  w.writeByte(
+    (suitIdx & 0x03) |
+      ((rankCode & 0x0f) << 2) |
+      (hasEd ? 0x40 : 0) |
+      (hasFaceDown ? 0x80 : 0)
+  );
+  w.writeByte((hasEnh ? 0x01 : 0) | (hasSeal ? 0x02 : 0) | (card.faceDown ? 0x04 : 0));
+  if (hasEd) w.writeVarUint(st.intern(card.edition!));
+  if (hasEnh) w.writeVarUint(st.intern(card.enhancement!));
+  if (hasSeal) w.writeVarUint(st.intern(card.seal!));
+  w.writeNumber(card.extraChips);
+  if (/^c_[1-9]\d*$/.test(card.id)) {
+    w.writeByte(1);
+    w.writeVarUint(Number(card.id.slice(2)));
+  } else {
+    w.writeByte(0);
+    w.writeString(card.id);
+  }
+}
+
+function readPlayingCardV2(r: BinaryReader, strings: readonly string[]): PlayingCard {
+  const b0 = r.readByte();
+  const b1 = r.readByte();
+  const suitIdx = b0 & 0x03;
+  const rankCode = (b0 >> 2) & 0x0f;
+  const hasEd = (b0 & 0x40) !== 0;
+  const hasFaceDown = (b0 & 0x80) !== 0;
+  const hasEnh = (b1 & 0x01) !== 0;
+  const hasSeal = (b1 & 0x02) !== 0;
+  const faceDownVal = (b1 & 0x04) !== 0;
+
+  const edition = hasEd ? (strings[r.readVarUint()] as PlayingCardEdition | undefined) : undefined;
+  const enhancement = hasEnh ? (strings[r.readVarUint()] as CardEnhancement | undefined) : undefined;
+  const seal = hasSeal ? (strings[r.readVarUint()] as CardSeal | undefined) : undefined;
+  const extraChips = r.readNumber();
+  const idTag = r.readByte();
+  const id = idTag === 1 ? `c_${r.readVarUint()}` : r.readString();
+
+  const out: PlayingCard = {
+    id,
+    suit: SUITS[suitIdx] ?? 'Spades',
+    rank: Math.min(14, Math.max(2, rankCode + 2)) as Rank,
+    extraChips,
+  };
+  if (edition !== undefined) out.edition = edition;
+  if (hasFaceDown) out.faceDown = faceDownVal;
+  if (enhancement !== undefined) out.enhancement = enhancement;
+  if (seal !== undefined) out.seal = seal;
+  return out;
+}
+
+function writeDeckLinkedCardPileV2(
+  w: BinaryWriter,
+  pile: readonly PlayingCard[],
+  deck: readonly PlayingCard[],
+  st: StringTableBuilder
+): void {
+  const deckById = new Map<string, number>();
+  for (let i = 0; i < deck.length; i++) {
+    if (!deckById.has(deck[i].id)) deckById.set(deck[i].id, i);
+  }
+  w.writeVarUint(pile.length);
+  for (const card of pile) {
+    const deckIdx = deckById.get(card.id);
+    if (deckIdx !== undefined && playingCardsEqual(card, deck[deckIdx])) {
+      w.writeVarUint(deckIdx + 1);
+    } else {
+      w.writeVarUint(0);
+      writePlayingCardV2(w, card, st);
+    }
+  }
+}
+
+function readDeckLinkedCardPileV2(
+  r: BinaryReader,
+  deck: readonly PlayingCard[],
+  strings: readonly string[]
+): PlayingCard[] {
+  const count = r.readVarUint();
+  const out: PlayingCard[] = [];
+  for (let i = 0; i < count; i++) {
+    const ref = r.readVarUint();
+    if (ref === 0) {
+      out.push(readPlayingCardV2(r, strings));
+    } else {
+      const deckIdx = ref - 1;
+      if (deckIdx < deck.length) {
+        out.push({ ...deck[deckIdx] });
+      }
+    }
+  }
+  return out;
+}
+
+export function serializeSavePayloadBinary(payload: FullGameSavePayload): Uint8Array<ArrayBuffer> {
+  const st = new StringTableBuilder();
+  const c = payload.collector;
+
+  const cardInstanceIndex = new Map<string, number>();
+  for (let i = 0; i < c.cards.length; i++) {
+    if (!cardInstanceIndex.has(c.cards[i].instanceId)) {
+      cardInstanceIndex.set(c.cards[i].instanceId, i);
+    }
+  }
+
+  const writeCardRef = (bw: BinaryWriter, instanceId: string) => {
+    const idx = cardInstanceIndex.get(instanceId);
+    if (idx !== undefined) {
+      bw.writeVarUint(idx + 1);
+    } else {
+      bw.writeVarUint(0);
+      bw.writeString(instanceId);
+    }
+  };
+
+  const sections: Array<{ id: number; bytes: Uint8Array<ArrayBuffer> }> = [];
+  const pushSection = (id: number, fn: (bw: BinaryWriter) => void) => {
+    const bw = new BinaryWriter(256);
+    fn(bw);
+    sections.push({ id, bytes: bw.toUint8Array() });
+  };
+
+  // Section 1: Collector Scalars & Lists (self-describing tagged diff)
+  pushSection(TLV_COLLECTOR_SCALARS, (bw) => {
+    writeDiffObject(
+      bw,
+      c as unknown as Record<string, unknown>,
+      V2_COLLECTOR_SCALAR_ZERO,
+      st,
+      new Set(['cards', 'albumSlots', 'showcaseSlots'])
+    );
+  });
+
+  // Section 2: OwnedCardInstance[] (Columnar layout referencing local StringTable)
+  pushSection(TLV_COLLECTOR_CARDS, (bw) => {
+    bw.writeVarUint(c.cards.length);
+    for (const card of c.cards) {
+      bw.writeVarUint(st.intern(card.cardId));
+    }
+    for (const card of c.cards) {
+      bw.writeVarUint(st.intern(card.finishId));
+    }
+    for (const card of c.cards) {
+      bw.writeNumber(card.serial);
+    }
+    let prevTs = TS_EPOCH_ANCHOR_MS;
+    for (const card of c.cards) {
+      const isoMs = isCanonicalIsoTimestamp(card.pulledAt);
+      if (isoMs !== null) {
+        bw.writeByte(1);
+        bw.writeZigZag(isoMs - prevTs);
+        prevTs = isoMs;
+      } else {
+        bw.writeByte(0);
+        bw.writeString(card.pulledAt);
+      }
+    }
+    for (const card of c.cards) {
+      bw.writeString(card.instanceId);
+    }
+  });
+
+  // Section 3: Album Slots & Showcase Slots
+  pushSection(TLV_COLLECTOR_SLOTS, (bw) => {
+    const albumEntries = Object.entries(c.albumSlots);
+    bw.writeVarUint(albumEntries.length);
+    for (const [slotKey, instanceId] of albumEntries) {
+      bw.writeVarUint(st.intern(slotKey));
+      writeCardRef(bw, instanceId);
+    }
+
+    bw.writeVarUint(c.showcaseSlots.length);
+    for (const entry of c.showcaseSlots) {
+      if (entry.endsWith(':toploader')) {
+        const id = entry.slice(0, -':toploader'.length);
+        const idx = cardInstanceIndex.get(id);
+        if (idx !== undefined) {
+          bw.writeByte(1);
+          bw.writeVarUint(idx);
+          continue;
+        }
+      } else if (entry.endsWith(':onetouch')) {
+        const id = entry.slice(0, -':onetouch'.length);
+        const idx = cardInstanceIndex.get(id);
+        if (idx !== undefined) {
+          bw.writeByte(2);
+          bw.writeVarUint(idx);
+          continue;
+        }
+      }
+      bw.writeByte(0);
+      bw.writeString(entry);
+    }
+  });
+
+  // Section 4: Expedition Board
+  pushSection(TLV_EXPEDITION, (bw) => {
+    writeDiffObject(
+      bw,
+      payload.expedition as unknown as Record<string, unknown>,
+      V2_EXPEDITION_ZERO,
+      st
+    );
+  });
+
+  // Section 5: DAGlatro Profile
+  pushSection(TLV_DAGLATRO_PROFILE, (bw) => {
+    writeDiffObject(
+      bw,
+      payload.daglatroProfile as unknown as Record<string, unknown>,
+      V2_DAGLATRO_PROFILE_ZERO,
+      st
+    );
+  });
+
+  // Section 6: Active DAGlatro Run (optional TLV)
+  if (payload.daglatroRun !== null) {
+    const run = payload.daglatroRun;
+    pushSection(TLV_DAGLATRO_RUN, (bw) => {
+      bw.writeVarUint(run.deck.length);
+      for (const card of run.deck) {
+        writePlayingCardV2(bw, card, st);
+      }
+      writeDeckLinkedCardPileV2(bw, run.drawPile, run.deck, st);
+      writeDeckLinkedCardPileV2(bw, run.hand, run.deck, st);
+      writeDeckLinkedCardPileV2(bw, run.discardPile, run.deck, st);
+
+      const { deck: _d, drawPile: _dr, hand: _h, discardPile: _di, ...restRun } = run;
+      writeTaggedValue(bw, restRun, st);
+    });
+  }
+
+  // Section 7: Alerts, Help Sections & Preferences
+  pushSection(TLV_UI_AND_ALERTS, (bw) => {
+    writeDiffObject(
+      bw,
+      {
+        seenAlerts: payload.seenAlerts,
+        seenHelpSections: payload.seenHelpSections,
+        tradeDisplayName: payload.tradeDisplayName,
+        themeMode: payload.themeMode,
+        performanceMode: payload.performanceMode,
+      },
+      V2_UI_ZERO,
+      st
+    );
+  });
+
+  // Assemble final V2 stream: Magic('F','2') + Version(2) + StringTable + TLV sections
+  const out = new BinaryWriter(2048);
+  out.writeByte(CODEC_BINARY_MAGIC_0);
+  out.writeByte(CODEC_BINARY_MAGIC_1_V2);
+  out.writeByte(ENVELOPE_VERSION);
+
+  const strings = st.strings;
+  out.writeVarUint(strings.length);
+  for (let i = 0; i < strings.length; i++) {
+    out.writeString(strings[i]);
+  }
+
+  for (const sec of sections) {
+    out.writeByte(sec.id);
+    out.writeVarUint(sec.bytes.byteLength);
+    out.writeRawBytes(sec.bytes);
+  }
+
+  return out.toUint8Array();
+}
+
+function deserializeSavePayloadBinaryV2(r: BinaryReader): FullGameSavePayload {
+  const formatVersion = r.readByte();
+  if (formatVersion < ENVELOPE_VERSION) {
+    throw new SaveCodecError(
+      'UNSUPPORTED_VERSION',
+      `Versión de archivo (${formatVersion}) no compatible con esta versión de Folio.`
+    );
+  }
+
+  const stringCount = r.readVarUint();
+  const strings: string[] = new Array(stringCount);
+  for (let i = 0; i < stringCount; i++) {
+    strings[i] = r.readString();
+  }
+
+  let collectorScalars = cloneJsonLike(V2_COLLECTOR_SCALAR_ZERO);
+  let cards: OwnedCardInstance[] = [];
+  let albumSlots: Record<string, string> = {};
+  let showcaseSlots: string[] = [];
+  let expeditionObj = cloneJsonLike(V2_EXPEDITION_ZERO);
+  let daglatroProfileObj = cloneJsonLike(V2_DAGLATRO_PROFILE_ZERO);
+  let daglatroRun: DaglatroRunState | null = null;
+  let uiObj = cloneJsonLike(V2_UI_ZERO);
+
+  while (r.remaining > 0) {
+    const sectionId = r.readByte();
+    const byteLen = r.readVarUint();
+    const slice = r.readSlice(byteLen);
+    const sr = new BinaryReader(slice);
+
+    switch (sectionId) {
+      case TLV_COLLECTOR_SCALARS: {
+        collectorScalars = readDiffObject(sr, V2_COLLECTOR_SCALAR_ZERO, strings);
+        break;
+      }
+      case TLV_COLLECTOR_CARDS: {
+        const cardCount = sr.readVarUint();
+        const cardIds: string[] = new Array(cardCount);
+        for (let i = 0; i < cardCount; i++) {
+          const idx = sr.readVarUint();
+          cardIds[i] = idx < strings.length ? strings[idx] : '__unknown_card';
+        }
+        const finishIds: FinishId[] = new Array(cardCount);
+        for (let i = 0; i < cardCount; i++) {
+          const idx = sr.readVarUint();
+          finishIds[i] = (idx < strings.length ? strings[idx] : 'matte') as FinishId;
+        }
+        const serials: number[] = new Array(cardCount);
+        for (let i = 0; i < cardCount; i++) {
+          serials[i] = sr.readNumber();
+        }
+        const pulledAts: string[] = new Array(cardCount);
+        let prevTs = TS_EPOCH_ANCHOR_MS;
+        for (let i = 0; i < cardCount; i++) {
+          const tag = sr.readByte();
+          if (tag === 1) {
+            const ms = prevTs + sr.readZigZag();
+            prevTs = ms;
+            pulledAts[i] = new Date(ms).toISOString();
+          } else {
+            pulledAts[i] = sr.readString();
+          }
+        }
+        const instanceIds: string[] = new Array(cardCount);
+        for (let i = 0; i < cardCount; i++) {
+          instanceIds[i] = sr.readString();
+        }
+        cards = new Array(cardCount);
+        for (let i = 0; i < cardCount; i++) {
+          cards[i] = {
+            instanceId: instanceIds[i],
+            cardId: cardIds[i],
+            finishId: finishIds[i],
+            serial: serials[i],
+            pulledAt: pulledAts[i],
+          };
+        }
+        break;
+      }
+      case TLV_COLLECTOR_SLOTS: {
+        const readCardRef = (): string => {
+          const code = sr.readVarUint();
+          if (code === 0) return sr.readString();
+          const idx = code - 1;
+          return idx < cards.length ? cards[idx].instanceId : '';
+        };
+        const albumCount = sr.readVarUint();
+        albumSlots = {};
+        for (let i = 0; i < albumCount; i++) {
+          const keyIdx = sr.readVarUint();
+          const slotKey = keyIdx < strings.length ? strings[keyIdx] : `__unk_slot_${keyIdx}`;
+          const instId = readCardRef();
+          if (instId) albumSlots[slotKey] = instId;
+        }
+        const showcaseCount = sr.readVarUint();
+        showcaseSlots = [];
+        for (let i = 0; i < showcaseCount; i++) {
+          const tag = sr.readByte();
+          if (tag === 1 || tag === 2) {
+            const idx = sr.readVarUint();
+            if (idx < cards.length) {
+              showcaseSlots.push(`${cards[idx].instanceId}:${tag === 1 ? 'toploader' : 'onetouch'}`);
+            }
+          } else if (tag === 0) {
+            showcaseSlots.push(sr.readString());
+          }
+        }
+        break;
+      }
+      case TLV_EXPEDITION: {
+        expeditionObj = readDiffObject(sr, V2_EXPEDITION_ZERO, strings);
+        break;
+      }
+      case TLV_DAGLATRO_PROFILE: {
+        daglatroProfileObj = readDiffObject(sr, V2_DAGLATRO_PROFILE_ZERO, strings);
+        break;
+      }
+      case TLV_DAGLATRO_RUN: {
+        const deckLen = sr.readVarUint();
+        const deck: PlayingCard[] = new Array(deckLen);
+        for (let i = 0; i < deckLen; i++) {
+          deck[i] = readPlayingCardV2(sr, strings);
+        }
+        const drawPile = readDeckLinkedCardPileV2(sr, deck, strings);
+        const hand = readDeckLinkedCardPileV2(sr, deck, strings);
+        const discardPile = readDeckLinkedCardPileV2(sr, deck, strings);
+        const restRun = (readTaggedValue(sr, strings) as Record<string, unknown>) ?? {};
+        daglatroRun = {
+          ...restRun,
+          deck,
+          drawPile,
+          hand,
+          discardPile,
+        } as unknown as DaglatroRunState;
+        break;
+      }
+      case TLV_UI_AND_ALERTS: {
+        uiObj = readDiffObject(sr, V2_UI_ZERO, strings);
+        break;
+      }
+      default:
+        // Unknown future TLV section: slice already consumed safely!
+        break;
+    }
+  }
+
+  const collector = {
+    ...collectorScalars,
+    cards,
+    albumSlots,
+    showcaseSlots,
+  } as unknown as CollectorState;
+
+  return {
+    collector,
+    expedition: expeditionObj as unknown as ExpeditionBoardState,
+    daglatroProfile: daglatroProfileObj as unknown as DaglatroProfileState,
+    daglatroRun,
+    seenAlerts: (uiObj.seenAlerts as SeenAlertsState) ?? { marketIds: [], fusionIds: [] },
+    seenHelpSections: Array.isArray(uiObj.seenHelpSections)
+      ? (uiObj.seenHelpSections as string[])
+      : [],
+    tradeDisplayName:
+      typeof uiObj.tradeDisplayName === 'string' ? uiObj.tradeDisplayName : 'Coleccionista',
+    themeMode: uiObj.themeMode === 'dark' ? 'dark' : 'light',
+    performanceMode: Boolean(uiObj.performanceMode),
+  };
+}
+
+export function deserializeSavePayloadBinary(bytes: Uint8Array): FullGameSavePayload {
+  const r = new BinaryReader(bytes);
+  const m0 = r.readByte();
+  const m1 = r.readByte();
+  if (m0 !== CODEC_BINARY_MAGIC_0) {
+    throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Cabecera binaria de partida inválida.');
+  }
+  if (m1 === CODEC_BINARY_MAGIC_1_V1) {
+    return deserializeSavePayloadBinaryV1(r);
+  }
+  if (m1 === CODEC_BINARY_MAGIC_1_V2) {
+    return deserializeSavePayloadBinaryV2(r);
+  }
+  throw new SaveCodecError('INVALID_KEY_OR_CORRUPT', 'Cabecera binaria de partida inválida.');
 }
 
 // ---------- Compression (deflate-raw) + AES-256-GCM Encryption ----------
@@ -1989,7 +2746,7 @@ export function inspectEncryptedSaveHeader(rawText: string): EncryptedSaveHeader
   }
 
   const version = envelopeBytes[0];
-  if (version !== ENVELOPE_VERSION) {
+  if (version !== LEGACY_ENVELOPE_VERSION && version !== ENVELOPE_VERSION) {
     throw new SaveCodecError(
       'UNSUPPORTED_VERSION',
       `Versión de guardado (${version}) no compatible.`
@@ -2027,13 +2784,17 @@ export interface EncodedSaveResult {
 
 export async function encodeEncryptedSave(
   payload: FullGameSavePayload,
-  passphrase = ''
+  passphrase = '',
+  formatVersion: 1 | 2 = ENVELOPE_VERSION
 ): Promise<EncodedSaveResult> {
   const cleanPass = passphrase.trim();
   const requiresPassphrase = cleanPass.length > 0;
   const flags = requiresPassphrase ? FLAG_PASSPHRASE : 0;
 
-  const binary = serializeSavePayloadBinary(payload);
+  const binary =
+    formatVersion === 1
+      ? serializeSavePayloadBinaryV1(payload)
+      : serializeSavePayloadBinary(payload);
   const compressed = await compressRawBytes(binary);
 
   const salt = new Uint8Array(new ArrayBuffer(SALT_BYTES));
@@ -2042,7 +2803,7 @@ export async function encodeEncryptedSave(
   globalThis.crypto.getRandomValues(iv);
 
   const key = await deriveAesKey(cleanPass, requiresPassphrase, salt);
-  const aad = buildAuthenticatedHeader(ENVELOPE_VERSION, flags, salt, iv);
+  const aad = buildAuthenticatedHeader(formatVersion, flags, salt, iv);
 
   const encryptedBuf = await globalThis.crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: aad },
@@ -2052,7 +2813,7 @@ export async function encodeEncryptedSave(
   const ciphertext = new Uint8Array(encryptedBuf);
 
   const envelope = new Uint8Array(2 + SALT_BYTES + IV_BYTES + ciphertext.byteLength);
-  envelope[0] = ENVELOPE_VERSION;
+  envelope[0] = formatVersion;
   envelope[1] = flags;
   envelope.set(salt, 2);
   envelope.set(iv, 2 + SALT_BYTES);
@@ -2109,4 +2870,173 @@ export async function decodeEncryptedSave(
   const compressed = new Uint8Array(decryptedBuf);
   const rawBinary = await decompressRawBytes(compressed);
   return deserializeSavePayloadBinary(rawBinary);
+}
+
+/**
+ * Generates a 100% unlocked FullGameSavePayload (cards, finishes, book, achievements,
+ * Arena PKM, Balatro/DAGlatro jokers & packs) used by the secret "ecatamente" load code.
+ */
+export function createMaxUnlockedSavePayload(
+  baseSnapshot?: Partial<FullGameSavePayload>
+): FullGameSavePayload {
+  const nowIso = new Date().toISOString();
+  const seenCardIds = new Set<string>();
+  const allDefs = [...ALL_COLLECTIBLE_CARDS, WILDCARD_CARD].filter((def) => {
+    if (seenCardIds.has(def.id)) return false;
+    seenCardIds.add(def.id);
+    return true;
+  });
+
+  const cards: OwnedCardInstance[] = [];
+  const cardInstanceByDefId = new Map<string, OwnedCardInstance>();
+  const ownedFinishes = new Set<FinishId>();
+  let seq = 1;
+
+  for (const def of allDefs) {
+    const finishId: FinishId = def.isProdigious ? 'lenticular' : def.defaultFinishId;
+    const inst: OwnedCardInstance = {
+      instanceId: `eca_${String(seq).padStart(4, '0')}_${def.id}`,
+      cardId: def.id,
+      finishId,
+      serial: ((seq * 17) % 999) + 1,
+      pulledAt: nowIso,
+    };
+    seq += 1;
+    cards.push(inst);
+    cardInstanceByDefId.set(def.id, inst);
+    ownedFinishes.add(finishId);
+  }
+
+  // Ensure every finish in FINISHES is owned on at least one card instance
+  for (const finish of FINISHES) {
+    if (!ownedFinishes.has(finish.id)) {
+      cards.push({
+        instanceId: `eca_${String(seq).padStart(4, '0')}_fin_${finish.id}`,
+        cardId: 'gen-monolito',
+        finishId: finish.id,
+        serial: ((seq * 13) % 999) + 1,
+        pulledAt: nowIso,
+      });
+      seq += 1;
+      ownedFinishes.add(finish.id);
+    }
+  }
+
+  const albumSlots: Record<string, string> = {};
+  const claimedBookRewardSet = new Set<string>([
+    ...Object.keys(BOOK_CATEGORY_REWARDS).map((id) => `cat:${id}`),
+    ...Object.keys(BOOK_SERIES_REWARDS).map((id) => `series:${id}`),
+  ]);
+
+  for (const series of BOOK_SERIES) {
+    claimedBookRewardSet.add(`series:${series.id}`);
+    for (const cat of series.categories) {
+      claimedBookRewardSet.add(`cat:${cat.id}`);
+      for (const cardId of cat.cardIds) {
+        const inst = cardInstanceByDefId.get(cardId);
+        if (inst) {
+          albumSlots[cardId] = inst.instanceId;
+        }
+      }
+    }
+  }
+
+  const showcaseCandidates = [
+    ...PRODIGIOUS_CARDS.slice(0, 4),
+    WILDCARD_CARD,
+    ...allDefs.slice(0, 6),
+  ];
+  const showcaseSlots: string[] = [];
+  const usedShowcaseIds = new Set<string>();
+  for (const def of showcaseCandidates) {
+    if (showcaseSlots.length >= 6) break;
+    const inst = cardInstanceByDefId.get(def.id);
+    if (!inst || usedShowcaseIds.has(inst.instanceId)) continue;
+    usedShowcaseIds.add(inst.instanceId);
+    const frame = showcaseSlots.length % 2 === 0 ? 'onetouch' : 'toploader';
+    showcaseSlots.push(`${inst.instanceId}:${frame}`);
+  }
+
+  const packsOpenedByType: Partial<Record<PackTypeId, number>> = {};
+  for (const pack of PACKS) {
+    packsOpenedByType[pack.id] = 10;
+  }
+
+  const allAchievements = ACHIEVEMENTS.map((a) => a.id);
+  const allMilestones = PRODIGIOUS_CARDS.filter(
+    (c) => typeof c.prodigiousAchievementTarget === 'number'
+  ).map((c) => c.id);
+
+  const collector: CollectorState = {
+    coins: 999_999,
+    packsOpened: Math.max(150, PACKS.length * 10),
+    packsOpenedByType,
+    tradesCompleted: Math.max(10, baseSnapshot?.collector?.tradesCompleted ?? 0),
+    duplicatesSold: Math.max(100, baseSnapshot?.collector?.duplicatesSold ?? 0),
+    dailyStreak: Math.max(7, baseSnapshot?.collector?.dailyStreak ?? 0),
+    lastDailyClaim: baseSnapshot?.collector?.lastDailyClaim ?? '',
+    cards,
+    albumSlots,
+    showcaseSlots,
+    unlockedAchievements: allAchievements,
+    claimedAchievements: allAchievements,
+    claimedBookRewards: Array.from(claimedBookRewardSet),
+    inspectedWildcard: true,
+    deepInspectUsed: true,
+    tokensFound: Math.max(5, baseSnapshot?.collector?.tokensFound ?? 0),
+    wildcardFinishesTested: FINISHES.map((f) => f.id),
+    inspectorLightFlickered: true,
+    forensicModeUsed: true,
+    inspectorFlipFidgetUsed: true,
+    expeditionsCompleted: Math.max(15, baseSnapshot?.collector?.expeditionsCompleted ?? 0),
+    fusionsCompleted: Math.max(15, baseSnapshot?.collector?.fusionsCompleted ?? 0),
+    prodigiousFusionsCompleted: Math.max(
+      5,
+      baseSnapshot?.collector?.prodigiousFusionsCompleted ?? 0
+    ),
+    grantedMilestoneCards: allMilestones,
+    arenaWins: Math.max(20, baseSnapshot?.collector?.arenaWins ?? 0),
+    arenaTowerRecord: Math.max(10, baseSnapshot?.collector?.arenaTowerRecord ?? 0),
+    arenaClaimedCups: ARENA_CUPS.map((c) => c.id),
+    arenaTutorialCompleted: true,
+    daglatroTutorialCompleted: true,
+    daglatroMusicPromptSeen: true,
+    daglatroMusicEnabled: Boolean(baseSnapshot?.collector?.daglatroMusicEnabled),
+    jimboBalatroIntroSeen: true,
+    balatroUnlocked: true,
+    jimboBaselinePacks: null,
+    unlockedBalatroJokerIds: BALATRO_CARDS.map((c) => c.id),
+    marketLockedKeys: baseSnapshot?.collector?.marketLockedKeys
+      ? [...baseSnapshot.collector.marketLockedKeys]
+      : [],
+    seenFeatureUnlocks: baseSnapshot?.collector?.seenFeatureUnlocks
+      ? [...baseSnapshot.collector.seenFeatureUnlocks]
+      : [],
+  };
+
+  return {
+    collector,
+    expedition: baseSnapshot?.expedition
+      ? {
+          ...baseSnapshot.expedition,
+          completedCount: Math.max(15, baseSnapshot.expedition.completedCount ?? 0),
+        }
+      : {
+          ...createInitialExpeditionState(),
+          completedCount: 15,
+        },
+    daglatroProfile: {
+      discoveredJokerIds: ALL_JOKER_SPECS.map((j) => j.id),
+      runsPlayed: Math.max(5, baseSnapshot?.daglatroProfile?.runsPlayed ?? 0),
+      runsWon: Math.max(1, baseSnapshot?.daglatroProfile?.runsWon ?? 0),
+      bestScore: Math.max(250_000, baseSnapshot?.daglatroProfile?.bestScore ?? 0),
+      highestAnte: 8,
+    },
+    daglatroRun: baseSnapshot?.daglatroRun ?? null,
+    seenAlerts: baseSnapshot?.seenAlerts ?? { marketIds: [], fusionIds: [] },
+    seenHelpSections: [...HELP_SECTION_IDS],
+    tradeDisplayName: baseSnapshot?.tradeDisplayName ?? 'Coleccionista',
+    themeMode: baseSnapshot?.themeMode ?? 'light',
+    performanceMode: Boolean(baseSnapshot?.performanceMode),
+  };
 }

@@ -206,6 +206,7 @@ export function TacticalSectionHeader({
 interface TacticalButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'hazard' | 'outline' | 'danger';
   size?: 'sm' | 'md';
+  ref?: import('react').Ref<HTMLButtonElement>;
 }
 
 export function TacticalButton({
@@ -213,6 +214,7 @@ export function TacticalButton({
   size = 'md',
   className = '',
   children,
+  ref,
   ...rest
 }: TacticalButtonProps) {
   const sizeCls = size === 'sm' ? 'px-3.5 py-1.5 text-xs' : 'px-5 py-2.5 text-xs sm:text-sm';
@@ -220,6 +222,7 @@ export function TacticalButton({
   if (variant === 'outline') {
     return (
       <button
+        ref={ref}
         {...rest}
         className={`group p-[1px] chamfer-btn bg-[#B4BDC7] dark:bg-[#343D4B] hover:bg-[#111316] dark:hover:bg-[#FFE600] disabled:bg-[#D5DCE3] dark:disabled:bg-[#232934] inline-flex cursor-pointer disabled:cursor-not-allowed transition-colors ${className}`}
       >
@@ -241,6 +244,7 @@ export function TacticalButton({
 
   return (
     <button
+      ref={ref}
       {...rest}
       className={`chamfer-btn tactical-sweep font-medium tracking-tight inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed ${sizeCls} ${variantCls} ${className}`}
     >

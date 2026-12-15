@@ -8,7 +8,13 @@ import {
 } from '../data/catalog';
 import { FINISHES, PACKS } from '../data/finishes';
 import {
+  ALL_JOKER_SPECS,
+  BOOSTER_PACK_SPECS,
+  VOUCHERS,
+} from '../data/daglatroCatalog';
+import {
   captureAllGameSaveData,
+  normalizeCollectorState,
   restoreAllGameSaveData,
 } from '../services/storageService';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
@@ -16,17 +22,26 @@ import {
   createDefaultDaglatroProfile,
   createNewRun,
   playHand,
+  sanitizeDaglatroRun,
   type DaglatroRunState,
 } from './daglatroEngine';
 import { createInitialExpeditionState, type ExpeditionBoardState } from './expeditionLogic';
-import { createInitialCollectorState } from './gameLogic';
+import { getPendingFeatureUnlocks, markFeatureUnlockSeen } from './featureUnlockLogic';
 import {
+  createInitialCollectorState,
+  isBalatroContentUnlocked,
+  isDaglatroUnlocked,
+} from './gameLogic';
+import { ARENA_CUPS, isPokemonArenaUnlocked } from './pokemonArenaLogic';
+import {
+  createMaxUnlockedSavePayload,
   decodeEncryptedSave,
   deserializeSavePayloadBinary,
   encodeEncryptedSave,
   inspectEncryptedSaveHeader,
   SaveCodecError,
   serializeSavePayloadBinary,
+  serializeSavePayloadBinaryV1,
   type FullGameSavePayload,
 } from './saveCodec';
 
@@ -163,7 +178,7 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
     },
     {
       instanceId: 'jk_2',
-      jokerId: 'bal-148-perkeo',
+      jokerId: 'bal-150-perkeo',
       edition: 'negative',
       bonusChips: 0,
       bonusMult: 0,
@@ -467,4 +482,154 @@ test('Folio mode DAGlatro runs with Umamusume Jokers and Umamusume Mega packs ro
   assert.equal(decoded.daglatroRun?.mode, 'folio');
   assert.equal(decoded.daglatroRun?.jokers[0].jokerId, 'uma-eishin-flash');
   assert.equal(decoded.daglatroRun?.shopPacks[0].packId, 'umamusume-mega');
+});
+
+test('backward compatibility: legacy V1 encrypted saves and V1 binaries decode accurately', async () => {
+  const original = buildHeavyEndgameSavePayload();
+  // Legacy V1 only had LEGACY_V1_ARENA_CUP_IDS; verify V1 encrypted save decodes cleanly
+  const v1Encoded = await encodeEncryptedSave(original, '', 1);
+  const header = inspectEncryptedSaveHeader(v1Encoded.code);
+  assert.equal(header.version, 1);
+
+  const decodedFromV1 = await decodeEncryptedSave(v1Encoded.code);
+  assert.equal(decodedFromV1.collector.coins, original.collector.coins);
+  assert.equal(decodedFromV1.collector.cards.length, original.collector.cards.length);
+  assert.deepEqual(decodedFromV1.daglatroRun, original.daglatroRun);
+
+  // Even raw V1 binary with trailing extra bytes from an update does not break
+  const v1Bin = serializeSavePayloadBinaryV1(original);
+  const withTrailing = new Uint8Array(v1Bin.length + 5);
+  withTrailing.set(v1Bin, 0);
+  withTrailing.set([99, 1, 2, 3, 4], v1Bin.length);
+  const decodedWithTrailing = deserializeSavePayloadBinary(withTrailing);
+  assert.equal(decodedWithTrailing.collector.coins, original.collector.coins);
+});
+
+test('forward/update resilience: unknown TLV sections, extra fields, and removed card/finish/joker IDs survive cleanly', async () => {
+  const base = buildHeavyEndgameSavePayload();
+  // Inject future/removed IDs and custom future fields
+  const modded: FullGameSavePayload = {
+    ...base,
+    collector: {
+      ...base.collector,
+      seenFeatureUnlocks: ['pokemon-arena', 'future-feature-xyz'],
+      cards: [
+        ...base.collector.cards,
+        {
+          instanceId: 'removed_card_inst',
+          cardId: 'card-from-removed-expansion',
+          finishId: 'matte',
+          serial: 1,
+          pulledAt: new Date().toISOString(),
+        },
+        {
+          instanceId: 'future_finish_inst',
+          cardId: 'gen-monolito',
+          finishId: 'hyper-omega-foil-v99' as unknown as CollectorState['cards'][number]['finishId'],
+          serial: 2,
+          pulledAt: new Date().toISOString(),
+        },
+      ],
+    },
+    daglatroRun: {
+      ...base.daglatroRun!,
+      jokers: [
+        ...base.daglatroRun!.jokers,
+        {
+          ...base.daglatroRun!.jokers[0],
+          instanceId: 'jk_removed',
+          jokerId: 'future-or-removed-joker-999',
+        },
+      ],
+    },
+  };
+
+  // Append an unknown future TLV section (id=99) to the V2 binary stream
+  const v2Bin = serializeSavePayloadBinary(modded);
+  const extended = new Uint8Array(v2Bin.length + 7);
+  extended.set(v2Bin, 0);
+  extended[v2Bin.length] = 99; // unknown TLV section id
+  extended[v2Bin.length + 1] = 5; // payload length 5 bytes
+  extended.set([10, 20, 30, 40, 50], v2Bin.length + 2);
+
+  const decoded = deserializeSavePayloadBinary(extended);
+  assert.deepEqual(decoded.collector.seenFeatureUnlocks, ['pokemon-arena', 'future-feature-xyz']);
+
+  // Normalization & sanitization clean up invalid cards/finishes/jokers safely so UI never crashes
+  const normalizedCollector = normalizeCollectorState(decoded.collector);
+  assert.equal(
+    normalizedCollector.cards.some((c) => c.cardId === 'card-from-removed-expansion'),
+    false
+  );
+  const repairedCard = normalizedCollector.cards.find((c) => c.instanceId === 'future_finish_inst');
+  assert.ok(repairedCard);
+  assert.equal(repairedCard.finishId, 'matte');
+
+  const sanitizedRun = sanitizeDaglatroRun(decoded.daglatroRun);
+  assert.ok(sanitizedRun);
+  assert.equal(
+    sanitizedRun.jokers.some((j) => j.jokerId === 'future-or-removed-joker-999'),
+    false
+  );
+  assert.equal(sanitizedRun.jokers.length, base.daglatroRun!.jokers.length);
+});
+
+test('createMaxUnlockedSavePayload (ecatamente) unlocks all cards, finishes, cups, achievements, Arena PKM and DAGlatro', async () => {
+  const maxPayload = createMaxUnlockedSavePayload();
+  const normalized = normalizeCollectorState(maxPayload.collector);
+
+  // Every collectible card + wildcard is owned
+  const ownedIds = new Set(normalized.cards.map((c) => c.cardId));
+  for (const def of [...ALL_COLLECTIBLE_CARDS, WILDCARD_CARD]) {
+    assert.ok(ownedIds.has(def.id), `Missing card ${def.id} in max unlock payload`);
+  }
+
+  // Every finish is owned & tested
+  const ownedFinishes = new Set(normalized.cards.map((c) => c.finishId));
+  assert.equal(ownedFinishes.size, FINISHES.length);
+  assert.equal(normalized.wildcardFinishesTested?.length, FINISHES.length);
+
+  // Every achievement, cup, Balatro joker, and DAGlatro joker is unlocked
+  assert.equal(normalized.unlockedAchievements.length, ACHIEVEMENTS.length);
+  assert.equal(normalized.claimedAchievements.length, ACHIEVEMENTS.length);
+  assert.equal(normalized.arenaClaimedCups?.length, ARENA_CUPS.length);
+  assert.equal(normalized.unlockedBalatroJokerIds?.length, BALATRO_CARDS.length);
+  assert.equal(maxPayload.daglatroProfile.discoveredJokerIds.length, ALL_JOKER_SPECS.length);
+  assert.equal(isBalatroContentUnlocked(normalized), true);
+  assert.equal(isPokemonArenaUnlocked(normalized.cards), true);
+  assert.equal(isDaglatroUnlocked(normalized), true);
+
+  // Must also round-trip losslessly through V2 encryption
+  assert.ok(BOOSTER_PACK_SPECS.length > 0 && VOUCHERS.length > 0);
+  const encoded = await encodeEncryptedSave(maxPayload);
+  const decoded = await decodeEncryptedSave(encoded.code);
+  assert.equal(decoded.collector.cards.length, maxPayload.collector.cards.length);
+  assert.equal(decoded.collector.coins, 999_999);
+});
+
+test('pre-update V1 save with Arena PKM and DAGlatro already unlocked triggers each unlock animation once, then persists in V2', async () => {
+  const preUpdatePayload = buildHeavyEndgameSavePayload();
+  delete preUpdatePayload.collector.seenFeatureUnlocks;
+
+  // Legacy V1 save does not carry seenFeatureUnlocks
+  const v1Save = await encodeEncryptedSave(preUpdatePayload, '', 1);
+  const decodedV1 = await decodeEncryptedSave(v1Save.code);
+  const normalizedV1 = normalizeCollectorState(decodedV1.collector);
+  assert.equal(isPokemonArenaUnlocked(normalizedV1.cards), true);
+  assert.equal(isDaglatroUnlocked(normalizedV1), true);
+  assert.deepEqual(
+    getPendingFeatureUnlocks(normalizedV1).map((s) => s.id),
+    ['pokemon-arena', 'daglatro']
+  );
+
+  // After user accepts both animations, V2 export/import remembers them forever
+  let seenState = markFeatureUnlockSeen(normalizedV1, 'pokemon-arena');
+  seenState = markFeatureUnlockSeen(seenState, 'daglatro');
+  const v2Save = await encodeEncryptedSave({
+    ...decodedV1,
+    collector: seenState,
+  });
+  const decodedV2 = await decodeEncryptedSave(v2Save.code);
+  const normalizedV2 = normalizeCollectorState(decodedV2.collector);
+  assert.deepEqual(getPendingFeatureUnlocks(normalizedV2), []);
 });

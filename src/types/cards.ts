@@ -290,4 +290,5 @@ export interface CollectorState {
   jimboBaselinePacks?: number | null;
   unlockedBalatroJokerIds?: string[];
   marketLockedKeys?: string[];
+  seenFeatureUnlocks?: string[];
 }

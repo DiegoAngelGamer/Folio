@@ -5507,3 +5507,369 @@ export function getJokerLiveBadge(joker: ActiveJoker, run: DaglatroRunState): st
   }
 }
 
+const VALID_BLIND_TYPES = new Set<BlindType>(['small', 'big', 'boss']);
+const VALID_DAGLATRO_PHASES = new Set<DaglatroPhase>([
+  'blind_select',
+  'playing',
+  'cash_out',
+  'shop',
+  'booster_open',
+  'victory',
+  'game_over',
+]);
+const VALID_JOKER_EDITIONS = new Set<CardEdition>(['base', 'foil', 'holographic', 'polychrome', 'negative']);
+const VALID_CARD_EDITIONS = new Set<PlayingCardEdition>(['base', 'foil', 'holographic', 'polychrome']);
+const VALID_CARD_ENHANCEMENTS = new Set<CardEnhancement>([
+  'none',
+  'bonus',
+  'mult',
+  'wild',
+  'glass',
+  'steel',
+  'stone',
+  'gold',
+  'lucky',
+]);
+const VALID_CARD_SEALS = new Set<CardSeal>(['none', 'red', 'blue', 'gold', 'purple']);
+const VALID_SUITS = new Set<Suit>(SUITS);
+const VALID_POKER_HANDS = new Set<PokerHandName>(POKER_HAND_ORDER);
+
+function safeFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function sanitizePlayingCardRecord(raw: unknown, fallbackIndex: number): PlayingCard | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<PlayingCard>;
+  const id = typeof r.id === 'string' && r.id.length > 0 ? r.id : `c_rec_${fallbackIndex}`;
+  const suit: Suit = typeof r.suit === 'string' && VALID_SUITS.has(r.suit as Suit) ? (r.suit as Suit) : 'Spades';
+  const rawRank = safeFiniteNumber(r.rank, 2);
+  const rank = Math.min(14, Math.max(2, Math.round(rawRank))) as Rank;
+  const extraChips = safeFiniteNumber(r.extraChips, 0);
+  const out: PlayingCard = { id, suit, rank, extraChips };
+
+  if (r.edition !== undefined) {
+    out.edition = VALID_CARD_EDITIONS.has(r.edition) ? r.edition : 'base';
+  }
+  if (r.enhancement !== undefined) {
+    out.enhancement = VALID_CARD_ENHANCEMENTS.has(r.enhancement) ? r.enhancement : 'none';
+  }
+  if (r.seal !== undefined) {
+    out.seal = VALID_CARD_SEALS.has(r.seal) ? r.seal : 'none';
+  }
+  if (r.faceDown !== undefined) {
+    out.faceDown = Boolean(r.faceDown);
+  }
+  return out;
+}
+
+function sanitizePlayingCardPile(raw: unknown): PlayingCard[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PlayingCard[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const c = sanitizePlayingCardRecord(raw[i], i + 1);
+    if (c) out.push(c);
+  }
+  return out;
+}
+
+export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const saved = raw as Partial<DaglatroRunState>;
+  if (typeof saved.runId !== 'string' || !saved.runId || !Array.isArray(saved.hand)) {
+    return null;
+  }
+
+  const mode: DaglatroMode = saved.mode === 'folio' ? 'folio' : 'normal';
+  const base = createNewRun(() => 0.5, mode);
+
+  const anteBosses: Record<number, BossBlindId> = { ...base.anteBosses };
+  if (saved.anteBosses && typeof saved.anteBosses === 'object') {
+    for (const [k, v] of Object.entries(saved.anteBosses)) {
+      const anteNum = Number(k);
+      if (!Number.isFinite(anteNum)) continue;
+      if (typeof v === 'string' && v in BOSS_BLIND_MAP) {
+        anteBosses[anteNum] = v as BossBlindId;
+      }
+    }
+  }
+
+  const handLevels = createInitialHandLevels();
+  if (saved.handLevels && typeof saved.handLevels === 'object') {
+    for (const hName of POKER_HAND_ORDER) {
+      const entry = (saved.handLevels as Record<string, Partial<HandLevelState> | undefined>)[hName];
+      if (entry && typeof entry === 'object') {
+        handLevels[hName] = {
+          level: Math.max(1, Math.floor(safeFiniteNumber(entry.level, 1))),
+          timesPlayed: Math.max(0, Math.floor(safeFiniteNumber(entry.timesPlayed, 0))),
+        };
+      }
+    }
+  }
+
+  const deck = sanitizePlayingCardPile(saved.deck);
+  const drawPile = sanitizePlayingCardPile(saved.drawPile);
+  const hand = sanitizePlayingCardPile(saved.hand);
+  const discardPile = sanitizePlayingCardPile(saved.discardPile);
+
+  const jokers: ActiveJoker[] = [];
+  if (Array.isArray(saved.jokers)) {
+    for (let i = 0; i < saved.jokers.length; i++) {
+      const rawJ = saved.jokers[i];
+      if (!rawJ || typeof rawJ !== 'object') continue;
+      if (typeof rawJ.jokerId !== 'string' || !getAnyJokerSpec(rawJ.jokerId)) continue;
+      const joker: ActiveJoker = {
+        instanceId: typeof rawJ.instanceId === 'string' && rawJ.instanceId ? rawJ.instanceId : `jk_rec_${i}`,
+        jokerId: rawJ.jokerId,
+        bonusChips: safeFiniteNumber(rawJ.bonusChips, 0),
+        bonusMult: safeFiniteNumber(rawJ.bonusMult, 0),
+        xMult: safeFiniteNumber(rawJ.xMult, 1),
+        sellBonus: safeFiniteNumber(rawJ.sellBonus, 0),
+        counter: safeFiniteNumber(rawJ.counter, 0),
+        roundsLeft: rawJ.roundsLeft === null || rawJ.roundsLeft === undefined ? null : safeFiniteNumber(rawJ.roundsLeft, 0),
+        handsLeft: rawJ.handsLeft === null || rawJ.handsLeft === undefined ? null : safeFiniteNumber(rawJ.handsLeft, 0),
+        targetSuit: VALID_SUITS.has(rawJ.targetSuit) ? rawJ.targetSuit : 'Spades',
+        targetRank: Math.min(14, Math.max(2, Math.round(safeFiniteNumber(rawJ.targetRank, 14)))) as Rank,
+        targetHand: VALID_POKER_HANDS.has(rawJ.targetHand) ? rawJ.targetHand : 'High Card',
+        disabledForHand: Boolean(rawJ.disabledForHand),
+        faceDown: Boolean(rawJ.faceDown),
+        midasTriggeredThisRound: Boolean(rawJ.midasTriggeredThisRound),
+      };
+      if (rawJ.edition !== undefined) {
+        joker.edition = VALID_JOKER_EDITIONS.has(rawJ.edition) ? rawJ.edition : 'base';
+      }
+      jokers.push(joker);
+    }
+  }
+
+  const consumables: ConsumableInstance[] = [];
+  if (Array.isArray(saved.consumables)) {
+    for (let i = 0; i < saved.consumables.length; i++) {
+      const rawC = saved.consumables[i];
+      if (!rawC || typeof rawC !== 'object') continue;
+      const instanceId = typeof rawC.instanceId === 'string' && rawC.instanceId ? rawC.instanceId : `con_rec_${i}`;
+      const sellBonus = safeFiniteNumber(rawC.sellBonus, 0);
+      if (rawC.kind === 'planet' && typeof rawC.planetId === 'string' && rawC.planetId in PLANET_MAP) {
+        const item: ConsumableInstance = { instanceId, kind: 'planet', planetId: rawC.planetId, sellBonus };
+        if (rawC.negativeCopy !== undefined) item.negativeCopy = Boolean(rawC.negativeCopy);
+        consumables.push(item);
+      } else if (rawC.kind === 'tarot' && typeof rawC.tarotId === 'string' && rawC.tarotId in TAROT_MAP) {
+        const item: ConsumableInstance = { instanceId, kind: 'tarot', tarotId: rawC.tarotId, sellBonus };
+        if (rawC.negativeCopy !== undefined) item.negativeCopy = Boolean(rawC.negativeCopy);
+        consumables.push(item);
+      } else if (rawC.kind === 'spectral' && typeof rawC.spectralId === 'string' && rawC.spectralId in SPECTRAL_MAP) {
+        const item: ConsumableInstance = { instanceId, kind: 'spectral', spectralId: rawC.spectralId, sellBonus };
+        if (rawC.negativeCopy !== undefined) item.negativeCopy = Boolean(rawC.negativeCopy);
+        consumables.push(item);
+      }
+    }
+  }
+
+  const vouchers: VoucherId[] = Array.isArray(saved.vouchers)
+    ? saved.vouchers.filter((v): v is VoucherId => typeof v === 'string' && v in VOUCHER_MAP)
+    : [];
+  const activeVoucherId: VoucherId | null =
+    typeof saved.activeVoucherId === 'string' && saved.activeVoucherId in VOUCHER_MAP
+      ? saved.activeVoucherId
+      : null;
+
+  const shopOffers: ShopOfferItem[] = [];
+  if (Array.isArray(saved.shopOffers)) {
+    for (let i = 0; i < saved.shopOffers.length; i++) {
+      const o = saved.shopOffers[i];
+      if (!o || typeof o !== 'object') continue;
+      const offerId = typeof o.offerId === 'string' && o.offerId ? o.offerId : `off_rec_${i}`;
+      const cost = Math.max(0, safeFiniteNumber(o.cost, 1));
+      const sold = Boolean(o.sold);
+      if (o.kind === 'joker' && typeof o.jokerId === 'string' && getAnyJokerSpec(o.jokerId)) {
+        const item: ShopOfferItem = { offerId, kind: 'joker', jokerId: o.jokerId, cost, sold };
+        if (o.edition !== undefined) {
+          item.edition = VALID_JOKER_EDITIONS.has(o.edition) ? o.edition : 'base';
+        }
+        shopOffers.push(item);
+      } else if (o.kind === 'planet' && typeof o.planetId === 'string' && o.planetId in PLANET_MAP) {
+        shopOffers.push({ offerId, kind: 'planet', planetId: o.planetId, cost, sold });
+      } else if (o.kind === 'tarot' && typeof o.tarotId === 'string' && o.tarotId in TAROT_MAP) {
+        shopOffers.push({ offerId, kind: 'tarot', tarotId: o.tarotId, cost, sold });
+      } else if (o.kind === 'playing_card') {
+        const card = sanitizePlayingCardRecord(o.card, i + 1);
+        if (card) shopOffers.push({ offerId, kind: 'playing_card', card, cost, sold });
+      }
+    }
+  }
+
+  const shopPacks: ShopPackSlot[] = [];
+  if (Array.isArray(saved.shopPacks)) {
+    for (let i = 0; i < saved.shopPacks.length; i++) {
+      const sp = saved.shopPacks[i];
+      if (!sp || typeof sp !== 'object') continue;
+      if (typeof sp.packId !== 'string' || !(sp.packId in BOOSTER_PACK_MAP)) continue;
+      shopPacks.push({
+        slotId: typeof sp.slotId === 'string' && sp.slotId ? sp.slotId : `sp_rec_${i}`,
+        packId: sp.packId,
+        cost: Math.max(0, safeFiniteNumber(sp.cost, 4)),
+        opened: Boolean(sp.opened),
+      });
+    }
+  }
+
+  let openedBooster: OpenedBoosterState | null = null;
+  if (saved.openedBooster && typeof saved.openedBooster === 'object') {
+    const ob = saved.openedBooster;
+    if (typeof ob.packId === 'string' && ob.packId in BOOSTER_PACK_MAP) {
+      const options: BoosterOption[] = [];
+      if (Array.isArray(ob.options)) {
+        for (let i = 0; i < ob.options.length; i++) {
+          const opt = ob.options[i];
+          if (!opt || typeof opt !== 'object') continue;
+          const optionId = typeof opt.optionId === 'string' && opt.optionId ? opt.optionId : `opt_rec_${i}`;
+          if (opt.kind === 'joker' && typeof opt.jokerId === 'string' && getAnyJokerSpec(opt.jokerId)) {
+            const nextOpt: BoosterOption = { optionId, kind: 'joker', jokerId: opt.jokerId };
+            if (opt.edition !== undefined) {
+              nextOpt.edition = VALID_JOKER_EDITIONS.has(opt.edition) ? opt.edition : 'base';
+            }
+            options.push(nextOpt);
+          } else if (opt.kind === 'planet' && typeof opt.planetId === 'string' && opt.planetId in PLANET_MAP) {
+            options.push({ optionId, kind: 'planet', planetId: opt.planetId });
+          } else if (opt.kind === 'tarot' && typeof opt.tarotId === 'string' && opt.tarotId in TAROT_MAP) {
+            options.push({ optionId, kind: 'tarot', tarotId: opt.tarotId });
+          } else if (opt.kind === 'spectral' && typeof opt.spectralId === 'string' && opt.spectralId in SPECTRAL_MAP) {
+            options.push({ optionId, kind: 'spectral', spectralId: opt.spectralId });
+          } else if (opt.kind === 'playing_card') {
+            const card = sanitizePlayingCardRecord(opt.card, i + 1);
+            if (card) options.push({ optionId, kind: 'playing_card', card });
+          }
+        }
+      }
+      if (options.length > 0) {
+        openedBooster = {
+          packId: ob.packId,
+          picksRemaining: Math.max(1, Math.floor(safeFiniteNumber(ob.picksRemaining, 1))),
+          options,
+          ...(ob.packHand !== undefined ? { packHand: sanitizePlayingCardPile(ob.packHand) } : {}),
+        };
+      }
+    }
+  }
+
+  let cashOut: CashOutBreakdown | null = null;
+  if (saved.cashOut && typeof saved.cashOut === 'object') {
+    const co = saved.cashOut;
+    cashOut = {
+      blindName: typeof co.blindName === 'string' ? co.blindName : 'Blind',
+      blindReward: safeFiniteNumber(co.blindReward, 0),
+      remainingHands: safeFiniteNumber(co.remainingHands, 0),
+      handsBonus: safeFiniteNumber(co.handsBonus, 0),
+      interestEarned: safeFiniteNumber(co.interestEarned, 0),
+      interestCap: safeFiniteNumber(co.interestCap, 5),
+      jokerPayouts: Array.isArray(co.jokerPayouts)
+        ? co.jokerPayouts
+            .filter((p): p is { name: string; amount: number } => Boolean(p && typeof p === 'object'))
+            .map((p) => ({ name: String(p.name ?? ''), amount: safeFiniteNumber(p.amount, 0) }))
+        : [],
+      totalEarned: safeFiniteNumber(co.totalEarned, 0),
+    };
+  }
+
+  let phase: DaglatroPhase =
+    typeof saved.phase === 'string' && VALID_DAGLATRO_PHASES.has(saved.phase) ? saved.phase : 'playing';
+  if (phase === 'booster_open' && !openedBooster) {
+    phase = 'shop';
+  }
+  if (phase === 'cash_out' && !cashOut) {
+    phase = 'shop';
+  }
+
+  const lastConsumableUsed: DaglatroRunState['lastConsumableUsed'] =
+    saved.lastConsumableUsed &&
+    typeof saved.lastConsumableUsed === 'object' &&
+    saved.lastConsumableUsed.kind === 'planet' &&
+    typeof saved.lastConsumableUsed.id === 'string' &&
+    saved.lastConsumableUsed.id in PLANET_MAP
+      ? { kind: 'planet', id: saved.lastConsumableUsed.id }
+      : saved.lastConsumableUsed &&
+          typeof saved.lastConsumableUsed === 'object' &&
+          saved.lastConsumableUsed.kind === 'tarot' &&
+          typeof saved.lastConsumableUsed.id === 'string' &&
+          saved.lastConsumableUsed.id in TAROT_MAP
+        ? { kind: 'tarot', id: saved.lastConsumableUsed.id }
+        : null;
+
+  const forcedCardId =
+    typeof saved.forcedCardId === 'string' && hand.some((c) => c.id === saved.forcedCardId)
+      ? saved.forcedCardId
+      : null;
+
+  return {
+    ...base,
+    ...saved,
+    runId: saved.runId,
+    mode,
+    ante: Math.max(1, Math.floor(safeFiniteNumber(saved.ante, 1))),
+    blindType: typeof saved.blindType === 'string' && VALID_BLIND_TYPES.has(saved.blindType) ? saved.blindType : 'small',
+    phase,
+    anteBosses,
+    bossDisabled: Boolean(saved.bossDisabled),
+    verdantLeafSatisfied: Boolean(saved.verdantLeafSatisfied),
+    targetScore: Math.max(1, safeFiniteNumber(saved.targetScore, base.targetScore)),
+    roundScore: Math.max(0, safeFiniteNumber(saved.roundScore, 0)),
+    money: safeFiniteNumber(saved.money, 4),
+    handsPerRound: Math.max(1, Math.floor(safeFiniteNumber(saved.handsPerRound, 4))),
+    discardsPerRound: Math.max(0, Math.floor(safeFiniteNumber(saved.discardsPerRound, 3))),
+    baseHandSize: Math.max(1, Math.floor(safeFiniteNumber(saved.baseHandSize, 8))),
+    handsLeft: Math.max(0, Math.floor(safeFiniteNumber(saved.handsLeft, 4))),
+    discardsLeft: Math.max(0, Math.floor(safeFiniteNumber(saved.discardsLeft, 3))),
+    handsPlayedThisRound: Math.max(0, Math.floor(safeFiniteNumber(saved.handsPlayedThisRound, 0))),
+    discardsUsedThisRound: Math.max(0, Math.floor(safeFiniteNumber(saved.discardsUsedThisRound, 0))),
+    playedHandTypesThisRound: Array.isArray(saved.playedHandTypesThisRound)
+      ? saved.playedHandTypesThisRound.filter((h): h is PokerHandName => typeof h === 'string' && VALID_POKER_HANDS.has(h as PokerHandName))
+      : [],
+    firstHandTypeThisRound:
+      typeof saved.firstHandTypeThisRound === 'string' && VALID_POKER_HANDS.has(saved.firstHandTypeThisRound)
+        ? saved.firstHandTypeThisRound
+        : null,
+    playedCardIdsThisAnte: Array.isArray(saved.playedCardIdsThisAnte)
+      ? saved.playedCardIdsThisAnte.map(String)
+      : [],
+    forcedCardId,
+    deck,
+    drawPile,
+    hand,
+    discardPile,
+    jokers,
+    consumables,
+    vouchers,
+    activeVoucherId,
+    ectoplasmUses: Math.max(0, Math.floor(safeFiniteNumber(saved.ectoplasmUses, 0))),
+    bossRerollsUsedThisAnte: Math.max(0, Math.floor(safeFiniteNumber(saved.bossRerollsUsedThisAnte, 0))),
+    glassDestroyedCount: Math.max(0, Math.floor(safeFiniteNumber(saved.glassDestroyedCount, 0))),
+    handLevels,
+    shopOffers,
+    shopPacks,
+    rerollCost: Math.max(0, safeFiniteNumber(saved.rerollCost, 5)),
+    freeRerollsRemaining: Math.max(0, Math.floor(safeFiniteNumber(saved.freeRerollsRemaining, 0))),
+    nextShopFreeRerollBonus: Math.max(0, Math.floor(safeFiniteNumber(saved.nextShopFreeRerollBonus, 0))),
+    openedBooster,
+    cashOut,
+    lastPlayedScore: Math.max(0, safeFiniteNumber(saved.lastPlayedScore, 0)),
+    lastPlayedHandName:
+      typeof saved.lastPlayedHandName === 'string' && VALID_POKER_HANDS.has(saved.lastPlayedHandName)
+        ? saved.lastPlayedHandName
+        : null,
+    lastScoringEvents: Array.isArray(saved.lastScoringEvents) ? saved.lastScoringEvents : [],
+    lastConsumableUsed,
+    tarotsUsedCount: Math.max(0, Math.floor(safeFiniteNumber(saved.tarotsUsedCount, 0))),
+    uniquePlanetsUsed: Array.isArray(saved.uniquePlanetsUsed)
+      ? saved.uniquePlanetsUsed.filter((p): p is PlanetId => typeof p === 'string' && p in PLANET_MAP)
+      : [],
+    cardsDestroyedCount: Math.max(0, Math.floor(safeFiniteNumber(saved.cardsDestroyedCount, 0))),
+    bossesDefeatedCount: Math.max(0, Math.floor(safeFiniteNumber(saved.bossesDefeatedCount, 0))),
+    grosMichelExtinct: Boolean(saved.grosMichelExtinct),
+    totalHandsPlayed: Math.max(0, Math.floor(safeFiniteNumber(saved.totalHandsPlayed, 0))),
+    bestHandScore: Math.max(0, safeFiniteNumber(saved.bestHandScore, 0)),
+    statusBanner: typeof saved.statusBanner === 'string' ? saved.statusBanner : base.statusBanner,
+    nextUid: Math.max(100, Math.floor(safeFiniteNumber(saved.nextUid, 100))),
+  };
+}
+
+

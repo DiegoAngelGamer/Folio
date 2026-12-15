@@ -69,11 +69,19 @@ import {
 } from './utils/jimboLogic';
 import {
   createInitialExpeditionState,
+  EXPEDITION_MISSION_MAP,
   generateMissionBoard,
   sanitizeExpeditionBoardState,
   type ExpeditionBoardState,
   type ExpeditionMissionDef,
 } from './utils/expeditionLogic';
+import {
+  BASE_APP_ICON_URL,
+  getExpeditionLifecycleKey,
+  isExpeditionReadyToClaim,
+  setDocumentAppIcon,
+} from './utils/appIconManager';
+import { scheduleBackgroundDeadline } from './utils/backgroundTimer';
 import { daglatroMusic } from './utils/daglatroMusicPlayer';
 import { soundEngine } from './utils/soundEngine';
 import {
@@ -90,6 +98,15 @@ import {
   getOwnedPokemonCardCount,
   isPokemonArenaUnlocked,
 } from './utils/pokemonArenaLogic';
+import {
+  getPendingFeatureUnlocks,
+  isPlayerFreeForUnlock,
+  markFeatureUnlockSeen,
+} from './utils/featureUnlockLogic';
+import {
+  FEATURE_UNLOCK_WAVE_FILTER_ID,
+  FeatureUnlockOverlay,
+} from './components/FeatureUnlockOverlay';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 
 const loadPackOpeningStage = () =>
@@ -192,6 +209,15 @@ function FolioStudioApp() {
   const manualPerfMode = useManualPerformanceMode();
   const effectivePerfMode = usePerformanceMode();
   const [hwNoticeDismissed, setHwNoticeDismissed] = useState(false);
+  const [unlockDistortionActive, setUnlockDistortionActive] = useState(false);
+  const [isExpeditionReady, setIsExpeditionReady] = useState<boolean>(() =>
+    isExpeditionReadyToClaim(expeditionState)
+  );
+  const notifiedExpeditionKeyRef = useRef<string | null>(
+    isExpeditionReadyToClaim(expeditionState)
+      ? getExpeditionLifecycleKey(expeditionState.activeExpedition)
+      : null
+  );
 
   const openSectionHelp = useCallback((section: HelpSectionId) => {
     soundEngine.playUiSwitch('tab');
@@ -241,6 +267,11 @@ function FolioStudioApp() {
 
       setState(restored.collector);
       setExpeditionState(restored.expedition);
+      const restoredReady = isExpeditionReadyToClaim(restored.expedition);
+      setIsExpeditionReady(restoredReady);
+      notifiedExpeditionKeyRef.current = restoredReady
+        ? getExpeditionLifecycleKey(restored.expedition.activeExpedition)
+        : null;
       setSeenAlerts(restored.seenAlerts);
       setSeenHelpSections(restored.seenHelpSections);
       setTheme(restored.themeMode);
@@ -282,6 +313,8 @@ function FolioStudioApp() {
     prevGrantedMilestoneRef.current = fresh.grantedMilestoneCards ?? [];
     setState(fresh);
     setExpeditionState(createInitialExpeditionState());
+    setIsExpeditionReady(false);
+    notifiedExpeditionKeyRef.current = null;
     setSeenAlerts({ marketIds: [], fusionIds: [] });
     setSeenHelpSections([]);
     setInspectingCard(null);
@@ -355,12 +388,54 @@ function FolioStudioApp() {
     return () => clearTimeout(timeoutId);
   }, [expeditionState.activeExpedition, expeditionState.expiresAt, expeditionState.missionIds]);
 
+  // Monitor active expedition completion globally (even in background tabs / unfocused windows)
+  useEffect(() => {
+    const active = expeditionState.activeExpedition;
+    const key = getExpeditionLifecycleKey(active);
+
+    if (!active || !key) {
+      setIsExpeditionReady(false);
+      setDocumentAppIcon(false);
+      return;
+    }
+
+    const markReadyAndNotify = () => {
+      setIsExpeditionReady(true);
+      setDocumentAppIcon(true);
+      if (notifiedExpeditionKeyRef.current !== key) {
+        notifiedExpeditionKeyRef.current = key;
+        soundEngine.playExpeditionComplete();
+        const missionTitle = EXPEDITION_MISSION_MAP[active.missionId]?.title;
+        showToast(
+          missionTitle
+            ? `Expedición completada (${missionTitle}): lista para cobrar`
+            : 'Expedición completada: lista para cobrar'
+        );
+      }
+    };
+
+    if (Date.now() >= active.endsAt) {
+      setIsExpeditionReady(true);
+      setDocumentAppIcon(true);
+      if (notifiedExpeditionKeyRef.current !== key) {
+        notifiedExpeditionKeyRef.current = key;
+        soundEngine.playExpeditionComplete();
+      }
+      return;
+    }
+
+    setIsExpeditionReady(false);
+    setDocumentAppIcon(false);
+    return scheduleBackgroundDeadline(active.endsAt, markReadyAndNotify);
+  }, [expeditionState.activeExpedition, showToast]);
+
   // Title Enter/Space keyboard shortcut (disabled while inspecting a card on title screen)
   useEffect(() => {
     if (entered || inspectingCard || wildcardOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
+        soundEngine.unlock();
         setEntered(true);
       }
     };
@@ -592,6 +667,31 @@ function FolioStudioApp() {
   const isDaglatroMusicSectionActive =
     entered && !isPackOpening && activeNav === 'daglatro' && daglatroUnlocked;
   const musicPromptTriggeredRef = useRef(false);
+
+  const isPlayerFree = isPlayerFreeForUnlock({
+    entered,
+    isPackOpening,
+    isJimboOpen,
+    hasInspectingCard: Boolean(inspectingCard),
+    wildcardOpen,
+    creditsOpen,
+    saveLoadOpen,
+    hasActiveHelpSection: activeHelpSection !== null,
+    isTutorialFullscreen,
+    isDaglatroMusicPromptPending,
+  });
+  const pendingFeatureUnlocks = useMemo(
+    () => getPendingFeatureUnlocks(state),
+    [state]
+  );
+  const activeFeatureUnlock = isPlayerFree ? pendingFeatureUnlocks[0] ?? null : null;
+  const handleAcceptFeatureUnlock = useCallback(
+    (featureId: string) => {
+      setUnlockDistortionActive(false);
+      commitState((prev) => markFeatureUnlockSeen(prev, featureId));
+    },
+    [commitState]
+  );
 
   useEffect(() => {
     daglatroMusic.setMasterMuted(muted);
@@ -1064,7 +1164,12 @@ function FolioStudioApp() {
     rewardCoins: number
   ) => {
     const now = Date.now();
+    soundEngine.unlock();
+    soundEngine.warmupExpeditionAudio();
     soundEngine.playExpeditionDeploy();
+    setIsExpeditionReady(false);
+    setDocumentAppIcon(false);
+    notifiedExpeditionKeyRef.current = null;
     setExpeditionState((prev) => ({
       ...prev,
       activeExpedition: {
@@ -1087,6 +1192,9 @@ function FolioStudioApp() {
       expeditionState.completedCount + 1
     );
     soundEngine.playExpeditionClaim();
+    setIsExpeditionReady(false);
+    setDocumentAppIcon(false);
+    notifiedExpeditionKeyRef.current = null;
     commitState((prev) => ({
       ...prev,
       coins: prev.coins + reward,
@@ -1376,6 +1484,7 @@ function FolioStudioApp() {
                     }}
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      soundEngine.unlock();
                       setEntered(true);
                     }}
                     className="px-6 py-3"
@@ -1386,6 +1495,7 @@ function FolioStudioApp() {
                     type="button"
                     variant="outline"
                     onClick={() => {
+                      soundEngine.unlock();
                       setEntered(true);
                       setActiveNav('collection');
                       setCollectionTabKey('wildcard');
@@ -1490,7 +1600,14 @@ function FolioStudioApp() {
   return (
     <ErrorBoundary>
       <CardSvgFilters />
-      <div className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col">
+      <div
+        className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col"
+        style={
+          unlockDistortionActive
+            ? { filter: `url(#${FEATURE_UNLOCK_WAVE_FILTER_ID})` }
+            : undefined
+        }
+      >
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
         <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
@@ -1502,9 +1619,23 @@ function FolioStudioApp() {
                 e.preventDefault();
                 setActiveNav('packs');
               }}
-              className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0"
             >
-              <span className="w-3 h-3 bg-[#FFE600] border border-[#111316]" aria-hidden="true" />
+              <span className="relative inline-flex items-center justify-center w-7 h-7 shrink-0">
+                <img
+                  src={BASE_APP_ICON_URL}
+                  alt=""
+                  aria-hidden="true"
+                  className="w-7 h-7 object-contain bg-white border border-[#CBD2D9] dark:border-[#2E3644]"
+                />
+                {isExpeditionReady && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="app-logo-expedition-badge"
+                    className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#FFE600] border-2 border-[#111316] shadow-sm"
+                  />
+                )}
+              </span>
               <span>Folio</span>
             </a>
 
@@ -1596,11 +1727,22 @@ function FolioStudioApp() {
                         !
                       </span>
                     )}
-                    {item.id === 'expedition' && expeditionState.activeExpedition && (
+                    {item.id === 'expedition' && isExpeditionReady ? (
                       <span
-                        aria-hidden="true"
-                        className="w-2 h-2 rounded-full bg-[#FFE600] border border-[#111316]"
-                      />
+                        data-testid="nav-expedition-alert"
+                        title="Expedición completada: lista para cobrar"
+                        aria-label="Expedición completada lista para cobrar"
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#FFE600] border border-[#111316] text-[10px] font-mono-num font-bold leading-none text-[#111316] shrink-0"
+                      >
+                        !
+                      </span>
+                    ) : (
+                      item.id === 'expedition' && expeditionState.activeExpedition && (
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full bg-[#FFE600] border border-[#111316]"
+                        />
+                      )
                     )}
                     {isActive && (
                       <span
@@ -1708,6 +1850,15 @@ function FolioStudioApp() {
                 {item.id === 'fusion' && hasFusionAlert && (
                   <span
                     data-testid="mobile-nav-fusion-alert"
+                    aria-hidden="true"
+                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
+                  >
+                    !
+                  </span>
+                )}
+                {item.id === 'expedition' && isExpeditionReady && (
+                  <span
+                    data-testid="mobile-nav-expedition-alert"
                     aria-hidden="true"
                     className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#FFE600] border border-[#111316] text-[9px] font-mono-num font-bold leading-none text-[#111316]"
                   >
@@ -2132,6 +2283,14 @@ function FolioStudioApp() {
           </Suspense>
         )}
       </div>
+
+      {/* First-Time Feature Unlock Sequence (triggers when player is free) */}
+      <FeatureUnlockOverlay
+        key={activeFeatureUnlock?.id ?? 'idle'}
+        feature={activeFeatureUnlock}
+        onDistortionChange={setUnlockDistortionActive}
+        onAccept={handleAcceptFeatureUnlock}
+      />
     </ErrorBoundary>
   );
 }

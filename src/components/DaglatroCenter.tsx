@@ -84,6 +84,7 @@ import {
   reorderJokers,
   rerollBossBlindWithVoucher,
   rerollShop,
+  sanitizeDaglatroRun,
   sellConsumable,
   sellJoker,
   skipBoosterPack,
@@ -564,28 +565,9 @@ export function DaglatroCenter({
   );
   const [{ initialRun, hasSavedRun }] = useState(() => {
     const saved = loadDaglatroRun<Partial<DaglatroRunState>>();
-    if (saved && saved.runId && Array.isArray(saved.hand)) {
-      const base = createNewRun();
-      const normalized: DaglatroRunState = {
-        ...base,
-        ...saved,
-        mode: saved.mode === 'folio' ? 'folio' : 'normal',
-        handLevels: { ...base.handLevels, ...(saved.handLevels ?? {}) },
-        vouchers: Array.isArray(saved.vouchers) ? saved.vouchers : [],
-        playedHandTypesThisRound: Array.isArray(saved.playedHandTypesThisRound)
-          ? saved.playedHandTypesThisRound
-          : [],
-        playedCardIdsThisAnte: Array.isArray(saved.playedCardIdsThisAnte)
-          ? saved.playedCardIdsThisAnte
-          : [],
-        uniquePlanetsUsed: Array.isArray(saved.uniquePlanetsUsed)
-          ? saved.uniquePlanetsUsed
-          : [],
-        lastScoringEvents: Array.isArray(saved.lastScoringEvents)
-          ? saved.lastScoringEvents
-          : [],
-      };
-      return { initialRun: normalized, hasSavedRun: true };
+    const sanitized = sanitizeDaglatroRun(saved);
+    if (sanitized) {
+      return { initialRun: sanitized, hasSavedRun: true };
     }
     return { initialRun: createNewRun(Math.random, 'normal'), hasSavedRun: false };
   });

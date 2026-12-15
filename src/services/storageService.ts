@@ -1,8 +1,10 @@
 import { CARD_MAP } from '../data/catalog';
-import type { CollectorState } from '../types/cards';
+import { FINISH_MAP } from '../data/finishes';
+import type { CollectorState, FinishId, OwnedCardInstance } from '../types/cards';
 import { migrateAlbumSlots } from '../utils/bookLogic';
 import {
   createDefaultDaglatroProfile,
+  sanitizeDaglatroRun,
   type DaglatroProfileState,
   type DaglatroRunState,
 } from '../utils/daglatroEngine';
@@ -148,17 +150,50 @@ export function saveExpeditionState<T>(expState: T): void {
   }
 }
 
+function safeNonNegNum(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : fallback;
+}
+
+function sanitizeOwnedCards(rawCards: unknown, fallbackCards: OwnedCardInstance[]): OwnedCardInstance[] {
+  if (!Array.isArray(rawCards)) return fallbackCards;
+  const out: OwnedCardInstance[] = [];
+  for (let i = 0; i < rawCards.length; i++) {
+    const raw = rawCards[i] as Partial<OwnedCardInstance> | null | undefined;
+    if (!raw || typeof raw !== 'object') continue;
+    if (typeof raw.cardId !== 'string') continue;
+    const def = CARD_MAP[raw.cardId];
+    if (!def) continue;
+    if (typeof raw.instanceId !== 'string' || !raw.instanceId) continue;
+    const finishId: FinishId =
+      typeof raw.finishId === 'string' && raw.finishId in FINISH_MAP
+        ? (raw.finishId as FinishId)
+        : def.defaultFinishId in FINISH_MAP
+          ? def.defaultFinishId
+          : 'matte';
+    const serial =
+      typeof raw.serial === 'number' && Number.isFinite(raw.serial) && raw.serial >= 1
+        ? Math.floor(raw.serial)
+        : 1;
+    const pulledAt = typeof raw.pulledAt === 'string' && raw.pulledAt ? raw.pulledAt : new Date().toISOString();
+    out.push({
+      instanceId: raw.instanceId,
+      cardId: raw.cardId,
+      finishId,
+      serial,
+      pulledAt,
+    });
+  }
+  return out;
+}
+
 export function normalizeCollectorState(parsed: Partial<CollectorState>): CollectorState {
   const fallback = createInitialCollectorState();
-  const resolvedCards = Array.isArray(parsed.cards) ? parsed.cards : fallback.cards;
+  const resolvedCards = sanitizeOwnedCards(parsed.cards, fallback.cards);
   const rawSlots =
     parsed.albumSlots && typeof parsed.albumSlots === 'object'
       ? parsed.albumSlots
       : fallback.albumSlots;
-  const parsedPacksOpened =
-    typeof parsed.packsOpened === 'number' && Number.isFinite(parsed.packsOpened)
-      ? Math.max(0, parsed.packsOpened)
-      : 0;
+  const parsedPacksOpened = safeNonNegNum(parsed.packsOpened, 0);
   const hasOwnedBalatro = resolvedCards.some((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
   const balatroUnlocked =
     typeof parsed.balatroUnlocked === 'boolean'
@@ -186,33 +221,63 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
     }
   }
 
+  const sanitizedPacksByType: CollectorState['packsOpenedByType'] = {};
+  if (parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object') {
+    for (const [k, v] of Object.entries(parsed.packsOpenedByType)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        (sanitizedPacksByType as Record<string, number>)[k] = Math.floor(v);
+      }
+    }
+  }
+
   return {
     ...fallback,
     ...parsed,
+    coins: safeNonNegNum(parsed.coins, fallback.coins),
+    packsOpened: parsedPacksOpened,
+    tradesCompleted: safeNonNegNum(parsed.tradesCompleted, 0),
+    duplicatesSold: safeNonNegNum(parsed.duplicatesSold, 0),
+    dailyStreak: safeNonNegNum(parsed.dailyStreak, 0),
+    lastDailyClaim: typeof parsed.lastDailyClaim === 'string' ? parsed.lastDailyClaim : '',
     cards: resolvedCards,
     albumSlots: migrateAlbumSlots(rawSlots, resolvedCards),
-    showcaseSlots: Array.isArray(parsed.showcaseSlots) ? parsed.showcaseSlots : fallback.showcaseSlots,
-    unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
-    claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
-    claimedBookRewards: Array.isArray(parsed.claimedBookRewards) ? parsed.claimedBookRewards : [],
+    showcaseSlots: Array.isArray(parsed.showcaseSlots)
+      ? parsed.showcaseSlots.filter((s): s is string => typeof s === 'string' && s.length > 0)
+      : fallback.showcaseSlots,
+    unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+      ? Array.from(new Set(parsed.unlockedAchievements.map(String)))
+      : [],
+    claimedAchievements: Array.isArray(parsed.claimedAchievements)
+      ? Array.from(new Set(parsed.claimedAchievements.map(String)))
+      : [],
+    claimedBookRewards: Array.isArray(parsed.claimedBookRewards)
+      ? Array.from(new Set(parsed.claimedBookRewards.map(String)))
+      : [],
+    inspectedWildcard: Boolean(parsed.inspectedWildcard),
     deepInspectUsed: Boolean(parsed.deepInspectUsed),
-    tokensFound: typeof parsed.tokensFound === 'number' ? parsed.tokensFound : 0,
-    wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested) ? parsed.wildcardFinishesTested : [],
+    tokensFound: safeNonNegNum(parsed.tokensFound, 0),
+    wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested)
+      ? Array.from(
+          new Set(
+            parsed.wildcardFinishesTested
+              .map(String)
+              .filter((fid): fid is FinishId => fid in FINISH_MAP)
+          )
+        )
+      : [],
     inspectorLightFlickered: Boolean(parsed.inspectorLightFlickered),
     forensicModeUsed: Boolean(parsed.forensicModeUsed),
     inspectorFlipFidgetUsed: Boolean(parsed.inspectorFlipFidgetUsed),
-    expeditionsCompleted:
-      typeof parsed.expeditionsCompleted === 'number' ? parsed.expeditionsCompleted : 0,
-    fusionsCompleted: typeof parsed.fusionsCompleted === 'number' ? parsed.fusionsCompleted : 0,
-    prodigiousFusionsCompleted:
-      typeof parsed.prodigiousFusionsCompleted === 'number' ? parsed.prodigiousFusionsCompleted : 0,
+    expeditionsCompleted: safeNonNegNum(parsed.expeditionsCompleted, 0),
+    fusionsCompleted: safeNonNegNum(parsed.fusionsCompleted, 0),
+    prodigiousFusionsCompleted: safeNonNegNum(parsed.prodigiousFusionsCompleted, 0),
     grantedMilestoneCards: Array.isArray(parsed.grantedMilestoneCards)
-      ? parsed.grantedMilestoneCards.map(String)
+      ? Array.from(new Set(parsed.grantedMilestoneCards.map(String)))
       : [],
-    arenaWins: typeof parsed.arenaWins === 'number' ? parsed.arenaWins : 0,
-    arenaTowerRecord: typeof parsed.arenaTowerRecord === 'number' ? parsed.arenaTowerRecord : 0,
+    arenaWins: safeNonNegNum(parsed.arenaWins, 0),
+    arenaTowerRecord: safeNonNegNum(parsed.arenaTowerRecord, 0),
     arenaClaimedCups: Array.isArray(parsed.arenaClaimedCups)
-      ? parsed.arenaClaimedCups.map(String)
+      ? Array.from(new Set(parsed.arenaClaimedCups.map(String)))
       : [],
     arenaTutorialCompleted: Boolean(parsed.arenaTutorialCompleted),
     daglatroTutorialCompleted: Boolean(parsed.daglatroTutorialCompleted),
@@ -222,12 +287,12 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
     balatroUnlocked,
     jimboBaselinePacks,
     unlockedBalatroJokerIds: Array.from(unlockedBalatroJokerSet).sort(),
-    packsOpenedByType:
-      parsed.packsOpenedByType && typeof parsed.packsOpenedByType === 'object'
-        ? parsed.packsOpenedByType
-        : {},
+    packsOpenedByType: sanitizedPacksByType,
     marketLockedKeys: Array.isArray(parsed.marketLockedKeys)
       ? Array.from(new Set(parsed.marketLockedKeys.map(String)))
+      : [],
+    seenFeatureUnlocks: Array.isArray(parsed.seenFeatureUnlocks)
+      ? Array.from(new Set(parsed.seenFeatureUnlocks.map(String).filter(Boolean)))
       : [],
   };
 }
@@ -387,7 +452,7 @@ export function restoreAllGameSaveData(payload: FullGameSavePayload): FullGameSa
         ? payload.daglatroProfile.highestAnte
         : defaultProfile.highestAnte,
   };
-  const normalizedRun = payload.daglatroRun ?? null;
+  const normalizedRun = payload.daglatroRun ? sanitizeDaglatroRun(payload.daglatroRun) : null;
   const normalizedAlerts: SeenAlertsState = {
     marketIds: Array.isArray(payload.seenAlerts?.marketIds)
       ? payload.seenAlerts.marketIds.map(String)

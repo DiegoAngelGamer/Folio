@@ -26,6 +26,10 @@ import {
   type JimboSpeechClipKind,
 } from './balatroAudioMap';
 import {
+  createExpeditionCompleteWavBytes,
+  getExpeditionCompleteWavUrl,
+} from './expeditionChimeWav';
+import {
   MODAL_METALLIC_RATIOS,
   RARITY_CHIME_PROFILES,
   SNAP_IMPACT_PROFILES,
@@ -72,16 +76,28 @@ class SoundEngine {
   private balatroFoilRoundRobin = false;
   private activeJimboSpeechStopper: (() => void) | null = null;
   private activeBuildupStopper: (() => void) | null = null;
+  private activeUnlockBuildupStopper: (() => void) | null = null;
   private activeFireStopper: (() => void) | null = null;
   private isFireLoopActive = false;
+  private expeditionCompleteAudioBuffer: AudioBuffer | null = null;
+  private expeditionCompleteAudioBufferLoading: Promise<AudioBuffer | null> | null = null;
 
   setMuted(muted: boolean) {
     this.muted = muted;
     if (muted) {
       this.stopJimboSpeech();
       this.stopPackExplosionBuildup();
+      this.stopUnlockReverseBuildup();
       this.stopDaglatroFireLoop();
     }
+  }
+
+  /**
+   * Warm up and resume Web Audio on direct user gesture (e.g. entering the studio)
+   * so subsequent queued animations play audio immediately without autoplay blocking.
+   */
+  unlock() {
+    this.getAudioBus();
   }
 
   private getAudioBus(): MasterAudioBus | null {
@@ -1201,6 +1217,110 @@ class SoundEngine {
     });
   }
 
+  private ensureExpeditionCompleteBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+    if (this.expeditionCompleteAudioBuffer) {
+      return Promise.resolve(this.expeditionCompleteAudioBuffer);
+    }
+    if (!this.expeditionCompleteAudioBufferLoading) {
+      this.expeditionCompleteAudioBufferLoading = (async () => {
+        try {
+          const raw = createExpeditionCompleteWavBytes();
+          const copy = new ArrayBuffer(raw.byteLength);
+          new Uint8Array(copy).set(raw);
+          const decoded = await ctx.decodeAudioData(copy);
+          this.expeditionCompleteAudioBuffer = decoded;
+          return decoded;
+        } catch {
+          return null;
+        } finally {
+          this.expeditionCompleteAudioBufferLoading = null;
+        }
+      })();
+    }
+    return this.expeditionCompleteAudioBufferLoading;
+  }
+
+  /**
+   * Warms up both Web Audio and the pre-rendered comforting WAV URL inside a user gesture
+   * (such as deploying an expedition) so completion audio plays cleanly even in background tabs.
+   */
+  warmupExpeditionAudio() {
+    if (typeof window === 'undefined') return;
+    getExpeditionCompleteWavUrl();
+    const bus = this.getAudioBus();
+    if (bus) {
+      void this.ensureExpeditionCompleteBuffer(bus.ctx);
+    }
+  }
+
+  private playExpeditionCompleteElementFallback(): boolean {
+    if (typeof Audio === 'undefined') return false;
+    const url = getExpeditionCompleteWavUrl();
+    if (!url) return false;
+    try {
+      const audio = new Audio(url);
+      audio.volume = 0.85;
+      void audio.play().catch(() => {
+        // Ignore browser autoplay rejection if no prior user interaction occurred
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Comforting, warm Dmaj9 chime played when an expedition reaches 100%,
+   * designed to sound reliably even when the browser tab is hidden or window unfocused.
+   */
+  playExpeditionComplete() {
+    if (this.muted || typeof window === 'undefined') return;
+
+    const isHiddenOrUnfocused =
+      typeof document !== 'undefined' &&
+      (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+
+    // In background tabs or unfocused windows, browsers aggressively throttle/suspend AudioContext,
+    // whereas HTMLAudioElement playback wakes the OS media pipeline reliably.
+    if (isHiddenOrUnfocused && this.playExpeditionCompleteElementFallback()) {
+      return;
+    }
+
+    const bus = this.getAudioBus();
+    if (!bus || bus.ctx.state !== 'running') {
+      if (bus?.ctx.state === 'suspended') {
+        void bus.ctx.resume().catch(() => {});
+      }
+      if (this.playExpeditionCompleteElementFallback()) {
+        return;
+      }
+      if (!bus) return;
+    }
+
+    const playViaWebAudio = (decoded: AudioBuffer | null) => {
+      if (this.muted) return;
+      if (decoded && bus.ctx.state === 'running') {
+        const src = bus.ctx.createBufferSource();
+        src.buffer = decoded;
+        const out = this.createVoiceRouter(bus, 0.28, 0);
+        const gain = bus.ctx.createGain();
+        gain.gain.setValueAtTime(0.88, bus.ctx.currentTime);
+        src.connect(gain);
+        gain.connect(out);
+        src.start(bus.ctx.currentTime);
+        return;
+      }
+      // Fallback if context didn't stay running or decode failed
+      this.playExpeditionCompleteElementFallback();
+    };
+
+    if (this.expeditionCompleteAudioBuffer) {
+      playViaWebAudio(this.expeditionCompleteAudioBuffer);
+    } else {
+      void this.ensureExpeditionCompleteBuffer(bus.ctx).then(playViaWebAudio);
+    }
+  }
+
   private rawAudioBytesCache = new Map<string, ArrayBuffer>();
   private rawAudioInFlight = new Map<string, Promise<ArrayBuffer | null>>();
   private wavBufferCache = new Map<string, AudioBuffer>();
@@ -1890,6 +2010,196 @@ class SoundEngine {
 
   playDaglatroBlindClear() {
     this.playExpeditionClaim();
+  }
+
+  stopUnlockReverseBuildup() {
+    if (this.activeUnlockBuildupStopper) {
+      this.activeUnlockBuildupStopper();
+      this.activeUnlockBuildupStopper = null;
+    }
+  }
+
+  /**
+   * Growing reverse-style suction / metallic shimmer build-up that rises toward a sharp peak
+   * right before the ASMR padlock unlock snap.
+   */
+  playUnlockReverseBuildup(durationMs = 2450): () => void {
+    this.stopUnlockReverseBuildup();
+    const bus = this.getAudioBus();
+    if (!bus) return () => {};
+    const { ctx } = bus;
+    const durationSec = Math.max(0.4, durationMs / 1000);
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.55, 0);
+
+    // Pre-synthesize a genuine time-reversed shimmer/suction buffer (exponential rise ending abruptly)
+    const sampleRate = ctx.sampleRate;
+    const totalSamples = Math.max(1, Math.floor(sampleRate * durationSec));
+    const revBuf = ctx.createBuffer(1, totalSamples, sampleRate);
+    const ch = revBuf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < totalSamples; i++) {
+      // Forward decay computed backwards => authentic reversed-tail contour
+      const forwardFrac = i / totalSamples;
+      const revTau = 1 - forwardFrac;
+      const revEnv = Math.exp(-5.4 * revTau) * (0.35 + 0.65 * Math.pow(forwardFrac, 1.5));
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.099046;
+      b1 = 0.963 * b1 + white * 0.2965164;
+      b2 = 0.57 * b2 + white * 1.0526913;
+      const pink = (b0 + b1 + b2 + white * 0.1848) * 0.14;
+      const t = i / sampleRate;
+      const shimmer =
+        Math.sin(2 * Math.PI * (340 + 480 * forwardFrac) * t) * 0.16 +
+        Math.sin(2 * Math.PI * (760 + 980 * forwardFrac) * t) * 0.11;
+      // Clean 8ms micro-ramp at very start, razor cut at the end
+      const fadeIn = i < sampleRate * 0.025 ? i / (sampleRate * 0.025) : 1;
+      ch[i] = Math.max(-1, Math.min(1, (pink * 0.85 + white * 0.28 + shimmer) * revEnv * fadeIn));
+    }
+
+    const revSrc = ctx.createBufferSource();
+    revSrc.buffer = revBuf;
+
+    const sweepFilter = ctx.createBiquadFilter();
+    sweepFilter.type = 'bandpass';
+    sweepFilter.frequency.setValueAtTime(210, now);
+    sweepFilter.frequency.exponentialRampToValueAtTime(4400, now + durationSec);
+    sweepFilter.Q.setValueAtTime(1.8, now);
+
+    const revGain = ctx.createGain();
+    revGain.gain.setValueAtTime(0.01, now);
+    revGain.gain.exponentialRampToValueAtTime(0.42, now + durationSec - 0.02);
+    revGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
+
+    revSrc.connect(sweepFilter);
+    sweepFilter.connect(revGain);
+    revGain.connect(out);
+    revSrc.start(now);
+    revSrc.stop(now + durationSec + 0.02);
+
+    // Subtle rising reverse harmonic vacuum tone
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(78, now);
+    sub.frequency.exponentialRampToValueAtTime(246, now + durationSec);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.exponentialRampToValueAtTime(0.11, now + durationSec - 0.025);
+    subGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
+
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + durationSec + 0.02);
+
+    let stopped = false;
+    const stopper = () => {
+      if (stopped) return;
+      stopped = true;
+      if (this.activeUnlockBuildupStopper === stopper) {
+        this.activeUnlockBuildupStopper = null;
+      }
+      const stopAt = ctx.currentTime;
+      try {
+        revGain.gain.cancelScheduledValues(stopAt);
+        revGain.gain.setValueAtTime(revGain.gain.value, stopAt);
+        revGain.gain.linearRampToValueAtTime(0.0001, stopAt + 0.04);
+        subGain.gain.cancelScheduledValues(stopAt);
+        subGain.gain.setValueAtTime(subGain.gain.value, stopAt);
+        subGain.gain.linearRampToValueAtTime(0.0001, stopAt + 0.04);
+        revSrc.stop(stopAt + 0.06);
+        sub.stop(stopAt + 0.06);
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    };
+
+    this.activeUnlockBuildupStopper = stopper;
+    revSrc.onended = () => {
+      if (this.activeUnlockBuildupStopper === stopper) {
+        this.activeUnlockBuildupStopper = null;
+      }
+    };
+    return stopper;
+  }
+
+  /**
+   * Satisfying ASMR mechanical padlock release snap + wave sub-punch + crystalline chime.
+   */
+  playUnlockAsmrSnap() {
+    this.stopUnlockReverseBuildup();
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.56, 0);
+
+    // Layer 1: Crisp metallic padlock latch release double-snap (0ms & +16ms)
+    [0, 0.016].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const crack = this.startNoiseBurst(bus, false, t0, 0.022);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(idx === 0 ? 3100 : 4950, t0);
+      bp.Q.setValueAtTime(idx === 0 ? 4.4 : 6.2, t0);
+
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.001, t0);
+      cGain.gain.linearRampToValueAtTime(idx === 0 ? 0.24 : 0.16, t0 + 0.0018);
+      cGain.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.02);
+
+      crack.connect(bp);
+      bp.connect(cGain);
+      cGain.connect(out);
+
+      // Metallic shackle ping
+      const ping = ctx.createOscillator();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(idx === 0 ? 2150 : 3420, t0);
+      ping.frequency.exponentialRampToValueAtTime(idx === 0 ? 1180 : 1960, t0 + 0.065);
+      const pGain = ctx.createGain();
+      pGain.gain.setValueAtTime(0.001, t0);
+      pGain.gain.linearRampToValueAtTime(idx === 0 ? 0.13 : 0.085, t0 + 0.0015);
+      pGain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.065);
+      ping.connect(pGain);
+      pGain.connect(out);
+      ping.start(t0);
+      ping.stop(t0 + 0.08);
+    });
+
+    // Layer 2: Deep physical shockwave thump accompanying the screen distortion wave
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(158, now);
+    thump.frequency.exponentialRampToValueAtTime(36, now + 0.26);
+
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(0.32, now);
+    tGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.29);
+    thump.connect(tGain);
+    tGain.connect(out);
+    thump.start(now);
+    thump.stop(now + 0.31);
+
+    // Layer 3: Celebratory glassy harmonic release chord
+    [587.33, 880, 1318.51, 1760].forEach((freq, idx) => {
+      const t0 = now + 0.028 + idx * 0.036;
+      const noteOut = this.createVoiceRouter(bus, 0.52, (idx - 1.5) * 0.24);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, t0);
+      gain.gain.linearRampToValueAtTime(0.075, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.62);
+      osc.connect(gain);
+      gain.connect(noteOut);
+      osc.start(t0);
+      osc.stop(t0 + 0.65);
+    });
   }
 }
 

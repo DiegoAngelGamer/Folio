@@ -41,9 +41,16 @@ function formatProfileHost(url: string): string {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.replace(/^www\./, '');
+    const parts = parsed.pathname.split('/').filter(Boolean);
     if (host === 'x.com' || host === 'twitter.com') {
-      const handle = parsed.pathname.split('/').filter(Boolean)[0];
-      return handle ? `x.com/${handle}` : host;
+      const handle = parts[0];
+      return handle && handle !== 'search' ? `x.com/${handle}` : host;
+    }
+    if (host === 'deviantart.com' && parts[0]) {
+      return `deviantart.com/${parts[0]}`;
+    }
+    if (host === 'reddit.com' && parts.length >= 2) {
+      return `reddit.com/${parts[0]}/${parts[1]}`;
     }
     return host;
   } catch {

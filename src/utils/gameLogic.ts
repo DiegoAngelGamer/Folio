@@ -1331,5 +1331,6 @@ export function createInitialCollectorState(): CollectorState {
     jimboBaselinePacks: null,
     unlockedBalatroJokerIds: [],
     marketLockedKeys: [],
+    seenFeatureUnlocks: [],
   };
 }

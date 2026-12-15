@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  createMaxUnlockedSavePayload,
   decodeEncryptedSave,
   encodeEncryptedSave,
   inspectEncryptedSaveHeader,
@@ -203,11 +204,19 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     soundEngine.playUiSwitch('select');
   };
 
+  const isSecretAllUnlockCode = (raw: string) => raw.trim().toLowerCase() === 'ecatamente';
+
   const handleVerifyImport = async () => {
     setImportError('');
     setDecodedPreview(null);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretAllUnlockCode(importText)) {
+      const payload = createMaxUnlockedSavePayload(liveSnapshot ?? undefined);
+      setDecodedPreview(payload);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     setIsDecoding(true);
@@ -230,6 +239,13 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     if (decodedPreview) {
       soundEngine.playTradeCompleted();
       onRestoreSaveData(decodedPreview);
+      onClose();
+      return;
+    }
+    if (isSecretAllUnlockCode(importText)) {
+      const payload = createMaxUnlockedSavePayload(liveSnapshot ?? undefined);
+      soundEngine.playTradeCompleted();
+      onRestoreSaveData(payload);
       onClose();
       return;
     }
