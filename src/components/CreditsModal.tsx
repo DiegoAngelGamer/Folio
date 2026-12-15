@@ -28,6 +28,7 @@ const SERIES_FILTERS: SeriesFilter[] = [
   'Ado',
   'Umamusume',
   'BioShock',
+  'Warframe',
   'Pokémon',
   'Balatro',
   'Prodigioso',

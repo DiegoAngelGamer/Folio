@@ -371,6 +371,17 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 2.1,
   },
   {
+    id: 'warframe',
+    name: 'Sobre Warframe',
+    subtitle: '5 cartas · Alta probabilidad Warframe & Prime y 1 Rara+ segura',
+    cost: 400,
+    cardCount: 5,
+    foilColor: '#0E7490',
+    accentHex: '#F59E0B',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
     id: 'pokemon',
     name: 'Sobre Pokémon',
     subtitle: '5 cartas · 82% Pokémon TCG + Archivo Base y 1 Rara+ segura',

@@ -5,9 +5,9 @@ import {
   WILDCARD_CARD,
 } from '../data/catalog';
 import {
+  ALL_JOKER_SPECS,
   BOOSTER_PACK_SPECS,
   BOSS_BLINDS,
-  JOKER_SPECS,
   PLANET_CARDS,
   POKER_HAND_ORDER,
   SPECTRAL_CARDS,
@@ -18,6 +18,7 @@ import {
   type CardEdition,
   type CardEnhancement,
   type CardSeal,
+  type DaglatroMode,
   type PlanetId,
   type PlayingCardEdition,
   type PokerHandName,
@@ -213,7 +214,7 @@ const CARD_ENHANCEMENTS: CardEnhancement[] = [
 const CARD_SEALS: CardSeal[] = ['none', 'red', 'blue', 'gold', 'purple'];
 const BOSS_BLIND_IDS: BossBlindId[] = BOSS_BLINDS.map((b) => b.id);
 const BOSS_BLIND_INDEX = new Map<string, number>(BOSS_BLIND_IDS.map((id, i) => [id, i]));
-const JOKER_IDS: string[] = JOKER_SPECS.map((j) => j.id);
+const JOKER_IDS: string[] = ALL_JOKER_SPECS.map((j) => j.id);
 const JOKER_INDEX = new Map<string, number>(JOKER_IDS.map((id, i) => [id, i]));
 const PLANET_IDS: PlanetId[] = PLANET_CARDS.map((p) => p.id);
 const PLANET_INDEX = new Map<string, number>(PLANET_IDS.map((id, i) => [id, i]));
@@ -981,6 +982,7 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
   w.writeNumber(run.ectoplasmUses);
   w.writeNumber(run.bossRerollsUsedThisAnte);
   w.writeNumber(run.glassDestroyedCount);
+  w.writeByte(run.mode === 'folio' ? 1 : 0);
 }
 
 function readDaglatroRun(r: BinaryReader): DaglatroRunState {
@@ -1242,9 +1244,11 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   const ectoplasmUses = r.readNumber();
   const bossRerollsUsedThisAnte = r.readNumber();
   const glassDestroyedCount = r.readNumber();
+  const mode: DaglatroMode = r.readByte() === 1 ? 'folio' : 'normal';
 
   return {
     runId,
+    mode,
     ante,
     blindType,
     phase,

@@ -1,5 +1,8 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
+import { UMAMUSUME_PACK_ART } from './umamusumePackArt';
 import type { CardDefinition, FinishId } from '../types/cards';
+
+export type DaglatroMode = 'normal' | 'folio';
 
 export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative';
 export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome';
@@ -1282,9 +1285,12 @@ export type BoosterPackId =
   | 'buffoon-mega'
   | 'spectral-normal'
   | 'spectral-jumbo'
-  | 'spectral-mega';
+  | 'spectral-mega'
+  | 'umamusume-normal'
+  | 'umamusume-jumbo'
+  | 'umamusume-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -1463,6 +1469,39 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     shopWeight: 0.07,
     descriptionEs: 'Elige hasta 2 de entre 4 Cartas Espectrales para transformar la partida.',
     imageUrl: 'https://balatrowiki.org/images/Spectral_Mega_1.png',
+  },
+  {
+    id: 'umamusume-normal',
+    kind: 'umamusume',
+    name: 'Umamusume Pack',
+    cost: 5,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 1.5,
+    descriptionEs: 'Elige 1 de entre 2 corredoras Umamusume desbloqueadas en Folio como Comodín (con Ediciones posibles).',
+    imageUrl: UMAMUSUME_PACK_ART.normal,
+  },
+  {
+    id: 'umamusume-jumbo',
+    kind: 'umamusume',
+    name: 'Jumbo Umamusume Pack',
+    cost: 7,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.75,
+    descriptionEs: 'Elige 1 de entre 4 corredoras Umamusume desbloqueadas en Folio como Comodín.',
+    imageUrl: UMAMUSUME_PACK_ART.jumbo,
+  },
+  {
+    id: 'umamusume-mega',
+    kind: 'umamusume',
+    name: 'Mega Umamusume Pack',
+    cost: 9,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.22,
+    descriptionEs: 'Elige hasta 2 de entre 4 corredoras Umamusume desbloqueadas en Folio como Comodines.',
+    imageUrl: UMAMUSUME_PACK_ART.mega,
   },
 ];
 
@@ -1851,6 +1890,7 @@ export interface JokerSpec {
   category: JokerEffectCategory;
   imageUrl: string;
   mvpNote?: string;
+  isUmamusume?: boolean;
 }
 
 const JOKER_MVP_NOTES: Record<string, string> = {
@@ -1957,6 +1997,19 @@ export const JOKER_SPECS: JokerSpec[] = BALATRO_CARDS.map((card, index) => {
   };
 });
 
+import { UMAMUSUME_JOKER_SPECS, UMAMUSUME_JOKER_MAP } from './umamusumeJokers';
+
 export const JOKER_MAP: Record<string, JokerSpec> = Object.fromEntries(
   JOKER_SPECS.map((j) => [j.id, j])
 );
+
+export const ALL_JOKER_SPECS: JokerSpec[] = [...JOKER_SPECS, ...UMAMUSUME_JOKER_SPECS];
+
+export const ALL_JOKER_MAP: Record<string, JokerSpec> = {
+  ...JOKER_MAP,
+  ...UMAMUSUME_JOKER_MAP,
+};
+
+export function getAnyJokerSpec(id: string): JokerSpec | undefined {
+  return ALL_JOKER_MAP[id];
+}

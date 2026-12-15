@@ -54,6 +54,7 @@ import {
   getPinnedInstanceIds,
   getUnclaimedAchievements,
   getUnlockedBalatroJokerIds,
+  getUnlockedUmamusumeCardIds,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
   isDaglatroUnlocked,
@@ -567,6 +568,7 @@ function FolioStudioApp() {
   const balatroPacksOpened = useMemo(() => getBalatroPacksOpenedCount(state), [state]);
   const daglatroUnlocked = useMemo(() => isDaglatroUnlocked(state), [state]);
   const unlockedBalatroJokerIds = useMemo(() => getUnlockedBalatroJokerIds(state), [state]);
+  const unlockedUmamusumeCardIds = useMemo(() => getUnlockedUmamusumeCardIds(state), [state]);
   const isArenaTutorialFullscreen =
     entered &&
     !isPackOpening &&
@@ -2005,6 +2007,7 @@ function FolioStudioApp() {
               ) : (
                 <DaglatroCenter
                   unlockedJokerIds={unlockedBalatroJokerIds}
+                  unlockedUmamusumeIds={unlockedUmamusumeCardIds}
                   onOpenHelp={() => openSectionHelp('daglatro')}
                   onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                   onReplayTutorial={() => {

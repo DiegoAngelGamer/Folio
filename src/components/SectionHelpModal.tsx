@@ -271,8 +271,8 @@ function getHelpGuide(section: HelpSectionId, balatroUnlocked = false): HelpGuid
             number: '03',
             title: 'Vender solo Archivo Base vs Todas',
             description: balatroUnlocked
-              ? 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon, Balatro), usa el filtro o botón «Vender solo Archivo Base».'
-              : 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Pokémon), usa el filtro o botón «Vender solo Archivo Base».',
+              ? 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Warframe, Pokémon, Balatro), usa el filtro o botón «Vender solo Archivo Base».'
+              : 'Si no quieres vender repetidas de franquicias externas (Xenoblade, DDLC, Ace Attorney, HSR, Ado, Umamusume, BioShock, Warframe, Pokémon), usa el filtro o botón «Vender solo Archivo Base».',
             icon: <Archive className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#F1F3F6] dark:bg-[#1A202B] border border-[#CBD2D9] dark:border-[#323A49] flex flex-wrap items-center gap-2 text-[10px] font-mono-num">
@@ -321,7 +321,7 @@ function getHelpGuide(section: HelpSectionId, balatroUnlocked = false): HelpGuid
             number: '02',
             title: 'Fusión Prodigiosa (22–50 normales o logros → Lenticular)',
             description:
-              'Reúne 22, 25 o 50 copias libres de las versiones compatibles (Firefly, Silver Wolf, Siete de Marzo / Evernight o Monolito Basalto), o alcanza los hitos de logros especiales para desbloquear su Lenticular Prodigiosa.',
+              'Reúne 22, 25 o 50 copias libres de las versiones compatibles (Firefly, Silver Wolf, Siete de Marzo / Evernight, Monolito Basalto, Jade / Stalker o Warframe Prime), o alcanza los hitos de logros especiales para desbloquear su Lenticular Prodigiosa.',
             icon: <Sparkles className="w-4 h-4 text-[#67E8F9]" aria-hidden="true" />,
             uiPreview: (
               <div className="p-2.5 bg-[#0F131C] border border-[#67E8F9]/50 flex items-center justify-between gap-3">

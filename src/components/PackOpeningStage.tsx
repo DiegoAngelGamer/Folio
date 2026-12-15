@@ -702,6 +702,7 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   hsr: ['hsr-acheron-nihilidad', 'hsr-firefly-e', 'hsr-kafka', 'hsr-acheron', 'hsr-phainon', 'hsr-castorice'],
   ado: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-comandante-rosa', 'ado-lirio-rosa', 'ado-patient-a'],
   umamusume: ['uma-eishin-flash', 'uma-mihono-bourbon', 'uma-mejiro-ramonu', 'uma-orfevre', 'uma-kitasan-black', 'uma-progenitors-guides'],
+  warframe: ['wf-excalibur-prime', 'wf-excalibur-umbra', 'wf-volt-prime', 'wf-uriel', 'wf-mesa-prime', 'wf-saryn-prime'],
   pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-primarina-eevee-grove', 'pk-groudon-paradox'],
   balatro: ['bal-001-joker', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-150-perkeo', 'bal-147-triboulet', 'bal-061-cavendish'],
 };
@@ -1486,6 +1487,7 @@ export function PackOpeningStage({
         selectedPack.id === 'hsr' ||
         selectedPack.id === 'ado' ||
         selectedPack.id === 'umamusume' ||
+        selectedPack.id === 'warframe' ||
         selectedPack.id === 'pokemon' ||
         selectedPack.id === 'balatro'
       ? 4
@@ -1737,6 +1739,7 @@ export function PackOpeningStage({
                                 pack.id === 'hsr' ||
                                 pack.id === 'ado' ||
                                 pack.id === 'umamusume' ||
+                                pack.id === 'warframe' ||
                                 pack.id === 'pokemon' ||
                                 pack.id === 'balatro'
                               ? 4

@@ -423,3 +423,48 @@ test('restoreAllGameSaveData and captureAllGameSaveData preserve every localStor
     }
   }
 });
+
+test('Folio mode DAGlatro runs with Umamusume Jokers and Umamusume Mega packs round-trip losslessly', async () => {
+  const base = buildHeavyEndgameSavePayload();
+  const folioRun = createNewRun(() => 0.35, 'folio');
+  folioRun.jokers = [
+    {
+      ...base.daglatroRun!.jokers[0],
+      instanceId: 'jk_uma_1',
+      jokerId: 'uma-eishin-flash',
+      edition: 'polychrome',
+      xMult: 1.45,
+    },
+    {
+      ...base.daglatroRun!.jokers[0],
+      instanceId: 'jk_uma_2',
+      jokerId: 'uma-eishin-flash-zirkus',
+      edition: 'negative',
+      xMult: 1,
+    },
+  ];
+  folioRun.shopPacks = [
+    { slotId: 'sp_0', packId: 'umamusume-mega', cost: 9, opened: false },
+    { slotId: 'sp_1', packId: 'buffoon-normal', cost: 4, opened: true },
+  ];
+  folioRun.openedBooster = {
+    packId: 'umamusume-mega',
+    picksRemaining: 2,
+    options: [
+      { optionId: 'opt_uma_1', kind: 'joker', jokerId: 'uma-eishin-flash', edition: 'foil' },
+      { optionId: 'opt_uma_2', kind: 'joker', jokerId: 'uma-gold-ship', edition: 'holographic' },
+    ],
+  };
+
+  const payload: FullGameSavePayload = {
+    ...base,
+    daglatroRun: folioRun,
+  };
+
+  const encoded = await encodeEncryptedSave(payload);
+  const decoded = await decodeEncryptedSave(encoded.code);
+  assert.deepEqual(decoded.daglatroRun, folioRun);
+  assert.equal(decoded.daglatroRun?.mode, 'folio');
+  assert.equal(decoded.daglatroRun?.jokers[0].jokerId, 'uma-eishin-flash');
+  assert.equal(decoded.daglatroRun?.shopPacks[0].packId, 'umamusume-mega');
+});

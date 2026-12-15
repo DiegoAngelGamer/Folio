@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Award, Layers, Lock, Search, Sparkles, X } from 'lucide-react';
+import { Award, Layers, Lock, Play, Search, Sparkles, X } from 'lucide-react';
+import { CARD_MAP } from '../data/catalog';
 import {
   ANTE_BASE_CHIPS,
   BIG_BLIND_ICON_URL,
@@ -12,21 +13,26 @@ import {
   SEAL_SPECS,
   SMALL_BLIND_ICON_URL,
   VOUCHER_MAP,
+  type DaglatroMode,
   type JokerSpec,
 } from '../data/daglatroCatalog';
+import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
 import {
   formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
+  getBossRerollAvailability,
   getCardEnhancement,
   getCardSeal,
   getHandChipsAndMult,
   getPlayingCardEdition,
   getSuitSymbol,
+  hasVoucher,
   SUITS,
   type DaglatroRunState,
 } from '../utils/daglatroEngine';
 import type { BalatroJokerRarity } from '../data/balatroCatalog';
+import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, TacticalButton } from './TacticalUI';
 
 const RARITY_STYLES: Record<BalatroJokerRarity, { badge: string; border: string }> = {
@@ -51,9 +57,11 @@ const RARITY_STYLES: Record<BalatroJokerRarity, { badge: string; border: string 
 export function DaglatroRunInfoModal({
   run,
   onClose,
+  onRerollBoss,
 }: {
   run: DaglatroRunState;
   onClose: () => void;
+  onRerollBoss?: () => void;
 }) {
   const [tab, setTab] = useState<'hands' | 'blinds' | 'deck' | 'vouchers'>('hands');
   const activeBoss = getActiveBossSpec({
@@ -62,6 +70,8 @@ export function DaglatroRunInfoModal({
     anteBosses: run.anteBosses,
   });
   const baseChips = ANTE_BASE_CHIPS[Math.min(ANTE_BASE_CHIPS.length - 1, Math.max(0, run.ante - 1))];
+  const hasBossRerollVoucher = hasVoucher(run, 'directors-cut') || hasVoucher(run, 'retcon');
+  const bossRerollState = getBossRerollAvailability(run);
 
   const { deckCounts, stoneCards } = useMemo(() => {
     const bySuit = Object.fromEntries(SUITS.map((s) => [s, [] as typeof run.deck])) as Record<
@@ -236,30 +246,59 @@ export function DaglatroRunInfoModal({
 
                 {activeBoss && (
                   <div
-                    className={`p-3.5 border ${
+                    className={`p-3.5 border flex flex-col justify-between gap-2 ${
                       run.blindType === 'boss'
                         ? 'bg-[#281920] border-[#FFE600]'
                         : 'bg-[#161B24] border-white/10'
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-2">
-                      <img
-                        src={activeBoss.iconUrl}
-                        alt={activeBoss.name}
-                        className="w-8 h-8 object-contain"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div>
-                        <div className="text-sm font-bold text-white">{activeBoss.name}</div>
-                        <div className="text-[11px] font-mono-num text-[#F87171]">
-                          {activeBoss.scoreMultiplier}× Base · ${activeBoss.reward}
+                    <div>
+                      <div className="flex items-center gap-2 mb-2">
+                        <img
+                          src={activeBoss.iconUrl}
+                          alt={activeBoss.name}
+                          className="w-8 h-8 object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div>
+                          <div className="text-sm font-bold text-white" data-testid="run-info-boss-name">
+                            {activeBoss.name}
+                          </div>
+                          <div className="text-[11px] font-mono-num text-[#F87171]">
+                            {activeBoss.scoreMultiplier}× Base · ${activeBoss.reward}
+                          </div>
                         </div>
                       </div>
+                      <div className="text-lg font-mono-num font-bold text-white">
+                        {Math.round(baseChips * activeBoss.scoreMultiplier).toLocaleString()} pts
+                      </div>
+                      <p className="text-xs text-white/75 mt-1">{activeBoss.descriptionEs}</p>
                     </div>
-                    <div className="text-lg font-mono-num font-bold text-white">
-                      {Math.round(baseChips * activeBoss.scoreMultiplier).toLocaleString()} pts
-                    </div>
-                    <p className="text-xs text-white/75 mt-1">{activeBoss.descriptionEs}</p>
+
+                    {hasBossRerollVoucher && onRerollBoss && (
+                      <div className="pt-2 border-t border-white/10 space-y-1.5">
+                        <button
+                          type="button"
+                          data-testid="run-info-reroll-boss-btn"
+                          disabled={!bossRerollState.allowed || !bossRerollState.canAfford}
+                          onClick={onRerollBoss}
+                          className="w-full py-1.5 px-2.5 bg-[#3A1E29] hover:bg-[#522436] disabled:opacity-45 disabled:cursor-not-allowed text-[#FCA5A5] border border-[#F87171]/60 text-[11px] font-mono-num font-bold cursor-pointer transition-colors"
+                        >
+                          Cambiar Boss Blind ($10)
+                        </button>
+                        {bossRerollState.reason ? (
+                          <p className="text-[10px] font-mono-num text-white/60 leading-tight">
+                            {bossRerollState.reason}
+                          </p>
+                        ) : (
+                          <p className="text-[10px] font-mono-num text-[#FFE600]/80 leading-tight">
+                            {hasVoucher(run, 'retcon')
+                              ? 'Retcon activo: cambios ilimitados'
+                              : "Director's Cut: 1 cambio en este Ante"}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -428,24 +467,33 @@ export function DaglatroRunInfoModal({
 
 export function DaglatroCollectionModal({
   discoveredJokerIds,
+  discoveredUmamusumeIds = [],
   onClose,
 }: {
   discoveredJokerIds: string[];
+  discoveredUmamusumeIds?: string[];
   onClose: () => void;
 }) {
+  const [catalogTab, setCatalogTab] = useState<'balatro' | 'umamusume'>('balatro');
   const [rarityFilter, setRarityFilter] = useState<'ALL' | BalatroJokerRarity>('ALL');
   const [query, setQuery] = useState('');
   const [selectedJoker, setSelectedJoker] = useState<JokerSpec | null>(null);
 
-  const discoveredSet = useMemo(() => new Set(discoveredJokerIds), [discoveredJokerIds]);
-  const pct = Math.round((discoveredSet.size / JOKER_SPECS.length) * 100);
+  const discoveredBalatroSet = useMemo(() => new Set(discoveredJokerIds), [discoveredJokerIds]);
+  const discoveredUmaSet = useMemo(
+    () => new Set(discoveredUmamusumeIds),
+    [discoveredUmamusumeIds]
+  );
+  const activePool = catalogTab === 'umamusume' ? UMAMUSUME_JOKER_SPECS : JOKER_SPECS;
+  const activeSet = catalogTab === 'umamusume' ? discoveredUmaSet : discoveredBalatroSet;
+  const pct = Math.round((activeSet.size / activePool.length) * 100);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return JOKER_SPECS.filter((j) => {
+    return activePool.filter((j) => {
       if (rarityFilter !== 'ALL' && j.rarity !== rarityFilter) return false;
       if (!q) return true;
-      const isFound = discoveredSet.has(j.id);
+      const isFound = activeSet.has(j.id);
       if (!isFound) return `#${String(j.number).padStart(3, '0')}`.includes(q);
       return (
         j.name.toLowerCase().includes(q) ||
@@ -453,7 +501,7 @@ export function DaglatroCollectionModal({
         `#${String(j.number).padStart(3, '0')}`.includes(q)
       );
     });
-  }, [rarityFilter, query, discoveredSet]);
+  }, [activePool, activeSet, rarityFilter, query]);
 
   return (
     <div
@@ -475,10 +523,14 @@ export function DaglatroCollectionModal({
               <Award className="w-5 h-5 text-[#FFE600]" aria-hidden="true" />
               <div>
                 <h3 className="font-display text-lg sm:text-xl font-bold text-white">
-                  Colección de Comodines · {discoveredSet.size}/150 ({pct}%)
+                  {catalogTab === 'umamusume'
+                    ? `Comodines Umamusume (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
+                    : `Colección de Comodines · ${activeSet.size}/${activePool.length} (${pct}%)`}
                 </h3>
                 <p className="text-xs text-white/65">
-                  Solo los Comodines que hayas conseguido en Sobres de Balatro (juego base) aparecen en Buffoon Packs y Tienda.
+                  {catalogTab === 'umamusume'
+                    ? 'Solo las cartas de Umamusume desbloqueadas en tu Folio del juego base aparecen en Sobres Umamusume del Modo Folio.'
+                    : 'Solo los Comodines que hayas conseguido en Sobres de Balatro (juego base) aparecen en Buffoon Packs y Tienda.'}
                 </p>
               </div>
             </div>
@@ -489,6 +541,37 @@ export function DaglatroCollectionModal({
               aria-label="Cerrar colección"
             >
               <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="py-2.5 border-b border-white/10 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCatalogTab('balatro');
+                setSelectedJoker(null);
+              }}
+              className={`px-3 py-1 text-xs font-mono-num font-bold border cursor-pointer transition-colors ${
+                catalogTab === 'balatro'
+                  ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
+                  : 'bg-white/5 text-white/75 border-white/15 hover:border-white/40'
+              }`}
+            >
+              Balatro ({discoveredBalatroSet.size}/150)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCatalogTab('umamusume');
+                setSelectedJoker(null);
+              }}
+              className={`px-3 py-1 text-xs font-mono-num font-bold border cursor-pointer transition-colors ${
+                catalogTab === 'umamusume'
+                  ? 'bg-[#10B981] text-[#052E16] border-[#34D399]'
+                  : 'bg-white/5 text-white/75 border-white/15 hover:border-[#34D399]/60'
+              }`}
+            >
+              Umamusume Folio ({discoveredUmaSet.size}/38)
             </button>
           </div>
 
@@ -505,7 +588,7 @@ export function DaglatroCollectionModal({
                       : 'bg-white/5 text-white/75 border-white/15 hover:border-white/35'
                   }`}
                 >
-                  {r === 'ALL' ? 'Todos (150)' : r}
+                  {r === 'ALL' ? `Todos (${activePool.length})` : r}
                 </button>
               ))}
             </div>
@@ -526,7 +609,7 @@ export function DaglatroCollectionModal({
 
           <div className="flex-1 overflow-y-auto tactical-scroll pt-3 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
             {filtered.map((joker) => {
-              const found = discoveredSet.has(joker.id);
+              const found = activeSet.has(joker.id);
               const style = RARITY_STYLES[joker.rarity];
               if (!found) {
                 return (
@@ -617,6 +700,213 @@ export function DaglatroCollectionModal({
             <TacticalButton variant="hazard" size="sm" onClick={onClose}>
               Volver al tablero
             </TacticalButton>
+          </div>
+        </ChamferPanel>
+      </div>
+    </div>
+  );
+}
+
+export function DaglatroModeSelectorModal({
+  unlockedJokerCount,
+  unlockedUmamusumeCount,
+  canCancel,
+  onSelectMode,
+  onCancel,
+}: {
+  unlockedJokerCount: number;
+  unlockedUmamusumeCount: number;
+  canCancel: boolean;
+  onSelectMode: (mode: DaglatroMode) => void;
+  onCancel: () => void;
+}) {
+  const [folioPointer, setFolioPointer] = useState({ x: 50, y: 50 });
+  const [folioTilt, setFolioTilt] = useState({ x: 4, y: -6 });
+  const [folioHovering, setFolioHovering] = useState(false);
+
+  const featuredUmaCard =
+    CARD_MAP['uma-eishin-flash-zirkus'] ?? CARD_MAP['uma-eishin-flash'];
+
+  const handleFolioPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    setFolioPointer({ x: nx * 100, y: ny * 100 });
+    setFolioTilt({
+      x: (0.5 - ny) * 20,
+      y: (nx - 0.5) * 22,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Seleccionar modo de DAGlatro"
+      data-testid="daglatro-mode-selector-modal"
+      onClick={() => {
+        if (canCancel) onCancel();
+      }}
+    >
+      <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+        <ChamferPanel
+          variant="dark"
+          cut="lg"
+          showMarks
+          innerClassName="p-4 sm:p-6 space-y-5"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-white/15 pb-3">
+            <div>
+              <div className="text-[11px] font-mono-num uppercase tracking-[0.14em] text-[#FFE600] font-bold">
+                Nueva partida en DAGlatro
+              </div>
+              <h3 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
+                Elige el modo de juego
+              </h3>
+            </div>
+            {canCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="w-8 h-8 flex items-center justify-center border border-white/20 text-white/80 hover:text-[#FFE600] hover:border-[#FFE600] cursor-pointer transition-colors"
+                aria-label="Cancelar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            {/* MODO NORMAL — diseño fiel a la interfaz táctica / Balatro del juego */}
+            <button
+              type="button"
+              data-testid="daglatro-mode-btn-normal"
+              onClick={() => onSelectMode('normal')}
+              className="group relative text-left bg-[#161B24] hover:bg-[#1B2230] border-2 border-white/25 hover:border-[#FFE600] p-4 sm:p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all shadow-[0_10px_28px_rgba(0,0,0,0.4)]"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 bg-[#0077CC] text-white text-[10px] font-mono-num font-bold uppercase tracking-wider">
+                    Estándar
+                  </span>
+                  <span className="text-[11px] font-mono-num text-[#FFE600] font-bold">
+                    {unlockedJokerCount}/150 Jokers
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-16 bg-[#10141C] border border-white/20 flex items-center justify-center shrink-0">
+                    <Play className="w-5 h-5 text-[#FFE600]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="font-display text-2xl font-bold text-white group-hover:text-[#FFE600] transition-colors">
+                      Normal
+                    </div>
+                    <p className="text-xs text-white/75 leading-snug mt-0.5">
+                      Experiencia Balatro clásica fiel a la baraja estándar y los 150 Comodines oficiales.
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="space-y-1.5 text-[11px] font-mono-num text-white/70 pt-2 border-t border-white/10">
+                  <li>• Pool exclusivo de Comodines de Balatro ({unlockedJokerCount} desbloqueados)</li>
+                  <li>• Sobres Buffoon, Arcana, Celestial, Standard y Spectral</li>
+                  <li>• Reglas clásicas y equilibrio original de Ante 1–8</li>
+                </ul>
+              </div>
+
+              <div className="w-full py-2 px-3 bg-[#FFE600] text-[#111316] font-mono-num text-xs font-bold uppercase tracking-wider text-center group-hover:bg-white transition-colors">
+                Jugar Modo Normal
+              </div>
+            </button>
+
+            {/* MODO FOLIO — shader real de acabado de cartas WebGL + aura holográfica */}
+            <button
+              type="button"
+              data-testid="daglatro-mode-btn-folio"
+              onClick={() => onSelectMode('folio')}
+              onPointerEnter={() => setFolioHovering(true)}
+              onPointerLeave={() => {
+                setFolioHovering(false);
+                setFolioPointer({ x: 50, y: 50 });
+                setFolioTilt({ x: 4, y: -6 });
+              }}
+              onPointerMove={handleFolioPointerMove}
+              className="group relative overflow-hidden text-left bg-[#0C1418] border-2 border-[#34D399]/75 hover:border-[#FDE047] p-4 sm:p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all shadow-[0_0_32px_rgba(16,185,129,0.28)] hover:shadow-[0_0_44px_rgba(250,204,21,0.38)]"
+            >
+              {/* Fondo iridiscente dinámico vinculado al puntero */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 transition-opacity duration-300"
+                style={{
+                  opacity: folioHovering ? 0.92 : 0.68,
+                  background: `radial-gradient(circle at ${folioPointer.x}% ${folioPointer.y}%, rgba(250,204,21,0.34), rgba(16,185,129,0.26) 38%, rgba(168,85,247,0.22) 72%, rgba(12,20,24,0.92) 100%)`,
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-1/2 opacity-30 group-hover:opacity-55 transition-opacity"
+                style={{
+                  background:
+                    'conic-gradient(from 40deg at 50% 50%, rgba(52,211,153,0.45), rgba(250,204,21,0.45), rgba(244,114,182,0.45), rgba(56,189,248,0.45), rgba(52,211,153,0.45))',
+                  filter: 'blur(28px)',
+                }}
+              />
+
+              <div className="relative z-10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 bg-gradient-to-r from-[#10B981] via-[#F59E0B] to-[#EC4899] text-white text-[10px] font-mono-num font-bold uppercase tracking-wider shadow">
+                    Folio Shader · Tracen
+                  </span>
+                  <span className="text-[11px] font-mono-num text-[#6EE7B7] font-bold">
+                    {unlockedUmamusumeCount}/38 Umamusume
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3.5">
+                  {featuredUmaCard && (
+                    <div className="w-[74px] shrink-0 drop-shadow-[0_8px_18px_rgba(0,0,0,0.65)]">
+                      <CollectibleCard
+                        card={featuredUmaCard}
+                        finishId="starlight"
+                        serial={38}
+                        interactiveTilt={false}
+                        externalTilt={folioTilt}
+                        externalPointer={folioPointer}
+                        enableWebGL
+                        fluidSize
+                        eager
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-display text-2xl font-bold bg-gradient-to-r from-[#6EE7B7] via-[#FDE047] to-[#F472B6] bg-clip-text text-transparent">
+                      Folio
+                    </div>
+                    <p className="text-xs text-white/85 leading-snug mt-0.5">
+                      Usa tus cartas de <strong>Umamusume</strong> del Folio como Comodines con efectos únicos y Ediciones especiales.
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="space-y-1.5 text-[11px] font-mono-num text-white/85 pt-2 border-t border-white/15">
+                  <li>• Sobres Umamusume Normal, Jumbo y Mega en la Tienda</li>
+                  <li>• 38 efectos estilo Cryptid (con sinergia especial para Eishin Flash)</li>
+                  <li>
+                    •{' '}
+                    {unlockedUmamusumeCount > 0
+                      ? `${unlockedUmamusumeCount} cartas listas en tu pool de sobres`
+                      : 'Abre sobres de Umamusume en Sobres para llenar tu pool'}
+                  </li>
+                </ul>
+              </div>
+
+              <div className="relative z-10 w-full py-2 px-3 bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#EC4899] text-[#111316] font-mono-num text-xs font-bold uppercase tracking-wider text-center shadow group-hover:brightness-110 transition-all">
+                Jugar Modo Folio
+              </div>
+            </button>
           </div>
         </ChamferPanel>
       </div>

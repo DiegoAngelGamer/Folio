@@ -17,6 +17,7 @@ import {
   POKEMON_PIKACHU_COSTUME_IDS,
   PRODIGIOUS_CARDS,
   UMAMUSUME_CARDS,
+  WARFRAME_CARDS,
   XENOBLADE3_CARDS,
   XENOBLADE_CARDS,
 } from '../data/catalog';
@@ -45,7 +46,12 @@ export const JIMBO_PACK_GUARANTEED_COUNT = 20;
 export const JIMBO_VETERAN_START_DELTA = 5;
 export const JIMBO_VETERAN_GUARANTEED_DELTA = 10;
 export const PRODIGIOUS_SOURCE_CARD_IDS = new Set<string>(
-  PRODIGIOUS_CARDS.map((c) => c.prodigiousSourceCardId).filter((id): id is string => Boolean(id))
+  PRODIGIOUS_CARDS.flatMap((c) => {
+    const list: string[] = [];
+    if (c.prodigiousSourceCardId) list.push(c.prodigiousSourceCardId);
+    if (c.prodigiousSourceCardIds) list.push(...c.prodigiousSourceCardIds);
+    return list;
+  })
 );
 
 export function isBalatroContentUnlocked(
@@ -85,6 +91,18 @@ export function getUnlockedBalatroJokerIds(
   }
   for (const owned of state.cards ?? []) {
     if (CARD_MAP[owned.cardId]?.series === 'Balatro') {
+      unlocked.add(owned.cardId);
+    }
+  }
+  return Array.from(unlocked).sort();
+}
+
+export function getUnlockedUmamusumeCardIds(
+  state: Pick<CollectorState, 'cards'>
+): string[] {
+  const unlocked = new Set<string>();
+  for (const owned of state.cards ?? []) {
+    if (CARD_MAP[owned.cardId]?.series === 'Umamusume') {
       unlocked.add(owned.cardId);
     }
   }
@@ -204,8 +222,9 @@ export function isSpecialLenticularCandidate(card: CardDefinition): boolean {
 }
 
 function getEffectivePackSeries(card: CardDefinition): CardDefinition['series'] {
-  if (card.isProdigious && card.prodigiousSourceCardId) {
-    return CARD_MAP[card.prodigiousSourceCardId]?.series ?? card.series;
+  const sourceId = card.prodigiousSourceCardId ?? card.prodigiousSourceCardIds?.[0];
+  if (card.isProdigious && sourceId) {
+    return CARD_MAP[sourceId]?.series ?? card.series;
   }
   return card.series;
 }
@@ -393,6 +412,7 @@ export function pickCardForFinish(
     const specialHsr = specialPool.filter((c) => getEffectivePackSeries(c) === 'Honkai: Star Rail');
     const specialAdo = specialPool.filter((c) => getEffectivePackSeries(c) === 'Ado');
     const specialUma = specialPool.filter((c) => getEffectivePackSeries(c) === 'Umamusume');
+    const specialWf = specialPool.filter((c) => getEffectivePackSeries(c) === 'Warframe');
 
     if (packType === 'ddlc' && specialDdlc.length > 0 && rng() < 0.82) {
       const monikaSx4 = specialDdlc.find((c) => c.id === 'ddlc-sx4-monika');
@@ -410,6 +430,9 @@ export function pickCardForFinish(
     }
     if (packType === 'umamusume' && specialUma.length > 0 && rng() < 0.82) {
       return specialUma[Math.floor(rng() * specialUma.length)];
+    }
+    if (packType === 'warframe' && specialWf.length > 0 && rng() < 0.82) {
+      return specialWf[Math.floor(rng() * specialWf.length)];
     }
     if (packType === 'aegis' && specialXb.length > 0 && rng() < 0.65) {
       return specialXb[Math.floor(rng() * specialXb.length)];
@@ -456,6 +479,7 @@ export function pickCardForFinish(
       ADO_CARDS,
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
     ]);
   }
 
@@ -467,6 +491,7 @@ export function pickCardForFinish(
       ADO_CARDS,
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
     ]);
   }
 
@@ -478,6 +503,7 @@ export function pickCardForFinish(
       ADO_CARDS,
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
     ]);
   }
 
@@ -489,6 +515,7 @@ export function pickCardForFinish(
       HSR_CARDS,
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
     ]);
   }
 
@@ -499,6 +526,19 @@ export function pickCardForFinish(
       ACE_ATTORNEY_CARDS,
       HSR_CARDS,
       ADO_CARDS,
+      BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
+    ]);
+  }
+
+  if (packType === 'warframe') {
+    return pickSeriesPackPool(WARFRAME_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
     ]);
   }
@@ -511,29 +551,32 @@ export function pickCardForFinish(
       ADO_CARDS,
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
     ]);
   }
 
   if (packType === 'collector') {
-    if (roll < 0.58) return pickFromPool(GENERIC_CARDS, finishId, rng); // 58% Archivo Base
-    if (roll < 0.64) return pickFromPool(allXenoblade, finishId, rng); // 6% Xenoblade
-    if (roll < 0.70) return pickFromPool(DDLC_CARDS, finishId, rng); // 6% DDLC
-    if (roll < 0.76) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 6% Ace Attorney
-    if (roll < 0.82) return pickFromPool(HSR_CARDS, finishId, rng); // 6% Honkai: Star Rail
-    if (roll < 0.88) return pickFromPool(ADO_CARDS, finishId, rng); // 6% Ado
-    if (roll < 0.94) return pickFromPool(UMAMUSUME_CARDS, finishId, rng); // 6% Umamusume
-    return pickFromPool(BIOSHOCK_CARDS, finishId, rng); // 6% BioShock
+    if (roll < 0.52) return pickFromPool(GENERIC_CARDS, finishId, rng); // 52% Archivo Base
+    if (roll < 0.58) return pickFromPool(allXenoblade, finishId, rng); // 6% Xenoblade
+    if (roll < 0.64) return pickFromPool(DDLC_CARDS, finishId, rng); // 6% DDLC
+    if (roll < 0.70) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 6% Ace Attorney
+    if (roll < 0.76) return pickFromPool(HSR_CARDS, finishId, rng); // 6% Honkai: Star Rail
+    if (roll < 0.82) return pickFromPool(ADO_CARDS, finishId, rng); // 6% Ado
+    if (roll < 0.88) return pickFromPool(UMAMUSUME_CARDS, finishId, rng); // 6% Umamusume
+    if (roll < 0.94) return pickFromPool(BIOSHOCK_CARDS, finishId, rng); // 6% BioShock
+    return pickFromPool(WARFRAME_CARDS, finishId, rng); // 6% Warframe
   }
 
-  // Standard pack ('standard'): 65% Archivo Base vs 5% each franchise
-  if (roll < 0.65) return pickFromPool(GENERIC_CARDS, finishId, rng);
-  if (roll < 0.70) return pickFromPool(allXenoblade, finishId, rng);
-  if (roll < 0.75) return pickFromPool(DDLC_CARDS, finishId, rng);
-  if (roll < 0.80) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-  if (roll < 0.85) return pickFromPool(HSR_CARDS, finishId, rng);
-  if (roll < 0.90) return pickFromPool(ADO_CARDS, finishId, rng);
-  if (roll < 0.95) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-  return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+  // Standard pack ('standard'): 60% Archivo Base vs 5% each franchise
+  if (roll < 0.60) return pickFromPool(GENERIC_CARDS, finishId, rng);
+  if (roll < 0.65) return pickFromPool(allXenoblade, finishId, rng);
+  if (roll < 0.70) return pickFromPool(DDLC_CARDS, finishId, rng);
+  if (roll < 0.75) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+  if (roll < 0.80) return pickFromPool(HSR_CARDS, finishId, rng);
+  if (roll < 0.85) return pickFromPool(ADO_CARDS, finishId, rng);
+  if (roll < 0.90) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
+  if (roll < 0.95) return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+  return pickFromPool(WARFRAME_CARDS, finishId, rng);
 }
 
 export function createCardInstance(
@@ -631,6 +674,16 @@ export function rollPackOutcome(
     const secretFinish = pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
     cards[cards.length - 1] = createCardInstance(SECRET_DDLC_CARD_ID, secretFinish, rng, now);
     cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
+    if (isSeriesPack(packType) && cards.length > 0) {
+      const lastIdx = cards.length - 1;
+      const lastCard = cards[lastIdx];
+      if (CARD_MAP[lastCard.cardId]?.series === 'Archivo Base') {
+        const replacementDef = pickCardForFinish(lastCard.finishId, packType, rng, {
+          excludeBaseArchive: true,
+        });
+        cards[lastIdx] = createCardInstance(replacementDef.id, lastCard.finishId, rng, now);
+      }
+    }
   }
 
   let tokenDrop: PackTokenDrop | null = null;
@@ -834,6 +887,7 @@ export interface CollectionStats {
   adoCount: number;
   umamusumeCount: number;
   bioshockCount: number;
+  warframeCount: number;
   hasUmaSpeedLegend: boolean;
   hasPatientA: boolean;
   fiveFranchiseCount: number;
@@ -864,6 +918,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const adoSet = new Set<string>();
   const umamusumeSet = new Set<string>();
   const bioshockSet = new Set<string>();
+  const warframeSet = new Set<string>();
   const prodigiousSet = new Set<string>();
   const favoriteSet = new Set<string>();
   const copyCountsByCard = new Map<string, number>();
@@ -916,6 +971,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       umamusumeSet.add(item.cardId);
     } else if (def?.series === 'BioShock') {
       bioshockSet.add(item.cardId);
+    } else if (def?.series === 'Warframe') {
+      warframeSet.add(item.cardId);
     }
     if (def && item.finishId === def.defaultFinishId) {
       favoriteSet.add(item.cardId);
@@ -968,6 +1025,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     adoCount: adoSet.size,
     umamusumeCount: umamusumeSet.size,
     bioshockCount: bioshockSet.size,
+    warframeCount: warframeSet.size,
     hasUmaSpeedLegend,
     hasPatientA,
     fiveFranchiseCount,
@@ -1006,6 +1064,8 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.umamusumeCount;
     case 'bioshockCount':
       return stats.bioshockCount;
+    case 'warframeCount':
+      return stats.warframeCount;
     case 'pokemonCount':
       return stats.pokemonCount;
     case 'balatroCount':

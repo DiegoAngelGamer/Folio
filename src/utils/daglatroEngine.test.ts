@@ -6,6 +6,7 @@ import {
   BOSS_BLINDS,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
+  getAnyJokerSpec,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_CARDS,
@@ -18,6 +19,7 @@ import {
   type Rank,
   type Suit,
 } from '../data/daglatroCatalog';
+import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
 import {
   applySpectralEffect,
   buyShopOffer,
@@ -29,13 +31,16 @@ import {
   createNewRun,
   discardCards,
   enterShopFromCashOut,
+  estimateSelectedHandScore,
   evaluatePokerHand,
   generateShopOffers,
   getBlindPreview,
+  getBossRerollAvailability,
   getEffectiveConsumableSlots,
   getEffectiveInterestCap,
   getEffectiveShopSlots,
   getJokerEffectiveSellValue,
+  getJokerLiveBadge,
   getJokerSlotLimit,
   getRerollBaseCost,
   leaveShopAndStartNextBlind,
@@ -65,13 +70,19 @@ function card(id: string, suit: Suit, rank: Rank, extraChips = 0): PlayingCard {
   return { id, suit, rank, extraChips };
 }
 
-test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 15 Packs, 8 Enhancements, 4 Seals', () => {
+test('Catalog completeness: 150 Jokers + 38 Umamusume Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 18 Packs, 8 Enhancements, 4 Seals', () => {
   assert.equal(JOKER_SPECS.length, 150);
   assert.equal(Object.keys(JOKER_MAP).length, 150);
+  assert.equal(UMAMUSUME_JOKER_SPECS.length, 38);
   for (const j of JOKER_SPECS) {
     assert.ok(j.cost >= 1, `${j.name} should have valid cost`);
     assert.ok(j.sellValue >= 1, `${j.name} should have valid sellValue`);
     assert.ok(j.imageUrl.startsWith('https://'), `${j.name} should have imageUrl`);
+  }
+  for (const u of UMAMUSUME_JOKER_SPECS) {
+    const resolved = getAnyJokerSpec(u.id);
+    assert.ok(resolved, `${u.id} must resolve via getAnyJokerSpec`);
+    assert.equal(resolved.isUmamusume, true);
   }
   assert.equal(POKER_HAND_ORDER.length, 10);
   assert.equal(ANTE_BASE_CHIPS.length, 8);
@@ -80,7 +91,7 @@ test('Catalog completeness: 150 Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planet
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
-  assert.equal(BOOSTER_PACK_SPECS.length, 15);
+  assert.equal(BOOSTER_PACK_SPECS.length, 18);
   assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
   assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
 });
@@ -1029,5 +1040,588 @@ test('Upgraded Jokers: Vampire consumes enhancements, Midas Mask turns face card
   assert.equal(res.run.money, 4);
   assert.equal(res.run.discardPile[0].enhancement, 'gold');
 });
+
+test('Director’s Cut & Retcon refresh live Boss Blind state when rerolled at start of Boss Blind and block invalid states', () => {
+  const rng = makeSeededRng(2026);
+  let run = createNewRun(rng);
+  run.money = 50;
+  run.vouchers = ['directors-cut'];
+
+  // Rerolling in post-boss shop (already defeated this Ante's boss) must be blocked
+  run.blindType = 'boss';
+  run.phase = 'shop';
+  assert.equal(getBossRerollAvailability(run).allowed, false);
+  assert.equal(rerollBossBlindWithVoucher(run, rng).ok, false);
+
+  // Entering a fresh Boss Blind (The Needle: 1 hand, 1x base)
+  run.phase = 'playing';
+  run.anteBosses[run.ante] = 'the-needle';
+  run = startBlind(run, rng);
+  assert.equal(run.handsLeft, 1);
+  assert.equal(run.targetScore, ANTE_BASE_CHIPS[0]);
+  assert.equal(getBossRerollAvailability(run).allowed, true);
+
+  // Reroll live at start of Boss Blind -> updates targetScore & handsLeft cleanly
+  const rerolled = rerollBossBlindWithVoucher(run, rng);
+  assert.equal(rerolled.ok, true);
+  assert.notEqual(rerolled.run.anteBosses[run.ante], 'the-needle');
+  assert.equal(rerolled.run.money, 40);
+  // Director's Cut is 1/Ante
+  assert.equal(getBossRerollAvailability(rerolled.run).allowed, false);
+
+  // Retcon allows unlimited rerolls unless a hand was already played in the Boss Blind
+  rerolled.run.vouchers.push('retcon');
+  assert.equal(getBossRerollAvailability(rerolled.run).allowed, true);
+  rerolled.run.handsPlayedThisRound = 1;
+  assert.equal(getBossRerollAvailability(rerolled.run).allowed, false);
+  assert.equal(rerollBossBlindWithVoucher(rerolled.run, rng).ok, false);
+});
+
+test('estimateSelectedHandScore accurately predicts single-hand lethal score for Balatro fire without mutating run', () => {
+  const rng = makeSeededRng(777);
+  const run = createNewRun(rng);
+  run.targetScore = 300;
+  run.jokers = [createActiveJoker(run, 'bal-006-jolly-joker', rng)]; // +8 Mult if Pair
+  run.hand = [
+    { id: 'c1', suit: 'Spades', rank: 14, extraChips: 0, enhancement: 'bonus' }, // +11 +30 Chips
+    { id: 'c2', suit: 'Hearts', rank: 14, extraChips: 0 }, // +11 Chips
+    { id: 'c3', suit: 'Clubs', rank: 10, extraChips: 0, enhancement: 'steel' }, // Held X1.5 Mult (triggers before Jokers)
+  ];
+
+  // Pair (10 base + 11 + 30 + 11 = 62 Chips) * ((2 base * 1.5 Steel) + 8 Jolly) = 62 * 11 = 682 >= 300
+  const est = estimateSelectedHandScore(run, ['c1', 'c2']);
+  assert.equal(est, 682);
+  assert.ok(est >= run.targetScore);
+  // Original run must remain untouched
+  assert.equal(run.roundScore, 0);
+  assert.equal(run.handsLeft, 4);
+  assert.equal(run.hand.length, 3);
+
+  // Empty selection returns 0
+  assert.equal(estimateSelectedHandScore(run, []), 0);
+
+  // Blocked hand under The Psychic (<5 cards) returns 0
+  run.blindType = 'boss';
+  run.anteBosses[run.ante] = 'the-psychic';
+  assert.equal(estimateSelectedHandScore(run, ['c1', 'c2']), 0);
+});
+
+test('Normal vs Folio mode: Umamusume packs appear only in Folio mode when unlocked Umamusume cards exist and roll valid Jokers & Editions', () => {
+  const rng = makeSeededRng(4242);
+  const unlockedJokers = JOKER_SPECS.slice(0, 12).map((j) => j.id);
+  const unlockedUmas = UMAMUSUME_JOKER_SPECS.slice(0, 8).map((u) => u.id);
+
+  // Normal mode never rolls Umamusume packs even with unlockedUmas provided
+  for (let i = 0; i < 40; i++) {
+    const r = createNewRun(rng, 'normal');
+    r.phase = 'cash_out';
+    const shopRun = enterShopFromCashOut(r, unlockedJokers, rng, unlockedUmas);
+    for (const pack of shopRun.shopPacks) {
+      assert.equal(
+        pack.packId.startsWith('umamusume-'),
+        false,
+        `Normal mode must never offer Umamusume packs (${pack.packId})`
+      );
+    }
+  }
+
+  // Folio mode with 0 unlocked Umamusume cards must NOT offer Umamusume packs
+  for (let i = 0; i < 30; i++) {
+    const r = createNewRun(rng, 'folio');
+    r.phase = 'cash_out';
+    const shopRun = enterShopFromCashOut(r, unlockedJokers, rng, []);
+    for (const pack of shopRun.shopPacks) {
+      assert.equal(pack.packId.startsWith('umamusume-'), false);
+    }
+  }
+
+  // Folio mode with unlocked Umamusume cards eventually offers Umamusume packs, opens unlocked Uma cards, and supports picking them
+  let sawUmaPack = false;
+  for (let i = 0; i < 40 && !sawUmaPack; i++) {
+    const r = createNewRun(rng, 'folio');
+    r.phase = 'cash_out';
+    const shopRun = enterShopFromCashOut(r, unlockedJokers, rng, unlockedUmas);
+    const umaSlot = shopRun.shopPacks.find((p) => p.packId.startsWith('umamusume-'));
+    if (umaSlot) {
+      sawUmaPack = true;
+      shopRun.money = 50;
+      const opened = openShopBoosterPack(shopRun, umaSlot.slotId, unlockedJokers, rng, unlockedUmas);
+      assert.equal(opened.ok, true);
+      assert.equal(opened.run.phase, 'booster_open');
+      assert.ok((opened.run.openedBooster?.options.length ?? 0) >= 2);
+      for (const opt of opened.run.openedBooster!.options) {
+        assert.equal(opt.kind, 'joker');
+        if (opt.kind === 'joker') {
+          assert.ok(unlockedUmas.includes(opt.jokerId));
+          assert.ok(['base', 'foil', 'holographic', 'polychrome', 'negative'].includes(opt.edition ?? 'base'));
+        }
+      }
+      const picked = pickBoosterOption(opened.run, opened.run.openedBooster!.options[0].optionId, [], rng, unlockedJokers);
+      assert.equal(picked.ok, true);
+      assert.equal(picked.run.jokers.length, 1);
+    }
+  }
+  assert.equal(sawUmaPack, true, 'Folio mode should offer Umamusume packs in shop');
+
+  // Opening a Jumbo Umamusume pack gives 4 unique options unless duplicates exhausted, and Showman permits repeats
+  const jumboRun = createNewRun(rng, 'folio');
+  jumboRun.phase = 'shop';
+  jumboRun.money = 50;
+  jumboRun.shopPacks = [{ slotId: 'u_jumbo', packId: 'umamusume-jumbo', cost: 7, opened: false }];
+  const jumboOpen = openShopBoosterPack(jumboRun, 'u_jumbo', unlockedJokers, rng, unlockedUmas);
+  assert.equal(jumboOpen.ok, true);
+  assert.equal(jumboOpen.run.openedBooster?.options.length, 4);
+  assert.equal(jumboOpen.run.openedBooster?.picksRemaining, 1);
+
+  const megaRun = createNewRun(rng, 'folio');
+  megaRun.phase = 'shop';
+  megaRun.money = 50;
+  megaRun.jokers = [createActiveJoker(megaRun, unlockedUmas[0], rng)];
+  megaRun.shopPacks = [{ slotId: 'u_mega', packId: 'umamusume-mega', cost: 9, opened: false }];
+  const megaOpen = openShopBoosterPack(megaRun, 'u_mega', unlockedJokers, rng, [unlockedUmas[0], unlockedUmas[1]]);
+  assert.equal(megaOpen.ok, true);
+  assert.equal(megaOpen.run.openedBooster?.picksRemaining, 2);
+  // Without Showman, unlockedUmas[0] is skipped leaving only unlockedUmas[1] unless exhausted
+  assert.equal(megaOpen.run.openedBooster?.options.some((o) => o.kind === 'joker' && o.jokerId === unlockedUmas[1]), true);
+});
+
+test('All 38 Umamusume Joker effects trigger accurately including both favored Eishin Flash Jokers', () => {
+  const fixedRng = () => 0.5;
+
+  const makeDeckRun = (jokerIds: string[]) => {
+    const r = createNewRun(fixedRng, 'folio');
+    r.targetScore = 999_999_999;
+    r.jokers = jokerIds.map((id) => createActiveJoker(r, id, fixedRng));
+    return r;
+  };
+
+  // 1. Special Week: Full House -> +60C +12M; 4+ cards with >=3 suits -> +35C +6M
+  {
+    const r = makeDeckRun(['uma-special-week']);
+    r.hand = [
+      card('c1', 'Spades', 10),
+      card('c2', 'Hearts', 10),
+      card('c3', 'Clubs', 10),
+      card('c4', 'Spades', 4),
+      card('c5', 'Diamonds', 4),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    // Full House L1: 40 + (10+10+10+4+4) + 60 = 138 chips; 4 + 12 = 16 mult
+    assert.equal(res.handScore, 138 * 16);
+
+    const r2 = makeDeckRun(['uma-special-week']);
+    r2.hand = [
+      card('c1', 'Spades', 10),
+      card('c2', 'Hearts', 10),
+      card('c3', 'Clubs', 7),
+      card('c4', 'Diamonds', 2),
+    ];
+    const res2 = playHand(r2, r2.hand.map((c) => c.id), fixedRng);
+    // Pair L1: 10 + 20 + 35 = 65 chips; 2 + 6 = 8 mult
+    assert.equal(res2.handScore, 65 * 8);
+  }
+
+  // 2. Silence Suzuka: 1st hand, 1 card -> +30C, X2.5M
+  {
+    const r = makeDeckRun(['uma-silence-suzuka']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 3)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // High Card: (5 + 10 + 30) * (1 * 2.5) = 45 * 2.5 = 112.5 -> round 113
+    assert.equal(res.handScore, Math.round(45 * 2.5));
+  }
+
+  // 3. Tokai Teio: gains +X0.25 Mult when winning Blind on 1st hand
+  {
+    const r = makeDeckRun(['uma-tokai-teio']);
+    r.targetScore = 10;
+    r.hand = [card('c1', 'Spades', 14), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.run.phase, 'cash_out');
+    assert.equal(res.run.jokers[0].xMult, 1.25);
+    assert.equal(getJokerLiveBadge(res.run.jokers[0], res.run), 'X1.25 Mult');
+  }
+
+  // 4. Gold Ship: deterministic branches via RNG
+  {
+    const rMoney = makeDeckRun(['uma-gold-ship']);
+    rMoney.money = 10;
+    rMoney.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const resMoney = playHand(rMoney, ['c1'], () => 0.9); // branch >= 0.72 -> +$4
+    assert.equal(resMoney.run.money, 14);
+  }
+
+  // 5. Sakura Bakushin O: +18 Mult in hands 1..2, +6 Mult on 3rd+ hand
+  {
+    const r = makeDeckRun(['uma-sakura-bakushin']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res1 = playHand(r, ['c1'], fixedRng);
+    assert.equal(res1.handScore, (5 + 10) * (1 + 18));
+    r.handsPlayedThisRound = 2;
+    const res3 = playHand(r, ['c1'], fixedRng);
+    assert.equal(res3.handScore, (5 + 10) * (1 + 6));
+  }
+
+  // 6. Kitasan Black: +4 Mult per scoring Heart + X(1 + 0.15 * bossesDefeated)
+  {
+    const r = makeDeckRun(['uma-kitasan-black']);
+    r.bossesDefeatedCount = 2;
+    r.hand = [card('c1', 'Hearts', 10), card('c2', 'Hearts', 10)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Pair: 10+20 = 30C; Mult = (2 + 4 + 4) * 1.3 = 13 -> 390
+    assert.equal(res.handScore, 390);
+  }
+
+  // 7. Mejiro McQueen: +35 Chips per scoring Q + +15 Mult if money >= $25
+  {
+    const r = makeDeckRun(['uma-mejiro-mcqueen']);
+    r.money = 25;
+    r.hand = [card('c1', 'Spades', 12), card('c2', 'Hearts', 12)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Pair: 10 + (10+35)*2 = 100C; Mult = 2 + 15 = 17 -> 1700
+    assert.equal(res.handScore, 1700);
+  }
+
+  // 8. Rice Shower: +4 Mult per Bonus/Wild scoring + X2.25 Mult on last hand
+  {
+    const r = makeDeckRun(['uma-rice-shower']);
+    r.handsLeft = 1;
+    r.hand = [{ ...card('c1', 'Spades', 10), enhancement: 'bonus' }, card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // High Card: (5 + 10 + 30 Bonus) = 45C; Mult = (1 + 4) * 2.25 = 11.25 -> 506
+    assert.equal(res.handScore, Math.round(45 * 11.25));
+  }
+
+  // 9. Oguri Cap: +15C per cardsDestroyedCount + +35C on 5-card play
+  {
+    const r = makeDeckRun(['uma-oguri-cap']);
+    r.cardsDestroyedCount = 2; // +30C
+    r.hand = [
+      card('c1', 'Spades', 2),
+      card('c2', 'Hearts', 4),
+      card('c3', 'Clubs', 7),
+      card('c4', 'Diamonds', 9),
+      card('c5', 'Spades', 13),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    // High Card K: (5 + 10 + 30 + 35) * 1 = 80
+    assert.equal(res.handScore, 80);
+  }
+
+  // 10. Super Creek: +15C / +3M per Steel or Gold in full deck
+  {
+    const r = makeDeckRun(['uma-super-creek']);
+    r.deck = [
+      { ...card('d1', 'Spades', 2), enhancement: 'steel' },
+      { ...card('d2', 'Hearts', 3), enhancement: 'gold' },
+    ];
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 4)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // (5 + 10 + 30) * (1 + 6) = 45 * 7 = 315
+    assert.equal(res.handScore, 315);
+  }
+
+  // 11. Fine Motion: 2+ scoring cards with all distinct suits -> +$3 & +10 Mult
+  {
+    const r = makeDeckRun(['uma-fine-motion']);
+    r.money = 5;
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 10)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    assert.equal(res.run.money, 8);
+    assert.equal(res.handScore, (10 + 20) * (2 + 10));
+  }
+
+  // 12. Agnes Tachyon: 4 played cards with no pair -> gains +X0.1 Mult, +80 Chips
+  {
+    const r = makeDeckRun(['uma-agnes-tachyon']);
+    r.hand = [
+      card('c1', 'Spades', 10),
+      card('c2', 'Hearts', 7),
+      card('c3', 'Clubs', 4),
+      card('c4', 'Diamonds', 2),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    assert.equal(res.run.jokers[0].xMult, 1.1);
+    assert.equal(res.handScore, Math.round((5 + 10 + 80) * (1 * 1.1)));
+  }
+
+  // 13. Symboli Rudolf: exactly 3 cards played -> X2 Mult
+  {
+    const r = makeDeckRun(['uma-symboli-rudolf']);
+    r.hand = [card('c1', 'Spades', 5), card('c2', 'Hearts', 5), card('c3', 'Clubs', 5)];
+    const res = playHand(r, ['c1', 'c2', 'c3'], fixedRng);
+    // Three of a Kind: (30 + 15) * (3 * 2) = 45 * 6 = 270
+    assert.equal(res.handScore, 270);
+  }
+
+  // 14. Maruzensky: even ranks (2,4,6,8,10) give +15C +5M each
+  {
+    const r = makeDeckRun(['uma-maruzensky']);
+    r.hand = [card('c1', 'Spades', 8), card('c2', 'Hearts', 8)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Pair: (10 + 8+15 + 8+15) * (2 + 5 + 5) = 56 * 12 = 672
+    assert.equal(res.handScore, 672);
+  }
+
+  // 15. Mejiro Ramonu: if Q played or held, each scoring Diamond gives X1.25 (max 4)
+  {
+    const r = makeDeckRun(['uma-mejiro-ramonu']);
+    r.hand = [
+      card('c1', 'Diamonds', 5),
+      card('c2', 'Diamonds', 5),
+      card('c3', 'Spades', 12), // Queen held in hand
+    ];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Pair: 10+5+5 = 20C; Mult = 2 * 1.25 * 1.25 = 3.125 -> 63
+    assert.equal(res.handScore, Math.round(20 * 3.125));
+  }
+
+  // 16. Katsuragi Ace: scoring Ace -> +45C +5M
+  {
+    const r = makeDeckRun(['uma-katsuragi-ace']);
+    r.hand = [card('c1', 'Spades', 14), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // High Card: (5 + 11 + 45) * (1 + 5) = 61 * 6 = 366
+    assert.equal(res.handScore, 366);
+  }
+
+  // 17. Symboli Kris S: 0 discards used -> X1.85 Mult
+  {
+    const r = makeDeckRun(['uma-symboli-kris-s']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, Math.round(15 * 1.85));
+  }
+
+  // 18. Progenitors & Guides: 3+ Jokers -> +30C, +6M, X1.5M
+  {
+    const r = makeDeckRun(['uma-progenitors-guides', 'bal-001-joker', 'uma-tazuna-hayakawa']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // Chips = 5 + 10 + 30(Progenitors) + 25(Tazuna) = 70
+    // Mult = ((1 + 6(Progenitors)) * 1.5) + 4(bal-001) + 4(Tazuna) = 10.5 + 8 = 18.5
+    assert.equal(res.handScore, Math.round(70 * 18.5));
+  }
+
+  // 19. Vodka: Jack/Wild -> +12M + Straight +45C
+  {
+    const r = makeDeckRun(['uma-vodka']);
+    r.hand = [
+      card('c1', 'Spades', 11),
+      card('c2', 'Hearts', 10),
+      card('c3', 'Clubs', 9),
+      card('c4', 'Diamonds', 8),
+      card('c5', 'Spades', 7),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    // Straight L1: (30 + 10+10+9+8+7 + 45) * (4 + 12) = 119 * 16 = 1904
+    assert.equal(res.handScore, 1904);
+  }
+
+  // 20. Daiwa Scarlet: Hand Level >= 2 -> +55C +10M
+  {
+    const r = makeDeckRun(['uma-daiwa-scarlet']);
+    r.handLevels['High Card'].level = 2;
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // High Card L2: base (5+10) chips + (1+1) mult => (15 + 10 + 55) * (2 + 10) = 80 * 12 = 960
+    assert.equal(res.handScore, 960);
+  }
+
+  // 21. El Condor Pasa: +20C per dark held card (Spades/Clubs)
+  {
+    const r = makeDeckRun(['uma-el-condor-pasa']);
+    r.hand = [card('c1', 'Hearts', 10), card('c2', 'Spades', 2), card('c3', 'Clubs', 4)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, 5 + 10 + 40);
+  }
+
+  // 22. Narita Brian: rightmost Joker -> X2.2 Mult
+  {
+    const r = makeDeckRun(['uma-tazuna-hayakawa', 'uma-narita-brian']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // Chips: 5+10+25 = 40; Mult = (1 + 4) * 2.2 = 11 -> 440
+    assert.equal(res.handScore, 440);
+  }
+
+  // 23. Manhattan Cafe: +3 Mult per Boss/consumable + +20C per scoring Spade
+  {
+    const r = makeDeckRun(['uma-manhattan-cafe']);
+    r.consumables = [createConsumable(r, 'planet', 'jupiter')];
+    const used = useConsumableFromSlot(r, r.consumables[0].instanceId, [], fixedRng);
+    assert.equal(used.run.jokers[0].bonusMult, 3);
+    used.run.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(used.run, ['c1'], fixedRng);
+    // (5 + 10 + 20) * (1 + 3) = 35 * 4 = 140
+    assert.equal(res.handScore, 140);
+  }
+
+  // 24. Mihono Bourbon: sum of scoring blackjack values == 21 or % 5 == 0 -> +40C +18M
+  {
+    const r = makeDeckRun(['uma-mihono-bourbon']);
+    r.hand = [card('c1', 'Spades', 14), card('c2', 'Hearts', 10)]; // 11 + 10 = 21 -> Play High Card A? No, pair needed if both score!
+    // Play Pair of 10s -> 10 + 10 = 20 (% 5 == 0)!
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 10)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    assert.equal(res.handScore, (10 + 20 + 40) * (2 + 18));
+  }
+
+  // 25. Mejiro Ramonu [Ember]: Glass/Red Seal -> +14M; Polychrome -> +35C
+  {
+    const r = makeDeckRun(['uma-mejiro-ramonu-ember']);
+    r.hand = [
+      { ...card('c1', 'Spades', 10), enhancement: 'glass', edition: 'polychrome' },
+      card('c2', 'Hearts', 2),
+    ];
+    const res = playHand(r, ['c1'], fixedRng);
+    // Chips: 5 + 10 + 35 = 50; Mult: ((1 * 2 Glass * 1.5 Poly) + 14 Ember) = 17 -> 850
+    assert.equal(res.handScore, 850);
+  }
+
+  // 26. Orfevre: +X0.2 Mult per $10 (max X2.0)
+  {
+    const r = makeDeckRun(['uma-orfevre']);
+    r.money = 50;
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, 15 * 2);
+  }
+
+  // 27. Gentildonna: Stone or King -> +65C +6M
+  {
+    const r = makeDeckRun(['uma-gentildonna']);
+    r.hand = [{ ...card('c1', 'Spades', 13), enhancement: 'stone' }, card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    // High Card Stone: (5 + 50 Stone + 65 Gentil) * (1 + 6) = 120 * 7 = 840
+    assert.equal(res.handScore, 840);
+  }
+
+  // 28. Duramente: 5 scoring cards -> gains +X0.15 Mult permanent
+  {
+    const r = makeDeckRun(['uma-duramente']);
+    r.hand = [
+      card('c1', 'Spades', 2),
+      card('c2', 'Spades', 4),
+      card('c3', 'Spades', 6),
+      card('c4', 'Spades', 8),
+      card('c5', 'Spades', 10),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    assert.equal(res.run.jokers[0].xMult, 1.15);
+  }
+
+  // 29. Jungle Pocket: hand != High Card and != Pair -> +30C +14M
+  {
+    const r = makeDeckRun(['uma-jungle-pocket']);
+    r.hand = [
+      card('c1', 'Spades', 5),
+      card('c2', 'Hearts', 5),
+      card('c3', 'Clubs', 9),
+      card('c4', 'Diamonds', 9),
+    ];
+    const res = playHand(r, r.hand.map((c) => c.id), fixedRng);
+    // Two Pair: (20 + 28 + 30) * (2 + 14) = 78 * 16 = 1248
+    assert.equal(res.handScore, 1248);
+  }
+
+  // 30. Satono Diamond: 7 or Diamond with Edition/Seal -> +$2 +8M; other Diamond -> +15C
+  {
+    const r = makeDeckRun(['uma-satono-diamond']);
+    r.money = 0;
+    r.hand = [{ ...card('c1', 'Diamonds', 7), edition: 'foil' }, card('c2', 'Diamonds', 7)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    assert.equal(res.run.money, 2);
+    // Pair of 7s: (10 + 7 + 50 Foil + 7 + 15 Satono) = 89C; Mult = 2 + 8 = 10 -> 890
+    assert.equal(res.handScore, 890);
+  }
+
+  // 31. Tamamo Cross: money <= $12 -> +50C +20M
+  {
+    const r = makeDeckRun(['uma-tamamo-cross']);
+    r.money = 12;
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, (15 + 50) * (1 + 20));
+  }
+
+  // 32. Twin Turbo: +90C 1st hand, -25C each hand after (min 15)
+  {
+    const r = makeDeckRun(['uma-twin-turbo']);
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, (15 + 90) * 1);
+  }
+
+  // 33. Nice Nature: 3 cards OR money % 10 === 3 -> +33C +9M
+  {
+    const r = makeDeckRun(['uma-nice-nature']);
+    r.money = 23;
+    r.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, (15 + 33) * (1 + 9));
+  }
+
+  // 34. Seiun Sky: +$2 end of round, or +$4 if discarded exactly 1 card
+  {
+    let r = makeDeckRun(['uma-seiun-sky']);
+    r.targetScore = 10;
+    r.hand = [card('c1', 'Spades', 14), card('c2', 'Hearts', 2), card('c3', 'Clubs', 3)];
+    r = discardCards(r, ['c3'], fixedRng);
+    assert.equal(r.jokers[0].midasTriggeredThisRound, true);
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.run.phase, 'cash_out');
+    assert.equal(res.run.cashOut?.jokerPayouts.some((p) => p.name === 'Seiun Sky' && p.amount === 4), true);
+  }
+
+  // 35. Smart Falcon: +4 Mult per unique suit held in hand
+  {
+    const r = makeDeckRun(['uma-smart-falcon']);
+    r.hand = [
+      card('c1', 'Spades', 10),
+      card('c2', 'Hearts', 2),
+      card('c3', 'Clubs', 3),
+      card('c4', 'Diamonds', 4),
+    ];
+    const res = playHand(r, ['c1'], fixedRng);
+    // Held suits: Hearts, Clubs, Diamonds (3 suits) -> +12 Mult
+    assert.equal(res.handScore, 15 * (1 + 12));
+  }
+
+  // 36. Tazuna Hayakawa: +1 Discard on startBlind + +25C/+4M per hand
+  {
+    let r = createNewRun(fixedRng, 'folio');
+    r.jokers = [createActiveJoker(r, 'uma-tazuna-hayakawa', fixedRng)];
+    r = startBlind(r, fixedRng);
+    assert.equal(r.discardsLeft, 4); // 3 base + 1 Tazuna
+  }
+
+  // 37 & 38. ★ Both Eishin Flash Jokers (DAG's favorite duo synergy!)
+  {
+    const r = makeDeckRun(['uma-eishin-flash', 'uma-eishin-flash-zirkus']);
+    r.hand = [
+      { ...card('c1', 'Spades', 10), edition: 'foil' }, // Edition card!
+      { ...card('c2', 'Hearts', 10), seal: 'gold' }, // Seal card -> +$3 each trigger (x2 via Eishin Flash!)
+    ];
+    r.money = 0;
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Both cards retrigger once because hand is Pair!
+    // Each card hits Zirkus (+30C +10M) twice! Plus Foil (+50C) twice, Gold Seal (+$3) twice!
+    // Eishin Flash [Danke schön] scales to X1.15 BEFORE scoring checks? Let's verify exact math:
+    // Pre-scoring: Eishin Flash xMult becomes 1.15
+    // Pair base: 10C, 2M
+    // Card 1 (10S Foil) trigger 1: +10C +50C(Foil) +30C +10M(Zirkus) -> C=100, M=12
+    // Card 1 trigger 2 (retrigger): +10C +50C(Foil) +30C +10M(Zirkus) -> C=190, M=22
+    // Card 2 (10H GoldSeal) trigger 1: +10C +$3 +30C +10M(Zirkus) -> C=230, M=32, $=3
+    // Card 2 trigger 2: +10C +$3 +30C +10M(Zirkus) -> C=270, M=42, $=6
+    // Joker 1 (Eishin Flash Danke schön): X1.15 -> M=48.3
+    // Joker 2 (Eishin Flash Zirkus, 1st hand & duo!): X2.25 -> M=108.67 (2 decimals)
+    // Total = Math.round(270 * 108.67) = 29341
+    assert.equal(res.run.jokers[0].xMult, 1.15);
+    assert.equal(res.run.money, 6);
+    assert.equal(res.handScore, Math.round(270 * 108.67));
+    assert.equal(getJokerLiveBadge(res.run.jokers[1], res.run), 'X2.25 DÚO/1.ª');
+  }
+});
+
 
 

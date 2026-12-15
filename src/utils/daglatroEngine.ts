@@ -7,6 +7,7 @@ import {
   BOSS_BLIND_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
+  getAnyJokerSpec,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_CARDS,
@@ -28,6 +29,7 @@ import {
   type CardEdition,
   type CardEnhancement,
   type CardSeal,
+  type DaglatroMode,
   type JokerSpec,
   type PlanetId,
   type PlayingCardEdition,
@@ -220,6 +222,7 @@ export interface DaglatroProfileState {
 
 export interface DaglatroRunState {
   runId: string;
+  mode: DaglatroMode;
   ante: number;
   blindType: BlindType;
   phase: DaglatroPhase;
@@ -927,7 +930,7 @@ export function rollWheelOfFortuneEdition(rng: RngFn = Math.random): 'foil' | 'h
 }
 
 export function getJokerEffectiveSellValue(joker: ActiveJoker): number {
-  const spec = JOKER_MAP[joker.jokerId];
+  const spec = getAnyJokerSpec(joker.jokerId);
   const baseCost = spec?.cost ?? 2;
   const totalBuyCost = baseCost + getJokerEditionExtraCost(joker.edition ?? 'base');
   return Math.max(1, Math.floor(totalBuyCost / 2)) + joker.sellBonus;
@@ -959,7 +962,7 @@ export function createActiveJoker(
   rng: RngFn = Math.random,
   edition: CardEdition = 'base'
 ): ActiveJoker {
-  const spec = JOKER_MAP[jokerId] ?? JOKER_SPECS[0];
+  const spec = getAnyJokerSpec(jokerId) ?? JOKER_SPECS[0];
   let bonusChips = 0;
   let bonusMult = 0;
   let xMult = 1;
@@ -1092,10 +1095,14 @@ function assignRunBosses(rng: RngFn): Record<number, BossBlindId> {
   return map;
 }
 
-export function createNewRun(rng: RngFn = Math.random): DaglatroRunState {
+export function createNewRun(
+  rng: RngFn = Math.random,
+  mode: DaglatroMode = 'normal'
+): DaglatroRunState {
   const deck = createStandardDeck();
   const run: DaglatroRunState = {
     runId: `run_${Date.now().toString(36)}_${Math.floor(rng() * 1e6)}`,
+    mode,
     ante: 1,
     blindType: 'small',
     phase: 'playing',
@@ -1146,7 +1153,7 @@ export function createNewRun(rng: RngFn = Math.random): DaglatroRunState {
     grosMichelExtinct: false,
     totalHandsPlayed: 0,
     bestHandScore: 0,
-    statusBanner: 'Small Blind · Ante 1/8',
+    statusBanner: mode === 'folio' ? 'Small Blind · Ante 1/8 · Modo Folio' : 'Small Blind · Ante 1/8',
     nextUid: 100,
   };
   run.activeVoucherId = rollNextAnteVoucher(run, rng);
@@ -1294,6 +1301,8 @@ export function startBlind(prevRun: DaglatroRunState, rng: RngFn = Math.random):
       }
     } else if (eff === 'bal-142-cartomancer') {
       addRandomConsumableIfRoom(run, 'tarot', rng);
+    } else if (eff === 'uma-tazuna-hayakawa') {
+      run.discardsLeft += 1;
     }
   }
 
@@ -1444,6 +1453,17 @@ export function previewSelectedHand(
     displayChips,
     displayMult,
   };
+}
+
+export function estimateSelectedHandScore(
+  run: DaglatroRunState,
+  selectedIds: readonly string[]
+): number {
+  if (run.phase !== 'playing' || run.handsLeft <= 0 || selectedIds.length === 0) {
+    return 0;
+  }
+  const res = playHand(run, selectedIds, () => 0.999);
+  return res.handScore;
 }
 
 export function playHand(
@@ -1610,6 +1630,19 @@ export function playHand(
     const hackCount = countRuleJoker(run.jokers, 'bal-036-hack');
     const chadCount = countRuleJoker(run.jokers, 'bal-115-hanging-chad');
     const duskCount = isFinalHandOfRound ? countRuleJoker(run.jokers, 'bal-028-dusk') : 0;
+    const subForRetrigger = handContainsSubhand(handName, playedCards, run.jokers);
+    const eishinConditionMet =
+      playedCards.length === 5 ||
+      handName === 'Pair' ||
+      handName === 'Two Pair' ||
+      subForRetrigger.straight;
+    const eishinRetriggerCount = eishinConditionMet
+      ? countRuleJoker(run.jokers, 'uma-eishin-flash')
+      : 0;
+    const anyQueenPresent =
+      playedCards.some((c) => getCardEnhancement(c) !== 'stone' && c.rank === 12) ||
+      run.hand.some((c) => getCardEnhancement(c) !== 'stone' && c.rank === 12);
+    const umaRamonuDiamondCountByJoker = new Map<number, number>();
     const seltzerCount = run.jokers.reduce((acc, j, idx) => {
       if (j.disabledForHand) return acc;
       const eff = getEffectiveJokerSpecId(run.jokers, idx);
@@ -1646,7 +1679,7 @@ export function playHand(
       if (isFaceCard(card, run.jokers)) triggers += sockCount;
       if (getCardEnhancement(card) !== 'stone' && card.rank >= 2 && card.rank <= 5) triggers += hackCount;
       if (cardIdx === 0) triggers += chadCount * 2;
-      triggers += duskCount + seltzerCount;
+      triggers += duskCount + seltzerCount + eishinRetriggerCount;
 
       for (let t = 0; t < triggers; t++) {
         const cardEnh = getCardEnhancement(card);
@@ -1799,7 +1832,7 @@ export function playHand(
           if (j.disabledForHand) continue;
           const eff = getEffectiveJokerSpecId(run.jokers, jIdx);
           if (!eff) continue;
-          const specName = JOKER_MAP[eff]?.name ?? eff;
+          const specName = getAnyJokerSpec(eff)?.name ?? eff;
 
           switch (eff) {
             case 'bal-002-greedy-joker':
@@ -2207,6 +2240,222 @@ export function playHand(
                 });
               }
               break;
+            // ---- Umamusume Per-Card Scoring Effects ----
+            case 'uma-kitasan-black':
+              if (cardMatchesSuit(card, 'Hearts', run.jokers)) {
+                mult += 4;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+4 Mult',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-mejiro-mcqueen':
+              if (isNotStone && card.rank === 12) {
+                chips += 35;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+35 Chips',
+                  tone: 'chips',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-rice-shower':
+              if (cardEnh === 'bonus' || cardEnh === 'wild') {
+                mult += 4;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+4 Mult',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-maruzensky':
+              if (isNotStone && card.rank <= 10 && card.rank % 2 === 0) {
+                chips += 15;
+                mult += 5;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+15/+5M',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-mejiro-ramonu': {
+              const used = umaRamonuDiamondCountByJoker.get(jIdx) ?? 0;
+              if (anyQueenPresent && cardMatchesSuit(card, 'Diamonds', run.jokers) && used < 4) {
+                umaRamonuDiamondCountByJoker.set(jIdx, used + 1);
+                mult = Number((mult * 1.25).toFixed(2));
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: 'X1.25 Mult',
+                  tone: 'xmult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            }
+            case 'uma-katsuragi-ace':
+              if (isNotStone && card.rank === 14) {
+                chips += 45;
+                mult += 5;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+45/+5M',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-vodka':
+              if ((isNotStone && card.rank === 11) || cardEnh === 'wild') {
+                mult += 12;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+12 Mult',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-manhattan-cafe':
+              if (cardMatchesSuit(card, 'Spades', run.jokers)) {
+                chips += 20;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+20 Chips',
+                  tone: 'chips',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-mejiro-ramonu-ember':
+              if (cardEnh === 'glass' || cardSeal === 'red') {
+                mult += 14;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+14 Mult',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              if (cardEdition === 'polychrome') {
+                chips += 35;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+35 Chips',
+                  tone: 'chips',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-gentildonna':
+              if (cardEnh === 'stone' || (isNotStone && card.rank === 13)) {
+                chips += 65;
+                mult += 6;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+65/+6M',
+                  tone: 'chips',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
+            case 'uma-satono-diamond':
+              if ((isNotStone && card.rank === 7) || cardMatchesSuit(card, 'Diamonds', run.jokers)) {
+                if (cardEdition !== 'base' || cardSeal !== 'none') {
+                  run.money += 2;
+                  mult += 8;
+                  events.push({
+                    id: `ev_${seq++}`,
+                    targetType: 'joker',
+                    targetId: j.instanceId,
+                    label: specName,
+                    deltaText: '+$2 / +8M',
+                    tone: 'money',
+                    chipsAfter: chips,
+                    multAfter: mult,
+                  });
+                } else if (cardMatchesSuit(card, 'Diamonds', run.jokers)) {
+                  chips += 15;
+                  events.push({
+                    id: `ev_${seq++}`,
+                    targetType: 'joker',
+                    targetId: j.instanceId,
+                    label: specName,
+                    deltaText: '+15 Chips',
+                    tone: 'chips',
+                    chipsAfter: chips,
+                    multAfter: mult,
+                  });
+                }
+              }
+              break;
+            case 'uma-eishin-flash-zirkus':
+              if (cardEdition !== 'base' || cardSeal !== 'none') {
+                chips += 30;
+                mult += 10;
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: specName,
+                  deltaText: '+30/+10M',
+                  tone: 'mult',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+              break;
           }
         }
         if (face) firstScoringFaceHandled = true;
@@ -2251,7 +2500,7 @@ export function playHand(
           if (j.disabledForHand) continue;
           const eff = getEffectiveJokerSpecId(run.jokers, jIdx);
           if (!eff) continue;
-          const specName = JOKER_MAP[eff]?.name ?? eff;
+          const specName = getAnyJokerSpec(eff)?.name ?? eff;
 
           if (eff === 'bal-029-raised-fist' && heldNotStone && lowestHeldCard?.id === held.id) {
             const addMult = getCardChipValue(held.rank) * 2;
@@ -2329,6 +2578,12 @@ export function playHand(
         else j.xMult = Number((j.xMult + 0.2).toFixed(2));
       } else if (j.jokerId === 'bal-098-spare-trousers' && sub.twoPair) {
         j.bonusMult += 2;
+      } else if (j.jokerId === 'uma-agnes-tachyon' && playedCards.length === 4 && !sub.pair) {
+        j.xMult = Number((j.xMult + 0.1).toFixed(2));
+      } else if (j.jokerId === 'uma-duramente' && scoringCards.length === 5) {
+        j.xMult = Number((j.xMult + 0.15).toFixed(2));
+      } else if (j.jokerId === 'uma-eishin-flash' && eishinConditionMet) {
+        j.xMult = Number((j.xMult + 0.15).toFixed(2));
       }
     }
 
@@ -2359,7 +2614,7 @@ export function playHand(
     }
 
     // STEP 4: Activate Equipped Jokers strictly Left-to-Right (0 -> n-1)
-    const uncommonCount = run.jokers.filter((jk) => JOKER_MAP[jk.jokerId]?.rarity === 'Uncommon').length;
+    const uncommonCount = run.jokers.filter((jk) => getAnyJokerSpec(jk.jokerId)?.rarity === 'Uncommon').length;
     const enhancedCount = run.deck.filter((c) => getCardEnhancement(c) !== 'none').length;
     const stoneCount = run.deck.filter((c) => getCardEnhancement(c) === 'stone').length;
     const steelCount = run.deck.filter((c) => getCardEnhancement(c) === 'steel').length;
@@ -2439,7 +2694,7 @@ export function playHand(
       const applyOwnJokerEdition = (joker: ActiveJoker) => {
         const ed = getJokerEdition(joker);
         if (ed === 'base' || ed === 'negative') return;
-        const ownName = JOKER_MAP[joker.jokerId]?.name ?? joker.jokerId;
+        const ownName = getAnyJokerSpec(joker.jokerId)?.name ?? joker.jokerId;
         if (ed === 'foil') {
           chips = Math.max(0, chips + 50);
           events.push({
@@ -2486,7 +2741,9 @@ export function playHand(
         const sourceJoker = run.jokers[targetIdx];
         const eff = sourceJoker.jokerId;
         const displayName =
-          j.jokerId !== eff ? `${JOKER_MAP[j.jokerId]?.name ?? ''} → ${JOKER_MAP[eff]?.name ?? eff}` : JOKER_MAP[eff]?.name ?? eff;
+          j.jokerId !== eff
+            ? `${getAnyJokerSpec(j.jokerId)?.name ?? ''} → ${getAnyJokerSpec(eff)?.name ?? eff}`
+            : getAnyJokerSpec(eff)?.name ?? eff;
 
         switch (eff) {
         case 'bal-001-joker':
@@ -2723,6 +2980,224 @@ export function playHand(
         case 'bal-032-steel-joker':
           if (steelCount > 0) applyXMult(j, displayName, Number((1 + steelCount * 0.2).toFixed(2)));
           break;
+        // ---- Umamusume L->R Joker Activation ----
+        case 'uma-special-week': {
+          if (handName === 'Full House') {
+            addFlatChips(j, displayName, 60);
+            addFlatMult(j, displayName, 12);
+          } else if (playedCards.length >= 4) {
+            const uniqueSuitsCount = SUITS.filter((s) =>
+              playedCards.some((c) => cardMatchesSuit(c, s, run.jokers))
+            ).length;
+            if (uniqueSuitsCount >= 3) {
+              addFlatChips(j, displayName, 35);
+              addFlatMult(j, displayName, 6);
+            }
+          }
+          break;
+        }
+        case 'uma-silence-suzuka':
+          if (isFirstHandOfRound && playedCards.length === 1) {
+            addFlatChips(j, displayName, 30);
+            applyXMult(j, displayName, 2.5);
+          }
+          break;
+        case 'uma-tokai-teio':
+          applyXMult(j, displayName, sourceJoker.xMult);
+          break;
+        case 'uma-gold-ship': {
+          const r = rng();
+          if (isFirstHandOfRound && r < 0.2) {
+            run.discardsLeft += 1;
+            events.push({
+              id: `ev_${seq++}`,
+              targetType: 'joker',
+              targetId: j.instanceId,
+              label: displayName,
+              deltaText: '+1 Descarte',
+              tone: 'rule',
+              chipsAfter: chips,
+              multAfter: mult,
+            });
+          } else {
+            const choice = Math.floor(rng() * 4);
+            if (choice === 0) addFlatChips(j, displayName, 110);
+            else if (choice === 1) addFlatMult(j, displayName, 18);
+            else if (choice === 2) applyXMult(j, displayName, 1.75);
+            else {
+              run.money += 4;
+              events.push({
+                id: `ev_${seq++}`,
+                targetType: 'joker',
+                targetId: j.instanceId,
+                label: displayName,
+                deltaText: '+$4',
+                tone: 'money',
+                chipsAfter: chips,
+                multAfter: mult,
+              });
+            }
+          }
+          break;
+        }
+        case 'uma-sakura-bakushin':
+          addFlatMult(j, displayName, run.handsPlayedThisRound <= 2 ? 18 : 6);
+          break;
+        case 'uma-kitasan-black':
+          applyXMult(j, displayName, Number((1 + run.bossesDefeatedCount * 0.15).toFixed(2)));
+          break;
+        case 'uma-mejiro-mcqueen':
+          if (run.money >= 25) addFlatMult(j, displayName, 15);
+          break;
+        case 'uma-rice-shower':
+          if (isFinalHandOfRound) applyXMult(j, displayName, 2.25);
+          break;
+        case 'uma-oguri-cap': {
+          const totalChips = run.cardsDestroyedCount * 15 + (playedCards.length === 5 ? 35 : 0);
+          addFlatChips(j, displayName, totalChips);
+          break;
+        }
+        case 'uma-super-creek': {
+          const sgCount = run.deck.filter((c) => {
+            const enh = getCardEnhancement(c);
+            return enh === 'steel' || enh === 'gold';
+          }).length;
+          if (sgCount > 0) {
+            addFlatChips(j, displayName, sgCount * 15);
+            addFlatMult(j, displayName, sgCount * 3);
+          }
+          break;
+        }
+        case 'uma-fine-motion': {
+          const nonStone = scoringCards.filter((c) => getCardEnhancement(c) !== 'stone');
+          if (nonStone.length >= 2) {
+            const regularSuits = new Set(
+              nonStone.filter((c) => getCardEnhancement(c) !== 'wild').map((c) => c.suit)
+            );
+            const wildCount = nonStone.filter((c) => getCardEnhancement(c) === 'wild').length;
+            const nonWildCount = nonStone.length - wildCount;
+            if (regularSuits.size === nonWildCount && regularSuits.size + wildCount <= 4) {
+              run.money += 3;
+              addFlatMult(j, displayName, 10);
+              events.push({
+                id: `ev_${seq++}`,
+                targetType: 'joker',
+                targetId: j.instanceId,
+                label: displayName,
+                deltaText: '+$3',
+                tone: 'money',
+                chipsAfter: chips,
+                multAfter: mult,
+              });
+            }
+          }
+          break;
+        }
+        case 'uma-agnes-tachyon':
+          if (playedCards.length === 4 && !sub.pair) {
+            addFlatChips(j, displayName, 80);
+          }
+          applyXMult(j, displayName, sourceJoker.xMult);
+          break;
+        case 'uma-symboli-rudolf':
+          if (playedCards.length === 3) applyXMult(j, displayName, 2);
+          break;
+        case 'uma-symboli-kris-s':
+          if (run.discardsUsedThisRound === 0) applyXMult(j, displayName, 1.85);
+          break;
+        case 'uma-progenitors-guides':
+          if (run.jokers.length >= 3) {
+            addFlatChips(j, displayName, 30);
+            addFlatMult(j, displayName, 6);
+            applyXMult(j, displayName, 1.5);
+          }
+          break;
+        case 'uma-vodka':
+          if (sub.straight) addFlatChips(j, displayName, 45);
+          break;
+        case 'uma-daiwa-scarlet':
+          if (run.handLevels[handName].level >= 2) {
+            addFlatChips(j, displayName, 55);
+            addFlatMult(j, displayName, 10);
+          }
+          break;
+        case 'uma-el-condor-pasa': {
+          const darkHeld = run.hand.filter(
+            (c) => cardMatchesSuit(c, 'Spades', run.jokers) || cardMatchesSuit(c, 'Clubs', run.jokers)
+          ).length;
+          addFlatChips(j, displayName, darkHeld * 20);
+          break;
+        }
+        case 'uma-narita-brian':
+          if (targetIdx === run.jokers.length - 1) applyXMult(j, displayName, 2.2);
+          break;
+        case 'uma-manhattan-cafe':
+          addFlatMult(j, displayName, sourceJoker.bonusMult);
+          break;
+        case 'uma-mihono-bourbon': {
+          const valSum = scoringCards.reduce((sum, c) => {
+            if (getCardEnhancement(c) === 'stone') return sum;
+            const v = c.rank === 14 ? 11 : Math.min(10, c.rank);
+            return sum + v;
+          }, 0);
+          if (valSum > 0 && (valSum % 5 === 0 || valSum === 21)) {
+            addFlatChips(j, displayName, 40);
+            addFlatMult(j, displayName, 18);
+          }
+          break;
+        }
+        case 'uma-orfevre': {
+          const extra = Math.min(1, Math.floor(Math.max(0, run.money) / 10) * 0.2);
+          applyXMult(j, displayName, Number((1 + extra).toFixed(2)));
+          break;
+        }
+        case 'uma-duramente':
+          applyXMult(j, displayName, sourceJoker.xMult);
+          break;
+        case 'uma-jungle-pocket':
+          if (handName !== 'High Card' && handName !== 'Pair') {
+            addFlatChips(j, displayName, 30);
+            addFlatMult(j, displayName, 14);
+          }
+          break;
+        case 'uma-tamamo-cross':
+          if (run.money <= 12) {
+            addFlatChips(j, displayName, 50);
+            addFlatMult(j, displayName, 20);
+          }
+          break;
+        case 'uma-twin-turbo': {
+          const turboChips = Math.max(15, 90 - Math.max(0, run.handsPlayedThisRound - 1) * 25);
+          addFlatChips(j, displayName, turboChips);
+          break;
+        }
+        case 'uma-nice-nature':
+          if (playedCards.length === 3 || (run.money >= 0 && run.money % 10 === 3)) {
+            addFlatChips(j, displayName, 33);
+            addFlatMult(j, displayName, 9);
+          }
+          break;
+        case 'uma-smart-falcon': {
+          const uniqueHeldSuits = SUITS.filter((s) =>
+            run.hand.some((c) => cardMatchesSuit(c, s, run.jokers))
+          ).length;
+          addFlatMult(j, displayName, Math.min(4, uniqueHeldSuits) * 4);
+          break;
+        }
+        case 'uma-tazuna-hayakawa':
+          addFlatChips(j, displayName, 25);
+          addFlatMult(j, displayName, 4);
+          break;
+        case 'uma-eishin-flash':
+          applyXMult(j, displayName, sourceJoker.xMult);
+          break;
+        case 'uma-eishin-flash-zirkus': {
+          const hasDuo = run.jokers.some(
+            (other) => !other.disabledForHand && other.jokerId === 'uma-eishin-flash'
+          );
+          applyXMult(j, displayName, isFirstHandOfRound || hasDuo ? 2.25 : 1.85);
+          break;
+        }
         }
       }
 
@@ -2998,6 +3473,8 @@ export function discardCards(
         j.xMult = Number((j.xMult + 1).toFixed(2));
         j.counter += 23;
       }
+    } else if (j.jokerId === 'uma-seiun-sky' && discarded.length === 1) {
+      j.midasTriggeredThisRound = true;
     }
   }
 
@@ -3039,6 +3516,8 @@ function finalizeBlindVictory(run: DaglatroRunState, rng: RngFn): DaglatroRunSta
       jokerPayouts.push({ name: 'Golden Joker', amount: 4 });
     } else if (j.jokerId === 'bal-139-satellite' && run.uniquePlanetsUsed.length > 0) {
       jokerPayouts.push({ name: 'Satellite', amount: run.uniquePlanetsUsed.length });
+    } else if (j.jokerId === 'uma-seiun-sky') {
+      jokerPayouts.push({ name: 'Seiun Sky', amount: j.midasTriggeredThisRound ? 4 : 2 });
     }
   }
 
@@ -3121,11 +3600,18 @@ function finalizeBlindVictory(run: DaglatroRunState, rng: RngFn): DaglatroRunSta
     run.jokers = run.jokers.filter((_, idx) => !destroyIndices.has(idx));
   }
 
-  // Boss defeated tracking & Campfire reset
+  // Boss defeated tracking & Campfire reset & Umamusume victory scalers
+  for (const j of run.jokers) {
+    if (j.jokerId === 'uma-tokai-teio' && run.handsPlayedThisRound === 1) {
+      j.xMult = Number((j.xMult + 0.25).toFixed(2));
+    }
+  }
+
   if (run.blindType === 'boss') {
     run.bossesDefeatedCount += 1;
     for (const j of run.jokers) {
       if (j.jokerId === 'bal-105-campfire') j.xMult = 1;
+      else if (j.jokerId === 'uma-manhattan-cafe') j.bonusMult += 3;
     }
   }
 
@@ -3296,10 +3782,16 @@ export function generateShopOffers(
   return offers;
 }
 
-function pickWeightedPackSpec(excludeId: BoosterPackId | null, rng: RngFn): BoosterPackSpec {
-  const pool = excludeId
-    ? BOOSTER_PACK_SPECS.filter((p) => p.id !== excludeId)
-    : BOOSTER_PACK_SPECS;
+function pickWeightedPackSpec(
+  excludeId: BoosterPackId | null,
+  rng: RngFn,
+  allowUmamusumePacks = false
+): BoosterPackSpec {
+  const pool = BOOSTER_PACK_SPECS.filter((p) => {
+    if (excludeId && p.id === excludeId) return false;
+    if (p.kind === 'umamusume' && !allowUmamusumePacks) return false;
+    return true;
+  });
   const total = pool.reduce((sum, p) => sum + p.shopWeight, 0);
   let r = rng() * total;
   for (const p of pool) {
@@ -3309,9 +3801,14 @@ function pickWeightedPackSpec(excludeId: BoosterPackId | null, rng: RngFn): Boos
   return pool[pool.length - 1];
 }
 
-function generateShopPackSlots(run: DaglatroRunState, rng: RngFn = Math.random): ShopPackSlot[] {
-  const p1 = pickWeightedPackSpec(null, rng);
-  const p2 = pickWeightedPackSpec(p1.id, rng);
+function generateShopPackSlots(
+  run: DaglatroRunState,
+  rng: RngFn = Math.random,
+  unlockedUmamusumeIds: readonly string[] = []
+): ShopPackSlot[] {
+  const allowUma = run.mode === 'folio' && unlockedUmamusumeIds.length > 0;
+  const p1 = pickWeightedPackSpec(null, rng, allowUma);
+  const p2 = pickWeightedPackSpec(p1.id, rng, allowUma);
 
   return [
     {
@@ -3333,7 +3830,7 @@ function recalculateShopPrices(run: DaglatroRunState): void {
   for (const offer of run.shopOffers) {
     if (offer.sold) continue;
     if (offer.kind === 'joker') {
-      const spec = JOKER_MAP[offer.jokerId];
+      const spec = getAnyJokerSpec(offer.jokerId);
       offer.cost = applyShopDiscount(
         (spec?.cost ?? 4) + getJokerEditionExtraCost(offer.edition ?? 'base'),
         run
@@ -3355,7 +3852,8 @@ function recalculateShopPrices(run: DaglatroRunState): void {
 export function enterShopFromCashOut(
   prevRun: DaglatroRunState,
   discoveredJokerIds: readonly string[],
-  rng: RngFn = Math.random
+  rng: RngFn = Math.random,
+  unlockedUmamusumeIds: readonly string[] = []
 ): DaglatroRunState {
   if (prevRun.phase !== 'cash_out') return prevRun;
   const run: DaglatroRunState = structuredClone(prevRun);
@@ -3366,10 +3864,12 @@ export function enterShopFromCashOut(
     countRuleJoker(run.jokers, 'bal-030-chaos-the-clown') + run.nextShopFreeRerollBonus;
   run.nextShopFreeRerollBonus = 0;
   run.shopOffers = generateShopOffers(run, discoveredJokerIds, rng);
-  run.shopPacks = generateShopPackSlots(run, rng);
+  run.shopPacks = generateShopPackSlots(run, rng, unlockedUmamusumeIds);
   run.statusBanner =
     discoveredJokerIds.length === 0
       ? 'Tienda · Abre Sobres de Balatro en el juego base para desbloquear Comodines'
+      : run.mode === 'folio'
+      ? `Tienda Folio · ${discoveredJokerIds.length}/150 Balatro · ${unlockedUmamusumeIds.length}/38 Umamusume`
       : `Tienda · ${discoveredJokerIds.length}/150 Comodines desbloqueados`;
   return run;
 }
@@ -3463,7 +3963,7 @@ export function buyShopOffer(
     return {
       run,
       ok: true,
-      message: `Comprado: ${JOKER_MAP[offer.jokerId]?.name ?? offer.jokerId}${edSuffix}`,
+      message: `Comprado: ${getAnyJokerSpec(offer.jokerId)?.name ?? offer.jokerId}${edSuffix}`,
     };
   }
 
@@ -3606,12 +4106,71 @@ export function canRerollBossBlind(run: Pick<DaglatroRunState, 'vouchers' | 'bos
   return false;
 }
 
+export function getBossRerollAvailability(
+  run: Pick<
+    DaglatroRunState,
+    | 'phase'
+    | 'blindType'
+    | 'vouchers'
+    | 'bossRerollsUsedThisAnte'
+    | 'handsPlayedThisRound'
+    | 'discardsUsedThisRound'
+    | 'money'
+    | 'jokers'
+  >
+): { allowed: boolean; canAfford: boolean; reason: string | null } {
+  const hasRetcon = hasVoucher(run, 'retcon');
+  const hasDirectorsCut = hasVoucher(run, 'directors-cut');
+  if (!hasRetcon && !hasDirectorsCut) {
+    return { allowed: false, canAfford: false, reason: 'Requiere Director’s Cut o Retcon.' };
+  }
+  if (!hasRetcon && run.bossRerollsUsedThisAnte > 0) {
+    return {
+      allowed: false,
+      canAfford: false,
+      reason: 'Director’s Cut ya fue usado en este Ante (1 por Ante).',
+    };
+  }
+  if (run.phase === 'victory' || run.phase === 'game_over') {
+    return { allowed: false, canAfford: false, reason: 'La partida ha terminado.' };
+  }
+  if (run.blindType === 'boss' && (run.phase === 'cash_out' || run.phase === 'shop')) {
+    return {
+      allowed: false,
+      canAfford: false,
+      reason: 'Ya superaste la Boss Blind de este Ante.',
+    };
+  }
+  if (
+    run.blindType === 'boss' &&
+    run.phase === 'playing' &&
+    (run.handsPlayedThisRound > 0 || run.discardsUsedThisRound > 0)
+  ) {
+    return {
+      allowed: false,
+      canAfford: false,
+      reason: 'Solo puedes cambiar la Boss Blind antes de jugar o descartar en ella.',
+    };
+  }
+  const canAfford = run.money - 10 >= getMinMoneyAllowed(run.jokers);
+  return {
+    allowed: true,
+    canAfford,
+    reason: canAfford ? null : 'Necesitas $10 para cambiar la Boss Blind.',
+  };
+}
+
 export function rerollBossBlindWithVoucher(
   prevRun: DaglatroRunState,
   rng: RngFn = Math.random
 ): { run: DaglatroRunState; ok: boolean; message: string } {
-  if (!canRerollBossBlind(prevRun)) {
-    return { run: prevRun, ok: false, message: 'Requiere Director’s Cut o Retcon.' };
+  const availability = getBossRerollAvailability(prevRun);
+  if (!availability.allowed) {
+    return {
+      run: prevRun,
+      ok: false,
+      message: availability.reason ?? 'Requiere Director’s Cut o Retcon.',
+    };
   }
   const run: DaglatroRunState = structuredClone(prevRun);
   const cost = 10;
@@ -3633,6 +4192,48 @@ export function rerollBossBlindWithVoucher(
   run.money -= cost;
   run.anteBosses[run.ante] = nextBoss.id;
   run.bossRerollsUsedThisAnte += 1;
+
+  // If currently at the start of the Boss Blind round, refresh active Boss Blind target & modifiers
+  if (run.phase === 'playing' && run.blindType === 'boss') {
+    const chicotActive = hasRuleJoker(run.jokers, 'bal-149-chicot');
+    run.bossDisabled = chicotActive;
+    run.verdantLeafSatisfied = run.jokers.length === 0 || chicotActive;
+
+    const preview = getBlindPreview(run);
+    run.targetScore = preview.targetScore;
+
+    const burglarCount = countRuleJoker(run.jokers, 'bal-047-burglar');
+    run.handsLeft = run.handsPerRound + burglarCount * 3;
+    run.discardsLeft = burglarCount > 0 ? 0 : run.discardsPerRound;
+
+    if (!run.bossDisabled) {
+      if (nextBoss.id === 'the-water') run.discardsLeft = 0;
+      if (nextBoss.id === 'the-needle') run.handsLeft = 1;
+    }
+
+    for (const j of run.jokers) {
+      j.faceDown = false;
+      j.disabledForHand = false;
+    }
+    if (nextBoss.id === 'amber-acorn' && !run.bossDisabled && run.jokers.length > 0) {
+      for (const j of run.jokers) j.faceDown = true;
+      run.jokers = shuffleArray(run.jokers, rng);
+    }
+
+    run.hand = run.hand.map((card) => {
+      let faceDown = false;
+      if (!run.bossDisabled) {
+        if (nextBoss.id === 'the-house') faceDown = true;
+        else if (nextBoss.id === 'the-wheel' && rng() < 0.25) faceDown = true;
+        else if (nextBoss.id === 'the-mark' && isFaceCard(card, run.jokers)) faceDown = true;
+      }
+      return { ...card, faceDown };
+    });
+
+    run.forcedCardId = null;
+    updateCrimsonHeartAndCeruleanBell(run, rng, true);
+  }
+
   run.statusBanner = `Boss Blind cambiada a ${nextBoss.name} (-$10)`;
   return { run, ok: true, message: run.statusBanner };
 }
@@ -3641,7 +4242,8 @@ export function openShopBoosterPack(
   prevRun: DaglatroRunState,
   slotId: string,
   discoveredJokerIds: readonly string[],
-  rng: RngFn = Math.random
+  rng: RngFn = Math.random,
+  unlockedUmamusumeIds: readonly string[] = []
 ): {
   run: DaglatroRunState;
   newlyDiscoveredJokerIds: string[];
@@ -3674,6 +4276,17 @@ export function openShopBoosterPack(
       message: 'No tienes Comodines desbloqueados. Abre Sobres de Balatro en Sobres.',
     };
   }
+  const unlockedUmaSpecs = Array.from(new Set(unlockedUmamusumeIds))
+    .map((id) => getAnyJokerSpec(id))
+    .filter((j): j is JokerSpec => Boolean(j && j.id.startsWith('uma-')));
+  if (spec.kind === 'umamusume' && unlockedUmaSpecs.length === 0) {
+    return {
+      run: prevRun,
+      newlyDiscoveredJokerIds: [],
+      ok: false,
+      message: 'No tienes cartas Umamusume desbloqueadas. Abre Sobres de Umamusume en el juego base.',
+    };
+  }
 
   run.money -= cost;
   slot.opened = true;
@@ -3691,9 +4304,27 @@ export function openShopBoosterPack(
 
   const regularSpectrals = SPECTRAL_CARDS.filter((s) => !s.rareOnly);
   const mostPlayedHand = hasVoucher(run, 'telescope') ? getMostPlayedHandName(run.handLevels) : null;
+  const ownedJokerIds = new Set(run.jokers.map((j) => j.jokerId));
 
   for (let i = 0; i < spec.optionCount; i++) {
-    if (spec.kind === 'buffoon') {
+    if (spec.kind === 'umamusume') {
+      let pool = unlockedUmaSpecs.filter(
+        (j) => showman || (!ownedJokerIds.has(j.id) && !seenInPack.has(j.id))
+      );
+      if (pool.length === 0) {
+        pool = unlockedUmaSpecs.filter((j) => showman || !seenInPack.has(j.id));
+      }
+      if (pool.length === 0) pool = unlockedUmaSpecs;
+      const picked = pickRandom(pool, rng);
+      const edition = rollNaturalJokerEdition(rng, true, rateMult);
+      seenInPack.add(picked.id);
+      options.push({
+        optionId: nextRunUid(run, 'opt'),
+        kind: 'joker',
+        jokerId: picked.id,
+        edition,
+      });
+    } else if (spec.kind === 'buffoon') {
       let pool = getDiscoverableBuffoonPool(run, discoveredJokerIds, rng).filter(
         (j) => showman || !seenInPack.has(j.id)
       );
@@ -3982,6 +4613,14 @@ export function skipBoosterPack(prevRun: DaglatroRunState): DaglatroRunState {
   return run;
 }
 
+function notifyManhattanCafeConsumableUsed(run: DaglatroRunState): void {
+  for (const j of run.jokers) {
+    if (j.jokerId === 'uma-manhattan-cafe') {
+      j.bonusMult += 3;
+    }
+  }
+}
+
 export function applyPlanetEffect(prevRun: DaglatroRunState, planetId: PlanetId): DaglatroRunState {
   const run: DaglatroRunState = structuredClone(prevRun);
   const planet = PLANET_MAP[planetId];
@@ -3998,6 +4637,7 @@ export function applyPlanetEffect(prevRun: DaglatroRunState, planetId: PlanetId)
       j.xMult = Number((j.xMult + 0.1).toFixed(2));
     }
   }
+  notifyManhattanCafeConsumableUsed(run);
   run.statusBanner = `${planet.name}: ${planet.handName} sube a Nv.${run.handLevels[planet.handName].level}`;
   return run;
 }
@@ -4166,7 +4806,7 @@ function applyTarotEffectDetailed(
           jokerInstanceId: chosenTarget.instanceId,
           edition: chosenEdition,
         };
-        const jName = JOKER_MAP[chosenTarget.jokerId]?.name ?? 'Comodín';
+        const jName = getAnyJokerSpec(chosenTarget.jokerId)?.name ?? 'Comodín';
         customBanner = `Wheel of Fortune: ¡${jName} ahora es ${EDITION_SPECS[chosenEdition].name}!`;
       } else {
         wheelResult = { hit: false };
@@ -4277,6 +4917,7 @@ function applyTarotEffectDetailed(
   if (tarotId !== 'the-fool') {
     run.lastConsumableUsed = { kind: 'tarot', id: tarotId };
   }
+  notifyManhattanCafeConsumableUsed(run);
   run.statusBanner = customBanner ?? `Tarot ${spec.name} utilizado`;
   return { run, wheelResult };
 }
@@ -4387,6 +5028,7 @@ function applySpectralEffectDetailed(
       }
       run.jokers.push(createActiveJoker(run, picked.id, rng));
       run.money = 0;
+      notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `Wraith invocó a ${picked.name} · Dinero fijado en $0`;
       return { run, ok: true, message: run.statusBanner };
     }
@@ -4426,7 +5068,8 @@ function applySpectralEffectDetailed(
       target.edition = 'negative';
       run.ectoplasmUses += 1;
       run.baseHandSize = Math.max(1, run.baseHandSize - run.ectoplasmUses);
-      const jName = JOKER_MAP[target.jokerId]?.name ?? 'Comodín';
+      const jName = getAnyJokerSpec(target.jokerId)?.name ?? 'Comodín';
+      notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `Ectoplasm: ${jName} ahora es Negative (-${run.ectoplasmUses} tamaño de mano)`;
       return { run, ok: true, message: run.statusBanner };
     }
@@ -4434,6 +5077,7 @@ function applySpectralEffectDetailed(
       const victims = shuffleArray([...targetHand], rng).slice(0, Math.min(5, targetHand.length));
       destroyCardsFromHandAndDeck(run, targetHand, new Set(victims.map((v) => v.id)));
       run.money += 20;
+      notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `Immolate: ${victims.length} cartas destruidas · +$20`;
       return { run, ok: true, message: run.statusBanner };
     }
@@ -4448,7 +5092,8 @@ function applySpectralEffectDetailed(
         edition: chosen.edition === 'negative' ? 'base' : chosen.edition ?? 'base',
       };
       run.jokers = [chosen, clone];
-      run.statusBanner = `Ankh duplicó a ${JOKER_MAP[chosen.jokerId]?.name ?? 'Comodín'}`;
+      notifyManhattanCafeConsumableUsed(run);
+      run.statusBanner = `Ankh duplicó a ${getAnyJokerSpec(chosen.jokerId)?.name ?? 'Comodín'}`;
       return { run, ok: true, message: run.statusBanner };
     }
     case 'hex': {
@@ -4460,7 +5105,8 @@ function applySpectralEffectDetailed(
       const chosen = pickRandom(pool, rng);
       chosen.edition = 'polychrome';
       run.jokers = [chosen];
-      run.statusBanner = `Hex volvió Polychrome a ${JOKER_MAP[chosen.jokerId]?.name ?? 'Comodín'}`;
+      notifyManhattanCafeConsumableUsed(run);
+      run.statusBanner = `Hex volvió Polychrome a ${getAnyJokerSpec(chosen.jokerId)?.name ?? 'Comodín'}`;
       return { run, ok: true, message: run.statusBanner };
     }
     case 'cryptid': {
@@ -4497,6 +5143,7 @@ function applySpectralEffectDetailed(
       }
       const edition = rollNaturalJokerEdition(rng, false, getEditionRateMultiplier(run));
       run.jokers.push(createActiveJoker(run, picked.id, rng, edition));
+      notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `The Soul invocó al Legendario ${picked.name}`;
       return { run, ok: true, message: run.statusBanner };
     }
@@ -4504,11 +5151,13 @@ function applySpectralEffectDetailed(
       for (const name of POKER_HAND_ORDER) {
         run.handLevels[name].level += 1;
       }
+      notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = 'Black Hole: ¡Todas las manos suben +1 nivel!';
       return { run, ok: true, message: run.statusBanner };
     }
   }
 
+  notifyManhattanCafeConsumableUsed(run);
   run.statusBanner = `Carta Espectral ${spec.name} aplicada`;
   return { run, ok: true, message: run.statusBanner };
 }
@@ -4662,7 +5311,7 @@ export function sellJoker(
     }
   }
 
-  const name = JOKER_MAP[sold.jokerId]?.name ?? 'Comodín';
+  const name = getAnyJokerSpec(sold.jokerId)?.name ?? 'Comodín';
   run.statusBanner = `Vendido ${name} (+$${value})`;
   return { run, ok: true, message: run.statusBanner };
 }
@@ -4816,6 +5465,43 @@ export function getJokerLiveBadge(joker: ActiveJoker, run: DaglatroRunState): st
       return `+${Math.floor(Math.max(0, run.money) / 5) * 2} Mult`;
     case 'bal-148-yorick':
       return `X${joker.xMult} (${joker.counter} desc.)`;
+    // ---- Umamusume Live Badges ----
+    case 'uma-tokai-teio':
+    case 'uma-agnes-tachyon':
+    case 'uma-duramente':
+    case 'uma-eishin-flash':
+      return `X${joker.xMult} Mult`;
+    case 'uma-kitasan-black':
+      return `X${Number((1 + run.bossesDefeatedCount * 0.15).toFixed(2))} Mult`;
+    case 'uma-oguri-cap':
+      return `+${run.cardsDestroyedCount * 15} Chips`;
+    case 'uma-super-creek': {
+      const cnt = run.deck.filter((c) => {
+        const enh = getCardEnhancement(c);
+        return enh === 'steel' || enh === 'gold';
+      }).length;
+      return `+${cnt * 15}C / +${cnt * 3}M`;
+    }
+    case 'uma-manhattan-cafe':
+      return `+${joker.bonusMult} Mult`;
+    case 'uma-orfevre': {
+      const extra = Math.min(1, Math.floor(Math.max(0, run.money) / 10) * 0.2);
+      return `X${Number((1 + extra).toFixed(2))} Mult`;
+    }
+    case 'uma-twin-turbo': {
+      const nextHand = run.phase === 'playing' ? run.handsPlayedThisRound : 0;
+      return `+${Math.max(15, 90 - nextHand * 25)} Chips`;
+    }
+    case 'uma-seiun-sky':
+      return joker.midasTriggeredThisRound ? '+$4/ronda' : '+$2/ronda';
+    case 'uma-eishin-flash-zirkus': {
+      const hasDuo = run.jokers.some(
+        (other) => !other.disabledForHand && other.jokerId === 'uma-eishin-flash'
+      );
+      return hasDuo || (run.phase === 'playing' && run.handsPlayedThisRound === 0)
+        ? 'X2.25 DÚO/1.ª'
+        : 'X1.85 Mult';
+    }
     default:
       return null;
   }

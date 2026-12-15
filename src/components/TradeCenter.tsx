@@ -49,7 +49,7 @@ interface TradeCenterProps {
 }
 
 const SELECTOR_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Prodigioso'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -59,6 +59,7 @@ const SELECTOR_FILTERS: Array<
   'Ado',
   'Umamusume',
   'BioShock',
+  'Warframe',
   'Pokémon',
   'Balatro',
   'Prodigioso',
@@ -229,6 +230,7 @@ export function TradeCenter({
           selectorFilter === 'Ado' ||
           selectorFilter === 'Umamusume' ||
           selectorFilter === 'BioShock' ||
+          selectorFilter === 'Warframe' ||
           selectorFilter === 'Pokémon' ||
           selectorFilter === 'Balatro' ||
           selectorFilter === 'Prodigioso'

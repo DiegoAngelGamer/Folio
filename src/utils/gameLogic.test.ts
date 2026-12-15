@@ -17,6 +17,7 @@ import {
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
   getUnlockedBalatroJokerIds,
+  getUnlockedUmamusumeCardIds,
   isBalatroContentUnlocked,
   isDaglatroUnlocked,
   isSeriesPack,
@@ -136,15 +137,26 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
       'prod-22-de-marzo',
       'prod-frontier-2029',
       'prod-gigamonolito-basado',
+      'prod-wf-sirius-orion',
+      'prod-wf-lotus',
     ]
   );
 
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-firefly']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['hsr-silver-wolf']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['gen-monolito']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-jade']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-stalker']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-jade-stalker']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-excalibur-prime']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-volt-prime']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-excalibur']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-uriel']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-firefly']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-silver-wolf']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-gigamonolito-basado']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-sirius-orion']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-lotus']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
@@ -156,6 +168,11 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
     assert.notEqual(picked.id, 'hsr-firefly');
     assert.notEqual(picked.id, 'hsr-silver-wolf');
     assert.notEqual(picked.id, 'gen-monolito');
+    assert.notEqual(picked.id, 'wf-jade');
+    assert.notEqual(picked.id, 'wf-stalker');
+    assert.notEqual(picked.id, 'wf-jade-stalker');
+    assert.notEqual(picked.id, 'wf-excalibur-prime');
+    assert.notEqual(picked.id, 'wf-volt-prime');
     assert.notEqual(picked.id, 'prod-22-de-marzo');
     assert.notEqual(picked.id, 'prod-frontier-2029');
   }
@@ -398,7 +415,7 @@ test('Archivo Base drops with substantially higher probability than any franchis
     return seed / 4294967296;
   };
 
-  for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const) {
+  for (const packType of ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe'] as const) {
     const countsBySeries: Record<string, number> = {
       'Archivo Base': 0,
       Xenoblade: 0,
@@ -408,6 +425,7 @@ test('Archivo Base drops with substantially higher probability than any franchis
       Ado: 0,
       Umamusume: 0,
       BioShock: 0,
+      Warframe: 0,
     };
     const totalPacks = 400;
     for (let i = 0; i < totalPacks; i++) {
@@ -426,7 +444,8 @@ test('Archivo Base drops with substantially higher probability than any franchis
         countsBySeries['Archivo Base'] > countsBySeries['Honkai: Star Rail'] &&
         countsBySeries['Archivo Base'] > countsBySeries.Ado &&
         countsBySeries['Archivo Base'] > countsBySeries.Umamusume &&
-        countsBySeries['Archivo Base'] > countsBySeries.BioShock,
+        countsBySeries['Archivo Base'] > countsBySeries.BioShock &&
+        countsBySeries['Archivo Base'] > countsBySeries.Warframe,
       `Expected Archivo Base to outnumber every franchise series in ${packType}, got ${JSON.stringify(countsBySeries)}`
     );
   }
@@ -899,7 +918,7 @@ test('last card of every Series pack is NEVER from Archivo Base while Base packs
   const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
   assert.deepEqual(
     seriesPacks,
-    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'pokemon', 'balatro']
+    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'pokemon', 'balatro']
   );
 
   let seed = 777123;
@@ -993,6 +1012,67 @@ test('getUnlockedBalatroJokerIds unions valid Balatro IDs from unlockedBalatroJo
   });
 
   assert.deepEqual(ids, ['bal-001-joker', 'bal-006-jolly-joker']);
+});
+
+test('getUnlockedUmamusumeCardIds returns sorted unique Umamusume card IDs from unlocked Folio cards', () => {
+  const u1 = createCardInstance('uma-eishin-flash', 'cosmos-holo', () => 0.2);
+  const u1Dup = createCardInstance('uma-eishin-flash', 'etched', () => 0.3);
+  const u2 = createCardInstance('uma-eishin-flash-zirkus', 'starlight', () => 0.4);
+  const balatro = createCardInstance('bal-001-joker', 'holo', () => 0.5);
+  const pokemon = createCardInstance('xb-pyra', 'holo', () => 0.6);
+
+  const ids = getUnlockedUmamusumeCardIds({
+    cards: [u2, u1, u1Dup, balatro, pokemon],
+  });
+
+  assert.deepEqual(ids, ['uma-eishin-flash', 'uma-eishin-flash-zirkus']);
+});
+
+test('rollPack("warframe") drops Warframe cards, final card is never Archivo Base, and Warframe achievements unlock', () => {
+  assert.ok(PACKS.some((p) => p.id === 'warframe'));
+
+  let seed = 1998;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let droppedWf = 0;
+  for (let i = 0; i < 40; i++) {
+    const cards = rollPack('warframe', detRng);
+    assert.equal(cards.length, 5);
+    assert.ok(FINISH_MAP[cards[4].finishId].order >= 9);
+    assert.notEqual(CARD_MAP[cards[4].cardId]?.series, 'Archivo Base');
+    droppedWf += cards.filter((c) => CARD_MAP[c.cardId]?.series === 'Warframe').length;
+  }
+  assert.ok(droppedWf > 0, 'Expected Sobre Warframe to drop Warframe cards');
+
+  const allWfIds = ALL_COLLECTIBLE_CARDS.filter((c) => c.series === 'Warframe').map((c) => c.id);
+  assert.equal(allWfIds.length, 25);
+
+  const wfDeck = allWfIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.04 + idx * 0.03)
+  );
+  const stats = computeCollectionStats(wfDeck);
+  assert.equal(stats.warframeCount, 25);
+
+  const unlocked = evaluateNewAchievements({
+    coins: 500,
+    packsOpened: 10,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-15',
+    cards: wfDeck,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  });
+
+  assert.ok(unlocked.includes('ach-wf-6'));
+  assert.ok(unlocked.includes('ach-wf-all'));
 });
 
 

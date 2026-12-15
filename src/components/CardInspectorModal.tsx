@@ -882,6 +882,7 @@ export function CardInspectorModal({
     ado: 'Ado',
     umamusume: 'Umamusume',
     bioshock: 'BioShock',
+    warframe: 'Warframe',
     pokemon: 'Pokémon',
     balatro: 'Balatro',
     'archivo-base': 'Archivo Base',

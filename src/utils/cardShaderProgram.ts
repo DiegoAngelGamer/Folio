@@ -36,7 +36,7 @@ uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
 uniform int uFinishMode;    // 0..20
-uniform int uThemeMode;     // 0..8
+uniform int uThemeMode;     // 0..9
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
@@ -130,6 +130,11 @@ vec3 nihilityTriTone(float t) {
 vec3 cosineIridescence(float t, int theme) {
   if (theme == 8) {
     return nihilityTriTone(t);
+  }
+  if (theme == 9) {
+    vec3 nCol = nihilityTriTone(t);
+    vec3 fCol = clamp(vec3(0.68, 0.28, 0.16) + vec3(0.32, 0.34, 0.18) * cos(6.2831853 * (vec3(1.0, 1.0, 0.8) * t + vec3(0.0, 0.12, 0.25))), 0.0, 1.0);
+    return mix(nCol, fCol, 0.45);
   }
   vec3 a = vec3(0.52, 0.52, 0.56);
   vec3 b = vec3(0.48, 0.48, 0.44);
@@ -423,13 +428,13 @@ void main() {
     float lum2 = luma(sampleBaseSrgb(uMap, artUv(clamp(vUv + off2, 0.0, 1.0))));
     float aura = clamp(abs(lum2 - lum0) * 1.9 + abs(lum1 - lum0) * 0.9, 0.0, 1.0);
     float pearlT = lum0 * 0.65 + (vUv.x + vUv.y) * 0.38 + tiltNorm.x * 0.35;
-    vec3 pearl = uThemeMode == 8
-      ? mix(nihilityTriTone(pearlT), cosineIridescence(pearlT, 0), nihilityPrismAngle)
+    vec3 pearl = (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(nihilityTriTone(pearlT), cosineIridescence(pearlT, uThemeMode == 9 ? 1 : 0), nihilityPrismAngle)
       : cosineIridescence(pearlT, 0);
-    vec3 silverPlate = uThemeMode == 8
+    vec3 silverPlate = (uThemeMode == 8 || uThemeMode == 9)
       ? mix(vec3(0.06, 0.06, 0.08) + vec3(0.76, 0.76, 0.80) * pow(lum0, 1.15), vec3(0.98, 0.98, 1.0), aura * 0.90)
       : mix(vec3(0.66, 0.70, 0.77) * (0.58 + lum0 * 0.64), vec3(0.97, 0.98, 1.0), aura * 0.85);
-    base = mix(silverPlate, silverPlate * 0.56 + pearl * 0.52, uThemeMode == 8 ? 0.38 : 0.34);
+    base = mix(silverPlate, silverPlate * 0.56 + pearl * 0.52, (uThemeMode == 8 || uThemeMode == 9) ? 0.38 : 0.34);
   }
 
   vec2 centerArtUv = artUv(vUv);
@@ -705,6 +710,16 @@ void main() {
       float bloodSparks = microGlitter(vUv, tiltNorm, 60.0, 0.60, 1.0);
       vec3 sparkHue = mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), step(0.55, moire));
       col = blendColorDodge(base, nihilitySpec * (0.48 + beam * 0.55 + slashPeak * 0.62), 0.72) + sparkHue * bloodSparks * 0.82;
+    } else if (uThemeMode == 9) {
+      float flameFlow = fbm(vec2(vUv.x * 5.2, vUv.y * 4.2 - uTime * 0.48)) + fbm(vUv * 9.0 - tiltNorm * 0.35) * 0.45;
+      vec3 rubySpectrum = cosineIridescence(flameFlow * 0.85 + dot(tiltNorm, vec2(0.45, 0.35)), 1);
+      float slashCoord = vUv.x * 0.86 - vUv.y * 0.54 + tiltNorm.x * 0.55 - tiltNorm.y * 0.25;
+      float slashPeak = exp(-pow((slashCoord - 0.12) * 8.5, 2.0));
+      vec3 nihilitySpec = mix(nihilityTriTone(grating * 0.9 + moire * 0.16), rubySpectrum, 0.44 + 0.32 * nihilityPrismAngle);
+      float emberGlow = smoothstep(0.32, 0.88, baseL) * (0.55 + 0.45 * moire);
+      float embers = microGlitter(vUv - vec2(0.0, uTime * 0.022), tiltNorm, 58.0, 0.52, 1.2);
+      vec3 fireFoil = mix(nihilitySpec, rubySpectrum, 0.52) * (0.56 + beam * 0.62 + slashPeak * 0.55 + emberGlow * 0.34);
+      col = blendColorDodge(base, fireFoil, 0.72) + vec3(1.0, 0.52, 0.16) * embers * 1.05;
     } else {
       vec3 rainbow = cosineIridescence(grating + moire * 0.14, 0);
       float sparkle = microGlitter(vUv, tiltNorm, 58.0, 0.66, 0.9);
@@ -727,16 +742,16 @@ void main() {
     float galaxyBand = exp(-pow((vUv.y - 0.52 + (vUv.x - 0.5) * 0.42 + (neb1 - 0.5) * 0.28) * 3.4, 2.0));
 
     vec3 nebColor = cosineIridescence(neb1 * 0.75 + neb2 * 0.35 + tiltNorm.x * 0.45, uThemeMode == 0 ? 4 : uThemeMode);
-    vec3 dustBase = uThemeMode == 8 ? vec3(0.18, 0.015, 0.035) : vec3(0.16, 0.22, 0.55);
+    vec3 dustBase = (uThemeMode == 8 || uThemeMode == 9) ? vec3(0.18, 0.015, 0.035) : vec3(0.16, 0.22, 0.55);
     vec3 galaxyDust = mix(dustBase, nebColor, 0.75) * (galaxyBand * 0.50 + smoothstep(0.45, 0.85, neb1) * 0.32);
 
     vec2 swirlA = cosmosHoloSwirl(vUv + tiltNorm * 0.035, vec2(0.28, 0.72), 3.0, 1.0, tiltNorm);
     vec2 swirlB = cosmosHoloSwirl(vUv + tiltNorm * 0.048, vec2(0.74, 0.34), 3.0, -1.0, tiltNorm);
-    vec3 swirlHueA = uThemeMode == 8
-      ? mix(nihilityTriTone(foilPhase + 0.18), cosineIridescence(foilPhase + 0.18, 0), nihilityPrismAngle)
+    vec3 swirlHueA = (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(nihilityTriTone(foilPhase + 0.18), cosineIridescence(foilPhase + 0.18, uThemeMode == 9 ? 1 : 0), nihilityPrismAngle)
       : cosineIridescence(foilPhase + 0.18, 0);
-    vec3 swirlHueB = uThemeMode == 8
-      ? mix(nihilityTriTone(foilPhase + 0.62), cosineIridescence(foilPhase + 0.62, 0), nihilityPrismAngle)
+    vec3 swirlHueB = (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(nihilityTriTone(foilPhase + 0.62), cosineIridescence(foilPhase + 0.62, uThemeMode == 9 ? 1 : 0), nihilityPrismAngle)
       : cosineIridescence(foilPhase + 0.62, 0);
     vec3 swirlLight = swirlHueA * (swirlA.x * 0.66 + swirlA.y * 1.30) * (0.45 + 0.72 * beam)
                     + swirlHueB * (swirlB.x * 0.60 + swirlB.y * 1.20) * (0.45 + 0.72 * beam);
@@ -763,12 +778,12 @@ void main() {
     float stars = starGlint(vUv + tiltNorm * 0.025, tiltNorm, 14.0) * 1.1
                 + microGlitter(vUv + tiltNorm * 0.018, tiltNorm, 76.0, 0.48, 1.25) * 0.85
                 + microGlitter(vUv - tiltNorm * 0.024, tiltNorm, 114.0, 0.62, 1.5) * 0.75;
-    vec3 starTint = uThemeMode == 8
-      ? mix(vec3(0.98, 0.98, 1.0), mix(vec3(0.88, 0.04, 0.08), cosineIridescence(foilPhase + 0.4, 0), nihilityPrismAngle), 0.55)
+    vec3 starTint = (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(vec3(0.98, 0.98, 1.0), mix(vec3(0.88, 0.04, 0.08), cosineIridescence(foilPhase + 0.4, uThemeMode == 9 ? 1 : 0), nihilityPrismAngle), 0.55)
       : mix(vec3(0.88, 0.95, 1.0), cosineIridescence(foilPhase + 0.4, 0), 0.55);
 
     vec3 totalCosmos = galaxyDust + swirlLight + planetBokeh + starTint * stars;
-    vec3 cosmosBase = uThemeMode == 8
+    vec3 cosmosBase = (uThemeMode == 8 || uThemeMode == 9)
       ? mix(base, base * vec3(0.86, 0.76, 0.78), 0.28)
       : mix(base, base * vec3(0.80, 0.84, 0.95), 0.28);
     col = blendColorDodge(cosmosBase, totalCosmos, 0.82) + starTint * (swirlA.y + swirlB.y + stars * 0.50) * 0.32;
@@ -779,10 +794,10 @@ void main() {
     float shardSpec = pow(max(dot(halfVec, shardN), 0.0), 13.0);
     float shardDiffuse = clamp(dot(shardN, lightDir), 0.0, 1.0);
     vec3 shardHue = cosineIridescence(vor.z * 0.68 + shardDiffuse * 0.58 + tiltNorm.x * 0.4, uThemeMode == 0 ? 3 : uThemeMode);
-    vec3 edgeChroma = uThemeMode == 8
-      ? mix(nihilityTriTone(vor.z + 0.25 + tiltNorm.y * 0.3), cosineIridescence(vor.z + 0.25 + tiltNorm.y * 0.3, 0), nihilityPrismAngle)
+    vec3 edgeChroma = (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(nihilityTriTone(vor.z + 0.25 + tiltNorm.y * 0.3), cosineIridescence(vor.z + 0.25 + tiltNorm.y * 0.3, uThemeMode == 9 ? 1 : 0), nihilityPrismAngle)
       : cosineIridescence(vor.z + 0.25 + tiltNorm.y * 0.3, 0);
-    vec3 iceBaseEdge = uThemeMode == 8 ? vec3(0.96, 0.96, 0.98) : vec3(0.88, 0.98, 1.0);
+    vec3 iceBaseEdge = (uThemeMode == 8 || uThemeMode == 9) ? vec3(0.96, 0.96, 0.98) : vec3(0.88, 0.98, 1.0);
     vec3 iceFoil = shardHue * (shardDiffuse * 0.45 + shardSpec * 0.92) + mix(iceBaseEdge, edgeChroma, 0.38) * edgeLine * 0.84;
     col = blendColorDodge(base, iceFoil, 0.76);
   } else if (uFinishMode == 13) {
@@ -899,14 +914,14 @@ void main() {
     float gm45 = pow(0.5 + 0.5 * sin((vUv.x - vUv.y) * 180.0), 20.0);
     float grid = clamp(g0 + g90 + g45 + gm45, 0.0, 1.0);
     vec3 prism = cosineIridescence(vUv.x * 1.25 + vUv.y * 1.05 + dot(tiltNorm, vec2(0.85, 0.55)), uThemeMode == 0 ? 2 : uThemeMode);
-    vec3 rainbowAccent = uThemeMode == 8
+    vec3 rainbowAccent = (uThemeMode == 8 || uThemeMode == 9)
       ? mix(
           nihilityTriTone(vUv.x * 1.6 - vUv.y * 0.9 + tiltNorm.x * 0.6),
-          cosineIridescence(vUv.x * 1.6 - vUv.y * 0.9 + tiltNorm.x * 0.6, 0),
-          nihilityPrismAngle
+          cosineIridescence(vUv.x * 1.6 - vUv.y * 0.9 + tiltNorm.x * 0.6, uThemeMode == 9 ? 1 : 0),
+          uThemeMode == 9 ? (0.38 + 0.42 * nihilityPrismAngle) : nihilityPrismAngle
         )
       : cosineIridescence(vUv.x * 1.6 - vUv.y * 0.9 + tiltNorm.x * 0.6, 0);
-    vec3 finalPrism = mix(prism, rainbowAccent, uThemeMode == 8 ? (0.14 + 0.46 * nihilityPrismAngle) : (uThemeMode >= 5 ? 0.18 : 0.28));
+    vec3 finalPrism = mix(prism, rainbowAccent, (uThemeMode == 8 || uThemeMode == 9) ? (0.14 + 0.46 * nihilityPrismAngle) : (uThemeMode >= 5 ? 0.18 : 0.28));
     float stars = starGlint(vUv, tiltNorm, 15.0) * 0.95 + microGlitter(vUv, tiltNorm, 74.0, 0.56, 1.2) * 0.85;
     float beam = exp(-pow(distance(vUv, pUv) * 2.1, 2.0));
     float lumaProtect = 1.0 - smoothstep(0.48, 0.88, baseL) * 0.58;
@@ -920,13 +935,21 @@ void main() {
       // Rex & Pyra crimson-gold Aegis bond ray
       float coreDist = length((vUv - vec2(0.5, 0.54)) * vec2(1.0, 1.38));
       themeMod = (1.0 - smoothstep(0.0, 0.04, abs(coreDist - (0.28 + 0.06 * sin(uTime * 1.4))))) * 0.45;
-    } else if (uThemeMode == 8) {
+    } else if (uThemeMode == 8 || uThemeMode == 9) {
       // Nihility horizon katana cross-arc
       float horizonCut = exp(-pow(((vUv.y - 0.52) - (vUv.x - 0.5) * 0.48 + tiltNorm.x * 0.18) * 18.0, 2.0));
       themeMod = horizonCut * (0.38 + 0.48 * beam);
     }
     vec3 starFoil = finalPrism * (0.24 + grid * (0.34 + 0.52 * beam) + beam * 0.28 + themeMod);
     col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * 0.72;
+    if (uThemeMode == 9) {
+      float uFlame = fbm(vec2(vUv.x * 5.4, vUv.y * 4.4 - uTime * 0.52)) + fbm(vUv * 9.2 - tiltNorm * 0.35) * 0.45;
+      vec3 pyraHue = cosineIridescence(uFlame * 0.85 + dot(tiltNorm, vec2(0.45, 0.35)), 1);
+      float risingEmbers = microGlitter(vUv - vec2(0.0, uTime * 0.026), tiltNorm, 56.0, 0.48, 1.25);
+      float baseFireMask = smoothstep(0.65, 0.05, vUv.y) * 0.52 + 0.48;
+      vec3 fireGlow = pyraHue * (0.42 + 0.54 * beam + 0.34 * uFlame) * baseFireMask;
+      col = blendColorDodge(col, fireGlow, 0.46) + vec3(1.0, 0.52, 0.14) * risingEmbers * 0.95;
+    }
   } else if (uFinishMode == 18) {
     // 18: DIE-CUT ARCHITECTURAL SHADOWBOX CARDSTOCK (Real 3D pierced apertures + spot-gloss varnish + beveled foil rim)
     float glossSweep = exp(-pow((vUv.x * 0.85 + vUv.y * 0.65 - (pUv.x * 0.85 + pUv.y * 0.65)) * 5.2, 2.0));
@@ -1115,8 +1138,8 @@ void main() {
     col += bevelPrism * innerBevel * (0.36 + 0.50 * fresnel + 0.32 * max(lentTransFront, lentFlipCurtain));
   }
 
-  // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles)
-  if (uThemeMode == 8 && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
+  // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles and Pyra fire for theme 9)
+  if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
     float rotEnergy = clamp(length(tiltNorm) * 0.92 + abs(lentTilt.x) * 0.38, 0.0, 1.25);
     float slashWave = vUv.x * 0.92 - vUv.y * 0.56 + lentTilt.x * 0.52 - lentTilt.y * 0.24;
     float slashDist = fract(slashWave * 0.85 + 0.5) - 0.5;
@@ -1132,6 +1155,14 @@ void main() {
     col += vec3(0.88, 0.025, 0.068) * (bloodSweep * 0.68 + borderMask * fresnel * 0.55 + crimsonSparks * 0.78);
     col += vec3(0.98, 0.98, 1.00) * (whiteRazor * 0.62 + whiteStars * 0.74);
 
+    if (uThemeMode == 9) {
+      float pyraCurrent = fbm(vec2(vUv.x * 5.2, vUv.y * 4.4 - uTime * 0.55)) + fbm(vUv * 8.6 - tiltNorm * 0.3) * 0.42;
+      float flameTongue = smoothstep(0.45, 0.92, pyraCurrent) * (0.45 + 0.55 * smoothstep(0.75, 0.08, vUv.y));
+      float hotEmbers = microGlitter(vUv - vec2(0.0, uTime * 0.028), tiltNorm, 60.0, 0.54, 1.25) * (0.5 + 0.5 * rotEnergy);
+      col += vec3(0.98, 0.34, 0.06) * (flameTongue * 0.38 + borderMask * fresnel * 0.35);
+      col += vec3(1.0, 0.62, 0.16) * hotEmbers * 0.85;
+    }
+
     // Hidden multi-color prism glint emerging only at specific oblique rotation angles
     if (nihilityPrismAngle > 0.02) {
       vec3 obliquePrism = cosineIridescence(vUv.x * 1.85 - vUv.y * 1.15 + wrappedTiltY * 0.055 + artEdge * 0.22, 0);
@@ -1142,7 +1173,7 @@ void main() {
 
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
     float rimGlint = fresnel * (0.07 + 0.12 * max(0.0, dot(vec2(tiltNorm.x, tiltNorm.y), normalize(cardPos + 0.001))));
-    col += (uThemeMode == 8 ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45) : vec3(0.95, 0.97, 1.0)) * max(0.0, rimGlint);
+    col += ((uThemeMode == 8 || uThemeMode == 9) ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45) : vec3(0.95, 0.97, 1.0)) * max(0.0, rimGlint);
   }
 
   // Composite sculpted frame / typography overlays directly inside 3D geometry
@@ -1208,7 +1239,7 @@ vec3 acetateIridescence(float t, int theme) {
   } else if (theme == 5) {
     a = vec3(0.28, 0.74, 0.56);
     d = vec3(0.45, 0.12, 0.28);
-  } else if (theme == 8) {
+  } else if (theme == 8 || theme == 9) {
     a = vec3(0.48, 0.08, 0.10);
     b = vec3(0.46, 0.42, 0.44);
     d = vec3(0.00, 0.08, 0.12);

@@ -636,7 +636,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 149 + POKEMON_CARDS.length + BALATRO_CARDS.length);
+  assert.equal(illustratedCards.length, 176 + POKEMON_CARDS.length + BALATRO_CARDS.length);
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(
@@ -946,6 +946,87 @@ test('Pokémon series contains 169 official cards across 11 subcategories, inclu
       BOOK_CATEGORY_REWARDS['pk-modern-neighbors'] +
       BOOK_SERIES_REWARDS.pokemon
   );
+});
+
+test('Warframe series configures 3 categories (18 cards), strict Base + Prime pairing, and rewards', () => {
+  const warframe = BOOK_SERIES.find((s) => s.id === 'warframe');
+  assert.ok(warframe);
+  assert.equal(warframe.categories.length, 3);
+
+  const allWfIds: string[] = [];
+  const standaloneWfIds = new Set(['wf-uriel', 'wf-excalibur-umbra', 'wf-jade', 'wf-stalker', 'wf-jade-stalker']);
+  for (const cat of warframe.categories) {
+    const pairedIds = cat.cardIds.filter((id) => !standaloneWfIds.has(id));
+    assert.equal(pairedIds.length % 2, 0);
+    for (let i = 0; i < pairedIds.length; i += 2) {
+      const baseId = pairedIds[i];
+      const primeId = pairedIds[i + 1];
+      assert.equal(primeId, `${baseId}-prime`, `${baseId} must sit directly beside ${baseId}-prime`);
+      assert.equal(CARD_MAP[primeId]?.title, `${CARD_MAP[baseId]?.title} Prime`);
+    }
+    allWfIds.push(...cat.cardIds);
+  }
+  assert.equal(allWfIds.length, 25);
+  assert.ok(allWfIds.includes('wf-excalibur-umbra'));
+  assert.ok(allWfIds.includes('wf-jade'));
+  assert.ok(allWfIds.includes('wf-stalker'));
+  assert.ok(allWfIds.includes('wf-jade-stalker'));
+  assert.equal(
+    CARD_MAP['wf-excalibur-umbra']?.imageUrl,
+    'https://i.pinimg.com/1200x/27/8b/d9/278bd992ec9024ea5d54be2a565541c4.jpg'
+  );
+  assert.ok(allWfIds.includes('wf-volt'));
+  assert.ok(allWfIds.includes('wf-volt-prime'));
+  assert.ok(allWfIds.includes('wf-uriel'));
+  assert.equal(CARD_MAP['wf-uriel']?.defaultFinishId, 'starlight');
+  assert.equal(CARD_MAP['wf-uriel']?.customShaderTheme, 'nihility-fire');
+  for (const wfId of allWfIds) {
+    const img = CARD_MAP[wfId]?.imageUrl ?? '';
+    assert.ok(!img.includes('safebooru'), `${wfId} must not use Safebooru`);
+  }
+
+  const owned = allWfIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.03 + idx * 0.02)
+  );
+  const fullSlots: Record<string, string> = {};
+  owned.forEach((inst) => {
+    fullSlots[inst.cardId] = inst.instanceId;
+  });
+
+  const wfEval = evaluateBookCompletionRewards([warframe], owned, fullSlots, []);
+  assert.deepEqual(wfEval.newlyClaimedKeys, [
+    'cat:wf-fundacionales',
+    'cat:wf-arsenal-orokin',
+    'cat:wf-vanguardia-prime',
+    'series:warframe',
+  ]);
+  assert.equal(
+    wfEval.totalCoins,
+    BOOK_CATEGORY_REWARDS['wf-fundacionales'] +
+      BOOK_CATEGORY_REWARDS['wf-arsenal-orokin'] +
+      BOOK_CATEGORY_REWARDS['wf-vanguardia-prime'] +
+      BOOK_SERIES_REWARDS.warframe
+  );
+
+  const siriusOrion = CARD_MAP['prod-wf-sirius-orion'];
+  assert.ok(siriusOrion);
+  assert.equal(siriusOrion.isProdigious, true);
+  assert.equal(siriusOrion.defaultFinishId, 'lenticular');
+  assert.ok(siriusOrion.lenticularPhaseUrls?.left && siriusOrion.imageUrl && siriusOrion.lenticularPhaseUrls?.right);
+  assert.ok(!siriusOrion.imageUrl.includes('safebooru'));
+  assert.ok(!siriusOrion.lenticularPhaseUrls.left.includes('safebooru'));
+  assert.ok(!siriusOrion.lenticularPhaseUrls.right.includes('safebooru'));
+
+  const lotusProd = CARD_MAP['prod-wf-lotus'];
+  assert.ok(lotusProd);
+  assert.equal(lotusProd.isProdigious, true);
+  assert.equal(lotusProd.defaultFinishId, 'lenticular');
+  assert.ok(lotusProd.lenticularPhaseUrls?.left && lotusProd.imageUrl && lotusProd.lenticularPhaseUrls?.right);
+  assert.notEqual(lotusProd.lenticularPhaseUrls.left, lotusProd.imageUrl);
+  assert.notEqual(lotusProd.lenticularPhaseUrls.right, lotusProd.imageUrl);
+  assert.notEqual(lotusProd.lenticularPhaseUrls.left, lotusProd.lenticularPhaseUrls.right);
+  assert.ok(!lotusProd.imageUrl.includes('safebooru'));
+  assert.equal(CARD_MAP['prod-wf-chroma'], undefined);
 });
 
 

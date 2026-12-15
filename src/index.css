@@ -1469,12 +1469,106 @@ html.sw-render-mode .blur-2xl {
   animation: daglatro-nope-shake 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes daglatro-flame-dance {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleY(1) scaleX(1) skewX(0deg);
+  }
+  25% {
+    transform: translate3d(-1px, -3px, 0) scaleY(1.16) scaleX(0.95) skewX(-3deg);
+  }
+  50% {
+    transform: translate3d(1px, -5px, 0) scaleY(0.92) scaleX(1.06) skewX(3deg);
+  }
+  75% {
+    transform: translate3d(-1px, -2px, 0) scaleY(1.12) scaleX(0.97) skewX(-2deg);
+  }
+}
+
+@keyframes daglatro-flame-tongue {
+  0%, 100% {
+    transform: translate3d(0, 2px, 0) scaleY(0.94) scaleX(1.02) rotate(-2deg);
+    opacity: 0.85;
+  }
+  33% {
+    transform: translate3d(2px, -6px, 0) scaleY(1.22) scaleX(0.9) rotate(3deg);
+    opacity: 1;
+  }
+  66% {
+    transform: translate3d(-2px, -3px, 0) scaleY(1.08) scaleX(1.04) rotate(-3deg);
+    opacity: 0.9;
+  }
+}
+
+@keyframes daglatro-ember-rise {
+  0% {
+    transform: translate3d(0, 4px, 0) scale3d(0.6, 0.6, 1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--ember-x, 6px), -28px, 0) scale3d(1.15, 1.15, 1);
+    opacity: 0;
+  }
+}
+
+@keyframes daglatro-fire-box-pulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(251, 146, 60, 0.5), inset 0 0 10px rgba(254, 240, 138, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(239, 68, 68, 0.72), inset 0 0 14px rgba(255, 255, 255, 0.35);
+  }
+}
+
+@keyframes daglatro-card-deal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.92, 0.92, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-daglatro-flame-dance {
+  transform-origin: center bottom;
+  animation: daglatro-flame-dance 0.42s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-daglatro-flame-tongue {
+  transform-origin: center bottom;
+  animation: daglatro-flame-tongue var(--flame-dur, 0.56s) ease-in-out var(--flame-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-ember {
+  animation: daglatro-ember-rise var(--ember-dur, 0.9s) ease-out var(--ember-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-fire-box {
+  animation: daglatro-fire-box-pulse 0.7s ease-in-out infinite;
+}
+
+.animate-daglatro-card-deal {
+  animation: daglatro-card-deal-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-daglatro-card-pop,
   .animate-daglatro-joker-pulse,
   .animate-daglatro-float-badge,
   .animate-daglatro-edition-hit,
-  .animate-daglatro-nope-shake {
+  .animate-daglatro-nope-shake,
+  .animate-daglatro-flame-dance,
+  .animate-daglatro-flame-tongue,
+  .animate-daglatro-ember,
+  .animate-daglatro-fire-box,
+  .animate-daglatro-card-deal {
     animation: none !important;
   }
 }

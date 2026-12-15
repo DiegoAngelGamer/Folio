@@ -31,7 +31,8 @@ export type CustomShaderTheme =
   | 'emerald-aether'
   | 'aegis-crimson'
   | 'dual-aegis'
-  | 'nihility-crimson';
+  | 'nihility-crimson'
+  | 'nihility-fire';
 
 export interface FinishSpec {
   id: FinishId;
@@ -57,6 +58,7 @@ export type BookSeriesId =
   | 'ado'
   | 'umamusume'
   | 'bioshock'
+  | 'warframe'
   | 'pokemon'
   | 'balatro'
   | 'archivo-base'
@@ -95,7 +97,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Pokémon' | 'Balatro' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -147,7 +149,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'pokemon' | 'balatro';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -204,6 +206,7 @@ export interface AchievementDef {
     | 'adoCount'
     | 'umamusumeCount'
     | 'bioshockCount'
+    | 'warframeCount'
     | 'pokemonCount'
     | 'balatroCount'
     | 'balatroLegendaryCount'

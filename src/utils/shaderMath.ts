@@ -34,6 +34,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'aegis-crimson': 6,
   'dual-aegis': 7,
   'nihility-crimson': 8,
+  'nihility-fire': 9,
 };
 
 export interface PointerOptics {
@@ -171,6 +172,14 @@ export function sampleCosineIridescence(
       Math.round(clamp(rgb[0], 0, 1) * 255),
       Math.round(clamp(rgb[1], 0, 1) * 255),
       Math.round(clamp(rgb[2], 0, 1) * 255),
+    ];
+  } else if (theme === 'nihility-fire') {
+    const nihility = sampleCosineIridescence(t, 'nihility-crimson');
+    const pyra = sampleCosineIridescence(t, 'ruby-fire');
+    return [
+      Math.round(clamp(nihility[0] * 0.55 + pyra[0] * 0.45, 0, 255)),
+      Math.round(clamp(nihility[1] * 0.55 + pyra[1] * 0.45, 0, 255)),
+      Math.round(clamp(nihility[2] * 0.55 + pyra[2] * 0.45, 0, 255)),
     ];
   }
 

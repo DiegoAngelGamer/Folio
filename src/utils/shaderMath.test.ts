@@ -31,6 +31,7 @@ test('FINISH_SHADER_INDEX covers all 21 finishes uniquely from 0 to 20', () => {
   assert.equal(THEME_SHADER_INDEX['aegis-crimson'], 6);
   assert.equal(THEME_SHADER_INDEX['dual-aegis'], 7);
   assert.equal(THEME_SHADER_INDEX['nihility-crimson'], 8);
+  assert.equal(THEME_SHADER_INDEX['nihility-fire'], 9);
 });
 
 test('computePointerOptics maps center and corners deterministically', () => {
@@ -60,8 +61,9 @@ test('sampleCosineIridescence returns bounded sRGB channels with thematic warmth
   const nihilityBlack = sampleCosineIridescence(0.02, 'nihility-crimson');
   const nihilityBlood = sampleCosineIridescence(0.32, 'nihility-crimson');
   const nihilityWhite = sampleCosineIridescence(0.68, 'nihility-crimson');
+  const nihilityFire = sampleCosineIridescence(0.32, 'nihility-fire');
 
-  for (const ch of [...pyraRgb, ...mythraRgb, ...malasRgb, ...nihilityBlack, ...nihilityBlood, ...nihilityWhite]) {
+  for (const ch of [...pyraRgb, ...mythraRgb, ...malasRgb, ...nihilityBlack, ...nihilityBlood, ...nihilityWhite, ...nihilityFire]) {
     assert.ok(ch >= 0 && ch <= 255);
   }
   assert.ok(pyraRgb[0] > pyraRgb[2], 'Ruby fire should favor red over blue');
@@ -69,6 +71,7 @@ test('sampleCosineIridescence returns bounded sRGB channels with thematic warmth
   assert.ok(nihilityBlack[0] < 30 && nihilityBlack[1] < 30 && nihilityBlack[2] < 30, 'Nihility dark phase should be near obsidian black');
   assert.ok(nihilityBlood[0] > 180 && nihilityBlood[1] < 40 && nihilityBlood[2] < 40, 'Nihility crimson phase should be blood-red');
   assert.ok(nihilityWhite[0] > 235 && nihilityWhite[1] > 235 && nihilityWhite[2] > 235, 'Nihility highlight phase should be stark white');
+  assert.ok(nihilityFire[0] > nihilityFire[2], 'Nihility fire blend should carry intense red/ember dominance');
 });
 
 test('computeLenticularPhaseWeights transitions smoothly between 3 states', () => {

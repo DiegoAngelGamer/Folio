@@ -343,4 +343,81 @@ test('GIGAMONOLITO BASADO requires 50 unlocked copies of Monolito Basalto (gen-m
   assert.equal(forged.remainingCards.length, 1);
 });
 
+test('Fusión Prodigiosa supports Warframe Lotus (any Warframe Prime) and Sirius & Orion (Jade, Stalker, Jade y Stalker)', () => {
+  assert.deepEqual(getProdigiousSourceCardIds(CARD_MAP['prod-wf-lotus']), [
+    'wf-excalibur-prime',
+    'wf-mag-prime',
+    'wf-volt-prime',
+    'wf-ember-prime',
+    'wf-mesa-prime',
+    'wf-saryn-prime',
+    'wf-valkyr-prime',
+    'wf-nova-prime',
+    'wf-octavia-prime',
+    'wf-chroma-prime',
+  ]);
+  assert.deepEqual(getProdigiousSourceCardIds(CARD_MAP['prod-wf-sirius-orion']), [
+    'wf-jade',
+    'wf-stalker',
+    'wf-jade-stalker',
+  ]);
+
+  const primeCopies = [
+    ...Array.from({ length: 10 }, (_, i) =>
+      createCardInstance('wf-excalibur-prime', 'holo', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 8 }, (_, i) =>
+      createCardInstance('wf-volt-prime', 'starlight', () => 0.3 + i * 0.02)
+    ),
+    ...Array.from({ length: 7 }, (_, i) =>
+      createCardInstance('wf-mesa-prime', 'etched', () => 0.5 + i * 0.02)
+    ),
+  ];
+
+  const jadeShadowsCopies = [
+    ...Array.from({ length: 10 }, (_, i) =>
+      createCardInstance('wf-jade', 'holo', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 10 }, (_, i) =>
+      createCardInstance('wf-stalker', 'spot-uv', () => 0.35 + i * 0.02)
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      createCardInstance('wf-jade-stalker', 'cosmos-holo', () => 0.6 + i * 0.02)
+    ),
+  ];
+
+  const candidates = getProdigiousFusionCandidates([...primeCopies, ...jadeShadowsCopies], new Set(), 0);
+  const lotusRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-wf-lotus');
+  const siriusRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-wf-sirius-orion');
+  assert.ok(lotusRecipe && siriusRecipe);
+  assert.equal(lotusRecipe.requiredCopies, 25);
+  assert.equal(lotusRecipe.eligibleCopies.length, 25);
+  assert.equal(lotusRecipe.isReady, true);
+  assert.equal(siriusRecipe.requiredCopies, 25);
+  assert.equal(siriusRecipe.eligibleCopies.length, 25);
+  assert.equal(siriusRecipe.isReady, true);
+
+  const forgedLotus = executeProdigiousFusion(
+    primeCopies,
+    'prod-wf-lotus',
+    primeCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.7
+  );
+  assert.equal(forgedLotus.consumedIds.length, 25);
+  assert.equal(forgedLotus.forgedCard.cardId, 'prod-wf-lotus');
+  assert.equal(forgedLotus.forgedCard.finishId, 'lenticular');
+
+  const forgedSirius = executeProdigiousFusion(
+    jadeShadowsCopies,
+    'prod-wf-sirius-orion',
+    jadeShadowsCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.8
+  );
+  assert.equal(forgedSirius.consumedIds.length, 25);
+  assert.equal(forgedSirius.forgedCard.cardId, 'prod-wf-sirius-orion');
+  assert.equal(forgedSirius.forgedCard.finishId, 'lenticular');
+});
+
 

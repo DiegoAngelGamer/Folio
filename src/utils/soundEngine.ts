@@ -1,4 +1,6 @@
 import aceptarWavUrl from '../assets/sounds/aceptar.wav';
+import ambientFire1OggUrl from '../assets/sounds/ambientFire1.ogg';
+import cardDiscardOggUrl from '../assets/sounds/carddiscard.ogg';
 import cardSelectOggUrl from '../assets/sounds/cardselect.ogg';
 import chips1OggUrl from '../assets/sounds/chips1.ogg';
 import explosionBuildupOggUrl from '../assets/sounds/explosion_buildup1.ogg';
@@ -70,12 +72,15 @@ class SoundEngine {
   private balatroFoilRoundRobin = false;
   private activeJimboSpeechStopper: (() => void) | null = null;
   private activeBuildupStopper: (() => void) | null = null;
+  private activeFireStopper: (() => void) | null = null;
+  private isFireLoopActive = false;
 
   setMuted(muted: boolean) {
     this.muted = muted;
     if (muted) {
       this.stopJimboSpeech();
       this.stopPackExplosionBuildup();
+      this.stopDaglatroFireLoop();
     }
   }
 
@@ -1620,6 +1625,8 @@ class SoundEngine {
 
   preloadDaglatroSounds() {
     this.preloadUrls([
+      ambientFire1OggUrl,
+      cardDiscardOggUrl,
       cardSelectOggUrl,
       chips1OggUrl,
       multHit1OggUrl,
@@ -1629,6 +1636,127 @@ class SoundEngine {
       polychrome1OggUrl,
       negativeOggUrl,
     ]);
+  }
+
+  startDaglatroFireLoop() {
+    if (this.muted || typeof window === 'undefined' || this.isFireLoopActive) return;
+    this.isFireLoopActive = true;
+    const url = ambientFire1OggUrl;
+    const volume = 0.52;
+    const bus = this.getAudioBus();
+
+    if (bus) {
+      let cancelled = false;
+      let activeSrc: AudioBufferSourceNode | null = null;
+      let activeGain: GainNode | null = null;
+      let activeFallbackAudio: HTMLAudioElement | null = null;
+
+      const stopper = () => {
+        cancelled = true;
+        this.isFireLoopActive = false;
+        if (activeGain && this.ctx) {
+          const now = this.ctx.currentTime;
+          activeGain.gain.cancelScheduledValues(now);
+          activeGain.gain.setValueAtTime(activeGain.gain.value, now);
+          activeGain.gain.linearRampToValueAtTime(0.0001, now + 0.12);
+        }
+        if (activeSrc) {
+          const srcToStop = activeSrc;
+          activeSrc = null;
+          try {
+            srcToStop.loop = false;
+            srcToStop.stop((this.ctx?.currentTime ?? 0) + 0.14);
+          } catch {
+            // Ignore stop errors if already ended
+          }
+        }
+        if (activeFallbackAudio) {
+          try {
+            activeFallbackAudio.loop = false;
+            activeFallbackAudio.pause();
+            activeFallbackAudio.currentTime = 0;
+          } catch {
+            // Ignore media reset errors
+          }
+          activeFallbackAudio = null;
+        }
+      };
+
+      this.activeFireStopper = stopper;
+
+      const startDecoded = (decoded: AudioBuffer) => {
+        if (cancelled || this.muted || !this.ctx || !this.bus) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = decoded;
+        src.loop = true;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(volume, now + 0.12);
+        src.connect(gain);
+        gain.connect(this.bus.dryInput);
+        src.start(now);
+        activeSrc = src;
+        activeGain = gain;
+        src.onended = () => {
+          if (this.activeFireStopper === stopper) {
+            this.activeFireStopper = null;
+            this.isFireLoopActive = false;
+          }
+        };
+      };
+
+      const cached = this.wavBufferCache.get(url);
+      if (cached) {
+        startDecoded(cached);
+        return;
+      }
+
+      void this.loadWavBuffer(bus.ctx, url).then((decoded) => {
+        if (cancelled || this.muted) return;
+        if (decoded) {
+          startDecoded(decoded);
+          return;
+        }
+        try {
+          const audio = new Audio(url);
+          audio.loop = true;
+          audio.volume = volume;
+          activeFallbackAudio = audio;
+          void audio.play().catch(() => {});
+        } catch {
+          // Ignore Audio errors
+        }
+      });
+      return;
+    }
+
+    try {
+      const audio = new Audio(url);
+      audio.loop = true;
+      audio.volume = volume;
+      this.activeFireStopper = () => {
+        this.isFireLoopActive = false;
+        try {
+          audio.loop = false;
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // Ignore media reset errors
+        }
+      };
+      void audio.play().catch(() => {});
+    } catch {
+      this.isFireLoopActive = false;
+    }
+  }
+
+  stopDaglatroFireLoop() {
+    this.isFireLoopActive = false;
+    if (this.activeFireStopper) {
+      this.activeFireStopper();
+      this.activeFireStopper = null;
+    }
   }
 
   playDaglatroCardSelect(selected: boolean) {
@@ -1663,25 +1791,7 @@ class SoundEngine {
 
   playDaglatroDiscardSlide() {
     if (this.muted) return;
-    // Discard (cardslide2 fallback): weighted sweeping discard throw slide
-    const bus = this.getAudioBus();
-    if (!bus) return;
-    const { ctx } = bus;
-    const now = ctx.currentTime;
-    const out = this.createVoiceRouter(bus, 0.36, -0.18);
-    const src = this.startNoiseBurst(bus, true, now, 0.16);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1850, now);
-    bp.frequency.exponentialRampToValueAtTime(420, now + 0.15);
-    bp.Q.setValueAtTime(1.45, now);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.002, now);
-    g.gain.linearRampToValueAtTime(0.135, now + 0.016);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.155);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(out);
+    this.playWavUrl(cardDiscardOggUrl, 0.92);
   }
 
   playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative') {
