@@ -23,6 +23,7 @@ import {
   createNewRun,
   playHand,
   sanitizeDaglatroRun,
+  selectBlindToPlay,
   type DaglatroRunState,
 } from './daglatroEngine';
 import { createInitialExpeditionState, type ExpeditionBoardState } from './expeditionLogic';
@@ -156,7 +157,7 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
 
   // Build an authentic active DAGlatro run with jokers, editions, consumables, scoring events, shop
   const unlockedJokerIds = BALATRO_CARDS.slice(0, 50).map((b) => b.id);
-  let run: DaglatroRunState = createNewRun(() => 0.25);
+  let run: DaglatroRunState = selectBlindToPlay(createNewRun(() => 0.25), () => 0.25);
   run.jokers = [
     {
       instanceId: 'jk_1',
@@ -209,7 +210,6 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
   run.hand[1] = { ...run.hand[1], edition: 'holographic', faceDown: true, enhancement: 'steel', seal: 'blue' };
   run.deck[0] = { ...run.deck[0], enhancement: 'gold', seal: 'purple' };
   run.deck[1] = { ...run.deck[1], enhancement: 'stone', seal: 'gold' };
-  run.phase = 'playing';
   run = playHand(run, [run.hand[0].id, run.hand[1].id], () => 0.5).run;
   run.shopOffers = [
     { offerId: 'off_1', kind: 'joker', jokerId: 'bal-002-greedy-joker', edition: 'foil', cost: 7, sold: false },
@@ -439,9 +439,25 @@ test('restoreAllGameSaveData and captureAllGameSaveData preserve every localStor
   }
 });
 
-test('Folio mode DAGlatro runs with Umamusume Jokers and Umamusume Mega packs round-trip losslessly', async () => {
+test('Folio mode DAGlatro runs with Umamusume/Warframe Jokers, Ablaze edition, and Skip Tags round-trip losslessly', async () => {
   const base = buildHeavyEndgameSavePayload();
   const folioRun = createNewRun(() => 0.35, 'folio');
+  folioRun.phase = 'blind_select';
+  folioRun.ante = 3;
+  folioRun.anteTags = {
+    small: { tagId: 'orbital', orbitalHandName: 'Flush' },
+    big: { tagId: 'investment' },
+  };
+  folioRun.pendingTags = [
+    { uid: 'tg_1', tagId: 'double' },
+    { uid: 'tg_2', tagId: 'negative' },
+  ];
+  folioRun.queuedFreePackIds = ['arcana-mega'];
+  folioRun.boosterReturnPhase = 'blind_select';
+  folioRun.extraVoucherIds = ['overstock-plus'];
+  folioRun.juggleHandSizeBonus = 3;
+  folioRun.blindsSkippedCount = 2;
+  folioRun.totalDiscardsUnused = 7;
   folioRun.jokers = [
     {
       ...base.daglatroRun!.jokers[0],
@@ -452,22 +468,23 @@ test('Folio mode DAGlatro runs with Umamusume Jokers and Umamusume Mega packs ro
     },
     {
       ...base.daglatroRun!.jokers[0],
-      instanceId: 'jk_uma_2',
-      jokerId: 'uma-eishin-flash-zirkus',
-      edition: 'negative',
+      instanceId: 'jk_wf_1',
+      jokerId: 'wf-ember-prime',
+      edition: 'ablaze',
       xMult: 1,
     },
   ];
+  folioRun.deck[0] = { ...folioRun.deck[0], edition: 'ablaze' };
   folioRun.shopPacks = [
-    { slotId: 'sp_0', packId: 'umamusume-mega', cost: 9, opened: false },
-    { slotId: 'sp_1', packId: 'buffoon-normal', cost: 4, opened: true },
+    { slotId: 'sp_0', packId: 'warframe-mega', cost: 9, opened: false },
+    { slotId: 'sp_1', packId: 'umamusume-mega', cost: 9, opened: true },
   ];
   folioRun.openedBooster = {
-    packId: 'umamusume-mega',
+    packId: 'warframe-mega',
     picksRemaining: 2,
     options: [
-      { optionId: 'opt_uma_1', kind: 'joker', jokerId: 'uma-eishin-flash', edition: 'foil' },
-      { optionId: 'opt_uma_2', kind: 'joker', jokerId: 'uma-gold-ship', edition: 'holographic' },
+      { optionId: 'opt_wf_1', kind: 'joker', jokerId: 'wf-excalibur-umbra', edition: 'foil' },
+      { optionId: 'opt_wf_2', kind: 'joker', jokerId: 'wf-uriel', edition: 'ablaze' },
     ],
   };
 
@@ -480,8 +497,12 @@ test('Folio mode DAGlatro runs with Umamusume Jokers and Umamusume Mega packs ro
   const decoded = await decodeEncryptedSave(encoded.code);
   assert.deepEqual(decoded.daglatroRun, folioRun);
   assert.equal(decoded.daglatroRun?.mode, 'folio');
-  assert.equal(decoded.daglatroRun?.jokers[0].jokerId, 'uma-eishin-flash');
-  assert.equal(decoded.daglatroRun?.shopPacks[0].packId, 'umamusume-mega');
+  assert.equal(decoded.daglatroRun?.phase, 'blind_select');
+  assert.equal(decoded.daglatroRun?.jokers[1].jokerId, 'wf-ember-prime');
+  assert.equal(decoded.daglatroRun?.jokers[1].edition, 'ablaze');
+  assert.equal(decoded.daglatroRun?.shopPacks[0].packId, 'warframe-mega');
+  assert.deepEqual(decoded.daglatroRun?.pendingTags, folioRun.pendingTags);
+  assert.deepEqual(decoded.daglatroRun?.extraVoucherIds, ['overstock-plus']);
 });
 
 test('backward compatibility: legacy V1 encrypted saves and V1 binaries decode accurately', async () => {

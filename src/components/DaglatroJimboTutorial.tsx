@@ -620,7 +620,7 @@ export function DaglatroJimboTutorial({
 
     const cue = getDaglatroScoringStepAudio(scoringPlayback.events, scoringPlayback.stepIndex);
     if (cue.kind === 'chips') {
-      soundEngine.playDaglatroChipBlip(cue.streakIndex);
+      soundEngine.playDaglatroChipBlip(cue.streakIndex, cue.channelTotal);
     } else if (cue.kind === 'mult') {
       soundEngine.playDaglatroMultHit(cue.isXMult, cue.streakIndex);
     } else if (cue.kind === 'money') {

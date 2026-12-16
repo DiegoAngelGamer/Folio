@@ -1,11 +1,12 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
 import { UMAMUSUME_PACK_ART } from './umamusumePackArt';
+import { WARFRAME_PACK_ART } from './warframePackArt';
 import type { CardDefinition, FinishId } from '../types/cards';
 
 export type DaglatroMode = 'normal' | 'folio';
 
-export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative';
-export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome';
+export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze';
+export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'ablaze';
 
 export interface EditionSpec {
   id: CardEdition;
@@ -62,6 +63,15 @@ export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
     extraCost: 5,
     finishId: 'ghost-rare',
     jokerOnly: true,
+  },
+  ablaze: {
+    id: 'ablaze',
+    name: 'En Llamas (Ablaze)',
+    shortLabel: 'LLAMAS',
+    effectEs: '+35 Chips y +6 Mult al activarse',
+    extraCost: 3,
+    finishId: 'thermochromic',
+    jokerOnly: false,
   },
 };
 
@@ -1288,9 +1298,12 @@ export type BoosterPackId =
   | 'spectral-mega'
   | 'umamusume-normal'
   | 'umamusume-jumbo'
-  | 'umamusume-mega';
+  | 'umamusume-mega'
+  | 'warframe-normal'
+  | 'warframe-jumbo'
+  | 'warframe-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -1502,6 +1515,39 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     shopWeight: 0.22,
     descriptionEs: 'Elige hasta 2 de entre 4 corredoras Umamusume desbloqueadas en Folio como Comodines.',
     imageUrl: UMAMUSUME_PACK_ART.mega,
+  },
+  {
+    id: 'warframe-normal',
+    kind: 'warframe',
+    name: 'Warframe Pack',
+    cost: 5,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 1.5,
+    descriptionEs: 'Elige 1 de entre 2 cartas Warframe desbloqueadas en Folio como Comodín (Primes raros siempre traen Edición).',
+    imageUrl: WARFRAME_PACK_ART.normal,
+  },
+  {
+    id: 'warframe-jumbo',
+    kind: 'warframe',
+    name: 'Jumbo Warframe Pack',
+    cost: 7,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.75,
+    descriptionEs: 'Elige 1 de entre 4 cartas Warframe desbloqueadas en Folio como Comodín.',
+    imageUrl: WARFRAME_PACK_ART.jumbo,
+  },
+  {
+    id: 'warframe-mega',
+    kind: 'warframe',
+    name: 'Mega Warframe Pack',
+    cost: 9,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.22,
+    descriptionEs: 'Elige hasta 2 de entre 4 cartas Warframe desbloqueadas en Folio como Comodines.',
+    imageUrl: WARFRAME_PACK_ART.mega,
   },
 ];
 
@@ -1891,11 +1937,14 @@ export interface JokerSpec {
   imageUrl: string;
   mvpNote?: string;
   isUmamusume?: boolean;
+  isWarframe?: boolean;
+  isPrime?: boolean;
+  baseWarframeId?: string;
 }
 
 const JOKER_MVP_NOTES: Record<string, string> = {
-  'bal-094-diet-cola': 'Adaptado: véndelo para ganar +$5 y 1 Reroll gratis en la próxima tienda.',
-  'bal-114-throwback': 'Adaptado: gana +X0.25 Mult por cada Boss Blind derrotada en esta partida.',
+  'bal-094-diet-cola': 'Véndelo para crear una Double Tag gratuita en tu cola de Skip Tags.',
+  'bal-114-throwback': 'Gana +X0.25 Mult por cada Blind omitida (Skip Blind) en esta partida.',
 };
 
 function parseJokerCost(lore: string, rarity: BalatroJokerRarity): number {
@@ -1998,18 +2047,292 @@ export const JOKER_SPECS: JokerSpec[] = BALATRO_CARDS.map((card, index) => {
 });
 
 import { UMAMUSUME_JOKER_SPECS, UMAMUSUME_JOKER_MAP } from './umamusumeJokers';
+import { WARFRAME_JOKER_SPECS, WARFRAME_JOKER_MAP } from './warframeJokers';
 
 export const JOKER_MAP: Record<string, JokerSpec> = Object.fromEntries(
   JOKER_SPECS.map((j) => [j.id, j])
 );
 
-export const ALL_JOKER_SPECS: JokerSpec[] = [...JOKER_SPECS, ...UMAMUSUME_JOKER_SPECS];
+export const ALL_JOKER_SPECS: JokerSpec[] = [
+  ...JOKER_SPECS,
+  ...UMAMUSUME_JOKER_SPECS,
+  ...WARFRAME_JOKER_SPECS,
+];
 
 export const ALL_JOKER_MAP: Record<string, JokerSpec> = {
   ...JOKER_MAP,
   ...UMAMUSUME_JOKER_MAP,
+  ...WARFRAME_JOKER_MAP,
 };
 
 export function getAnyJokerSpec(id: string): JokerSpec | undefined {
   return ALL_JOKER_MAP[id];
 }
+
+export type SkipTagId =
+  | 'uncommon'
+  | 'rare'
+  | 'negative'
+  | 'foil'
+  | 'holographic'
+  | 'polychrome'
+  | 'investment'
+  | 'voucher'
+  | 'boss'
+  | 'standard'
+  | 'charm'
+  | 'meteor'
+  | 'buffoon'
+  | 'handy'
+  | 'garbage'
+  | 'ethereal'
+  | 'coupon'
+  | 'double'
+  | 'juggle'
+  | 'd6'
+  | 'top-up'
+  | 'speed'
+  | 'orbital'
+  | 'economy';
+
+export type SkipTagActivation =
+  | 'immediate_pack'
+  | 'immediate'
+  | 'next_shop'
+  | 'next_round'
+  | 'boss_clear'
+  | 'next_tag';
+
+export interface SkipTagSpec {
+  id: SkipTagId;
+  name: string;
+  minAnte: 1 | 2;
+  activation: SkipTagActivation;
+  descriptionEs: string;
+  imageUrl: string;
+  accentHex: string;
+}
+
+export const SKIP_TAG_SPECS: SkipTagSpec[] = [
+  {
+    id: 'uncommon',
+    name: 'Uncommon Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'La próxima tienda tendrá un Comodín Uncommon gratuito ($0).',
+    imageUrl: 'https://balatrowiki.org/images/Uncommon_Tag.png',
+    accentHex: '#10B981',
+  },
+  {
+    id: 'rare',
+    name: 'Rare Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'La próxima tienda tendrá un Comodín Rare gratuito ($0).',
+    imageUrl: 'https://balatrowiki.org/images/Rare_Tag.png',
+    accentHex: '#EF4444',
+  },
+  {
+    id: 'negative',
+    name: 'Negative Tag',
+    minAnte: 2,
+    activation: 'next_shop',
+    descriptionEs: 'El próximo Comodín base de tienda será gratuito ($0) y Negative (+1 slot).',
+    imageUrl: 'https://balatrowiki.org/images/Negative_Tag.png',
+    accentHex: '#334155',
+  },
+  {
+    id: 'foil',
+    name: 'Foil Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'El próximo Comodín base de tienda será gratuito ($0) y Foil (+50 Chips).',
+    imageUrl: 'https://balatrowiki.org/images/Foil_Tag.png',
+    accentHex: '#0EA5E9',
+  },
+  {
+    id: 'holographic',
+    name: 'Holographic Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'El próximo Comodín base de tienda será gratuito ($0) y Holographic (+10 Mult).',
+    imageUrl: 'https://balatrowiki.org/images/Holographic_Tag.png',
+    accentHex: '#F43F5E',
+  },
+  {
+    id: 'polychrome',
+    name: 'Polychrome Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'El próximo Comodín base de tienda será gratuito ($0) y Polychrome (X1.5 Mult).',
+    imageUrl: 'https://balatrowiki.org/images/Polychrome_Tag.png',
+    accentHex: '#EC4899',
+  },
+  {
+    id: 'investment',
+    name: 'Investment Tag',
+    minAnte: 1,
+    activation: 'boss_clear',
+    descriptionEs: 'Otorga +$25 tras derrotar a la Boss Blind de este Ante.',
+    imageUrl: 'https://balatrowiki.org/images/Investment_Tag.png',
+    accentHex: '#F59E0B',
+  },
+  {
+    id: 'voucher',
+    name: 'Voucher Tag',
+    minAnte: 2,
+    activation: 'next_shop',
+    descriptionEs: 'Añade 1 Vale (Voucher) adicional a la próxima tienda.',
+    imageUrl: 'https://balatrowiki.org/images/Voucher_Tag.png',
+    accentHex: '#FB923C',
+  },
+  {
+    id: 'boss',
+    name: 'Boss Tag',
+    minAnte: 2,
+    activation: 'immediate',
+    descriptionEs: 'Cambia inmediatamente la Boss Blind actual por otra aleatoria.',
+    imageUrl: 'https://balatrowiki.org/images/Boss_Tag.png',
+    accentHex: '#DC2626',
+  },
+  {
+    id: 'standard',
+    name: 'Standard Tag',
+    minAnte: 2,
+    activation: 'immediate_pack',
+    descriptionEs: 'Abre inmediatamente un Mega Standard Pack gratuito.',
+    imageUrl: 'https://balatrowiki.org/images/Standard_Tag.png',
+    accentHex: '#94A3B8',
+  },
+  {
+    id: 'charm',
+    name: 'Charm Tag',
+    minAnte: 1,
+    activation: 'immediate_pack',
+    descriptionEs: 'Abre inmediatamente un Mega Arcana Pack gratuito.',
+    imageUrl: 'https://balatrowiki.org/images/Charm_Tag.png',
+    accentHex: '#A855F7',
+  },
+  {
+    id: 'meteor',
+    name: 'Meteor Tag',
+    minAnte: 2,
+    activation: 'immediate_pack',
+    descriptionEs: 'Abre inmediatamente un Mega Celestial Pack gratuito.',
+    imageUrl: 'https://balatrowiki.org/images/Meteor_Tag.png',
+    accentHex: '#0284C7',
+  },
+  {
+    id: 'buffoon',
+    name: 'Buffoon Tag',
+    minAnte: 2,
+    activation: 'immediate_pack',
+    descriptionEs: 'Abre inmediatamente un Mega Buffoon Pack gratuito.',
+    imageUrl: 'https://balatrowiki.org/images/Buffoon_Tag.png',
+    accentHex: '#E11D48',
+  },
+  {
+    id: 'handy',
+    name: 'Handy Tag',
+    minAnte: 2,
+    activation: 'immediate',
+    descriptionEs: 'Gana +$1 inmediatamente por cada mano jugada en esta partida.',
+    imageUrl: 'https://balatrowiki.org/images/Handy_Tag.png',
+    accentHex: '#3B82F6',
+  },
+  {
+    id: 'garbage',
+    name: 'Garbage Tag',
+    minAnte: 2,
+    activation: 'immediate',
+    descriptionEs: 'Gana +$1 inmediatamente por cada Descarte no utilizado en esta partida.',
+    imageUrl: 'https://balatrowiki.org/images/Garbage_Tag.png',
+    accentHex: '#64748B',
+  },
+  {
+    id: 'ethereal',
+    name: 'Ethereal Tag',
+    minAnte: 2,
+    activation: 'immediate_pack',
+    descriptionEs: 'Abre inmediatamente un Spectral Pack gratuito.',
+    imageUrl: 'https://balatrowiki.org/images/Ethereal_Tag.png',
+    accentHex: '#6366F1',
+  },
+  {
+    id: 'coupon',
+    name: 'Coupon Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'Las cartas y sobres iniciales de la próxima tienda costarán $0.',
+    imageUrl: 'https://balatrowiki.org/images/Coupon_Tag.png',
+    accentHex: '#059669',
+  },
+  {
+    id: 'double',
+    name: 'Double Tag',
+    minAnte: 1,
+    activation: 'next_tag',
+    descriptionEs: 'Otorga una copia extra de la próxima Skip Tag que consigas (excepto Double Tag).',
+    imageUrl: 'https://balatrowiki.org/images/Double_Tag.png',
+    accentHex: '#F97316',
+  },
+  {
+    id: 'juggle',
+    name: 'Juggle Tag',
+    minAnte: 1,
+    activation: 'next_round',
+    descriptionEs: '+3 de tamaño de mano únicamente durante la siguiente ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Juggle_Tag.png',
+    accentHex: '#22C55E',
+  },
+  {
+    id: 'd6',
+    name: 'D6 Tag',
+    minAnte: 1,
+    activation: 'next_shop',
+    descriptionEs: 'Los Rerolling de la próxima tienda empiezan en $0.',
+    imageUrl: 'https://balatrowiki.org/images/D6_Tag.png',
+    accentHex: '#0D9488',
+  },
+  {
+    id: 'top-up',
+    name: 'Top-up Tag',
+    minAnte: 2,
+    activation: 'immediate',
+    descriptionEs: 'Crea inmediatamente hasta 2 Comodines Common gratuitos si tienes hueco.',
+    imageUrl: 'https://balatrowiki.org/images/Top-up_Tag.png',
+    accentHex: '#38BDF8',
+  },
+  {
+    id: 'speed',
+    name: 'Speed Tag',
+    minAnte: 1,
+    activation: 'immediate',
+    descriptionEs: 'Gana +$5 inmediatamente por cada Blind omitida en esta partida.',
+    imageUrl: 'https://balatrowiki.org/images/Speed_Tag.png',
+    accentHex: '#EAB308',
+  },
+  {
+    id: 'orbital',
+    name: 'Orbital Tag',
+    minAnte: 2,
+    activation: 'immediate',
+    descriptionEs: 'Sube +3 Niveles una mano de póker predeterminada al instante.',
+    imageUrl: 'https://balatrowiki.org/images/Orbital_Tag.png',
+    accentHex: '#06B6D4',
+  },
+  {
+    id: 'economy',
+    name: 'Economy Tag',
+    minAnte: 1,
+    activation: 'immediate',
+    descriptionEs: 'Duplica tu dinero actual al instante (máximo +$40).',
+    imageUrl: 'https://balatrowiki.org/images/Economy_Tag.png',
+    accentHex: '#FACC15',
+  },
+];
+
+export const SKIP_TAG_MAP: Record<SkipTagId, SkipTagSpec> = Object.fromEntries(
+  SKIP_TAG_SPECS.map((t) => [t.id, t])
+) as Record<SkipTagId, SkipTagSpec>;
+

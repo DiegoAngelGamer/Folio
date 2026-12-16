@@ -35,6 +35,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'dual-aegis': 7,
   'nihility-crimson': 8,
   'nihility-fire': 9,
+  'daglatro-violet-foil': 10,
 };
 
 export interface PointerOptics {
@@ -181,6 +182,11 @@ export function sampleCosineIridescence(
       Math.round(clamp(nihility[1] * 0.55 + pyra[1] * 0.45, 0, 255)),
       Math.round(clamp(nihility[2] * 0.55 + pyra[2] * 0.45, 0, 255)),
     ];
+  } else if (theme === 'daglatro-violet-foil') {
+    a = [0.56, 0.24, 0.92];
+    b = [0.38, 0.26, 0.34];
+    c = [1.0, 0.9, 1.0];
+    d = [0.76, 0.58, 0.14];
   }
 
   return [0, 1, 2].map((i) => {

@@ -474,11 +474,12 @@ export function generatePinkNoiseSamples(length: number, rng: () => number = Mat
 export const BALATRO_SCORING_PITCH_BASE = 0.85;
 export const BALATRO_SCORING_PITCH_STEP_RATIO = 1.055;
 export const BALATRO_SCORING_PITCH_MAX = 2.0;
+export const BALATRO_CHIP_PITCH_MAX = 1.72;
 
 /**
- * Balatro-inspired escalating pitch curve for consecutive card/joker scoring triggers.
+ * Balatro-inspired escalating pitch curve for consecutive card/joker Mult triggers.
  * Starts slightly deeper than natural pitch (0.85) and climbs smoothly with each consecutive
- * scoring hit across cards and jokers, capping safely at 2.0x.
+ * mult hit, capping safely at 2.0x.
  */
 export function computeBalatroScoringPitch(streakIndex: number): number {
   const safeIndex = Math.max(0, Math.floor(Number.isFinite(streakIndex) ? streakIndex : 0));
@@ -486,15 +487,30 @@ export function computeBalatroScoringPitch(streakIndex: number): number {
   return Math.min(BALATRO_SCORING_PITCH_MAX, Number(raw.toFixed(4)));
 }
 
+/**
+ * Escalating pitch curve dedicated to Chip scoring triggers.
+ * Separate from Mult triggers and dynamically dampens its step ratio as totalChipTriggers
+ * increases so long chip chains still rise perceptibly without reaching piercing pitches.
+ */
+export function computeBalatroChipPitch(chipStreakIndex: number, totalChipTriggers = 1): number {
+  const safeIndex = Math.max(0, Math.floor(Number.isFinite(chipStreakIndex) ? chipStreakIndex : 0));
+  const safeTotal = Math.max(1, Math.floor(Number.isFinite(totalChipTriggers) ? totalChipTriggers : 1));
+  const extraTriggers = Math.max(0, safeTotal - 5);
+  const stepRatio = 1 + 0.052 / (1 + extraTriggers * 0.13);
+  const raw = BALATRO_SCORING_PITCH_BASE * Math.pow(stepRatio, safeIndex);
+  return Math.min(BALATRO_CHIP_PITCH_MAX, Number(raw.toFixed(4)));
+}
+
 export interface DaglatroScoringAudioCue {
   kind: 'chips' | 'mult' | 'money' | 'none';
   isXMult: boolean;
   streakIndex: number;
+  channelTotal: number;
 }
 
 /**
  * Maps a DAGlatro scoring step inside an event sequence to its sound cue and
- * consecutive scoring streak index (counting card and joker scoring triggers).
+ * separate channel streak index (Chips streak and Mult/XMult streak scale independently).
  */
 export function getDaglatroScoringStepAudio(
   events: ReadonlyArray<{ targetType: 'hand' | 'card' | 'joker' | 'boss'; tone: 'chips' | 'mult' | 'xmult' | 'money' | 'rule' }>,
@@ -502,33 +518,50 @@ export function getDaglatroScoringStepAudio(
 ): DaglatroScoringAudioCue {
   const curr = events[stepIndex];
   if (!curr) {
-    return { kind: 'none', isXMult: false, streakIndex: 0 };
+    return { kind: 'none', isXMult: false, streakIndex: 0, channelTotal: 0 };
   }
 
-  let streakCount = 0;
-  for (let i = 0; i < stepIndex; i++) {
+  let chipStreakCount = 0;
+  let multStreakCount = 0;
+  let totalChipTriggers = 0;
+  let totalMultTriggers = 0;
+
+  for (let i = 0; i < events.length; i++) {
     const ev = events[i];
-    if (
-      (ev.targetType === 'card' || ev.targetType === 'joker') &&
-      (ev.tone === 'chips' || ev.tone === 'mult' || ev.tone === 'xmult')
-    ) {
-      streakCount++;
+    if (ev.targetType !== 'card' && ev.targetType !== 'joker') continue;
+    if (ev.tone === 'chips') {
+      totalChipTriggers++;
+      if (i < stepIndex) chipStreakCount++;
+    } else if (ev.tone === 'mult' || ev.tone === 'xmult') {
+      totalMultTriggers++;
+      if (i < stepIndex) multStreakCount++;
     }
   }
 
   if (curr.tone === 'money') {
-    return { kind: 'money', isXMult: false, streakIndex: streakCount };
+    return { kind: 'money', isXMult: false, streakIndex: 0, channelTotal: 0 };
   }
 
   if (curr.targetType === 'card' || curr.targetType === 'joker') {
     if (curr.tone === 'chips') {
-      return { kind: 'chips', isXMult: false, streakIndex: streakCount };
+      return {
+        kind: 'chips',
+        isXMult: false,
+        streakIndex: chipStreakCount,
+        channelTotal: Math.max(1, totalChipTriggers),
+      };
     }
     if (curr.tone === 'mult' || curr.tone === 'xmult') {
-      return { kind: 'mult', isXMult: curr.tone === 'xmult', streakIndex: streakCount };
+      return {
+        kind: 'mult',
+        isXMult: curr.tone === 'xmult',
+        streakIndex: multStreakCount,
+        channelTotal: Math.max(1, totalMultTriggers),
+      };
     }
   }
 
-  return { kind: 'none', isXMult: false, streakIndex: streakCount };
+  return { kind: 'none', isXMult: false, streakIndex: 0, channelTotal: 0 };
 }
+
 

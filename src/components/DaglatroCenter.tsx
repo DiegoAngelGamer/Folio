@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
@@ -11,17 +10,21 @@ import {
   Info,
   Layers,
   Lock,
+  Play,
   RefreshCw,
   RotateCcw,
   ShieldOff,
   ShoppingBag,
+  SkipForward,
   Sparkles,
+  Tag,
   Trash2,
   Trophy,
 } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import {
   BALATRO_CARD_MAP,
+  BIG_BLIND_ICON_URL,
   BOOSTER_PACK_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
@@ -29,6 +32,8 @@ import {
   JOKER_SPECS,
   PLANET_MAP,
   SEAL_SPECS,
+  SKIP_TAG_MAP,
+  SMALL_BLIND_ICON_URL,
   SPECTRAL_MAP,
   TAROT_MAP,
   VOUCHER_MAP,
@@ -36,7 +41,13 @@ import {
   type CardEdition,
   type CardEnhancement,
   type DaglatroMode,
+  type PlanetId,
+  type PokerHandName,
+  type SkipTagId,
+  type SpectralId,
+  type TarotId,
 } from '../data/daglatroCatalog';
+import { isPrimeWarframeId } from '../data/warframeJokers';
 import {
   BALATRO_CARD_BACK_URL,
   getPlayingCardImageUrl,
@@ -50,14 +61,17 @@ import {
 import {
   buyShopOffer,
   buyVoucher,
+  canSkipCurrentBlind,
   createDefaultDaglatroProfile,
   createNewRun,
   discardCards,
+  enterEndlessFromVictory,
   enterShopFromCashOut,
   estimateSelectedHandScore,
   formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
+  getAnteBaseChips,
   getBlindPreview,
   getBossRerollAvailability,
   getCardEnhancement,
@@ -71,6 +85,9 @@ import {
   getPackCost,
   getPlayingCardEdition,
   getPlayingCardShopCost,
+  getScoreFireMetrics,
+  getSkipTagForBlind,
+  getSkipTagSlotForBlind,
   getSuitSymbol,
   getVoucherCost,
   hasVoucher,
@@ -85,9 +102,13 @@ import {
   rerollBossBlindWithVoucher,
   rerollShop,
   sanitizeDaglatroRun,
+  selectBlindToPlay,
   sellConsumable,
   sellJoker,
+  skipBlindFromSelect,
   skipBoosterPack,
+  skipCurrentBlind,
+  skipUpcomingBigBlindFromShop,
   sortHand,
   useConsumableFromSlot,
   type ActiveJoker,
@@ -100,6 +121,13 @@ import {
 } from '../utils/daglatroEngine';
 import { soundEngine } from '../utils/soundEngine';
 import { getDaglatroScoringStepAudio } from '../utils/soundPresets';
+import {
+  getEffectiveConsumableTooltipText,
+  getLiveJokerDescription,
+  getLiveSkipTagDescription,
+  StyledEffectText,
+} from '../utils/daglatroJokerText';
+import { BalatroScoreFire } from './BalatroScoreFire';
 import { CollectibleCard } from './CollectibleCard';
 import {
   DaglatroCollectionModal,
@@ -113,6 +141,7 @@ import { DaglatroMusicBar } from './DaglatroMusicBar';
 interface DaglatroCenterProps {
   unlockedJokerIds?: string[];
   unlockedUmamusumeIds?: string[];
+  unlockedWarframeIds?: string[];
   onOpenHelp?: () => void;
   onReplayTutorial?: () => void;
   onUnmuteMasterIfNeeded?: () => void;
@@ -142,109 +171,64 @@ interface DiscardingFlightItem {
   rotDeg: number;
 }
 
-function BalatroBoxFlames({ tone }: { tone: 'chips' | 'mult' }) {
-  const isChips = tone === 'chips';
-  const outerFill = isChips ? '#0284C7' : '#EA580C';
-  const midFill = isChips ? '#38BDF8' : '#FACC15';
-  const coreFill = isChips ? '#FEF08A' : '#FFFBEB';
+type HoveredTooltipTarget =
+  | { kind: 'equipped_joker'; instanceId: string }
+  | { kind: 'shop_joker'; jokerId: string; edition: CardEdition; cost: number }
+  | { kind: 'booster_joker'; jokerId: string; edition: CardEdition }
+  | { kind: 'pack'; packId: BoosterPackId; cost: number }
+  | {
+      kind: 'planet';
+      planetId: PlanetId;
+      price: number;
+      priceLabel: 'cost' | 'sell';
+      negativeCopy?: boolean;
+    }
+  | {
+      kind: 'tarot';
+      tarotId: TarotId;
+      price: number;
+      priceLabel: 'cost' | 'sell';
+      negativeCopy?: boolean;
+    }
+  | {
+      kind: 'spectral';
+      spectralId: SpectralId;
+      price: number;
+      priceLabel: 'cost' | 'sell';
+      negativeCopy?: boolean;
+    }
+  | {
+      kind: 'skip_tag';
+      tagId: SkipTagId;
+      orbitalHandName?: PokerHandName;
+      contextLabel?: string;
+    };
 
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute -inset-x-1 -top-5 bottom-0 z-0 overflow-visible"
-    >
-      {/* Heat aura behind the box */}
-      <div
-        className="absolute inset-x-0 top-2 bottom-0 blur-md opacity-75 animate-daglatro-flame-dance"
-        style={{
-          background: isChips
-            ? 'radial-gradient(ellipse at 50% 60%, rgba(56,189,248,0.85), rgba(250,204,21,0.4) 60%, transparent 80%)'
-            : 'radial-gradient(ellipse at 50% 60%, rgba(239,68,68,0.9), rgba(251,146,60,0.65) 55%, transparent 80%)',
-        }}
-      />
-
-      {/* Animated layered SVG flame tongues */}
-      <svg
-        viewBox="0 0 120 46"
-        preserveAspectRatio="none"
-        className="absolute inset-x-0 top-0 w-full h-7 overflow-visible"
-      >
-        <g className="animate-daglatro-flame-tongue" style={{ '--flame-dur': '0.52s', '--flame-delay': '0s' } as React.CSSProperties}>
-          <path
-            d="M4,46 C8,22 18,16 20,4 C26,18 34,20 38,8 C44,22 50,24 54,46 Z"
-            fill={outerFill}
-            opacity="0.92"
-          />
-          <path
-            d="M44,46 C48,20 56,10 62,2 C68,14 75,20 80,6 C86,22 92,26 96,46 Z"
-            fill={outerFill}
-            opacity="0.9"
-          />
-          <path
-            d="M78,46 C82,24 92,16 98,5 C104,18 112,24 116,46 Z"
-            fill={outerFill}
-            opacity="0.92"
-          />
-        </g>
-        <g className="animate-daglatro-flame-tongue" style={{ '--flame-dur': '0.44s', '--flame-delay': '-0.18s' } as React.CSSProperties}>
-          <path
-            d="M12,46 C16,28 24,20 28,11 C34,24 40,26 44,46 Z"
-            fill={midFill}
-            opacity="0.95"
-          />
-          <path
-            d="M48,46 C53,24 60,15 64,7 C70,18 76,28 80,46 Z"
-            fill={midFill}
-            opacity="0.95"
-          />
-          <path
-            d="M84,46 C89,27 96,19 101,11 C106,24 110,30 112,46 Z"
-            fill={midFill}
-            opacity="0.95"
-          />
-        </g>
-        <g className="animate-daglatro-flame-dance">
-          <path
-            d="M22,46 C26,33 31,26 35,19 C39,28 42,35 45,46 Z"
-            fill={coreFill}
-            opacity="0.92"
-          />
-          <path
-            d="M56,46 C60,30 64,22 67,16 C71,25 74,34 76,46 Z"
-            fill={coreFill}
-            opacity="0.95"
-          />
-          <path
-            d="M88,46 C92,33 96,26 100,20 C103,29 106,36 108,46 Z"
-            fill={coreFill}
-            opacity="0.9"
-          />
-        </g>
-      </svg>
-
-      {/* Rising sparks/embers */}
-      {[
-        { left: '16%', x: '-6px', dur: '0.82s', delay: '0s' },
-        { left: '48%', x: '5px', dur: '0.74s', delay: '-0.3s' },
-        { left: '78%', x: '-4px', dur: '0.92s', delay: '-0.55s' },
-      ].map((ember, idx) => (
-        <span
-          key={idx}
-          className="absolute top-1 w-1.5 h-1.5 rounded-full animate-daglatro-ember"
-          style={
-            {
-              left: ember.left,
-              backgroundColor: coreFill,
-              '--ember-x': ember.x,
-              '--ember-dur': ember.dur,
-              '--ember-delay': ember.delay,
-            } as React.CSSProperties
-          }
-        />
-      ))}
-    </div>
-  );
+interface HoveredTooltipState {
+  key: string;
+  target: HoveredTooltipTarget;
+  rect: CardRectSnapshot;
 }
+
+function getJokerRenderCard(
+  baseCard: Parameters<typeof CollectibleCard>[0]['card'],
+  edition: CardEdition
+) {
+  return edition === 'foil'
+    ? { ...baseCard, customShaderTheme: 'daglatro-violet-foil' as const }
+    : baseCard;
+}
+
+const CASHOUT_SPARKS: ReadonlyArray<{ x: string; y: string; delay: string; size: number }> = [
+  { x: '-42px', y: '-26px', delay: '0s', size: 6 },
+  { x: '-26px', y: '-38px', delay: '0.05s', size: 5 },
+  { x: '0px', y: '-44px', delay: '0.02s', size: 7 },
+  { x: '28px', y: '-36px', delay: '0.06s', size: 5 },
+  { x: '44px', y: '-22px', delay: '0.03s', size: 6 },
+  { x: '-38px', y: '18px', delay: '0.08s', size: 5 },
+  { x: '38px', y: '20px', delay: '0.04s', size: 5 },
+  { x: '16px', y: '28px', delay: '0.09s', size: 4 },
+];
 
 const RARITY_BADGE_CLS: Record<string, string> = {
   Common: 'bg-[#2563EB] text-white',
@@ -261,10 +245,11 @@ const RARITY_BORDER_CLS: Record<string, string> = {
 };
 
 const EDITION_BADGE_CLS: Record<Exclude<CardEdition, 'base'>, string> = {
-  foil: 'bg-[#0284C7] text-white border border-[#7DD3FC]/70',
+  foil: 'bg-gradient-to-r from-[#7C3AED] via-[#A855F7] to-[#C084FC] text-white border border-[#E9D5FF]/85 shadow-[0_0_10px_rgba(168,85,247,0.65)]',
   holographic: 'bg-gradient-to-r from-[#EC4899] via-[#A855F7] to-[#06B6D4] text-white border border-white/50',
   polychrome: 'bg-gradient-to-r from-[#F59E0B] via-[#EC4899] to-[#6366F1] text-white border border-[#FDE68A]/80',
   negative: 'bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80',
+  ablaze: 'bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#FACC15] text-[#111316] border border-[#FEF08A]/90 shadow-[0_0_12px_rgba(249,115,22,0.72)]',
 };
 
 const ENHANCEMENT_BADGE_CLS: Record<Exclude<CardEnhancement, 'none'>, string> = {
@@ -287,9 +272,8 @@ function PlayingCardTile({
   editionTriggerActive,
   floatBadge,
   onClick,
-  onDragStart,
-  onDragOver,
-  onDrop,
+  onPointerDown,
+  isDragging = false,
   compact = false,
 }: {
   card: PlayingCard;
@@ -300,9 +284,8 @@ function PlayingCardTile({
   editionTriggerActive?: boolean;
   floatBadge?: { text: string; tone: ScoringStepEvent['tone'] } | null;
   onClick?: () => void;
-  onDragStart?: () => void;
-  onDragOver?: (e: React.DragEvent) => void;
-  onDrop?: () => void;
+  onPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  isDragging?: boolean;
   compact?: boolean;
 }) {
   const symbol = getSuitSymbol(card.suit);
@@ -314,8 +297,8 @@ function PlayingCardTile({
   const isStone = enhancement === 'stone';
   const cardImgUrl = getPlayingCardImageUrl(card.suit, card.rank);
   const widthCls = compact
-    ? 'w-[76px] sm:w-[86px] aspect-[142/190]'
-    : 'w-[78px] sm:w-[94px] aspect-[142/190]';
+    ? 'w-[74px] sm:w-[82px] aspect-[142/190]'
+    : 'w-[76px] sm:w-[88px] aspect-[142/190]';
 
   if (card.faceDown) {
     return (
@@ -323,17 +306,16 @@ function PlayingCardTile({
         <button
           type="button"
           onClick={onClick}
-          draggable={Boolean(onDragStart)}
-          onDragStart={onDragStart}
-          onDragOver={onDragOver}
-          onDrop={onDrop}
+          onPointerDown={onPointerDown}
           className={`${widthCls} rounded-[6px] border-2 ${
-            selected
-              ? 'border-[#FFE600] -translate-y-3 shadow-[0_12px_24px_rgba(255,230,0,0.3)]'
+            isDragging
+              ? 'border-[#FFE600] shadow-[0_18px_30px_rgba(0,0,0,0.5)] cursor-grabbing'
+              : selected
+              ? 'border-[#FFE600] -translate-y-3 shadow-[0_12px_24px_rgba(255,230,0,0.3)] cursor-pointer'
               : forced
-              ? 'border-[#38BDF8] -translate-y-2'
-              : 'border-[#334155] hover:-translate-y-1'
-          } bg-[#182235] text-white flex items-center justify-center relative overflow-hidden transition-transform cursor-pointer select-none`}
+              ? 'border-[#38BDF8] -translate-y-2 cursor-pointer'
+              : 'border-[#334155] hover:-translate-y-1 cursor-pointer'
+          } bg-[#182235] text-white flex items-center justify-center relative overflow-hidden transition-transform select-none touch-none`}
           title="Carta boca abajo (efecto de Boss Blind)"
         >
           {BALATRO_CARD_BACK_URL ? (
@@ -372,7 +354,7 @@ function PlayingCardTile({
     edition === 'foil'
       ? {
           backgroundImage:
-            'repeating-linear-gradient(125deg, rgba(56,189,248,0.22) 0px, rgba(56,189,248,0.22) 3px, rgba(255,255,255,0.06) 3px, rgba(186,230,253,0.18) 7px)',
+            'repeating-linear-gradient(125deg, rgba(168,85,247,0.34) 0px, rgba(168,85,247,0.34) 3px, rgba(233,213,255,0.22) 3px, rgba(124,58,237,0.38) 7px), linear-gradient(135deg, rgba(124,58,237,0.42) 0%, rgba(192,132,252,0.48) 50%, rgba(147,51,234,0.46) 100%)',
         }
       : edition === 'holographic'
       ? {
@@ -384,15 +366,22 @@ function PlayingCardTile({
           backgroundImage:
             'linear-gradient(125deg, rgba(245,158,11,0.34), rgba(236,72,153,0.32), rgba(56,189,248,0.34), rgba(139,92,246,0.34))',
         }
+      : edition === 'ablaze'
+      ? {
+          backgroundImage:
+            'radial-gradient(circle at 50% 85%, rgba(254,240,138,0.42) 0%, rgba(249,115,22,0.4) 48%, rgba(220,38,38,0.44) 100%)',
+        }
       : undefined;
 
   const editionRingCls =
     edition === 'foil'
-      ? 'ring-2 ring-[#0EA5E9] shadow-[0_0_12px_rgba(14,165,233,0.35)]'
+      ? 'ring-2 ring-[#A855F7] shadow-[0_0_16px_rgba(168,85,247,0.72),0_0_28px_rgba(124,58,237,0.48)]'
       : edition === 'holographic'
       ? 'ring-2 ring-[#C084FC] shadow-[0_0_14px_rgba(192,132,252,0.4)]'
       : edition === 'polychrome'
       ? 'ring-2 ring-[#F472B6] shadow-[0_0_16px_rgba(244,114,182,0.48)]'
+      : edition === 'ablaze'
+      ? 'ring-2 ring-[#F97316] shadow-[0_0_16px_rgba(249,115,22,0.72),0_0_28px_rgba(220,38,38,0.46)]'
       : '';
 
   const tooltipParts: string[] = [isStone ? 'Stone Card (+50 Chips)' : `${rankStr}${symbol}`];
@@ -447,21 +436,20 @@ function PlayingCardTile({
       <button
         type="button"
         onClick={onClick}
-        draggable={Boolean(onDragStart)}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
+        onPointerDown={onPointerDown}
         title={cardTooltip}
         aria-label={cardTooltip}
         className={`${widthCls} rounded-[6px] ${
-          scoringHighlight
-            ? 'ring-2 ring-[#FFE600] shadow-[0_10px_24px_rgba(255,230,0,0.42)]'
+          isDragging
+            ? 'ring-2 ring-[#FFE600] shadow-[0_18px_30px_rgba(0,0,0,0.52)] cursor-grabbing'
+            : scoringHighlight
+            ? 'ring-2 ring-[#FFE600] shadow-[0_10px_24px_rgba(255,230,0,0.42)] cursor-pointer'
             : selected
-            ? '-translate-y-3.5 shadow-[0_12px_22px_rgba(0,0,0,0.38)] ring-2 ring-[#FFE600]'
+            ? '-translate-y-3.5 shadow-[0_12px_22px_rgba(0,0,0,0.38)] ring-2 ring-[#FFE600] cursor-pointer'
             : forced
-            ? '-translate-y-2 ring-2 ring-[#38BDF8]'
-            : `${editionRingCls} hover:-translate-y-1.5 drop-shadow-[0_3px_6px_rgba(0,0,0,0.26)]`
-        } bg-transparent relative overflow-hidden transition-transform cursor-pointer select-none p-0 border-0`}
+            ? '-translate-y-2 ring-2 ring-[#38BDF8] cursor-pointer'
+            : `${editionRingCls} hover:-translate-y-1.5 drop-shadow-[0_3px_6px_rgba(0,0,0,0.26)] cursor-pointer`
+        } bg-transparent relative overflow-hidden transition-transform select-none p-0 border-0 touch-none`}
       >
         {isStone ? (
           <div className="w-full h-full bg-gradient-to-br from-[#64748B] via-[#475569] to-[#334155] border-2 border-[#CBD5E1]/75 text-white flex flex-col items-center justify-center gap-1 p-1.5 shadow-inner">
@@ -494,6 +482,20 @@ function PlayingCardTile({
             aria-hidden="true"
             style={editionOverlayStyle}
             className="absolute inset-0 pointer-events-none mix-blend-multiply"
+          />
+        )}
+
+        {edition === 'foil' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none overflow-hidden daglatro-foil-sweep"
+          />
+        )}
+
+        {edition === 'ablaze' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none overflow-hidden daglatro-ablaze-sweep"
           />
         )}
 
@@ -556,6 +558,7 @@ function PlayingCardTile({
 export function DaglatroCenter({
   unlockedJokerIds = [],
   unlockedUmamusumeIds = [],
+  unlockedWarframeIds = [],
   onOpenHelp,
   onReplayTutorial,
   onUnmuteMasterIfNeeded,
@@ -579,14 +582,15 @@ export function DaglatroCenter({
     run.forcedCardId ? [run.forcedCardId] : []
   );
   const [packSelectedCardIds, setPackSelectedCardIds] = useState<string[]>([]);
-  const [hoveredJoker, setHoveredJoker] = useState<{
-    instanceId: string;
-    rect: { left: number; top: number; width: number; height: number };
-  } | null>(null);
+  const [hoveredTooltip, setHoveredTooltip] = useState<HoveredTooltipState | null>(null);
   const [confirmSellJokerId, setConfirmSellJokerId] = useState<string | null>(null);
+  const [confirmSellConsumableId, setConfirmSellConsumableId] = useState<string | null>(null);
   const [editionAnimJokerId, setEditionAnimJokerId] = useState<string | null>(null);
+  const [revealedShopOfferIds, setRevealedShopOfferIds] = useState<string[]>([]);
+  const [pulsingShopOfferId, setPulsingShopOfferId] = useState<string | null>(null);
   const [nopePulse, setNopePulse] = useState(false);
   const [armedConsumableId, setArmedConsumableId] = useState<string | null>(null);
+  const [handSortMode, setHandSortMode] = useState<'rank' | 'suit' | null>(null);
   const [runInfoOpen, setRunInfoOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | 'instant'>('1x');
@@ -596,8 +600,30 @@ export function DaglatroCenter({
     active: boolean;
   } | null>(null);
 
-  const dragCardIdRef = useRef<string | null>(null);
-  const dragJokerIdRef = useRef<string | null>(null);
+  const [jokersBarWidth, setJokersBarWidth] = useState(0);
+  const jokersBarRef = useRef<HTMLDivElement | null>(null);
+  const [jokerDrag, setJokerDrag] = useState<{
+    activeId: string;
+    fromIndex: number;
+    targetIndex: number;
+    dx: number;
+    dy: number;
+    stepPx: number;
+  } | null>(null);
+  const [handDrag, setHandDrag] = useState<{
+    activeId: string;
+    fromIndex: number;
+    targetIndex: number;
+    dx: number;
+    dy: number;
+    stepPx: number;
+  } | null>(null);
+  const suppressNextCardClickRef = useRef(false);
+
+  const [cashOutRevealStep, setCashOutRevealStep] = useState(0);
+  const [cashOutAnimDone, setCashOutAnimDone] = useState(false);
+  const [cashOutDisplayTotal, setCashOutDisplayTotal] = useState(0);
+
   const handCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const centerCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const playFlightElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -605,6 +631,8 @@ export function DaglatroCenter({
   const nopeAnimTimerRef = useRef<number | null>(null);
   const discardTimerRef = useRef<number | null>(null);
   const playSlideTimerRef = useRef<number | null>(null);
+  const seenShopOfferIdsRef = useRef<Set<string>>(new Set());
+  const shopEditionTimersRef = useRef<number[]>([]);
 
   const triggerEditionAnimation = useCallback(
     (jokerInstanceId: string, edition: CardEdition) => {
@@ -651,6 +679,65 @@ export function DaglatroCenter({
     [triggerEditionAnimation, triggerWheelNopeAnimation]
   );
 
+  // Delayed ~1s live Edition reveal when Shop offers spawn with a non-base Edition
+  useEffect(() => {
+    if (run.phase !== 'shop') {
+      seenShopOfferIdsRef.current.clear();
+      setRevealedShopOfferIds([]);
+      setPulsingShopOfferId(null);
+      shopEditionTimersRef.current.forEach((t) => window.clearTimeout(t));
+      shopEditionTimersRef.current = [];
+      return;
+    }
+
+    const activeOfferIds = new Set(run.shopOffers.map((o) => o.offerId));
+    for (const id of seenShopOfferIdsRef.current) {
+      if (!activeOfferIds.has(id)) {
+        seenShopOfferIdsRef.current.delete(id);
+      }
+    }
+
+    const revealDelayMs = playbackSpeed === 'instant' ? 0 : playbackSpeed === '2x' ? 600 : 950;
+    const immediateRevealIds: string[] = [];
+
+    for (const offer of run.shopOffers) {
+      if (seenShopOfferIdsRef.current.has(offer.offerId)) continue;
+      seenShopOfferIdsRef.current.add(offer.offerId);
+
+      const edition: CardEdition =
+        offer.kind === 'joker'
+          ? offer.edition ?? 'base'
+          : offer.kind === 'playing_card'
+          ? getPlayingCardEdition(offer.card)
+          : 'base';
+
+      if (edition === 'base' || offer.sold || revealDelayMs === 0) {
+        immediateRevealIds.push(offer.offerId);
+      } else {
+        const t = window.setTimeout(() => {
+          setRevealedShopOfferIds((prev) =>
+            prev.includes(offer.offerId) ? prev : [...prev, offer.offerId]
+          );
+          setPulsingShopOfferId(offer.offerId);
+          soundEngine.playBalatroEdition(edition);
+          const clearPulse = window.setTimeout(() => {
+            setPulsingShopOfferId((curr) => (curr === offer.offerId ? null : curr));
+          }, 650);
+          shopEditionTimersRef.current.push(clearPulse);
+        }, revealDelayMs);
+        shopEditionTimersRef.current.push(t);
+      }
+    }
+
+    if (immediateRevealIds.length > 0) {
+      setRevealedShopOfferIds((prev) => {
+        const next = new Set(prev);
+        immediateRevealIds.forEach((id) => next.add(id));
+        return Array.from(next);
+      });
+    }
+  }, [run.phase, run.shopOffers, playbackSpeed]);
+
   // Preload DAGlatro sound assets + edition OGGs on mount
   useEffect(() => {
     soundEngine.preloadDaglatroSounds();
@@ -660,25 +747,43 @@ export function DaglatroCenter({
       if (nopeAnimTimerRef.current !== null) window.clearTimeout(nopeAnimTimerRef.current);
       if (discardTimerRef.current !== null) window.clearTimeout(discardTimerRef.current);
       if (playSlideTimerRef.current !== null) window.clearTimeout(playSlideTimerRef.current);
+      shopEditionTimersRef.current.forEach((t) => window.clearTimeout(t));
       soundEngine.stopDaglatroFireLoop();
     };
   }, []);
 
-  // Cancel armed right-click Joker sell confirmation on outside left-click, Escape, or playback
+  // Measure Joker tray width for single-row dynamic overlap
   useEffect(() => {
-    if (!confirmSellJokerId) return;
+    const el = jokersBarRef.current;
+    if (!el) return;
+    const measure = () => {
+      setJokersBarWidth(el.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [run.jokers.length]);
+
+  // Cancel armed right-click Joker or Consumable sell confirmation on outside left-click, Escape, or playback
+  useEffect(() => {
+    if (!confirmSellJokerId && !confirmSellConsumableId) return;
     if (scoringPlayback) {
       setConfirmSellJokerId(null);
+      setConfirmSellConsumableId(null);
       return;
     }
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 2) {
         setConfirmSellJokerId(null);
+        setConfirmSellConsumableId(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setConfirmSellJokerId(null);
+        setConfirmSellConsumableId(null);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -687,7 +792,7 @@ export function DaglatroCenter({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [confirmSellJokerId, scoringPlayback]);
+  }, [confirmSellJokerId, confirmSellConsumableId, scoringPlayback]);
 
   // Sync persistence
   useEffect(() => {
@@ -697,6 +802,46 @@ export function DaglatroCenter({
   useEffect(() => {
     saveDaglatroRun(run);
   }, [run]);
+
+  // Clear floating tooltip on phase switches, scrolling, or Escape
+  useEffect(() => {
+    setHoveredTooltip(null);
+  }, [run.phase]);
+
+  useEffect(() => {
+    if (!hoveredTooltip) return;
+    const clearTooltip = () => setHoveredTooltip(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHoveredTooltip(null);
+    };
+    window.addEventListener('scroll', clearTooltip, { capture: true, passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', clearTooltip, { capture: true });
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [hoveredTooltip]);
+
+  const openHoverTooltip = useCallback(
+    (key: string, target: HoveredTooltipTarget, el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      setHoveredTooltip({
+        key,
+        target,
+        rect: {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        },
+      });
+    },
+    []
+  );
+
+  const closeHoverTooltip = useCallback((key: string) => {
+    setHoveredTooltip((prev) => (prev?.key === key ? null : prev));
+  }, []);
 
   // Keep Cerulean Bell forced card selected while in playing phase
   useEffect(() => {
@@ -744,6 +889,14 @@ export function DaglatroCenter({
     });
   }, []);
 
+  const applyActiveHandSort = useCallback(
+    (nextRun: DaglatroRunState, mode: 'rank' | 'suit' | null = handSortMode): DaglatroRunState => {
+      if (!mode || nextRun.hand.length <= 1) return nextRun;
+      return sortHand(nextRun, mode);
+    },
+    [handSortMode]
+  );
+
   // Scoring animation stepper
   const finishPlaybackNow = useCallback(
     (playback: ScoringPlaybackState) => {
@@ -751,15 +904,16 @@ export function DaglatroCenter({
         window.clearTimeout(playSlideTimerRef.current);
         playSlideTimerRef.current = null;
       }
+      const finalRun = applyActiveHandSort(playback.nextRun);
       setScoringPlayback(null);
-      setRun(playback.nextRun);
+      setRun(finalRun);
       setSelectedCardIds([]);
-      commitRunOutcomeStats(playback.nextRun);
-      if (playback.nextRun.phase === 'cash_out' || playback.nextRun.phase === 'victory') {
+      commitRunOutcomeStats(finalRun);
+      if (finalRun.phase === 'cash_out' || finalRun.phase === 'victory') {
         soundEngine.playDaglatroBlindClear();
       }
     },
-    [commitRunOutcomeStats]
+    [applyActiveHandSort, commitRunOutcomeStats]
   );
 
   // Slide-to-center FLIP flight when playing a hand
@@ -835,7 +989,7 @@ export function DaglatroCenter({
     } else {
       const cue = getDaglatroScoringStepAudio(scoringPlayback.events, scoringPlayback.stepIndex);
       if (cue.kind === 'chips') {
-        soundEngine.playDaglatroChipBlip(cue.streakIndex);
+        soundEngine.playDaglatroChipBlip(cue.streakIndex, cue.channelTotal);
       } else if (cue.kind === 'mult') {
         soundEngine.playDaglatroMultHit(cue.isXMult, cue.streakIndex);
       } else if (cue.kind === 'money') {
@@ -902,23 +1056,33 @@ export function DaglatroCenter({
     ? handPreview.displayMult
     : 0;
 
-  const isScoreFireActive = useMemo(() => {
-    if (run.targetScore <= 0) return false;
+  const projectedScoreForFire = useMemo(() => {
+    if (run.targetScore <= 0) return 0;
     if (scoringPlayback) {
-      return (
-        scoringPlayback.handScore >= run.targetScore ||
-        Math.round(displayedChips * displayedMult) >= run.targetScore
-      );
+      if (scoringPlayback.isSlidingIn) {
+        return (
+          run.roundScore +
+          estimateSelectedHandScore(
+            run,
+            scoringPlayback.playedCards.map((c) => c.id)
+          )
+        );
+      }
+      if (scoringPlayback.stepIndex >= scoringPlayback.events.length) {
+        return run.roundScore + scoringPlayback.handScore;
+      }
+      return run.roundScore + Math.round(displayedChips * displayedMult);
     }
-    return (
+    if (
       run.phase === 'playing' &&
       !discardingFlight &&
-      orderedSelectedIds.length > 0 &&
-      estimatedSelectedScore >= run.targetScore
-    );
+      orderedSelectedIds.length > 0
+    ) {
+      return run.roundScore + estimatedSelectedScore;
+    }
+    return 0;
   }, [
-    run.phase,
-    run.targetScore,
+    run,
     scoringPlayback,
     discardingFlight,
     orderedSelectedIds.length,
@@ -927,13 +1091,82 @@ export function DaglatroCenter({
     displayedMult,
   ]);
 
+  const scoreFireMetrics = useMemo(
+    () => getScoreFireMetrics(projectedScoreForFire, run.targetScore),
+    [projectedScoreForFire, run.targetScore]
+  );
+  const isScoreFireActive = scoreFireMetrics.active;
+
   useEffect(() => {
-    if (isScoreFireActive) {
-      soundEngine.startDaglatroFireLoop();
+    if (scoreFireMetrics.active) {
+      soundEngine.startDaglatroFireLoop(scoreFireMetrics.intensity);
     } else {
       soundEngine.stopDaglatroFireLoop();
     }
-  }, [isScoreFireActive]);
+  }, [scoreFireMetrics.active, scoreFireMetrics.intensity]);
+
+  // Cash-Out animated line-by-line reveal & Total particle celebration
+  useEffect(() => {
+    if (scoringPlayback || run.phase !== 'cash_out' || !run.cashOut) {
+      setCashOutRevealStep(0);
+      setCashOutAnimDone(false);
+      setCashOutDisplayTotal(0);
+      return;
+    }
+
+    const totalEarned = run.cashOut.totalEarned;
+    const totalStep = 3 + run.cashOut.jokerPayouts.length;
+
+    if (playbackSpeed === 'instant') {
+      setCashOutRevealStep(totalStep + 1);
+      setCashOutAnimDone(true);
+      setCashOutDisplayTotal(totalEarned);
+      return;
+    }
+
+    setCashOutRevealStep(0);
+    setCashOutAnimDone(false);
+    setCashOutDisplayTotal(0);
+
+    const stepMs = playbackSpeed === '2x' ? 185 : 370;
+    const timers: number[] = [];
+    let rafId: number | null = null;
+
+    for (let s = 1; s <= totalStep; s++) {
+      timers.push(
+        window.setTimeout(() => {
+          setCashOutRevealStep(s);
+          soundEngine.playDaglatroCashOutStep(s - 1);
+        }, s * stepMs)
+      );
+    }
+
+    timers.push(
+      window.setTimeout(() => {
+        setCashOutRevealStep(totalStep + 1);
+        setCashOutAnimDone(true);
+        soundEngine.playDaglatroCashOutTotal();
+        const countDur = playbackSpeed === '2x' ? 220 : 420;
+        const startTs = performance.now();
+        const tick = (now: number) => {
+          const p = Math.min(1, (now - startTs) / countDur);
+          const eased = 1 - Math.pow(1 - p, 3);
+          setCashOutDisplayTotal(Math.round(totalEarned * eased));
+          if (p < 1) {
+            rafId = window.requestAnimationFrame(tick);
+          } else {
+            setCashOutDisplayTotal(totalEarned);
+          }
+        };
+        rafId = window.requestAnimationFrame(tick);
+      }, (totalStep + 1) * stepMs)
+    );
+
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [run.phase, run.cashOut, scoringPlayback, playbackSpeed]);
 
   const displayedHandTitle = scoringPlayback
     ? scoringPlayback.nextRun.lastPlayedHandName ?? 'Mano'
@@ -947,6 +1180,10 @@ export function DaglatroCenter({
   );
 
   const toggleSelectCard = (cardId: string) => {
+    if (suppressNextCardClickRef.current) {
+      suppressNextCardClickRef.current = false;
+      return;
+    }
     if (scoringPlayback || discardingFlight || run.phase !== 'playing') return;
     if (cardId === run.forcedCardId && selectedCardIds.includes(cardId)) {
       soundEngine.playUiSwitch('tab');
@@ -998,10 +1235,11 @@ export function DaglatroCenter({
     const snapshotCards = run.hand.filter((c) => orderedSelectedIds.includes(c.id));
     const res = playHand(run, orderedSelectedIds);
     if (playbackSpeed === 'instant' || res.events.length === 0) {
-      setRun(res.run);
+      const finalRun = applyActiveHandSort(res.run);
+      setRun(finalRun);
       setSelectedCardIds([]);
-      commitRunOutcomeStats(res.run);
-      if (res.run.phase === 'cash_out' || res.run.phase === 'victory') {
+      commitRunOutcomeStats(finalRun);
+      if (finalRun.phase === 'cash_out' || finalRun.phase === 'victory') {
         soundEngine.playDaglatroBlindClear();
       } else {
         soundEngine.playDaglatroMultHit(false, 2);
@@ -1040,7 +1278,7 @@ export function DaglatroCenter({
     }
 
     soundEngine.playDaglatroDiscardSlide();
-    const next = discardCards(run, orderedSelectedIds);
+    const next = applyActiveHandSort(discardCards(run, orderedSelectedIds));
 
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -1086,42 +1324,150 @@ export function DaglatroCenter({
     }, 330);
   };
 
-  const handleMoveHandCard = (cardId: string, dir: -1 | 1) => {
-    const idx = run.hand.findIndex((c) => c.id === cardId);
-    const target = idx + dir;
-    if (idx === -1 || target < 0 || target >= run.hand.length) return;
-    const ids = run.hand.map((c) => c.id);
-    [ids[idx], ids[target]] = [ids[target], ids[idx]];
-    soundEngine.playUiSwitch('tab');
-    setRun((prev) => reorderHandCards(prev, ids));
+  // Single-row Joker overlap calculation
+  const jokerSlotCardWidth = 108;
+  const jokerOverlapMarginLeft = useMemo(() => {
+    const count = run.jokers.length;
+    if (count <= 1) return 0;
+    const defaultGap = 10;
+    const needed = count * jokerSlotCardWidth + (count - 1) * defaultGap;
+    if (jokersBarWidth <= 0 || needed <= jokersBarWidth) return defaultGap;
+    return Math.max(
+      -(jokerSlotCardWidth - 36),
+      Math.floor((jokersBarWidth - count * jokerSlotCardWidth) / Math.max(1, count - 1))
+    );
+  }, [run.jokers.length, jokersBarWidth]);
+
+  // Smooth pointer drag-to-reorder for Hand Cards (7px threshold preserves click selection)
+  const startHandCardPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    cardId: string,
+    index: number
+  ) => {
+    if (e.button !== 0 || scoringPlayback || discardingFlight || run.phase !== 'playing') return;
+    if (run.hand.length <= 1) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = handCardElMapRef.current.get(cardId)?.getBoundingClientRect();
+    const stepPx = Math.max(48, (rect?.width ?? 84) + 8);
+    let dragging = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 7) return;
+        dragging = true;
+        suppressNextCardClickRef.current = true;
+        setHoveredTooltip(null);
+      }
+      const deltaSlots = Math.round(dx / stepPx);
+      const targetIndex = Math.max(0, Math.min(run.hand.length - 1, index + deltaSlots));
+      setHandDrag({
+        activeId: cardId,
+        fromIndex: index,
+        targetIndex,
+        dx,
+        dy,
+        stepPx,
+      });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (dragging) {
+        const dx = ev.clientX - startX;
+        const deltaSlots = Math.round(dx / stepPx);
+        const targetIndex = Math.max(0, Math.min(run.hand.length - 1, index + deltaSlots));
+        setHandDrag(null);
+        if (targetIndex !== index) {
+          const ids = run.hand.map((c) => c.id);
+          ids.splice(index, 1);
+          ids.splice(targetIndex, 0, cardId);
+          soundEngine.playCardSlide(0.7);
+          setHandSortMode(null);
+          setRun((prev) => reorderHandCards(prev, ids));
+        }
+        window.setTimeout(() => {
+          suppressNextCardClickRef.current = false;
+        }, 60);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  const handleDropHandCard = (targetId: string) => {
-    const srcId = dragCardIdRef.current;
-    dragCardIdRef.current = null;
-    if (!srcId || srcId === targetId) return;
-    const ids = run.hand.map((c) => c.id);
-    const from = ids.indexOf(srcId);
-    const to = ids.indexOf(targetId);
-    if (from === -1 || to === -1) return;
-    ids.splice(from, 1);
-    ids.splice(to, 0, srcId);
-    soundEngine.playCardSlide(0.7);
-    setRun((prev) => reorderHandCards(prev, ids));
+  // Smooth pointer drag-to-reorder for Equipped Jokers (7px threshold keeps right-click sell crisp)
+  const startJokerPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    instanceId: string,
+    index: number
+  ) => {
+    if (e.button !== 0 || scoringPlayback) return;
+    if (run.jokers.length <= 1) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const stepPx = Math.max(36, jokerSlotCardWidth + jokerOverlapMarginLeft);
+    let dragging = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 7) return;
+        dragging = true;
+        setHoveredTooltip(null);
+        setConfirmSellJokerId(null);
+      }
+      const deltaSlots = Math.round(dx / stepPx);
+      const targetIndex = Math.max(0, Math.min(run.jokers.length - 1, index + deltaSlots));
+      setJokerDrag({
+        activeId: instanceId,
+        fromIndex: index,
+        targetIndex,
+        dx,
+        dy,
+        stepPx,
+      });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (dragging) {
+        const dx = ev.clientX - startX;
+        const deltaSlots = Math.round(dx / stepPx);
+        const targetIndex = Math.max(0, Math.min(run.jokers.length - 1, index + deltaSlots));
+        setJokerDrag(null);
+        if (targetIndex !== index) {
+          const ids = run.jokers.map((j) => j.instanceId);
+          ids.splice(index, 1);
+          ids.splice(targetIndex, 0, instanceId);
+          soundEngine.playCardSlide(0.7);
+          setRun((prev) => reorderJokers(prev, ids));
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  const handleDropJoker = (targetInstanceId: string) => {
-    const srcId = dragJokerIdRef.current;
-    dragJokerIdRef.current = null;
-    if (!srcId || srcId === targetInstanceId) return;
-    const ids = run.jokers.map((j) => j.instanceId);
-    const from = ids.indexOf(srcId);
-    const to = ids.indexOf(targetInstanceId);
-    if (from === -1 || to === -1) return;
-    ids.splice(from, 1);
-    ids.splice(to, 0, srcId);
-    soundEngine.playCardSlide(0.7);
-    setRun((prev) => reorderJokers(prev, ids));
+  const handleToggleSort = (mode: 'rank' | 'suit') => {
+    if (scoringPlayback) return;
+    soundEngine.playCardSlide(0.55);
+    if (handSortMode === mode) {
+      setHandSortMode(null);
+      return;
+    }
+    setHandSortMode(mode);
+    setRun((prev) => sortHand(prev, mode));
   };
 
   const handleUseConsumable = (item: ConsumableInstance) => {
@@ -1153,7 +1499,7 @@ export function DaglatroCenter({
         soundEngine.playDaglatroConsumable();
       }
       setArmedConsumableId(null);
-      setRun(res.run);
+      setRun(applyActiveHandSort(res.run));
       setSelectedCardIds([]);
     } else {
       soundEngine.playUiSwitch('tab');
@@ -1178,10 +1524,14 @@ export function DaglatroCenter({
     setSelectedCardIds([]);
     setPackSelectedCardIds([]);
     setArmedConsumableId(null);
-    setHoveredJoker(null);
+    setHoveredTooltip(null);
     setConfirmSellJokerId(null);
+    setConfirmSellConsumableId(null);
+    setHandDrag(null);
+    setJokerDrag(null);
     setModePickerOpen(false);
-    setRun(createNewRun(Math.random, mode));
+    const created = createNewRun(Math.random, mode);
+    setRun(applyActiveHandSort(created));
   };
 
   const handleStartNewRun = () => {
@@ -1189,13 +1539,11 @@ export function DaglatroCenter({
     setModePickerOpen(true);
   };
 
-  const hoveredJokerData = useMemo(
-    () =>
-      hoveredJoker
-        ? run.jokers.find((j) => j.instanceId === hoveredJoker.instanceId) ?? null
-        : null,
-    [run.jokers, hoveredJoker]
-  );
+  const hoveredJokerData = useMemo(() => {
+    const target = hoveredTooltip?.target;
+    if (target?.kind !== 'equipped_joker') return null;
+    return run.jokers.find((j) => j.instanceId === target.instanceId) ?? null;
+  }, [run.jokers, hoveredTooltip]);
 
   const jokerSlotLimit = useMemo(
     () => getJokerSlotLimit(run.jokers, run.vouchers),
@@ -1216,37 +1564,40 @@ export function DaglatroCenter({
   );
 
   const discoveredPct = Math.round((unlockedJokerIds.length / JOKER_SPECS.length) * 100);
+  const currentSkipSlot =
+    run.blindType === 'small' || run.blindType === 'big'
+      ? getSkipTagSlotForBlind(run, run.blindType)
+      : null;
+  const currentSkipTag =
+    run.blindType === 'small' || run.blindType === 'big'
+      ? getSkipTagForBlind(run, run.blindType)
+      : null;
+  const shopBigSkipTag =
+    run.phase === 'shop' && run.blindType === 'small'
+      ? getSkipTagForBlind(run, 'big')
+      : null;
+  const pendingTagCounts = useMemo(() => {
+    const counts = new Map<SkipTagId, number>();
+    for (const t of run.pendingTags) {
+      counts.set(t.tagId, (counts.get(t.tagId) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([tagId, count]) => ({
+      tagId,
+      count,
+      spec: SKIP_TAG_MAP[tagId],
+    }));
+  }, [run.pendingTags]);
 
   return (
-    <div className="w-full space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#525866] dark:text-[#94A3B8]">
-          <span className="w-2 h-2 bg-[#DC2626] border border-[#111316]" aria-hidden="true" />
-          <span className="font-bold text-[#111316] dark:text-white">DAGlatro</span>
-          <span>·</span>
-          <span>Balatro Table</span>
-          <span
-            data-testid="daglatro-active-mode-badge"
-            className={`px-2 py-0.5 text-[10px] font-bold border ${
-              run.mode === 'folio'
-                ? 'bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#EC4899] text-[#111316] border-[#34D399]'
-                : 'bg-[#161B24] text-white/90 border-white/25'
-            }`}
-          >
-            {run.mode === 'folio' ? 'Modo Folio · Umamusume' : 'Modo Normal'}
-          </span>
-        </div>
-        <DaglatroMusicBar onUnmuteMasterIfNeeded={onUnmuteMasterIfNeeded} />
-      </div>
-
-      <div className="flex flex-col lg:flex-row gap-4 items-stretch">
-        {/* FIXED LEFT HUD PANEL */}
-        <aside className="w-full lg:w-[295px] xl:w-[320px] shrink-0 flex flex-col gap-3">
-          <ChamferPanel variant="dark" cut="md" showMarks innerClassName="p-4 space-y-3.5">
-            {/* Blind Header & Ante */}
-            <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/15">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-11 h-11 shrink-0 bg-[#12161E] border border-white/15 flex items-center justify-center p-1">
+    <div className="w-full">
+      <div className="flex flex-col lg:flex-row gap-2.5 lg:gap-3 items-stretch">
+        {/* FIXED LEFT HUD PANEL + MUSIC BAR UNDERNEATH */}
+        <aside className="w-full lg:w-[272px] xl:w-[288px] shrink-0 flex flex-col gap-2">
+          <ChamferPanel variant="dark" cut="md" showMarks innerClassName="p-3 space-y-2.5">
+            {/* Blind Header & Ante + Mode Badge */}
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/15">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-10 h-10 shrink-0 bg-[#12161E] border border-white/15 flex items-center justify-center p-1">
                   <img
                     src={blindInfo.iconUrl}
                     alt={blindInfo.name}
@@ -1255,13 +1606,23 @@ export function DaglatroCenter({
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-[#FFE600]">
-                      Ante {run.ante}/8
+                      Ante {run.ante > 8 ? `${run.ante} ∞` : `${run.ante}/8`}
                     </span>
-                    <DiamondPips filled={run.ante} total={8} tone="light" />
+                    <DiamondPips filled={Math.min(8, run.ante)} total={8} tone="light" />
+                    <span
+                      data-testid="daglatro-active-mode-badge"
+                      className={`px-1.5 py-0 text-[9px] font-mono-num font-bold border leading-tight ${
+                        run.mode === 'folio'
+                          ? 'bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#EC4899] text-[#111316] border-[#34D399]'
+                          : 'bg-[#1A202C] text-white/90 border-white/25'
+                      }`}
+                    >
+                      {run.mode === 'folio' ? 'Modo Folio' : 'Modo Normal'}
+                    </span>
                   </div>
-                  <h2 className="font-display text-lg font-bold text-white leading-tight truncate">
+                  <h2 className="font-display text-base font-bold text-white leading-tight truncate mt-0.5">
                     {blindInfo.name}
                   </h2>
                 </div>
@@ -1270,24 +1631,30 @@ export function DaglatroCenter({
                 <button
                   type="button"
                   onClick={onOpenHelp}
-                  className="p-1.5 border border-white/15 text-white/70 hover:text-[#FFE600] hover:border-[#FFE600] cursor-pointer transition-colors shrink-0"
+                  className="p-1 border border-white/15 text-white/70 hover:text-[#FFE600] hover:border-[#FFE600] cursor-pointer transition-colors shrink-0"
                   title="Guía de DAGlatro"
                   aria-label="Abrir ayuda de DAGlatro"
                 >
-                  <HelpCircle className="w-4 h-4" />
+                  <HelpCircle className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Blind Rule Description + Director's Cut / Retcon shortcut */}
+            {/* Blind Rule Description + Skip Blind + Director's Cut / Retcon shortcut */}
             <div
-              className="p-2.5 text-xs border leading-snug space-y-2"
+              className="p-2 text-[11px] border leading-snug space-y-1.5"
               style={{
                 borderColor: run.bossDisabled ? '#22C55E' : `${blindInfo.accentHex}88`,
                 backgroundColor: '#121721',
               }}
             >
-              {run.bossDisabled && activeBoss ? (
+              {run.phase === 'blind_select' ? (
+                <div className="space-y-1">
+                  <p className="text-white/85">
+                    Elige jugar la Ciega actual u omitirla (Small/Big) para cobrar su <strong>Skip Tag</strong>.
+                  </p>
+                </div>
+              ) : run.bossDisabled && activeBoss ? (
                 <div className="flex items-center gap-1.5 text-[#4ADE80] font-semibold">
                   <ShieldOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Efecto de Jefe desactivado.</span>
@@ -1296,45 +1663,160 @@ export function DaglatroCenter({
                 <p className="text-white/85">{blindInfo.descriptionEs}</p>
               )}
 
-              {run.phase === 'playing' && hasBossRerollVoucher && upcomingAnteBoss && (
-                <div className="pt-2 border-t border-white/10 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-white/70">
-                    <span>Boss Ante {run.ante}:</span>
-                    <span className="text-[#FCA5A5] font-bold truncate">{upcomingAnteBoss.name}</span>
-                  </div>
+              {run.phase !== 'blind_select' && canSkipCurrentBlind(run) && currentSkipTag && (
+                <div className="pt-1.5 border-t border-white/10">
                   <button
                     type="button"
-                    data-testid="hud-reroll-boss-btn"
-                    disabled={!bossRerollState.allowed || !bossRerollState.canAfford || Boolean(scoringPlayback)}
-                    onClick={handleRerollBossBlind}
-                    className="w-full py-1 px-2 bg-[#281920] hover:bg-[#3A1E29] disabled:opacity-45 disabled:cursor-not-allowed text-[#FCA5A5] border border-[#F87171]/60 text-[10px] font-mono-num font-bold cursor-pointer transition-colors"
+                    data-testid="hud-skip-blind-btn"
+                    disabled={Boolean(scoringPlayback) || Boolean(discardingFlight)}
+                    onClick={() => {
+                      const res = skipCurrentBlind(
+                        run,
+                        Math.random,
+                        unlockedJokerIds,
+                        unlockedUmamusumeIds,
+                        unlockedWarframeIds
+                      );
+                      if (res.ok) {
+                        soundEngine.playDaglatroCashOut();
+                        setSelectedCardIds([]);
+                        setPendingTearPackId(
+                          res.run.phase === 'booster_open' && res.run.openedBooster
+                            ? res.run.openedBooster.packId
+                            : null
+                        );
+                        setRun(applyActiveHandSort(res.run));
+                      }
+                    }}
+                    title={
+                      currentSkipSlot
+                        ? (() => {
+                            const info = getLiveSkipTagDescription(currentSkipSlot, run);
+                            return info.liveNote
+                              ? `${info.description} (${info.liveNote})`
+                              : info.description;
+                          })()
+                        : currentSkipTag.descriptionEs
+                    }
+                    className="w-full py-1 px-2 bg-[#1A2333] hover:bg-[#243248] text-[#FFE600] border border-[#FFE600]/45 text-[10px] font-mono-num font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
                   >
-                    Cambiar Boss Blind ($10)
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <SkipForward className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      Omitir Blind
+                    </span>
+                    <span
+                      className="text-[9px] truncate"
+                      style={{ color: currentSkipTag.accentHex }}
+                    >
+                      {currentSkipTag.name}
+                    </span>
                   </button>
-                  {bossRerollState.reason && (
-                    <div className="text-[10px] font-mono-num text-white/55 leading-tight">
-                      {bossRerollState.reason}
-                    </div>
-                  )}
                 </div>
               )}
+
+              {(run.phase === 'playing' || run.phase === 'blind_select') &&
+                hasBossRerollVoucher &&
+                upcomingAnteBoss && (
+                  <div className="pt-1.5 border-t border-white/10 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num text-white/70">
+                      <span>Boss Ante {run.ante}:</span>
+                      <span className="text-[#FCA5A5] font-bold truncate">{upcomingAnteBoss.name}</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="hud-reroll-boss-btn"
+                      disabled={
+                        !bossRerollState.allowed ||
+                        !bossRerollState.canAfford ||
+                        Boolean(scoringPlayback)
+                      }
+                      onClick={handleRerollBossBlind}
+                      className="w-full py-1 px-2 bg-[#281920] hover:bg-[#3A1E29] disabled:opacity-45 disabled:cursor-not-allowed text-[#FCA5A5] border border-[#F87171]/60 text-[10px] font-mono-num font-bold cursor-pointer transition-colors"
+                    >
+                      Cambiar Boss Blind ($10)
+                    </button>
+                    {bossRerollState.reason && (
+                      <div className="text-[10px] font-mono-num text-white/55 leading-tight">
+                        {bossRerollState.reason}
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
 
+            {/* Active Skip Tags Queue */}
+            {pendingTagCounts.length > 0 && (
+              <div
+                data-testid="daglatro-pending-tags-queue"
+                className="p-2 bg-[#121721] border border-[#F59E0B]/40 space-y-1.5"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono-num text-[#FDE68A]">
+                  <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider">
+                    <Tag className="w-3 h-3 text-[#F59E0B]" aria-hidden="true" />
+                    Tags en cola ({run.pendingTags.length})
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pendingTagCounts.map(({ tagId, count, spec }) => {
+                    const tooltipKey = `pending-tag-${tagId}`;
+                    return (
+                      <div
+                        key={tagId}
+                        tabIndex={0}
+                        onMouseEnter={(e) =>
+                          openHoverTooltip(
+                            tooltipKey,
+                            { kind: 'skip_tag', tagId, contextLabel: 'En cola' },
+                            e.currentTarget
+                          )
+                        }
+                        onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                        onFocus={(e) =>
+                          openHoverTooltip(
+                            tooltipKey,
+                            { kind: 'skip_tag', tagId, contextLabel: 'En cola' },
+                            e.currentTarget
+                          )
+                        }
+                        onBlur={() => closeHoverTooltip(tooltipKey)}
+                        className="relative px-1.5 py-1 bg-[#1A2130] border border-white/15 hover:border-[#FFE600] flex items-center gap-1 cursor-default outline-none"
+                      >
+                        <img
+                          src={spec.imageUrl}
+                          alt={spec.name}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 object-contain shrink-0"
+                        />
+                        <span className="text-[10px] font-mono-num font-bold text-white leading-none">
+                          {spec.name.replace(' Tag', '')}
+                        </span>
+                        {count > 1 && (
+                          <span className="px-1 py-0.5 bg-[#FFE600] text-[#111316] text-[9px] font-mono-num font-bold leading-none">
+                            ×{count}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Target Score & Round Score */}
-            <div className="p-3 bg-[#10141C] border border-white/15 space-y-2">
+            <div className="p-2.5 bg-[#10141C] border border-white/15 space-y-1.5">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-mono-num uppercase text-white/60">Objetivo</span>
-                <span className="font-mono-num text-xl font-bold text-[#F87171]">
+                <span className="text-[10px] font-mono-num uppercase text-white/60">Objetivo</span>
+                <span className="font-mono-num text-lg font-bold text-[#F87171]">
                   {run.targetScore.toLocaleString()}
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-mono-num uppercase text-white/60">Puntuación</span>
-                <span className="font-mono-num text-xl font-bold text-white">
+                <span className="text-[10px] font-mono-num uppercase text-white/60">Puntuación</span>
+                <span className="font-mono-num text-lg font-bold text-white">
                   {run.roundScore.toLocaleString()}
                 </span>
               </div>
-              <div className="h-2 w-full bg-white/10 overflow-hidden">
+              <div className="h-1.5 w-full bg-white/10 overflow-hidden">
                 <div
                   className="h-full transition-all duration-300"
                   style={{
@@ -1345,21 +1827,37 @@ export function DaglatroCenter({
               </div>
             </div>
 
-            {/* Balatro Chips x Mult Readout */}
+            {/* Balatro Chips x Mult Readout with Dynamic Overkill Fire */}
             <div
               data-testid="daglatro-scoreboard"
               data-fire-active={isScoreFireActive ? 'true' : 'false'}
-              className={`relative p-3 bg-[#0E1219] border space-y-2 transition-colors ${
+              data-fire-intensity={scoreFireMetrics.intensity}
+              className={`relative p-2.5 bg-[#0E1219] border space-y-1.5 transition-colors ${
                 isScoreFireActive
-                  ? 'border-[#FB923C] shadow-[0_0_24px_rgba(249,115,22,0.42)]'
+                  ? scoreFireMetrics.intensity >= 1.38
+                    ? 'border-[#38BDF8] shadow-[0_0_26px_rgba(56,189,248,0.45)]'
+                    : 'border-[#FB923C] shadow-[0_0_24px_rgba(249,115,22,0.45)]'
                   : 'border-white/15'
               }`}
             >
+              {isScoreFireActive && (
+                <div
+                  data-testid="daglatro-score-fire"
+                  className="pointer-events-none absolute inset-0 z-0"
+                >
+                  <BalatroScoreFire
+                    active={isScoreFireActive}
+                    intensity={scoreFireMetrics.intensity}
+                  />
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2 relative z-10">
-                <span className="font-display text-sm font-bold text-[#FFE600] truncate flex items-center gap-1.5">
+                <span className="font-display text-xs sm:text-sm font-bold text-[#FFE600] truncate flex items-center gap-1.5">
                   {isScoreFireActive && (
                     <Flame
-                      className="w-4 h-4 text-[#FB923C] shrink-0 animate-pulse"
+                      className={`w-4 h-4 shrink-0 animate-pulse ${
+                        scoreFireMetrics.intensity >= 1.38 ? 'text-[#38BDF8]' : 'text-[#FB923C]'
+                      }`}
                       aria-hidden="true"
                     />
                   )}
@@ -1373,39 +1871,33 @@ export function DaglatroCenter({
                   isScoreFireActive && (
                     <span
                       data-testid="daglatro-score-fire-badge"
-                      className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-[#FDBA74] shrink-0"
+                      className={`font-mono-num text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                        scoreFireMetrics.intensity >= 1.38 ? 'text-[#7DD3FC]' : 'text-[#FDBA74]'
+                      }`}
                     >
-                      SUPERABLE
+                      {scoreFireMetrics.ratio >= 2
+                        ? `×${scoreFireMetrics.ratio >= 100 ? scoreFireMetrics.ratio.toFixed(0) : scoreFireMetrics.ratio.toFixed(1)} LLAMAS`
+                        : 'SUPERABLE'}
                     </span>
                   )
                 )}
               </div>
-              <div
-                className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 relative z-10 ${
-                  isScoreFireActive ? 'pt-6' : ''
-                }`}
-              >
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 relative z-10 pt-2">
                 <div
-                  className={`relative py-2 px-2 bg-[#0077CC] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
+                  className={`relative py-1.5 px-2 bg-[#0077CC] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
                     isScoreFireActive ? 'animate-daglatro-fire-box' : ''
                   }`}
                 >
-                  {isScoreFireActive && (
-                    <div data-testid="daglatro-score-fire">
-                      <BalatroBoxFlames tone="chips" />
-                    </div>
-                  )}
                   <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
                     {displayedChips.toLocaleString()}
                   </span>
                 </div>
                 <span className="font-mono-num text-base font-bold text-[#F87171]">×</span>
                 <div
-                  className={`relative py-2 px-2 bg-[#D93829] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
+                  className={`relative py-1.5 px-2 bg-[#D93829] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
                     isScoreFireActive ? 'animate-daglatro-fire-box' : ''
                   }`}
                 >
-                  {isScoreFireActive && <BalatroBoxFlames tone="mult" />}
                   <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
                     {Number.isInteger(displayedMult) ? displayedMult : displayedMult.toFixed(1)}
                   </span>
@@ -1419,43 +1911,43 @@ export function DaglatroCenter({
             </div>
 
             {/* Hands / Discards / Money / Deck */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 bg-[#121721] border border-white/10 flex items-center justify-between">
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
                 <span className="text-[11px] font-mono-num text-white/65">Manos</span>
-                <span className="font-mono-num text-lg font-bold text-[#38BDF8]">
+                <span className="font-mono-num text-base font-bold text-[#38BDF8]">
                   {run.handsLeft}
                 </span>
               </div>
-              <div className="p-2.5 bg-[#121721] border border-white/10 flex items-center justify-between">
+              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
                 <span className="text-[11px] font-mono-num text-white/65">Descartes</span>
-                <span className="font-mono-num text-lg font-bold text-[#FB7185]">
+                <span className="font-mono-num text-base font-bold text-[#FB7185]">
                   {run.discardsLeft}
                 </span>
               </div>
-              <div className="p-2.5 bg-[#121721] border border-[#F59E0B]/35 flex items-center justify-between">
+              <div className="p-2 bg-[#121721] border border-[#F59E0B]/35 flex items-center justify-between">
                 <span className="text-[11px] font-mono-num text-white/65 flex items-center gap-1">
                   <Coins className="w-3 h-3 text-[#FBBF24]" aria-hidden="true" /> Dinero
                 </span>
                 <span
-                  className={`font-mono-num text-lg font-bold ${
+                  className={`font-mono-num text-base font-bold ${
                     run.money < 0 ? 'text-[#F87171]' : 'text-[#FBBF24]'
                   }`}
                 >
                   ${run.money}
                 </span>
               </div>
-              <div className="p-2.5 bg-[#121721] border border-white/10 flex items-center justify-between">
+              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
                 <span className="text-[11px] font-mono-num text-white/65 flex items-center gap-1">
                   <Layers className="w-3 h-3 text-white/60" aria-hidden="true" /> Mazo
                 </span>
-                <span className="font-mono-num text-base font-bold text-white">
+                <span className="font-mono-num text-sm font-bold text-white">
                   {run.drawPile.length}/{run.deck.length}
                 </span>
               </div>
             </div>
 
             {/* Quick HUD Actions */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
               <TacticalButton
                 variant="outline"
                 size="sm"
@@ -1481,24 +1973,24 @@ export function DaglatroCenter({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-              <div className="text-[11px] font-mono-num text-white/60">
-                Colección: <span className="text-[#FFE600] font-bold">{discoveredPct}%</span>
+              <div className="text-[10px] font-mono-num text-white/60">
+                Col: <span className="text-[#FFE600] font-bold">{discoveredPct}%</span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 {onReplayTutorial && (
                   <button
                     type="button"
                     onClick={onReplayTutorial}
-                    className="text-[11px] font-mono-num text-[#FFE600]/85 hover:text-[#FFE600] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="text-[10px] font-mono-num text-[#FFE600]/85 hover:text-[#FFE600] inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <Sparkles className="w-3 h-3" aria-hidden="true" />
-                    Tutorial Jimbo
+                    Jimbo
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={handleStartNewRun}
-                  className="text-[11px] font-mono-num text-white/75 hover:text-[#FFE600] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="text-[10px] font-mono-num text-white/75 hover:text-[#FFE600] inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   Nueva partida
@@ -1506,40 +1998,47 @@ export function DaglatroCenter({
               </div>
             </div>
           </ChamferPanel>
+
+          <DaglatroMusicBar
+            compact
+            fullWidth
+            onUnmuteMasterIfNeeded={onUnmuteMasterIfNeeded}
+          />
         </aside>
 
         {/* MAIN PLAY AREA */}
-        <div className="flex-1 min-w-0 flex flex-col gap-3">
-          {/* TOP ROW: JOKERS (5) + CONSUMABLES (2) */}
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_260px] gap-3">
-            {/* Equipped Jokers — clean transparent stage, larger cards, zero clutter underneath */}
-            <ChamferPanel variant="light" cut="md" innerClassName="p-3 sm:p-3.5 space-y-2">
+        <div className="flex-1 min-w-0 flex flex-col gap-2.5">
+          {/* TOP ROW: JOKERS (SINGLE-ROW OVERLAP) + CONSUMABLES */}
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_256px] gap-2.5">
+            {/* Equipped Jokers */}
+            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
-                  <h3 className="font-display text-sm font-bold tracking-tight">
+                  <Sparkles className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
+                  <h3 className="font-display text-xs sm:text-sm font-bold tracking-tight">
                     Comodines equipados ({run.jokers.length}/{jokerSlotLimit})
                   </h3>
                 </div>
-                <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
+                <span className="text-[10px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
                   2× Clic der. vende · Arrastra para reordenar
                 </span>
               </div>
 
               {run.jokers.length === 0 ? (
-                <div className="min-h-[178px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-4">
+                <div className="min-h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-4">
                   {run.mode === 'folio'
-                    ? 'Sin Comodines equipados. Supera el Blind y abre Buffoon Packs o Sobres Umamusume en la Tienda para equipar Comodines.'
+                    ? 'Sin Comodines equipados. Supera el Blind y abre Buffoon Packs, Sobres Umamusume o Sobres Warframe en la Tienda para equipar Comodines.'
                     : 'Sin Comodines equipados. Supera el Blind y abre un Buffoon Pack en la Tienda para descubrir y equipar Comodines.'}
                 </div>
               ) : (
                 <div
+                  ref={jokersBarRef}
                   data-testid="daglatro-jokers-bar"
-                  className={`min-h-[178px] flex flex-wrap gap-3 sm:gap-4 items-center justify-start py-1 ${
+                  className={`min-h-[144px] flex flex-nowrap items-center justify-start py-1 overflow-visible ${
                     nopePulse ? 'animate-daglatro-nope-shake' : ''
                   }`}
                 >
-                  {run.jokers.map((j) => {
+                  {run.jokers.map((j, idx) => {
                     const spec = getAnyJokerSpec(j.jokerId);
                     const baseCard = BALATRO_CARD_MAP[j.jokerId] ?? CARD_MAP[j.jokerId];
                     const edition = getJokerEdition(j);
@@ -1552,47 +2051,51 @@ export function DaglatroCenter({
                     const isEditionStep =
                       (isActiveStep && Boolean(activePlaybackEvent?.editionTrigger)) ||
                       editionAnimJokerId === j.instanceId;
+                    const tooltipKey = `eq-joker-${j.instanceId}`;
 
-                    const updateHoverRect = (el: HTMLElement) => {
-                      const rect = el.getBoundingClientRect();
-                      setHoveredJoker({
-                        instanceId: j.instanceId,
-                        rect: {
-                          left: rect.left,
-                          top: rect.top,
-                          width: rect.width,
-                          height: rect.height,
-                        },
-                      });
-                    };
+                    const isBeingDragged = jokerDrag?.activeId === j.instanceId;
+                    let siblingShiftPx = 0;
+                    if (jokerDrag && !isBeingDragged) {
+                      const { fromIndex, targetIndex, stepPx } = jokerDrag;
+                      if (fromIndex < targetIndex && idx > fromIndex && idx <= targetIndex) {
+                        siblingShiftPx = -stepPx;
+                      } else if (fromIndex > targetIndex && idx >= targetIndex && idx < fromIndex) {
+                        siblingShiftPx = stepPx;
+                      }
+                    }
+
+                    const jokerTransform = isBeingDragged
+                      ? `translate3d(${jokerDrag.dx}px, ${Math.max(-16, Math.min(16, jokerDrag.dy * 0.35)) - 6}px, 0) scale(1.06)`
+                      : siblingShiftPx !== 0
+                      ? `translate3d(${siblingShiftPx}px, 0, 0)`
+                      : undefined;
 
                     return (
                       <div
                         key={j.instanceId}
                         data-testid={`equipped-joker-${j.instanceId}`}
-                        draggable={!scoringPlayback}
-                        onDragStart={() => {
-                          setHoveredJoker(null);
-                          setConfirmSellJokerId(null);
-                          dragJokerIdRef.current = j.instanceId;
+                        onPointerDown={(e) => startJokerPointerDown(e, j.instanceId, idx)}
+                        onMouseEnter={(e) => {
+                          if (!jokerDrag) {
+                            openHoverTooltip(
+                              tooltipKey,
+                              { kind: 'equipped_joker', instanceId: j.instanceId },
+                              e.currentTarget
+                            );
+                          }
                         }}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => handleDropJoker(j.instanceId)}
-                        onMouseEnter={(e) => updateHoverRect(e.currentTarget)}
-                        onMouseLeave={() =>
-                          setHoveredJoker((prev) =>
-                            prev?.instanceId === j.instanceId ? null : prev
+                        onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                        onFocus={(e) =>
+                          openHoverTooltip(
+                            tooltipKey,
+                            { kind: 'equipped_joker', instanceId: j.instanceId },
+                            e.currentTarget
                           )
                         }
-                        onFocus={(e) => updateHoverRect(e.currentTarget)}
-                        onBlur={() =>
-                          setHoveredJoker((prev) =>
-                            prev?.instanceId === j.instanceId ? null : prev
-                          )
-                        }
+                        onBlur={() => closeHoverTooltip(tooltipKey)}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          if (scoringPlayback) return;
+                          if (scoringPlayback || jokerDrag) return;
                           if (confirmSellJokerId !== j.instanceId) {
                             soundEngine.playTradeConfirmPrompt();
                             setConfirmSellJokerId(j.instanceId);
@@ -1602,7 +2105,7 @@ export function DaglatroCenter({
                           if (res.ok) {
                             soundEngine.playDaglatroCashOut();
                             setConfirmSellJokerId(null);
-                            setHoveredJoker(null);
+                            setHoveredTooltip(null);
                             setRun(res.run);
                           }
                         }}
@@ -1616,11 +2119,22 @@ export function DaglatroCenter({
                                 edition !== 'base' ? `, edición ${editionSpec.name}` : ''
                               }. Clic derecho para vender`
                         }
-                        className={`relative w-[106px] sm:w-[118px] lg:w-[126px] select-none outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
+                        style={{
+                          width: `${jokerSlotCardWidth}px`,
+                          marginLeft: idx === 0 ? '0px' : `${jokerOverlapMarginLeft}px`,
+                          zIndex: isBeingDragged ? 60 : isActiveStep || isArmedSell ? 40 : idx + 1,
+                          transform: jokerTransform,
+                          transition: isBeingDragged
+                            ? 'none'
+                            : 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), margin-left 180ms ease',
+                        }}
+                        className={`relative shrink-0 select-none outline-none touch-none focus-visible:ring-2 focus-visible:ring-[#FFE600] hover:z-40 ${
+                          isBeingDragged ? 'cursor-grabbing' : 'cursor-grab hover:-translate-y-1.5'
+                        } ${
                           isEditionStep
-                            ? 'animate-daglatro-edition-hit z-20'
+                            ? 'animate-daglatro-edition-hit'
                             : isActiveStep
-                            ? 'animate-daglatro-joker-pulse z-20'
+                            ? 'animate-daglatro-joker-pulse'
                             : ''
                         } ${j.disabledForHand ? 'opacity-55' : ''}`}
                       >
@@ -1639,27 +2153,46 @@ export function DaglatroCenter({
                               : j.disabledForHand
                               ? 'ring-2 ring-[#EF4444]/80'
                               : ''
+                          } ${
+                            edition === 'foil' && !j.faceDown
+                              ? 'daglatro-joker-foil-glow'
+                              : edition === 'ablaze' && !j.faceDown
+                              ? 'daglatro-joker-ablaze-glow'
+                              : ''
                           }`}
                         >
                           {baseCard ? (
                             <CollectibleCard
-                              card={baseCard}
+                              card={getJokerRenderCard(baseCard, edition)}
                               finishId={editionSpec.finishId}
                               serial={spec?.number ?? 1}
                               flipped={j.faceDown}
-                              interactiveTilt
+                              interactiveTilt={!isBeingDragged}
                               enableWebGL={false}
                               fluidSize
                               eager
                             />
                           ) : (
-                            <div className="w-full aspect-[63/88] bg-[#161B24] border border-white/20 flex items-center justify-center p-2">
+                            <div className="w-full aspect-[63/88] bg-[#161B24] border border-white/20 flex items-center justify-center p-2 relative overflow-hidden">
                               <img
                                 src={spec?.imageUrl}
                                 alt={spec?.name ?? j.jokerId}
+                                draggable={false}
                                 referrerPolicy="no-referrer"
-                                className="max-w-full max-h-full object-contain"
+                                className="max-w-full max-h-full object-contain pointer-events-none"
                               />
+                              {edition === 'foil' && !j.faceDown && (
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
+                                />
+                              )}
+                              {edition === 'ablaze' && !j.faceDown && (
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
+                                />
+                              )}
                             </div>
                           )}
 
@@ -1687,116 +2220,169 @@ export function DaglatroCenter({
               )}
             </ChamferPanel>
 
-            {/* Consumables (Planetas, Tarot & Espectrales) */}
-            <ChamferPanel variant="light" cut="md" innerClassName="p-3 sm:p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold tracking-tight">
+            {/* Consumables — clean transparent art cards matching Jokers + 2x right-click to sell */}
+            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <h3 className="font-display text-xs sm:text-sm font-bold tracking-tight truncate">
                   Consumibles ({run.consumables.filter((c) => !c.negativeCopy).length}/{consumableSlotLimit})
                 </h3>
-                {hasVoucher(run, 'observatory') && (
+                {hasVoucher(run, 'observatory') ? (
                   <span
                     title="Vale Observatory activo: cada Planeta aquí otorga X1.5 Mult al jugar su mano"
-                    className="px-1.5 py-0.5 bg-[#0284C7] text-white text-[9px] font-mono-num font-bold"
+                    className="px-1.5 py-0.5 bg-[#0284C7] text-white text-[9px] font-mono-num font-bold shrink-0"
                   >
                     OBS X1.5
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                    2× Clic der. vende
                   </span>
                 )}
               </div>
 
               {run.consumables.length === 0 ? (
-                <div className="h-[132px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-3">
+                <div className="h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center px-2.5">
                   Sin Planetas, Tarot o Espectrales guardados.
                 </div>
               ) : (
-                <div
-                  className={`grid gap-2 ${
-                    consumableSlotLimit >= 3 || run.consumables.length >= 3
-                      ? 'grid-cols-3'
-                      : 'grid-cols-2'
-                  }`}
-                >
-                  {run.consumables.map((c) => {
+                <div className="min-h-[144px] flex flex-nowrap items-center justify-center overflow-visible py-1">
+                  {run.consumables.map((c, cIdx) => {
                     const isPlanet = c.kind === 'planet';
                     const isSpectral = c.kind === 'spectral';
                     const pSpec = isPlanet ? PLANET_MAP[c.planetId] : null;
                     const sSpec = isSpectral ? SPECTRAL_MAP[c.spectralId] : null;
                     const tSpec = c.kind === 'tarot' ? TAROT_MAP[c.tarotId] : null;
                     const name = pSpec?.name ?? sSpec?.name ?? tSpec?.name ?? '';
-                    const desc = pSpec
-                      ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                      : sSpec?.descriptionEs ?? tSpec?.descriptionEs ?? '';
                     const imgUrl = pSpec?.imageUrl ?? sSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
                     const sellVal = Math.max(
                       1,
                       (pSpec?.sellValue ?? sSpec?.sellValue ?? tSpec?.sellValue ?? 1) + c.sellBonus
                     );
-                    const isArmed = armedConsumableId === c.instanceId;
+                    const isArmedUse = armedConsumableId === c.instanceId;
+                    const isArmedSell = confirmSellConsumableId === c.instanceId;
                     const isNegCopy = Boolean(c.negativeCopy);
-                    const compactConsumable = consumableSlotLimit >= 3 || run.consumables.length >= 3;
+                    const tooltipKey = `consumable-${c.instanceId}`;
+                    const tooltipTarget: HoveredTooltipTarget = isPlanet
+                      ? {
+                          kind: 'planet',
+                          planetId: c.planetId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                          negativeCopy: isNegCopy,
+                        }
+                      : isSpectral
+                      ? {
+                          kind: 'spectral',
+                          spectralId: c.spectralId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                          negativeCopy: isNegCopy,
+                        }
+                      : {
+                          kind: 'tarot',
+                          tarotId: c.tarotId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                          negativeCopy: isNegCopy,
+                        };
 
                     return (
                       <div
                         key={c.instanceId}
-                        title={isNegCopy ? `${desc} (Copia Negative de Perkeo: +0 espacios)` : desc}
-                        className={`${compactConsumable ? 'p-1.5' : 'p-2'} ${
-                          isNegCopy
-                            ? 'bg-[#090D14] border-[#22D3EE]/80 shadow-[inset_0_0_16px_rgba(34,211,238,0.22)]'
-                            : isSpectral
-                            ? 'bg-[#111928] border-[#38BDF8]/40'
-                            : 'bg-[#161B24] border-white/15'
-                        } text-white border ${
-                          isArmed ? 'border-[#FFE600] ring-1 ring-[#FFE600]' : ''
-                        } flex flex-col items-center justify-between gap-1`}
+                        tabIndex={0}
+                        aria-label={
+                          isArmedSell
+                            ? `Confirmar venta de ${name} por $${sellVal}. Pulsa clic derecho otra vez`
+                            : `${name}, venta $${sellVal}. Clic derecho 2 veces para vender`
+                        }
+                        onMouseEnter={(e) =>
+                          openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                        }
+                        onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                        onFocus={(e) =>
+                          openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                        }
+                        onBlur={() => closeHoverTooltip(tooltipKey)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (scoringPlayback) return;
+                          if (confirmSellConsumableId !== c.instanceId) {
+                            soundEngine.playTradeConfirmPrompt();
+                            setConfirmSellConsumableId(c.instanceId);
+                            return;
+                          }
+                          setHoveredTooltip(null);
+                          setConfirmSellConsumableId(null);
+                          soundEngine.playDaglatroCashOut();
+                          setRun((prev) => sellConsumable(prev, c.instanceId));
+                        }}
+                        style={{
+                          marginLeft:
+                            cIdx === 0
+                              ? '0px'
+                              : run.consumables.length >= 4
+                              ? '-24px'
+                              : run.consumables.length === 3
+                              ? '-6px'
+                              : '8px',
+                          zIndex: isArmedSell || isArmedUse ? 30 : cIdx + 1,
+                        }}
+                        className="group relative flex flex-col items-center gap-1 select-none outline-none hover:z-40"
                       >
-                        <div className="w-full flex items-center justify-between text-[9px] font-mono-num">
-                          <span
-                            className={
-                              isNegCopy
-                                ? 'text-[#67E8F9] font-bold'
-                                : isPlanet
-                                ? 'text-[#38BDF8]'
-                                : isSpectral
-                                ? 'text-[#22D3EE] font-bold'
-                                : 'text-[#C084FC]'
-                            }
-                          >
-                            {isNegCopy ? 'NEG' : isPlanet ? 'Planeta' : isSpectral ? 'Espectral' : 'Tarot'}
-                          </span>
-                          <span className="text-[#FBBF24]">${sellVal}</span>
-                        </div>
-                        <img
-                          src={imgUrl}
-                          alt={name}
-                          referrerPolicy="no-referrer"
-                          className={`w-10 h-14 object-contain ${
-                            isNegCopy ? 'invert hue-rotate-180 contrast-125' : ''
+                        <div
+                          className={`relative w-[72px] sm:w-[78px] aspect-[63/88] rounded-[5px] overflow-hidden transition-transform duration-150 group-hover:-translate-y-1.5 group-hover:scale-[1.04] drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)] ${
+                            isArmedSell
+                              ? 'ring-2 ring-[#EF4444] shadow-[0_0_20px_rgba(239,68,68,0.65)]'
+                              : isArmedUse
+                              ? 'ring-2 ring-[#FFE600] shadow-[0_0_16px_rgba(255,230,0,0.5)]'
+                              : isNegCopy
+                              ? 'ring-1 ring-[#22D3EE]/85 shadow-[0_0_14px_rgba(34,211,238,0.3)]'
+                              : ''
                           }`}
-                        />
-                        <div className="text-[11px] font-bold text-center leading-tight line-clamp-1">
-                          {name}
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={name}
+                            draggable={false}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full object-contain pointer-events-none ${
+                              isNegCopy ? 'invert hue-rotate-180 contrast-125' : ''
+                            }`}
+                          />
+                          {isNegCopy && (
+                            <span className="absolute top-1 right-1 px-1 py-0.5 bg-[#090D14]/90 border border-[#22D3EE]/70 text-[#67E8F9] font-mono-num text-[8px] font-bold leading-none">
+                              NEG
+                            </span>
+                          )}
+                          {isArmedSell && (
+                            <div
+                              data-testid={`consumable-sell-confirm-${c.instanceId}`}
+                              className="absolute inset-0 z-20 bg-[#140A0D]/85 flex flex-col items-center justify-center text-center p-1 pointer-events-none border border-[#EF4444]"
+                            >
+                              <span className="text-[10px] font-mono-num font-bold uppercase text-[#FCA5A5]">
+                                ¿Vender?
+                              </span>
+                              <span className="font-mono-num text-sm font-bold text-[#FFE600]">
+                                +${sellVal}
+                              </span>
+                              <span className="text-[8px] font-mono-num text-white/90 leading-tight mt-0.5">
+                                Clic der. ×2
+                              </span>
+                            </div>
+                          )}
                         </div>
-                        <div className="w-full flex items-center gap-1 pt-1">
-                          <button
-                            type="button"
-                            disabled={Boolean(scoringPlayback)}
-                            onClick={() => handleUseConsumable(c)}
-                            className="flex-1 py-0.5 bg-[#FFE600] text-[#111316] text-[10px] font-mono-num font-bold hover:bg-white cursor-pointer"
-                          >
-                            Usar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(scoringPlayback)}
-                            onClick={() => {
-                              soundEngine.playDaglatroCashOut();
-                              setRun((prev) => sellConsumable(prev, c.instanceId));
-                            }}
-                            className="px-1.5 py-0.5 bg-white/10 hover:bg-[#DC2626] text-[10px] font-mono-num cursor-pointer"
-                            title={`Vender $${sellVal}`}
-                          >
-                            $
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(scoringPlayback)}
+                          onClick={() => {
+                            setHoveredTooltip(null);
+                            setConfirmSellConsumableId(null);
+                            handleUseConsumable(c);
+                          }}
+                          className="w-full py-0.5 px-2 bg-[#FFE600] text-[#111316] text-[10px] font-mono-num font-bold hover:bg-white cursor-pointer shadow-xs transition-colors"
+                        >
+                          Usar
+                        </button>
                       </div>
                     );
                   })}
@@ -1809,10 +2395,10 @@ export function DaglatroCenter({
           <ChamferPanel
             variant="slate"
             cut="md"
-            innerClassName="p-4 sm:p-5 min-h-[260px] flex flex-col justify-between gap-4"
+            innerClassName="p-3 sm:p-4 min-h-[224px] flex flex-col justify-between gap-3"
           >
             {/* Stage Status Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CBD2D9] dark:border-[#2E3644] pb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CBD2D9] dark:border-[#2E3644] pb-2">
               <div
                 className={`text-xs font-mono-num font-semibold ${
                   nopePulse
@@ -1822,7 +2408,7 @@ export function DaglatroCenter({
               >
                 {run.statusBanner}
               </div>
-              {run.phase === 'playing' && (
+              {(run.phase === 'playing' || run.phase === 'cash_out') && (
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
                     Velocidad:
@@ -1906,6 +2492,426 @@ export function DaglatroCenter({
               </div>
             )}
 
+            {/* PHASE 0: BLIND SELECT (Small, Big, Boss + Skip Tags) */}
+            {!scoringPlayback && run.phase === 'blind_select' && (() => {
+              const baseChips = getAnteBaseChips(run.ante);
+              const smallSlot = getSkipTagSlotForBlind(run, 'small');
+              const bigSlot = getSkipTagSlotForBlind(run, 'big');
+              const smallTag = SKIP_TAG_MAP[smallSlot.tagId];
+              const bigTag = SKIP_TAG_MAP[bigSlot.tagId];
+              const bossTarget = upcomingAnteBoss
+                ? Math.round(baseChips * upcomingAnteBoss.scoreMultiplier)
+                : baseChips * 2;
+              const doubleTagCount = run.pendingTags.filter((t) => t.tagId === 'double').length;
+
+              const handlePlaySelectedBlind = () => {
+                soundEngine.playUiSwitch('confirm');
+                setRun((prev) => applyActiveHandSort(selectBlindToPlay(prev)));
+              };
+
+              const handleSkipFromSelect = () => {
+                const res = skipBlindFromSelect(
+                  run,
+                  unlockedJokerIds,
+                  Math.random,
+                  unlockedUmamusumeIds,
+                  unlockedWarframeIds
+                );
+                if (res.ok) {
+                  soundEngine.playDaglatroCashOut();
+                  setPackSelectedCardIds([]);
+                  setPendingTearPackId(
+                    res.run.phase === 'booster_open' && res.run.openedBooster
+                      ? res.run.openedBooster.packId
+                      : null
+                  );
+                  setRun(res.run);
+                } else {
+                  soundEngine.playUiSwitch('tab');
+                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                }
+              };
+
+              return (
+                <div
+                  data-testid="daglatro-blind-select-stage"
+                  className="flex-1 flex flex-col justify-between gap-3 py-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-base sm:text-lg font-bold text-[#111316] dark:text-white">
+                        Selección de Ciega · Ante {run.ante > 8 ? `${run.ante} ∞` : `${run.ante}/8`}
+                      </h3>
+                      <p className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
+                        Juega la Ciega actual o salta Small/Big Blind para recibir su Skip Tag (sin tienda ni interés).
+                      </p>
+                    </div>
+                    {doubleTagCount > 0 && (
+                      <span className="px-2 py-0.5 bg-[#EA580C] text-white text-[10px] font-mono-num font-bold border border-[#FDBA74]">
+                        Double Tag activo (×{doubleTagCount + 1} al siguiente Tag)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-stretch">
+                    {/* SMALL BLIND CARD */}
+                    {(() => {
+                      const isActive = run.blindType === 'small';
+                      const isDone = run.blindType === 'big' || run.blindType === 'boss';
+                      const tagTooltipKey = 'blind-select-tag-small';
+                      return (
+                        <div
+                          data-testid="blind-card-small"
+                          className={`p-3 bg-[#161B24] text-white border-2 flex flex-col justify-between gap-2.5 ${
+                            isActive
+                              ? 'border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
+                              : isDone
+                              ? 'border-white/10 opacity-55'
+                              : 'border-white/20'
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold uppercase ${
+                                  isActive
+                                    ? 'bg-[#FFE600] text-[#111316]'
+                                    : isDone
+                                    ? 'bg-[#22C55E]/20 text-[#4ADE80]'
+                                    : 'bg-white/10 text-white/70'
+                                }`}
+                              >
+                                {isActive ? 'Ciega Actual' : isDone ? 'Superada / Omitida' : 'Disponible'}
+                              </span>
+                              <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
+                                Recompensa $3
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5">
+                              <img
+                                src={SMALL_BLIND_ICON_URL}
+                                alt="Small Blind"
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-display text-base font-bold text-white">
+                                  Small Blind
+                                </div>
+                                <div className="font-mono-num text-sm font-bold text-[#60A5FA]">
+                                  {baseChips.toLocaleString()} pts
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              tabIndex={0}
+                              onMouseEnter={(e) =>
+                                openHoverTooltip(
+                                  tagTooltipKey,
+                                  {
+                                    kind: 'skip_tag',
+                                    tagId: smallTag.id,
+                                    orbitalHandName: smallSlot.orbitalHandName,
+                                    contextLabel: 'Skip Tag · Small Blind',
+                                  },
+                                  e.currentTarget
+                                )
+                              }
+                              onMouseLeave={() => closeHoverTooltip(tagTooltipKey)}
+                              onFocus={(e) =>
+                                openHoverTooltip(
+                                  tagTooltipKey,
+                                  {
+                                    kind: 'skip_tag',
+                                    tagId: smallTag.id,
+                                    orbitalHandName: smallSlot.orbitalHandName,
+                                    contextLabel: 'Skip Tag · Small Blind',
+                                  },
+                                  e.currentTarget
+                                )
+                              }
+                              onBlur={() => closeHoverTooltip(tagTooltipKey)}
+                              className="p-2 bg-[#10141C] border border-white/15 flex items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600]"
+                            >
+                              <img
+                                src={smallTag.imageUrl}
+                                alt={smallTag.name}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div
+                                  className="text-[11px] font-mono-num font-bold truncate"
+                                  style={{ color: smallTag.accentHex }}
+                                >
+                                  {smallTag.name}
+                                </div>
+                                <div className="text-[10px] text-white/75 line-clamp-2 leading-tight">
+                                  {(() => {
+                                    const d = getLiveSkipTagDescription(smallSlot, run);
+                                    return d.liveNote ? `${d.description} (${d.liveNote})` : d.description;
+                                  })()}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {isActive ? (
+                            <div className="grid grid-cols-2 gap-1.5 pt-1">
+                              <TacticalButton
+                                variant="hazard"
+                                size="sm"
+                                data-testid="blind-select-play-small"
+                                onClick={handlePlaySelectedBlind}
+                              >
+                                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                                Jugar
+                              </TacticalButton>
+                              <TacticalButton
+                                variant="outline"
+                                size="sm"
+                                data-testid="blind-select-skip-small"
+                                onClick={handleSkipFromSelect}
+                              >
+                                <SkipForward className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                                Saltar
+                              </TacticalButton>
+                            </div>
+                          ) : (
+                            <div className="text-center py-1.5 text-[10px] font-mono-num text-white/45 border border-white/10">
+                              {isDone ? 'Completada' : 'Pendiente'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* BIG BLIND CARD */}
+                    {(() => {
+                      const isActive = run.blindType === 'big';
+                      const isDone = run.blindType === 'boss';
+                      const tagTooltipKey = 'blind-select-tag-big';
+                      return (
+                        <div
+                          data-testid="blind-card-big"
+                          className={`p-3 bg-[#161B24] text-white border-2 flex flex-col justify-between gap-2.5 ${
+                            isActive
+                              ? 'border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
+                              : isDone
+                              ? 'border-white/10 opacity-55'
+                              : 'border-white/20'
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold uppercase ${
+                                  isActive
+                                    ? 'bg-[#FFE600] text-[#111316]'
+                                    : isDone
+                                    ? 'bg-[#22C55E]/20 text-[#4ADE80]'
+                                    : 'bg-white/10 text-white/70'
+                                }`}
+                              >
+                                {isActive ? 'Ciega Actual' : isDone ? 'Superada / Omitida' : 'Próxima'}
+                              </span>
+                              <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
+                                Recompensa $4
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5">
+                              <img
+                                src={BIG_BLIND_ICON_URL}
+                                alt="Big Blind"
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-display text-base font-bold text-white">
+                                  Big Blind
+                                </div>
+                                <div className="font-mono-num text-sm font-bold text-[#FBBF24]">
+                                  {Math.round(baseChips * 1.5).toLocaleString()} pts
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              tabIndex={0}
+                              onMouseEnter={(e) =>
+                                openHoverTooltip(
+                                  tagTooltipKey,
+                                  {
+                                    kind: 'skip_tag',
+                                    tagId: bigTag.id,
+                                    orbitalHandName: bigSlot.orbitalHandName,
+                                    contextLabel: 'Skip Tag · Big Blind',
+                                  },
+                                  e.currentTarget
+                                )
+                              }
+                              onMouseLeave={() => closeHoverTooltip(tagTooltipKey)}
+                              onFocus={(e) =>
+                                openHoverTooltip(
+                                  tagTooltipKey,
+                                  {
+                                    kind: 'skip_tag',
+                                    tagId: bigTag.id,
+                                    orbitalHandName: bigSlot.orbitalHandName,
+                                    contextLabel: 'Skip Tag · Big Blind',
+                                  },
+                                  e.currentTarget
+                                )
+                              }
+                              onBlur={() => closeHoverTooltip(tagTooltipKey)}
+                              className="p-2 bg-[#10141C] border border-white/15 flex items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600]"
+                            >
+                              <img
+                                src={bigTag.imageUrl}
+                                alt={bigTag.name}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 object-contain shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div
+                                  className="text-[11px] font-mono-num font-bold truncate"
+                                  style={{ color: bigTag.accentHex }}
+                                >
+                                  {bigTag.name}
+                                </div>
+                                <div className="text-[10px] text-white/75 line-clamp-2 leading-tight">
+                                  {(() => {
+                                    const d = getLiveSkipTagDescription(bigSlot, run);
+                                    return d.liveNote ? `${d.description} (${d.liveNote})` : d.description;
+                                  })()}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {isActive ? (
+                            <div className="grid grid-cols-2 gap-1.5 pt-1">
+                              <TacticalButton
+                                variant="hazard"
+                                size="sm"
+                                data-testid="blind-select-play-big"
+                                onClick={handlePlaySelectedBlind}
+                              >
+                                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                                Jugar
+                              </TacticalButton>
+                              <TacticalButton
+                                variant="outline"
+                                size="sm"
+                                data-testid="blind-select-skip-big"
+                                onClick={handleSkipFromSelect}
+                              >
+                                <SkipForward className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                                Saltar
+                              </TacticalButton>
+                            </div>
+                          ) : (
+                            <div className="text-center py-1.5 text-[10px] font-mono-num text-white/45 border border-white/10">
+                              {isDone ? 'Completada' : 'Tras Small Blind'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* BOSS BLIND CARD */}
+                    {(() => {
+                      const isActive = run.blindType === 'boss';
+                      return (
+                        <div
+                          data-testid="blind-card-boss"
+                          className={`p-3 bg-[#1E141B] text-white border-2 flex flex-col justify-between gap-2.5 ${
+                            isActive
+                              ? 'border-[#FFE600] shadow-[0_0_24px_rgba(248,113,113,0.28)]'
+                              : 'border-[#F87171]/45'
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold uppercase ${
+                                  isActive
+                                    ? 'bg-[#FFE600] text-[#111316]'
+                                    : 'bg-[#DC2626]/30 text-[#FCA5A5]'
+                                }`}
+                              >
+                                {isActive ? 'Jefe Actual · Obligatoria' : 'Jefe Obligatoria'}
+                              </span>
+                              <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
+                                Recompensa ${upcomingAnteBoss?.reward ?? 5}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5">
+                              {upcomingAnteBoss && (
+                                <img
+                                  src={upcomingAnteBoss.iconUrl}
+                                  alt={upcomingAnteBoss.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-10 h-10 object-contain shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-display text-base font-bold text-[#FCA5A5] truncate">
+                                  {upcomingAnteBoss?.name ?? 'Boss Blind'}
+                                </div>
+                                <div className="font-mono-num text-sm font-bold text-[#F87171]">
+                                  {bossTarget.toLocaleString()} pts
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="p-2 bg-[#120D12] border border-[#F87171]/30 text-[11px] text-white/85 leading-snug">
+                              {upcomingAnteBoss?.descriptionEs ?? 'Desafío final de este Ante.'}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5 pt-1">
+                            {isActive ? (
+                              <TacticalButton
+                                variant="hazard"
+                                size="sm"
+                                className="w-full"
+                                data-testid="blind-select-play-boss"
+                                onClick={handlePlaySelectedBlind}
+                              >
+                                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                                Jugar Boss Blind
+                              </TacticalButton>
+                            ) : (
+                              <div className="text-center py-1.5 text-[10px] font-mono-num text-[#FCA5A5]/75 border border-[#F87171]/25">
+                                No se puede omitir
+                              </div>
+                            )}
+
+                            {hasBossRerollVoucher && (
+                              <button
+                                type="button"
+                                data-testid="blind-select-reroll-boss-btn"
+                                disabled={!bossRerollState.allowed || !bossRerollState.canAfford}
+                                onClick={handleRerollBossBlind}
+                                className="w-full py-1 px-2 bg-[#2B1924] hover:bg-[#412034] disabled:opacity-45 disabled:cursor-not-allowed text-[#FCA5A5] border border-[#F87171]/60 text-[10px] font-mono-num font-bold cursor-pointer transition-colors"
+                              >
+                                Cambiar Boss ($10)
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* PHASE 2: ACTIVE PLAYING STAGE (IDLE) */}
             {!scoringPlayback && run.phase === 'playing' && (
               <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-2">
@@ -1974,58 +2980,148 @@ export function DaglatroCenter({
               </div>
             )}
 
-            {/* PHASE 3: CASH OUT */}
-            {!scoringPlayback && run.phase === 'cash_out' && run.cashOut && (
-              <div className="flex-1 flex flex-col items-center justify-center py-2">
-                <div className="w-full max-w-md bg-[#161B24] text-white border border-[#FFE600]/60 p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center justify-between border-b border-white/15 pb-2">
-                    <span className="font-display text-lg font-bold text-[#FFE600]">
-                      ¡{run.cashOut.blindName} superada!
-                    </span>
-                    <span className="font-mono-num text-xl font-bold text-[#4ADE80]">
-                      +${run.cashOut.totalEarned}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5 text-xs font-mono-num">
-                    <div className="flex justify-between">
-                      <span className="text-white/75">Recompensa Blind</span>
-                      <span className="text-[#FBBF24] font-bold">+${run.cashOut.blindReward}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-white/75">
-                        Manos restantes ({run.cashOut.remainingHands} × $1)
-                      </span>
-                      <span className="text-[#38BDF8] font-bold">+${run.cashOut.handsBonus}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-white/75">
-                        Interés ($1 cada $5, máx ${run.cashOut.interestCap})
-                      </span>
-                      <span className="text-[#FBBF24] font-bold">+${run.cashOut.interestEarned}</span>
-                    </div>
-                    {run.cashOut.jokerPayouts.map((jp, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span className="text-white/75">{jp.name}</span>
-                        <span className="text-[#4ADE80] font-bold">+${jp.amount}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <TacticalButton
-                    variant="hazard"
-                    className="w-full"
-                    onClick={() => {
-                      soundEngine.playDaglatroCashOut();
-                      setRun((prev) =>
-                        enterShopFromCashOut(prev, unlockedJokerIds, Math.random, unlockedUmamusumeIds)
-                      );
-                    }}
+            {/* PHASE 3: CASH OUT — Line-by-line animated breakdown + Total particle burst */}
+            {!scoringPlayback && run.phase === 'cash_out' && run.cashOut && (() => {
+              const cashLines: Array<{
+                key: string;
+                label: string;
+                amount: number;
+                colorCls: string;
+              }> = [
+                {
+                  key: 'blind',
+                  label: 'Recompensa Blind',
+                  amount: run.cashOut.blindReward,
+                  colorCls: 'text-[#FBBF24]',
+                },
+                {
+                  key: 'hands',
+                  label: `Manos restantes (${run.cashOut.remainingHands} × $1)`,
+                  amount: run.cashOut.handsBonus,
+                  colorCls: 'text-[#38BDF8]',
+                },
+                {
+                  key: 'interest',
+                  label: `Interés ($1 cada $5, máx $${run.cashOut.interestCap})`,
+                  amount: run.cashOut.interestEarned,
+                  colorCls: 'text-[#FBBF24]',
+                },
+                ...run.cashOut.jokerPayouts.map((jp, idx) => ({
+                  key: `joker-${idx}`,
+                  label: jp.name,
+                  amount: jp.amount,
+                  colorCls: 'text-[#4ADE80]',
+                })),
+              ];
+              const isTotalVisible = cashOutRevealStep > cashLines.length;
+              const skipCashOutAnimation = () => {
+                if (cashOutAnimDone || !run.cashOut) return;
+                setCashOutRevealStep(cashLines.length + 1);
+                setCashOutAnimDone(true);
+                setCashOutDisplayTotal(run.cashOut.totalEarned);
+                soundEngine.playDaglatroCashOutTotal();
+              };
+
+              return (
+                <div className="flex-1 flex flex-col items-center justify-center py-2">
+                  <div
+                    data-testid="daglatro-cashout-panel"
+                    onClick={skipCashOutAnimation}
+                    className="w-full max-w-md bg-[#161B24] text-white border border-[#FFE600]/65 p-4 sm:p-5 space-y-3 cursor-pointer"
                   >
-                    <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                    Cobrar y entrar en la Tienda
-                  </TacticalButton>
+                    <div className="flex items-center justify-between border-b border-white/15 pb-2">
+                      <span className="font-display text-lg font-bold text-[#FFE600]">
+                        ¡{run.cashOut.blindName} superada!
+                      </span>
+                      <span className="font-mono-num text-[11px] text-white/60">
+                        {cashOutAnimDone ? 'Resumen completo' : 'Calculando...'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs font-mono-num min-h-[96px]">
+                      {cashLines.map((line, idx) => {
+                        const visible = cashOutRevealStep >= idx + 1;
+                        if (!visible) return null;
+                        return (
+                          <div
+                            key={line.key}
+                            data-testid={`cashout-line-${idx}`}
+                            className="flex justify-between animate-daglatro-cashout-line"
+                          >
+                            <span className="text-white/80">{line.label}</span>
+                            <span className={`${line.colorCls} font-bold`}>
+                              +${line.amount}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Total row with golden particle burst */}
+                    <div className="relative pt-2.5 border-t border-white/15 flex items-center justify-between">
+                      <span className="font-display text-sm font-bold text-white/90">
+                        Total ganado
+                      </span>
+                      <div className="relative flex items-center justify-end">
+                        {isTotalVisible && cashOutAnimDone && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                          >
+                            {CASHOUT_SPARKS.map((sp, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className="absolute rounded-full bg-[#FFE600] shadow-[0_0_8px_#FACC15] animate-daglatro-cashout-spark"
+                                style={
+                                  {
+                                    width: `${sp.size}px`,
+                                    height: `${sp.size}px`,
+                                    '--spark-x': sp.x,
+                                    '--spark-y': sp.y,
+                                    animationDelay: sp.delay,
+                                  } as React.CSSProperties
+                                }
+                              />
+                            ))}
+                          </div>
+                        )}
+                        <span
+                          data-testid="daglatro-cashout-total"
+                          className={`font-mono-num text-2xl font-bold text-[#4ADE80] drop-shadow-[0_0_12px_rgba(74,222,128,0.45)] ${
+                            isTotalVisible ? 'animate-daglatro-cashout-total' : 'opacity-25'
+                          }`}
+                        >
+                          +${isTotalVisible ? cashOutDisplayTotal : 0}
+                        </span>
+                      </div>
+                    </div>
+
+                    <TacticalButton
+                      variant="hazard"
+                      className="w-full"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        soundEngine.playDaglatroCashOut();
+                        setRun((prev) =>
+                          enterShopFromCashOut(
+                            prev,
+                            unlockedJokerIds,
+                            Math.random,
+                            unlockedUmamusumeIds,
+                            unlockedWarframeIds
+                          )
+                        );
+                      }}
+                    >
+                      <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+                      {cashOutAnimDone
+                        ? 'Cobrar y entrar en la Tienda'
+                        : 'Saltar y entrar en la Tienda'}
+                    </TacticalButton>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* PHASE 4: SHOP (3-ZONE BALATRO LAYOUT) */}
             {!scoringPlayback && run.phase === 'shop' && (
@@ -2046,7 +3142,13 @@ export function DaglatroCenter({
                       size="sm"
                       onClick={() => {
                         soundEngine.playUiSwitch('tab');
-                        setRun((prev) => rerollShop(prev, unlockedJokerIds));
+                        setRun((prev) =>
+                          rerollShop(
+                            prev,
+                            unlockedJokerIds,
+                            Math.random
+                          )
+                        );
                       }}
                     >
                       <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2054,12 +3156,41 @@ export function DaglatroCenter({
                         ? `Reroll GRATIS (${run.freeRerollsRemaining})`
                         : `Reroll ($${run.rerollCost})`}
                     </TacticalButton>
+                    {shopBigSkipTag && (
+                      <TacticalButton
+                        variant="outline"
+                        size="sm"
+                        data-testid="shop-skip-big-blind-btn"
+                        title={`${shopBigSkipTag.name}: ${shopBigSkipTag.descriptionEs}`}
+                        onClick={() => {
+                          const res = skipUpcomingBigBlindFromShop(
+                            run,
+                            Math.random,
+                            unlockedJokerIds,
+                            unlockedUmamusumeIds,
+                            unlockedWarframeIds
+                          );
+                          if (res.ok) {
+                            soundEngine.playDaglatroCashOut();
+                            setPendingTearPackId(
+                              res.run.phase === 'booster_open' && res.run.openedBooster
+                                ? res.run.openedBooster.packId
+                                : null
+                            );
+                            setRun(res.run);
+                          }
+                        }}
+                      >
+                        <SkipForward className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                        Omitir Big ({shopBigSkipTag.name})
+                      </TacticalButton>
+                    )}
                     <TacticalButton
                       variant="hazard"
                       size="sm"
                       onClick={() => {
                         soundEngine.playUiSwitch('confirm');
-                        setRun((prev) => leaveShopAndStartNextBlind(prev));
+                        setRun((prev) => applyActiveHandSort(leaveShopAndStartNextBlind(prev)));
                       }}
                     >
                       Siguiente Blind
@@ -2096,16 +3227,36 @@ export function DaglatroCenter({
                         const spec = getAnyJokerSpec(offer.jokerId);
                         const baseCard =
                           BALATRO_CARD_MAP[offer.jokerId] ?? CARD_MAP[offer.jokerId];
-                        const offerEdition = offer.edition ?? 'base';
+                        const actualEdition = offer.edition ?? 'base';
+                        const isEditionRevealed =
+                          actualEdition === 'base' || revealedShopOfferIds.includes(offer.offerId);
+                        const offerEdition: CardEdition = isEditionRevealed ? actualEdition : 'base';
+                        const isPulsingEdition = pulsingShopOfferId === offer.offerId;
                         const editionSpec = EDITION_SPECS[offerEdition];
+                        const tooltipKey = `shop-offer-${offer.offerId}`;
+                        const tooltipTarget: HoveredTooltipTarget = {
+                          kind: 'shop_joker',
+                          jokerId: offer.jokerId,
+                          edition: offerEdition,
+                          cost: offer.cost,
+                        };
                         return (
                           <div
                             key={offer.offerId}
-                            className={`p-2.5 bg-[#161B24] text-white border ${
+                            tabIndex={0}
+                            onMouseEnter={(e) =>
+                              openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                            }
+                            onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                            onFocus={(e) =>
+                              openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                            }
+                            onBlur={() => closeHoverTooltip(tooltipKey)}
+                            className={`p-2 bg-[#161B24] text-white border outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
                               offer.sold
                                 ? 'border-white/10 opacity-45'
                                 : RARITY_BORDER_CLS[spec?.rarity ?? 'Common']
-                            } flex flex-col justify-between gap-2`}
+                            } flex flex-col justify-between gap-1.5`}
                           >
                             <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
                               <div className="flex items-center gap-1 min-w-0">
@@ -2113,18 +3264,32 @@ export function DaglatroCenter({
                                   {spec?.rarity}
                                 </span>
                                 {offerEdition !== 'base' && (
-                                  <span className={`px-1 py-0.5 font-bold ${EDITION_BADGE_CLS[offerEdition]}`}>
+                                  <span
+                                    className={`px-1 py-0.5 font-bold ${EDITION_BADGE_CLS[offerEdition]} ${
+                                      isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
+                                    }`}
+                                  >
                                     {editionSpec.shortLabel}
                                   </span>
                                 )}
                               </div>
                               <span className="text-[#FBBF24] font-bold text-xs shrink-0">${offer.cost}</span>
                             </div>
-                            <div className="flex flex-col items-center text-center gap-1.5">
+                            <div className="flex flex-col items-center text-center gap-1">
                               {baseCard ? (
-                                <div className="w-[72px] py-1">
+                                <div
+                                  className={`w-[62px] py-0.5 ${
+                                    isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
+                                  } ${
+                                    offerEdition === 'foil'
+                                      ? 'daglatro-joker-foil-glow'
+                                      : offerEdition === 'ablaze'
+                                      ? 'daglatro-joker-ablaze-glow'
+                                      : ''
+                                  }`}
+                                >
                                   <CollectibleCard
-                                    card={baseCard}
+                                    card={getJokerRenderCard(baseCard, offerEdition)}
                                     finishId={editionSpec.finishId}
                                     serial={spec?.number ?? 1}
                                     interactiveTilt
@@ -2134,25 +3299,47 @@ export function DaglatroCenter({
                                   />
                                 </div>
                               ) : (
-                                <img
-                                  src={spec?.imageUrl}
-                                  alt={spec?.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-12 h-16 object-contain"
-                                />
+                                <div
+                                  className={`relative w-11 h-14 flex items-center justify-center overflow-hidden ${
+                                    isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
+                                  } ${
+                                    offerEdition === 'foil'
+                                      ? 'daglatro-joker-foil-glow'
+                                      : offerEdition === 'ablaze'
+                                      ? 'daglatro-joker-ablaze-glow'
+                                      : ''
+                                  }`}
+                                >
+                                  <img
+                                    src={spec?.imageUrl}
+                                    alt={spec?.name}
+                                    referrerPolicy="no-referrer"
+                                    className="max-w-full max-h-full object-contain"
+                                  />
+                                  {offerEdition === 'foil' && (
+                                    <div
+                                      aria-hidden="true"
+                                      className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
+                                    />
+                                  )}
+                                  {offerEdition === 'ablaze' && (
+                                    <div
+                                      aria-hidden="true"
+                                      className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
+                                    />
+                                  )}
+                                </div>
                               )}
-                              <div className="text-xs font-bold leading-tight">{spec?.name}</div>
-                              <p className="text-[10px] text-white/70 line-clamp-2">
-                                {offerEdition !== 'base'
-                                  ? `${editionSpec.name} (${editionSpec.effectEs}) · ${spec?.effectText ?? ''}`
-                                  : spec?.effectText}
-                              </p>
+                              <div className="w-full text-xs font-bold leading-tight truncate">
+                                {spec?.name}
+                              </div>
                             </div>
                             <TacticalButton
                               variant="hazard"
                               size="sm"
                               disabled={offer.sold}
                               onClick={() => {
+                                setHoveredTooltip(null);
                                 const res = buyShopOffer(
                                   run,
                                   offer.offerId,
@@ -2162,8 +3349,8 @@ export function DaglatroCenter({
                                 );
                                 if (res.ok) {
                                   const boughtJoker = res.run.jokers[res.run.jokers.length - 1];
-                                  if (offerEdition !== 'base' && boughtJoker) {
-                                    triggerEditionAnimation(boughtJoker.instanceId, offerEdition);
+                                  if (actualEdition !== 'base' && boughtJoker) {
+                                    triggerEditionAnimation(boughtJoker.instanceId, actualEdition);
                                   } else {
                                     soundEngine.playDaglatroCashOut();
                                   }
@@ -2181,21 +3368,32 @@ export function DaglatroCenter({
 
                       if (offer.kind === 'playing_card') {
                         const cardCost = offer.cost ?? getPlayingCardShopCost(offer.card, run);
+                        const actualCardEdition = getPlayingCardEdition(offer.card);
+                        const isCardEditionRevealed =
+                          actualCardEdition === 'base' ||
+                          revealedShopOfferIds.includes(offer.offerId);
+                        const displayedCard = isCardEditionRevealed
+                          ? offer.card
+                          : { ...offer.card, edition: 'base' as const };
                         return (
                           <div
                             key={offer.offerId}
-                            className={`p-2.5 bg-[#161B24] text-white border ${
+                            className={`p-2 bg-[#161B24] text-white border ${
                               offer.sold ? 'border-white/10 opacity-45' : 'border-[#38BDF8]/45'
-                            } flex flex-col justify-between gap-2`}
+                            } flex flex-col justify-between gap-1.5`}
                           >
                             <div className="flex items-center justify-between text-[10px] font-mono-num">
                               <span className="text-[#93C5FD] font-bold">Carta de Juego</span>
                               <span className="text-[#FBBF24] font-bold text-xs">${cardCost}</span>
                             </div>
-                            <div className="flex flex-col items-center text-center gap-1.5">
-                              <PlayingCardTile card={offer.card} compact />
-                              <div className="text-[11px] font-bold leading-tight">
-                                {formatCardLabel(offer.card)}
+                            <div className="flex flex-col items-center text-center gap-1">
+                              <PlayingCardTile
+                                card={displayedCard}
+                                compact
+                                editionTriggerActive={pulsingShopOfferId === offer.offerId}
+                              />
+                              <div className="w-full text-[11px] font-bold leading-tight truncate">
+                                {formatCardLabel(displayedCard)}
                               </div>
                             </div>
                             <TacticalButton
@@ -2203,6 +3401,7 @@ export function DaglatroCenter({
                               size="sm"
                               disabled={offer.sold}
                               onClick={() => {
+                                setHoveredTooltip(null);
                                 const res = buyShopOffer(
                                   run,
                                   offer.offerId,
@@ -2211,7 +3410,11 @@ export function DaglatroCenter({
                                   unlockedJokerIds
                                 );
                                 if (res.ok) {
-                                  soundEngine.playDaglatroCashOut();
+                                  if (actualCardEdition !== 'base') {
+                                    soundEngine.playBalatroEdition(actualCardEdition);
+                                  } else {
+                                    soundEngine.playDaglatroCashOut();
+                                  }
                                   setRun(res.run);
                                 } else {
                                   setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -2228,18 +3431,38 @@ export function DaglatroCenter({
                       const pSpec = isPlanet ? PLANET_MAP[offer.planetId] : null;
                       const tSpec = !isPlanet ? TAROT_MAP[offer.tarotId] : null;
                       const name = pSpec?.name ?? tSpec?.name ?? '';
-                      const desc = pSpec
-                        ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                        : tSpec?.descriptionEs ?? '';
                       const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
                       const canDirectUse = isPlanet || (tSpec?.maxSelect ?? 1) === 0;
+                      const tooltipKey = `shop-offer-${offer.offerId}`;
+                      const tooltipTarget: HoveredTooltipTarget = isPlanet
+                        ? {
+                            kind: 'planet',
+                            planetId: offer.planetId,
+                            price: offer.cost,
+                            priceLabel: 'cost',
+                          }
+                        : {
+                            kind: 'tarot',
+                            tarotId: offer.tarotId,
+                            price: offer.cost,
+                            priceLabel: 'cost',
+                          };
 
                       return (
                         <div
                           key={offer.offerId}
-                          className={`p-2.5 bg-[#161B24] text-white border ${
+                          tabIndex={0}
+                          onMouseEnter={(e) =>
+                            openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                          }
+                          onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                          onFocus={(e) =>
+                            openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                          }
+                          onBlur={() => closeHoverTooltip(tooltipKey)}
+                          className={`p-2 bg-[#161B24] text-white border outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
                             offer.sold ? 'border-white/10 opacity-45' : 'border-white/15'
-                          } flex flex-col justify-between gap-2`}
+                          } flex flex-col justify-between gap-1.5`}
                         >
                           <div className="flex items-center justify-between text-[10px] font-mono-num">
                             <span className={isPlanet ? 'text-[#38BDF8]' : 'text-[#C084FC]'}>
@@ -2252,10 +3475,11 @@ export function DaglatroCenter({
                               src={imgUrl}
                               alt={name}
                               referrerPolicy="no-referrer"
-                              className="w-12 h-16 object-contain"
+                              className="w-10 h-14 object-contain"
                             />
-                            <div className="text-xs font-bold leading-tight">{name}</div>
-                            <p className="text-[10px] text-white/70 line-clamp-2">{desc}</p>
+                            <div className="w-full text-xs font-bold leading-tight truncate">
+                              {name}
+                            </div>
                           </div>
                           <div className="flex gap-1">
                             {canDirectUse && (
@@ -2263,6 +3487,7 @@ export function DaglatroCenter({
                                 type="button"
                                 disabled={offer.sold}
                                 onClick={() => {
+                                  setHoveredTooltip(null);
                                   const res = buyShopOffer(
                                     run,
                                     offer.offerId,
@@ -2280,7 +3505,7 @@ export function DaglatroCenter({
                                     setRun((prev) => ({ ...prev, statusBanner: res.message }));
                                   }
                                 }}
-                                className="flex-1 py-1.5 bg-[#FFE600] text-[#111316] text-[11px] font-mono-num font-bold hover:bg-white disabled:opacity-40 cursor-pointer"
+                                className="flex-1 py-1 bg-[#FFE600] text-[#111316] text-[11px] font-mono-num font-bold hover:bg-white disabled:opacity-40 cursor-pointer"
                               >
                                 {offer.sold ? 'Vendido' : 'Usar'}
                               </button>
@@ -2289,6 +3514,7 @@ export function DaglatroCenter({
                               type="button"
                               disabled={offer.sold}
                               onClick={() => {
+                                setHoveredTooltip(null);
                                 const res = buyShopOffer(
                                   run,
                                   offer.offerId,
@@ -2303,7 +3529,7 @@ export function DaglatroCenter({
                                   setRun((prev) => ({ ...prev, statusBanner: res.message }));
                                 }
                               }}
-                              className="flex-1 py-1.5 bg-white/15 text-white text-[11px] font-mono-num font-bold hover:bg-white/25 disabled:opacity-40 cursor-pointer"
+                              className="flex-1 py-1 bg-white/15 text-white text-[11px] font-mono-num font-bold hover:bg-white/25 disabled:opacity-40 cursor-pointer"
                             >
                               {offer.sold ? 'Vendido' : 'Guardar'}
                             </button>
@@ -2316,67 +3542,80 @@ export function DaglatroCenter({
 
                 {/* ZONES 2 & 3: VOUCHER SLOT (BOTTOM-LEFT) + BOOSTER PACKS (BOTTOM-RIGHT) */}
                 <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3">
-                  {/* ZONE 2: ANTE VOUCHER + BOSS REROLL */}
+                  {/* ZONE 2: ANTE VOUCHER(S) + BOSS REROLL */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                       Vale del Ante {run.ante}
+                      {run.extraVoucherIds.length > 0 ? ` (+${run.extraVoucherIds.length} Tag)` : ''}
                     </div>
-                    {run.activeVoucherId ? (
-                      (() => {
-                        const vSpec = VOUCHER_MAP[run.activeVoucherId];
-                        const vCost = getVoucherCost(run.activeVoucherId, run);
+                    {(() => {
+                      const availableVoucherIds = [
+                        ...(run.activeVoucherId ? [run.activeVoucherId] : []),
+                        ...run.extraVoucherIds,
+                      ];
+                      if (availableVoucherIds.length === 0) {
                         return (
                           <div
                             data-testid="daglatro-voucher-slot"
-                            className="p-2.5 bg-[#161B24] text-white border border-[#FFE600]/60 flex flex-col justify-between gap-2"
+                            className="p-4 bg-[#12161E] text-white/60 border border-dashed border-white/15 text-center text-xs space-y-1"
                           >
-                            <div className="flex items-center justify-between text-[10px] font-mono-num">
-                              <span className="px-1.5 py-0.5 bg-[#FFE600]/15 text-[#FFE600] font-bold">
-                                VALE · TIER {vSpec.tier}
-                              </span>
-                              <span className="text-[#FBBF24] font-bold text-xs">${vCost}</span>
-                            </div>
-                            <div className="flex flex-col items-center text-center gap-1">
-                              <img
-                                src={vSpec.imageUrl}
-                                alt={vSpec.name}
-                                referrerPolicy="no-referrer"
-                                className="w-12 h-16 object-contain"
-                              />
-                              <div className="text-xs font-bold leading-tight">{vSpec.name}</div>
-                              <p className="text-[10px] text-white/75 leading-snug">
-                                {vSpec.descriptionEs}
-                              </p>
-                            </div>
-                            <TacticalButton
-                              variant="hazard"
-                              size="sm"
-                              onClick={() => {
-                                const res = buyVoucher(run, unlockedJokerIds);
-                                if (res.ok) {
-                                  soundEngine.playDaglatroConsumable();
-                                  setRun(res.run);
-                                } else {
-                                  setRun((prev) => ({ ...prev, statusBanner: res.message }));
-                                }
-                              }}
-                            >
-                              Canjear ${vCost}
-                            </TacticalButton>
+                            <div className="font-bold text-white/80">Vale canjeado</div>
+                            <p className="text-[11px]">
+                              El siguiente Vale aparecerá tras derrotar al Boss Blind de este Ante.
+                            </p>
                           </div>
                         );
-                      })()
-                    ) : (
-                      <div
-                        data-testid="daglatro-voucher-slot"
-                        className="p-4 bg-[#12161E] text-white/60 border border-dashed border-white/15 text-center text-xs space-y-1"
-                      >
-                        <div className="font-bold text-white/80">Vale canjeado</div>
-                        <p className="text-[11px]">
-                          El siguiente Vale aparecerá tras derrotar al Boss Blind de este Ante.
-                        </p>
-                      </div>
-                    )}
+                      }
+                      return (
+                        <div className="space-y-2" data-testid="daglatro-voucher-slot">
+                          {availableVoucherIds.map((vId, vIdx) => {
+                            const vSpec = VOUCHER_MAP[vId];
+                            if (!vSpec) return null;
+                            const vCost = getVoucherCost(vId, run);
+                            return (
+                              <div
+                                key={`${vId}-${vIdx}`}
+                                className="p-2.5 bg-[#161B24] text-white border border-[#FFE600]/60 flex flex-col justify-between gap-2"
+                              >
+                                <div className="flex items-center justify-between text-[10px] font-mono-num">
+                                  <span className="px-1.5 py-0.5 bg-[#FFE600]/15 text-[#FFE600] font-bold">
+                                    VALE · TIER {vSpec.tier}
+                                  </span>
+                                  <span className="text-[#FBBF24] font-bold text-xs">${vCost}</span>
+                                </div>
+                                <div className="flex flex-col items-center text-center gap-1">
+                                  <img
+                                    src={vSpec.imageUrl}
+                                    alt={vSpec.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-12 h-16 object-contain"
+                                  />
+                                  <div className="text-xs font-bold leading-tight">{vSpec.name}</div>
+                                  <p className="text-[10px] text-white/75 leading-snug">
+                                    {vSpec.descriptionEs}
+                                  </p>
+                                </div>
+                                <TacticalButton
+                                  variant="hazard"
+                                  size="sm"
+                                  onClick={() => {
+                                    const res = buyVoucher(run, unlockedJokerIds, Math.random, vId);
+                                    if (res.ok) {
+                                      soundEngine.playDaglatroConsumable();
+                                      setRun(res.run);
+                                    } else {
+                                      setRun((prev) => ({ ...prev, statusBanner: res.message }));
+                                    }
+                                  }}
+                                >
+                                  Canjear ${vCost}
+                                </TacticalButton>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
 
                     {hasBossRerollVoucher && upcomingAnteBoss && (
                       <div className="p-2.5 bg-[#161B24] border border-[#F87171]/45 space-y-2">
@@ -2427,12 +3666,14 @@ export function DaglatroCenter({
                     <div className="grid grid-cols-2 gap-2.5">
                       {run.shopPacks.map((slot) => {
                         const spec = BOOSTER_PACK_MAP[slot.packId];
-                        const cost = getPackCost(slot.packId, run.jokers, run.vouchers);
+                        const cost = slot.cost;
                         const kindLabel =
                           spec.kind === 'buffoon'
                             ? `${unlockedJokerIds.length}/150 Jokers`
                             : spec.kind === 'umamusume'
-                            ? `${unlockedUmamusumeIds.length}/38 Folio`
+                            ? `${unlockedUmamusumeIds.length}/38 Uma Folio`
+                            : spec.kind === 'warframe'
+                            ? `${unlockedWarframeIds.length}/25 WF Folio`
                             : spec.kind === 'celestial'
                             ? 'Celestial'
                             : spec.kind === 'arcana'
@@ -2445,6 +3686,8 @@ export function DaglatroCenter({
                             ? 'text-[#FFE600] font-bold'
                             : spec.kind === 'umamusume'
                             ? 'text-[#34D399] font-bold'
+                            : spec.kind === 'warframe'
+                            ? 'text-[#FBBF24] font-bold'
                             : spec.kind === 'celestial'
                             ? 'text-[#38BDF8]'
                             : spec.kind === 'standard'
@@ -2455,21 +3698,39 @@ export function DaglatroCenter({
                         const isPackDisabled =
                           slot.opened ||
                           (spec.kind === 'buffoon' && unlockedJokerIds.length === 0) ||
-                          (spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0);
+                          (spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0) ||
+                          (spec.kind === 'warframe' && unlockedWarframeIds.length === 0);
+                        const tooltipKey = `shop-pack-${slot.slotId}`;
+                        const tooltipTarget: HoveredTooltipTarget = {
+                          kind: 'pack',
+                          packId: slot.packId,
+                          cost,
+                        };
                         return (
                           <div
                             key={slot.slotId}
-                            className={`p-2.5 bg-[#161B24] text-white border ${
+                            tabIndex={0}
+                            onMouseEnter={(e) =>
+                              openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                            }
+                            onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                            onFocus={(e) =>
+                              openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                            }
+                            onBlur={() => closeHoverTooltip(tooltipKey)}
+                            className={`p-2 bg-[#161B24] text-white border outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
                               slot.opened
                                 ? 'border-white/10 opacity-45'
                                 : spec.kind === 'umamusume'
                                 ? 'border-[#10B981]/75 shadow-[0_0_16px_rgba(16,185,129,0.18)]'
+                                : spec.kind === 'warframe'
+                                ? 'border-[#F59E0B]/80 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
                                 : spec.kind === 'buffoon'
                                 ? 'border-[#FFE600]/65'
                                 : spec.kind === 'spectral'
                                 ? 'border-[#22D3EE]/60'
                                 : 'border-white/20'
-                            } flex flex-col justify-between gap-2`}
+                            } flex flex-col justify-between gap-1.5`}
                           >
                             <div className="flex items-center justify-between text-[10px] font-mono-num">
                               <span className={kindCls}>{kindLabel}</span>
@@ -2480,24 +3741,31 @@ export function DaglatroCenter({
                                 src={spec.imageUrl}
                                 alt={spec.name}
                                 referrerPolicy="no-referrer"
-                                className="w-12 h-16 object-contain"
+                                className="w-11 h-14 object-contain"
                               />
-                              <div className="text-xs font-bold leading-tight">{spec.name}</div>
-                              <p className="text-[10px] text-white/70 line-clamp-2">
-                                {spec.descriptionEs}
-                              </p>
+                              <div className="w-full text-xs font-bold leading-tight truncate">
+                                {spec.name}
+                              </div>
                             </div>
                             <TacticalButton
-                              variant={spec.kind === 'buffoon' || spec.kind === 'umamusume' ? 'hazard' : 'primary'}
+                              variant={
+                                spec.kind === 'buffoon' ||
+                                spec.kind === 'umamusume' ||
+                                spec.kind === 'warframe'
+                                  ? 'hazard'
+                                  : 'primary'
+                              }
                               size="sm"
                               disabled={isPackDisabled}
                               onClick={() => {
+                                setHoveredTooltip(null);
                                 const res = openShopBoosterPack(
                                   run,
                                   slot.slotId,
                                   unlockedJokerIds,
                                   Math.random,
-                                  unlockedUmamusumeIds
+                                  unlockedUmamusumeIds,
+                                  unlockedWarframeIds
                                 );
                                 if (res.ok) {
                                   setPackSelectedCardIds([]);
@@ -2514,6 +3782,8 @@ export function DaglatroCenter({
                                   ? 'Sin Jokers'
                                   : spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0
                                   ? 'Sin Umamusume'
+                                  : spec.kind === 'warframe' && unlockedWarframeIds.length === 0
+                                  ? 'Sin Warframes'
                                   : `Abrir $${cost}`}
                             </TacticalButton>
                           </div>
@@ -2553,14 +3823,26 @@ export function DaglatroCenter({
                     onClick={() => {
                       soundEngine.playUiSwitch('tab');
                       setPackSelectedCardIds([]);
-                      setRun((prev) => skipBoosterPack(prev));
+                      const next = skipBoosterPack(
+                        run,
+                        Math.random,
+                        unlockedJokerIds,
+                        unlockedUmamusumeIds,
+                        unlockedWarframeIds
+                      );
+                      setPendingTearPackId(
+                        next.phase === 'booster_open' && next.openedBooster
+                          ? next.openedBooster.packId
+                          : null
+                      );
+                      setRun(next);
                     }}
                   >
                     Saltar sobre
                   </TacticalButton>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {run.openedBooster.options.map((opt) => {
                     if (opt.kind === 'joker') {
                       const spec = getAnyJokerSpec(opt.jokerId);
@@ -2568,12 +3850,27 @@ export function DaglatroCenter({
                         BALATRO_CARD_MAP[opt.jokerId] ?? CARD_MAP[opt.jokerId];
                       const optEdition = opt.edition ?? 'base';
                       const editionSpec = EDITION_SPECS[optEdition];
+                      const tooltipKey = `booster-opt-${opt.optionId}`;
+                      const tooltipTarget: HoveredTooltipTarget = {
+                        kind: 'booster_joker',
+                        jokerId: opt.jokerId,
+                        edition: optEdition,
+                      };
                       return (
                         <div
                           key={opt.optionId}
-                          className={`p-3 bg-[#161B24] text-white border ${
+                          tabIndex={0}
+                          onMouseEnter={(e) =>
+                            openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                          }
+                          onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                          onFocus={(e) =>
+                            openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                          }
+                          onBlur={() => closeHoverTooltip(tooltipKey)}
+                          className={`p-2.5 bg-[#161B24] text-white border outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
                             RARITY_BORDER_CLS[spec?.rarity ?? 'Common']
-                          } flex flex-col justify-between gap-2`}
+                          } flex flex-col justify-between gap-1.5`}
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
                             <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec?.rarity ?? 'Common']}`}>
@@ -2587,11 +3884,19 @@ export function DaglatroCenter({
                               <span className="text-white/60">#{String(spec?.number ?? 0).padStart(3, '0')}</span>
                             )}
                           </div>
-                          <div className="flex flex-col items-center text-center gap-1.5">
+                          <div className="flex flex-col items-center text-center gap-1">
                             {baseCard ? (
-                              <div className="w-[78px] py-1">
+                              <div
+                                className={`w-[74px] py-0.5 ${
+                                  optEdition === 'foil'
+                                    ? 'daglatro-joker-foil-glow'
+                                    : optEdition === 'ablaze'
+                                    ? 'daglatro-joker-ablaze-glow'
+                                    : ''
+                                }`}
+                              >
                                 <CollectibleCard
-                                  card={baseCard}
+                                  card={getJokerRenderCard(baseCard, optEdition)}
                                   finishId={editionSpec.finishId}
                                   serial={spec?.number ?? 1}
                                   interactiveTilt
@@ -2601,30 +3906,53 @@ export function DaglatroCenter({
                                 />
                               </div>
                             ) : (
-                              <img
-                                src={spec?.imageUrl}
-                                alt={spec?.name}
-                                referrerPolicy="no-referrer"
-                                className="w-16 h-20 object-contain drop-shadow"
-                              />
+                              <div
+                                className={`relative w-14 h-18 flex items-center justify-center overflow-hidden ${
+                                  optEdition === 'foil'
+                                    ? 'daglatro-joker-foil-glow'
+                                    : optEdition === 'ablaze'
+                                    ? 'daglatro-joker-ablaze-glow'
+                                    : ''
+                                }`}
+                              >
+                                <img
+                                  src={spec?.imageUrl}
+                                  alt={spec?.name}
+                                  referrerPolicy="no-referrer"
+                                  className="max-w-full max-h-full object-contain drop-shadow"
+                                />
+                                {optEdition === 'foil' && (
+                                  <div
+                                    aria-hidden="true"
+                                    className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
+                                  />
+                                )}
+                                {optEdition === 'ablaze' && (
+                                  <div
+                                    aria-hidden="true"
+                                    className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
+                                  />
+                                )}
+                              </div>
                             )}
-                            <div className="text-xs font-bold leading-tight">{spec?.name}</div>
-                            <p className="text-[11px] text-white/75 leading-snug">
-                              {optEdition !== 'base'
-                                ? `${editionSpec.name} (${editionSpec.effectEs}) · ${spec?.effectText ?? ''}`
-                                : spec?.effectText}
-                            </p>
+                            <div className="w-full text-xs font-bold leading-tight truncate">
+                              {spec?.name}
+                            </div>
                           </div>
                           <TacticalButton
                             variant="hazard"
                             size="sm"
                             onClick={() => {
+                              setHoveredTooltip(null);
+                              const prevPicksRemaining = run.openedBooster?.picksRemaining ?? 1;
                               const res = pickBoosterOption(
                                 run,
                                 opt.optionId,
                                 packSelectedCardIds,
                                 Math.random,
-                                unlockedJokerIds
+                                unlockedJokerIds,
+                                unlockedUmamusumeIds,
+                                unlockedWarframeIds
                               );
                               if (res.ok) {
                                 const addedJoker = res.run.jokers[res.run.jokers.length - 1];
@@ -2634,6 +3962,13 @@ export function DaglatroCenter({
                                   soundEngine.playDaglatroCardSelect(true);
                                 }
                                 setPackSelectedCardIds([]);
+                                if (
+                                  prevPicksRemaining <= 1 &&
+                                  res.run.phase === 'booster_open' &&
+                                  res.run.openedBooster
+                                ) {
+                                  setPendingTearPackId(res.run.openedBooster.packId);
+                                }
                                 setRun(res.run);
                               } else {
                                 setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -2650,14 +3985,14 @@ export function DaglatroCenter({
                       return (
                         <div
                           key={opt.optionId}
-                          className="p-3 bg-[#161B24] text-white border border-[#38BDF8]/50 flex flex-col justify-between gap-2"
+                          className="p-2.5 bg-[#161B24] text-white border border-[#38BDF8]/50 flex flex-col justify-between gap-1.5"
                         >
                           <div className="text-[10px] font-mono-num text-[#93C5FD] font-bold">
                             Carta Estándar
                           </div>
-                          <div className="flex flex-col items-center text-center gap-1.5">
+                          <div className="flex flex-col items-center text-center gap-1">
                             <PlayingCardTile card={opt.card} compact />
-                            <div className="text-xs font-bold leading-tight">
+                            <div className="w-full text-xs font-bold leading-tight truncate">
                               {formatCardLabel(opt.card)}
                             </div>
                           </div>
@@ -2665,16 +4000,27 @@ export function DaglatroCenter({
                             variant="hazard"
                             size="sm"
                             onClick={() => {
+                              setHoveredTooltip(null);
+                              const prevPicksRemaining = run.openedBooster?.picksRemaining ?? 1;
                               const res = pickBoosterOption(
                                 run,
                                 opt.optionId,
                                 [],
                                 Math.random,
-                                unlockedJokerIds
+                                unlockedJokerIds,
+                                unlockedUmamusumeIds,
+                                unlockedWarframeIds
                               );
                               if (res.ok) {
                                 soundEngine.playDaglatroCardSelect(true);
                                 setPackSelectedCardIds([]);
+                                if (
+                                  prevPicksRemaining <= 1 &&
+                                  res.run.phase === 'booster_open' &&
+                                  res.run.openedBooster
+                                ) {
+                                  setPendingTearPackId(res.run.openedBooster.packId);
+                                }
                                 setRun(res.run);
                               } else {
                                 setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -2693,24 +4039,52 @@ export function DaglatroCenter({
                     const sSpec = isSpectral ? SPECTRAL_MAP[opt.spectralId] : null;
                     const tSpec = opt.kind === 'tarot' ? TAROT_MAP[opt.tarotId] : null;
                     const name = pSpec?.name ?? sSpec?.name ?? tSpec?.name ?? '';
-                    const desc = pSpec
-                      ? `Sube ${pSpec.handName} (+${pSpec.chipsBonus}C / +${pSpec.multBonus}M)`
-                      : sSpec?.descriptionEs ?? tSpec?.descriptionEs ?? '';
                     const imgUrl = pSpec?.imageUrl ?? sSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
                     const minSel = sSpec?.minSelect ?? tSpec?.minSelect ?? 0;
                     const maxSel = sSpec?.maxSelect ?? tSpec?.maxSelect ?? 0;
                     const hasValidSelection =
                       maxSel === 0 ||
                       (packSelectedCardIds.length >= minSel && packSelectedCardIds.length <= maxSel);
+                    const tooltipKey = `booster-opt-${opt.optionId}`;
+                    const sellVal = pSpec?.sellValue ?? sSpec?.sellValue ?? tSpec?.sellValue ?? 1;
+                    const tooltipTarget: HoveredTooltipTarget = isPlanet
+                      ? {
+                          kind: 'planet',
+                          planetId: opt.planetId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                        }
+                      : isSpectral
+                      ? {
+                          kind: 'spectral',
+                          spectralId: opt.spectralId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                        }
+                      : {
+                          kind: 'tarot',
+                          tarotId: opt.tarotId,
+                          price: sellVal,
+                          priceLabel: 'sell',
+                        };
 
                     return (
                       <div
                         key={opt.optionId}
-                        className={`p-3 ${
+                        tabIndex={0}
+                        onMouseEnter={(e) =>
+                          openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                        }
+                        onMouseLeave={() => closeHoverTooltip(tooltipKey)}
+                        onFocus={(e) =>
+                          openHoverTooltip(tooltipKey, tooltipTarget, e.currentTarget)
+                        }
+                        onBlur={() => closeHoverTooltip(tooltipKey)}
+                        className={`p-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[#FFE600] ${
                           isSpectral
                             ? 'bg-[#111928] border-[#22D3EE]/50'
                             : 'bg-[#161B24] border-white/20'
-                        } text-white border flex flex-col justify-between gap-2`}
+                        } text-white border flex flex-col justify-between gap-1.5`}
                       >
                         <div className="text-[10px] font-mono-num">
                           <span
@@ -2725,26 +4099,31 @@ export function DaglatroCenter({
                             {isPlanet ? 'Planeta' : isSpectral ? 'Espectral' : 'Tarot'}
                           </span>
                         </div>
-                        <div className="flex flex-col items-center text-center gap-1.5">
+                        <div className="flex flex-col items-center text-center gap-1">
                           <img
                             src={imgUrl}
                             alt={name}
                             referrerPolicy="no-referrer"
-                            className="w-16 h-20 object-contain"
+                            className="w-12 h-16 object-contain"
                           />
-                          <div className="text-xs font-bold leading-tight">{name}</div>
-                          <p className="text-[11px] text-white/75 leading-snug">{desc}</p>
+                          <div className="w-full text-xs font-bold leading-tight truncate">
+                            {name}
+                          </div>
                         </div>
                         <TacticalButton
                           variant={hasValidSelection ? 'hazard' : 'outline'}
                           size="sm"
                           onClick={() => {
+                            setHoveredTooltip(null);
+                            const prevPicksRemaining = run.openedBooster?.picksRemaining ?? 1;
                             const res = pickBoosterOption(
                               run,
                               opt.optionId,
                               packSelectedCardIds,
                               Math.random,
-                              unlockedJokerIds
+                              unlockedJokerIds,
+                              unlockedUmamusumeIds,
+                              unlockedWarframeIds
                             );
                             if (res.ok) {
                               const handledWheel = handleWheelResultFeedback(res.wheelResult);
@@ -2752,6 +4131,13 @@ export function DaglatroCenter({
                                 soundEngine.playDaglatroConsumable();
                               }
                               setPackSelectedCardIds([]);
+                              if (
+                                prevPicksRemaining <= 1 &&
+                                res.run.phase === 'booster_open' &&
+                                res.run.openedBooster
+                              ) {
+                                setPendingTearPackId(res.run.openedBooster.packId);
+                              }
                               setRun(res.run);
                             } else {
                               setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -2817,7 +4203,7 @@ export function DaglatroCenter({
 
             {/* PHASE 6: VICTORY OR GAME OVER */}
             {!scoringPlayback && (run.phase === 'victory' || run.phase === 'game_over') && (
-              <div className="flex-1 flex flex-col items-center justify-center py-4">
+              <div className="flex-1 flex flex-col items-center justify-center py-3">
                 <div className="w-full max-w-md bg-[#161B24] text-white border border-[#FFE600] p-5 text-center space-y-4">
                   <div className="flex justify-center">
                     {run.phase === 'victory' ? (
@@ -2835,7 +4221,9 @@ export function DaglatroCenter({
                   <div className="grid grid-cols-3 gap-2 text-xs font-mono-num bg-[#10141C] p-3 border border-white/10">
                     <div>
                       <div className="text-white/55">Ante</div>
-                      <div className="text-base font-bold text-[#FFE600]">{run.ante}/8</div>
+                      <div className="text-base font-bold text-[#FFE600]">
+                        {run.ante > 8 ? `${run.ante} ∞` : `${run.ante}/8`}
+                      </div>
                     </div>
                     <div>
                       <div className="text-white/55">Mejor mano</div>
@@ -2850,10 +4238,26 @@ export function DaglatroCenter({
                       </div>
                     </div>
                   </div>
-                  <TacticalButton variant="hazard" className="w-full" onClick={handleStartNewRun}>
-                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                    Jugar otra partida
-                  </TacticalButton>
+                  <div className="space-y-2">
+                    {run.phase === 'victory' && (
+                      <TacticalButton
+                        variant="primary"
+                        className="w-full"
+                        data-testid="daglatro-endless-btn"
+                        onClick={() => {
+                          soundEngine.playUiSwitch('confirm');
+                          setRun((prev) => enterEndlessFromVictory(prev));
+                        }}
+                      >
+                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                        Continuar en Modo Infinito (Ante 9+)
+                      </TacticalButton>
+                    )}
+                    <TacticalButton variant="hazard" className="w-full" onClick={handleStartNewRun}>
+                      <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                      Jugar otra partida
+                    </TacticalButton>
+                  </div>
                 </div>
               </div>
             )}
@@ -2861,38 +4265,44 @@ export function DaglatroCenter({
 
           {/* BOTTOM HAND ROW & CONTROLS */}
           {run.phase === 'playing' && (
-            <ChamferPanel variant="light" cut="md" innerClassName="p-3.5 sm:p-4 space-y-3">
+            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <h3 className="font-display text-sm font-bold">
                     Tu mano ({run.hand.length})
                   </h3>
                   <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
-                    Seleccionadas: {orderedSelectedIds.length}/5
+                    Seleccionadas: {orderedSelectedIds.length}/5 · Arrastra para ordenar
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={Boolean(scoringPlayback)}
-                    onClick={() => {
-                      soundEngine.playCardSlide(0.55);
-                      setRun((prev) => sortHand(prev, 'rank'));
-                    }}
-                    className="px-2.5 py-1 text-xs font-mono-num font-semibold border border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                    aria-pressed={handSortMode === 'rank'}
+                    data-testid="sort-rank-toggle"
+                    onClick={() => handleToggleSort('rank')}
+                    className={`px-2.5 py-1 text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
+                      handSortMode === 'rank'
+                        ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
+                        : 'border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600]'
+                    }`}
                   >
-                    Ordenar: Rango
+                    Ordenar: Rango {handSortMode === 'rank' ? 'ON' : ''}
                   </button>
                   <button
                     type="button"
                     disabled={Boolean(scoringPlayback)}
-                    onClick={() => {
-                      soundEngine.playCardSlide(0.55);
-                      setRun((prev) => sortHand(prev, 'suit'));
-                    }}
-                    className="px-2.5 py-1 text-xs font-mono-num font-semibold border border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                    aria-pressed={handSortMode === 'suit'}
+                    data-testid="sort-suit-toggle"
+                    onClick={() => handleToggleSort('suit')}
+                    className={`px-2.5 py-1 text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
+                      handSortMode === 'suit'
+                        ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
+                        : 'border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600]'
+                    }`}
                   >
-                    Ordenar: Palo
+                    Ordenar: Palo {handSortMode === 'suit' ? 'ON' : ''}
                   </button>
                   {orderedSelectedIds.length > 0 && (
                     <button
@@ -2909,7 +4319,7 @@ export function DaglatroCenter({
                 </div>
               </div>
 
-              <div className="pt-4 pb-2 overflow-x-auto tactical-scroll">
+              <div className="pt-4 pb-1 overflow-x-auto tactical-scroll">
                 <div className="flex items-end justify-start sm:justify-center gap-2 min-w-max px-2">
                   {run.hand.map((c, idx) => {
                     const isSel = selectedCardIds.includes(c.id);
@@ -2922,6 +4332,29 @@ export function DaglatroCenter({
                     const isCardInFlight = isDiscardingCard || isPlayingCard;
                     const debuffed = isCardDebuffed(c, run);
                     const forced = run.forcedCardId === c.id;
+                    const isHeldScoring =
+                      !isPlayingCard &&
+                      Boolean(scoringPlayback && !scoringPlayback.isSlidingIn) &&
+                      activePlaybackEvent?.targetType === 'card' &&
+                      activePlaybackEvent.targetId === c.id;
+
+                    const isBeingDragged = handDrag?.activeId === c.id;
+                    let siblingShiftPx = 0;
+                    if (handDrag && !isBeingDragged) {
+                      const { fromIndex, targetIndex, stepPx } = handDrag;
+                      if (fromIndex < targetIndex && idx > fromIndex && idx <= targetIndex) {
+                        siblingShiftPx = -stepPx;
+                      } else if (fromIndex > targetIndex && idx >= targetIndex && idx < fromIndex) {
+                        siblingShiftPx = stepPx;
+                      }
+                    }
+
+                    const dragTransform = isBeingDragged
+                      ? `translate3d(${handDrag.dx}px, ${Math.max(-20, Math.min(20, handDrag.dy * 0.4)) - 8}px, 0) scale(1.06)`
+                      : siblingShiftPx !== 0
+                      ? `translate3d(${siblingShiftPx}px, 0, 0)`
+                      : undefined;
+
                     return (
                       <div
                         key={c.id}
@@ -2929,8 +4362,19 @@ export function DaglatroCenter({
                           if (el) handCardElMapRef.current.set(c.id, el);
                           else handCardElMapRef.current.delete(c.id);
                         }}
-                        className={`flex flex-col items-center gap-1 transition-opacity duration-100 ${
-                          isCardInFlight ? 'opacity-0 pointer-events-none' : 'animate-daglatro-card-deal'
+                        style={{
+                          zIndex: isBeingDragged ? 50 : undefined,
+                          transform: dragTransform,
+                          transition: isBeingDragged
+                            ? 'none'
+                            : 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 100ms ease',
+                        }}
+                        className={`flex flex-col items-center ${
+                          isCardInFlight
+                            ? 'opacity-0 pointer-events-none'
+                            : isBeingDragged
+                            ? ''
+                            : 'animate-daglatro-card-deal'
                         }`}
                       >
                         <PlayingCardTile
@@ -2938,46 +4382,26 @@ export function DaglatroCenter({
                           selected={isSel}
                           debuffed={debuffed}
                           forced={forced}
+                          isDragging={isBeingDragged}
+                          scoringHighlight={isHeldScoring}
+                          floatBadge={
+                            isHeldScoring && activePlaybackEvent
+                              ? {
+                                  text: activePlaybackEvent.deltaText,
+                                  tone: activePlaybackEvent.tone,
+                                }
+                              : null
+                          }
                           onClick={() => toggleSelectCard(c.id)}
-                          onDragStart={() => {
-                            dragCardIdRef.current = c.id;
-                          }}
-                          onDragOver={(e) => e.preventDefault()}
-                          onDrop={() => handleDropHandCard(c.id)}
+                          onPointerDown={(e) => startHandCardPointerDown(e, c.id, idx)}
                         />
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0 || Boolean(scoringPlayback) || Boolean(discardingFlight)}
-                            onClick={() => handleMoveHandCard(c.id, -1)}
-                            className="p-0.5 text-[#64748B] hover:text-[#111316] dark:hover:text-[#FFE600] disabled:opacity-25 cursor-pointer"
-                            title="Mover carta a la izquierda"
-                            aria-label="Mover carta a la izquierda"
-                          >
-                            <ArrowLeft className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              idx === run.hand.length - 1 ||
-                              Boolean(scoringPlayback) ||
-                              Boolean(discardingFlight)
-                            }
-                            onClick={() => handleMoveHandCard(c.id, 1)}
-                            className="p-0.5 text-[#64748B] hover:text-[#111316] dark:hover:text-[#FFE600] disabled:opacity-25 cursor-pointer"
-                            title="Mover carta a la derecha"
-                            aria-label="Mover carta a la derecha"
-                          >
-                            <ArrowRight className="w-3 h-3" />
-                          </button>
-                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
                 <TacticalButton
                   variant="primary"
                   disabled={
@@ -3012,92 +4436,416 @@ export function DaglatroCenter({
         </div>
       </div>
 
-      {hoveredJoker && hoveredJokerData && (() => {
-        const spec = getAnyJokerSpec(hoveredJokerData.jokerId);
-        const edition = getJokerEdition(hoveredJokerData);
-        const editionSpec = EDITION_SPECS[edition];
-        const sellValue = getJokerEffectiveSellValue(hoveredJokerData);
-        const liveBadge = getJokerLiveBadge(hoveredJokerData, run);
+      {hoveredTooltip && (() => {
         const tooltipWidth = 268;
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
-        const centerX = hoveredJoker.rect.left + hoveredJoker.rect.width / 2;
+        const centerX = hoveredTooltip.rect.left + hoveredTooltip.rect.width / 2;
         const clampedLeft = Math.max(8, Math.min(vw - tooltipWidth - 8, centerX - tooltipWidth / 2));
-        const placeBelow = hoveredJoker.rect.top < 175;
+        const placeBelow = hoveredTooltip.rect.top < 195;
         const topPos = placeBelow
-          ? hoveredJoker.rect.top + hoveredJoker.rect.height + 10
-          : hoveredJoker.rect.top - 10;
+          ? hoveredTooltip.rect.top + hoveredTooltip.rect.height + 10
+          : hoveredTooltip.rect.top - 10;
 
-        return (
-          <div
-            role="tooltip"
-            data-testid="daglatro-joker-tooltip"
-            style={{
-              left: `${clampedLeft}px`,
-              top: `${topPos}px`,
-              width: `${tooltipWidth}px`,
-              transform: placeBelow ? 'none' : 'translateY(-100%)',
-            }}
-            className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#FFE600] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
-          >
-            <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
-              <span className="font-display text-sm font-bold text-[#FFE600] leading-tight">
-                {hoveredJokerData.faceDown ? 'Comodín volteado' : spec?.name ?? hoveredJokerData.jokerId}
-              </span>
-              <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
-                ${sellValue}
-              </span>
-            </div>
+        const tooltipStyle: React.CSSProperties = {
+          left: `${clampedLeft}px`,
+          top: `${topPos}px`,
+          width: `${tooltipWidth}px`,
+          transform: placeBelow ? 'none' : 'translateY(-100%)',
+        };
 
-            {!hoveredJokerData.faceDown && (
-              <>
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
-                  <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec?.rarity ?? 'Common']}`}>
-                    {spec?.rarity}
-                  </span>
-                  {spec?.isUmamusume && (
-                    <span className="px-1.5 py-0.5 font-bold bg-[#10B981] text-[#052E16]">
-                      Umamusume Folio
-                    </span>
-                  )}
-                  {edition !== 'base' && (
-                    <span className={`px-1.5 py-0.5 font-bold ${EDITION_BADGE_CLS[edition]}`}>
-                      {editionSpec.name} · {editionSpec.effectEs}
-                    </span>
-                  )}
-                  {liveBadge && (
-                    <span className="px-1.5 py-0.5 bg-white/10 text-[#FFE600] font-bold">
-                      {liveBadge}
-                    </span>
-                  )}
-                </div>
+        const target = hoveredTooltip.target;
 
-                <p className="text-xs text-white/90 leading-snug">{spec?.effectText}</p>
+        if (target.kind === 'equipped_joker' && hoveredJokerData) {
+          const spec = getAnyJokerSpec(hoveredJokerData.jokerId);
+          const edition = getJokerEdition(hoveredJokerData);
+          const editionSpec = EDITION_SPECS[edition];
+          const sellValue = getJokerEffectiveSellValue(hoveredJokerData);
+          const liveBadge = getJokerLiveBadge(hoveredJokerData, run);
+          const liveDesc = getLiveJokerDescription(hoveredJokerData.jokerId, hoveredJokerData, run);
 
-                {spec?.mvpNote && (
-                  <p className="text-[11px] text-[#67E8F9] leading-snug">{spec.mvpNote}</p>
-                )}
-              </>
-            )}
-
-            {hoveredJokerData.disabledForHand && (
-              <p className="text-[11px] font-mono-num font-bold text-[#FCA5A5]">
-                Anulado en esta mano por Boss Blind.
-              </p>
-            )}
-
+          return (
             <div
-              className={`pt-1 border-t border-white/10 text-[10px] font-mono-num ${
-                confirmSellJokerId === hoveredJokerData.instanceId
-                  ? 'text-[#FCA5A5] font-bold'
-                  : 'text-white/55'
-              }`}
+              role="tooltip"
+              data-testid="daglatro-joker-tooltip"
+              style={tooltipStyle}
+              className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#FFE600] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
             >
-              {confirmSellJokerId === hoveredJokerData.instanceId
-                ? `Pulsa clic derecho otra vez para confirmar venta (+$${sellValue})`
-                : `Clic derecho para vender ($${sellValue})`}
+              <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
+                <span className="font-display text-sm font-bold text-[#FFE600] leading-tight">
+                  {hoveredJokerData.faceDown ? 'Comodín volteado' : spec?.name ?? hoveredJokerData.jokerId}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
+                  ${sellValue}
+                </span>
+              </div>
+
+              {!hoveredJokerData.faceDown && (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+                    <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec?.rarity ?? 'Common']}`}>
+                      {spec?.rarity}
+                    </span>
+                    {spec?.isUmamusume && (
+                      <span className="px-1.5 py-0.5 font-bold bg-[#10B981] text-[#052E16]">
+                        Umamusume Folio
+                      </span>
+                    )}
+                    {spec?.isWarframe && (
+                      <span className="px-1.5 py-0.5 font-bold bg-gradient-to-r from-[#D97706] to-[#0891B2] text-white">
+                        Warframe Folio
+                      </span>
+                    )}
+                    {spec && isPrimeWarframeId(spec.id) && (
+                      <span className="px-1.5 py-0.5 font-bold bg-[#FDE047] text-[#111316]">
+                        Prime
+                      </span>
+                    )}
+                    {edition !== 'base' && (
+                      <span className={`px-1.5 py-0.5 font-bold ${EDITION_BADGE_CLS[edition]}`}>
+                        {editionSpec.name} · {editionSpec.effectEs}
+                      </span>
+                    )}
+                    {liveBadge && (
+                      <span className="px-1.5 py-0.5 bg-white/10 text-[#FFE600] font-bold">
+                        {liveBadge}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-white/90 leading-snug">
+                    <StyledEffectText
+                      text={liveDesc.text}
+                      liveHighlights={liveDesc.liveHighlights}
+                    />
+                  </p>
+
+                  {spec?.mvpNote && (
+                    <p className="text-[11px] text-[#67E8F9] leading-snug">{spec.mvpNote}</p>
+                  )}
+                </>
+              )}
+
+              {hoveredJokerData.disabledForHand && (
+                <p className="text-[11px] font-mono-num font-bold text-[#FCA5A5]">
+                  Anulado en esta mano por Boss Blind.
+                </p>
+              )}
+
+              <div
+                className={`pt-1 border-t border-white/10 text-[10px] font-mono-num ${
+                  confirmSellJokerId === hoveredJokerData.instanceId
+                    ? 'text-[#FCA5A5] font-bold'
+                    : 'text-white/55'
+                }`}
+              >
+                {confirmSellJokerId === hoveredJokerData.instanceId
+                  ? `Pulsa clic derecho otra vez para confirmar venta (+$${sellValue})`
+                  : `2× Clic derecho para vender ($${sellValue})`}
+              </div>
             </div>
-          </div>
-        );
+          );
+        }
+
+        if (target.kind === 'shop_joker' || target.kind === 'booster_joker') {
+          const spec = getAnyJokerSpec(target.jokerId);
+          if (!spec) return null;
+          const editionSpec = EDITION_SPECS[target.edition];
+          const baseSellValue = Math.max(1, Math.floor((spec.cost + editionSpec.extraCost) / 2));
+          const liveDesc = getLiveJokerDescription(target.jokerId, undefined, run);
+
+          return (
+            <div
+              role="tooltip"
+              data-testid="daglatro-hover-tooltip"
+              style={tooltipStyle}
+              className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#FFE600] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
+            >
+              <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
+                <span className="font-display text-sm font-bold text-[#FFE600] leading-tight">
+                  {spec.name}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
+                  {target.kind === 'shop_joker' ? `$${target.cost}` : 'Sobre'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+                <span className={`px-1.5 py-0.5 font-bold ${RARITY_BADGE_CLS[spec.rarity]}`}>
+                  {spec.rarity}
+                </span>
+                {spec.isUmamusume && (
+                  <span className="px-1.5 py-0.5 font-bold bg-[#10B981] text-[#052E16]">
+                    Umamusume Folio
+                  </span>
+                )}
+                {spec.isWarframe && (
+                  <span className="px-1.5 py-0.5 font-bold bg-gradient-to-r from-[#D97706] to-[#0891B2] text-white">
+                    Warframe Folio
+                  </span>
+                )}
+                {isPrimeWarframeId(spec.id) && (
+                  <span className="px-1.5 py-0.5 font-bold bg-[#FDE047] text-[#111316]">
+                    Prime
+                  </span>
+                )}
+                {target.edition !== 'base' && (
+                  <span className={`px-1.5 py-0.5 font-bold ${EDITION_BADGE_CLS[target.edition]}`}>
+                    {editionSpec.name} · {editionSpec.effectEs}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs text-white/90 leading-snug">
+                <StyledEffectText text={liveDesc.text} liveHighlights={liveDesc.liveHighlights} />
+              </p>
+
+              {spec.mvpNote && (
+                <p className="text-[11px] text-[#67E8F9] leading-snug">{spec.mvpNote}</p>
+              )}
+
+              <div className="pt-1 border-t border-white/10 text-[10px] font-mono-num text-white/55">
+                Valor de venta: ${baseSellValue}
+              </div>
+            </div>
+          );
+        }
+
+        if (target.kind === 'pack') {
+          const spec = BOOSTER_PACK_MAP[target.packId];
+          const packKindMeta: Record<string, { label: string; cls: string }> = {
+            buffoon: { label: 'Sobre Buffoon', cls: 'bg-[#FFE600] text-[#111316]' },
+            umamusume: { label: 'Sobre Umamusume Folio', cls: 'bg-[#10B981] text-[#052E16]' },
+            warframe: { label: 'Sobre Warframe Folio', cls: 'bg-gradient-to-r from-[#D97706] to-[#0891B2] text-white' },
+            celestial: { label: 'Sobre Celestial', cls: 'bg-[#0284C7] text-white' },
+            arcana: { label: 'Sobre Arcana', cls: 'bg-[#9333EA] text-white' },
+            standard: { label: 'Sobre Estándar', cls: 'bg-[#2563EB] text-white' },
+            spectral: { label: 'Sobre Espectral', cls: 'bg-[#0891B2] text-white' },
+          };
+          const badge = packKindMeta[spec.kind] ?? { label: 'Sobre', cls: 'bg-white/15 text-white' };
+          const poolNote =
+            spec.kind === 'buffoon' && unlockedJokerIds.length === 0
+              ? 'Pool vacío: abre Sobres de Balatro en el menú principal para desbloquear Jokers.'
+              : spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0
+              ? 'Sin cartas Umamusume desbloqueadas en tu álbum todavía.'
+              : spec.kind === 'warframe' && unlockedWarframeIds.length === 0
+              ? 'Sin cartas Warframe desbloqueadas en tu álbum todavía.'
+              : null;
+
+          return (
+            <div
+              role="tooltip"
+              data-testid="daglatro-hover-tooltip"
+              style={tooltipStyle}
+              className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#FFE600] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
+            >
+              <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
+                <span className="font-display text-sm font-bold text-[#FFE600] leading-tight">
+                  {spec.name}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
+                  ${target.cost}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+                <span className={`px-1.5 py-0.5 font-bold ${badge.cls}`}>
+                  {badge.label}
+                </span>
+                <span className="px-1.5 py-0.5 bg-white/10 text-white font-bold">
+                  Elige {spec.pickCount} de {spec.optionCount}
+                </span>
+              </div>
+
+              <p className="text-xs text-white/90 leading-snug">{spec.descriptionEs}</p>
+
+              {poolNote && (
+                <p className="text-[11px] text-[#FCA5A5] leading-snug">{poolNote}</p>
+              )}
+            </div>
+          );
+        }
+
+        if (target.kind === 'planet') {
+          const pSpec = PLANET_MAP[target.planetId];
+          const currLevel = run.handLevels[pSpec.handName]?.level ?? 1;
+          return (
+            <div
+              role="tooltip"
+              data-testid="daglatro-hover-tooltip"
+              style={tooltipStyle}
+              className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#38BDF8] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
+            >
+              <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
+                <span className="font-display text-sm font-bold text-[#38BDF8] leading-tight">
+                  {pSpec.name}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
+                  ${target.price}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+                <span className="px-1.5 py-0.5 font-bold bg-[#0284C7] text-white">
+                  Planeta
+                </span>
+                <span className="px-1.5 py-0.5 bg-white/10 text-[#FFE600] font-bold">
+                  {pSpec.handName} (Nv.{currLevel})
+                </span>
+                {target.negativeCopy && (
+                  <span className="px-1.5 py-0.5 bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80 font-bold">
+                    Negative (+0 espacios)
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs text-white/90 leading-snug">
+                Sube de nivel <strong>{pSpec.handName}</strong>:{' '}
+                <span className="text-[#38BDF8] font-bold">+{pSpec.chipsBonus} Chips</span> y{' '}
+                <span className="text-[#FB7185] font-bold">+{pSpec.multBonus} Mult</span>.
+              </p>
+
+              {hasVoucher(run, 'observatory') && (
+                <p className="text-[11px] text-[#67E8F9] leading-snug">
+                  Observatory activo: otorga X1.5 Mult al jugar {pSpec.handName} si se conserva aquí.
+                </p>
+              )}
+
+              <div className="pt-1 border-t border-white/10 text-[10px] font-mono-num text-white/55">
+                {target.priceLabel === 'sell'
+                  ? `2× Clic derecho para vender ($${target.price})`
+                  : `Venta tras guardar: $${pSpec.sellValue}`}
+              </div>
+            </div>
+          );
+        }
+
+        if (target.kind === 'tarot' || target.kind === 'spectral') {
+          const isSpectral = target.kind === 'spectral';
+          const spec = isSpectral
+            ? SPECTRAL_MAP[target.spectralId]
+            : TAROT_MAP[target.tarotId];
+          const effectiveDesc = getEffectiveConsumableTooltipText(
+            target.kind,
+            spec.id,
+            spec.descriptionEs,
+            run
+          );
+          const selText =
+            spec.maxSelect === 0
+              ? 'Sin selección'
+              : spec.minSelect === spec.maxSelect
+              ? `Selecciona ${spec.minSelect} carta${spec.minSelect > 1 ? 's' : ''}`
+              : `Selecciona ${spec.minSelect}–${spec.maxSelect} cartas`;
+
+          return (
+            <div
+              role="tooltip"
+              data-testid="daglatro-hover-tooltip"
+              style={tooltipStyle}
+              className={`fixed z-50 pointer-events-none bg-[#10141C] text-white border ${
+                isSpectral ? 'border-[#22D3EE]' : 'border-[#C084FC]'
+              } shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5`}
+            >
+              <div className="flex items-baseline justify-between gap-2 border-b border-white/15 pb-1.5">
+                <span
+                  className={`font-display text-sm font-bold leading-tight ${
+                    isSpectral ? 'text-[#22D3EE]' : 'text-[#E9D5FF]'
+                  }`}
+                >
+                  {spec.name}
+                </span>
+                <span className="font-mono-num text-sm font-bold text-[#FBBF24] shrink-0">
+                  ${target.price}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+                <span
+                  className={`px-1.5 py-0.5 font-bold ${
+                    isSpectral ? 'bg-[#0891B2] text-white' : 'bg-[#7C3AED] text-white'
+                  }`}
+                >
+                  {isSpectral ? 'Carta Espectral' : 'Carta del Tarot'}
+                </span>
+                <span className="px-1.5 py-0.5 bg-white/10 text-white/90 font-bold">
+                  {selText}
+                </span>
+                {target.negativeCopy && (
+                  <span className="px-1.5 py-0.5 bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80 font-bold">
+                    Negative (+0 espacios)
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs text-white/90 leading-snug">
+                <StyledEffectText
+                  text={effectiveDesc.text}
+                  liveHighlights={effectiveDesc.liveHighlights}
+                />
+              </p>
+
+              <div className="pt-1 border-t border-white/10 text-[10px] font-mono-num text-white/55">
+                {target.priceLabel === 'sell'
+                  ? `2× Clic derecho para vender ($${target.price})`
+                  : `Venta tras guardar: $${spec.sellValue}`}
+              </div>
+            </div>
+          );
+        }
+
+        if (target.kind === 'skip_tag') {
+          const tagSpec = SKIP_TAG_MAP[target.tagId];
+          if (!tagSpec) return null;
+          const desc = getLiveSkipTagDescription(
+            { tagId: target.tagId, orbitalHandName: target.orbitalHandName },
+            run
+          );
+          return (
+            <div
+              role="tooltip"
+              data-testid="daglatro-hover-tooltip"
+              style={tooltipStyle}
+              className="fixed z-50 pointer-events-none bg-[#10141C] text-white border border-[#FFE600] shadow-[0_14px_34px_rgba(0,0,0,0.65)] p-3 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-1.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={tagSpec.imageUrl}
+                    alt={tagSpec.name}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 object-contain shrink-0"
+                  />
+                  <span
+                    className="font-display text-sm font-bold truncate"
+                    style={{ color: tagSpec.accentHex }}
+                  >
+                    {tagSpec.name}
+                  </span>
+                </div>
+                <span className="px-1.5 py-0.5 bg-white/10 text-[10px] font-mono-num text-white/80 shrink-0">
+                  Ante {tagSpec.minAnte}+
+                </span>
+              </div>
+
+              {target.contextLabel && (
+                <div className="text-[10px] font-mono-num uppercase tracking-wider text-[#FFE600]">
+                  {target.contextLabel}
+                </div>
+              )}
+
+              <p className="text-xs text-white/90 leading-snug">
+                <StyledEffectText text={desc.description} />
+              </p>
+              {desc.liveNote && (
+                <div className="text-[11px] font-mono-num font-semibold text-emerald-300">
+                  {desc.liveNote}
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        return null;
       })()}
 
       {/* PLAY HAND SLIDE-TO-CENTER OVERLAY */}
@@ -3177,6 +4925,7 @@ export function DaglatroCenter({
         <DaglatroCollectionModal
           discoveredJokerIds={unlockedJokerIds}
           discoveredUmamusumeIds={unlockedUmamusumeIds}
+          discoveredWarframeIds={unlockedWarframeIds}
           onClose={() => setCollectionOpen(false)}
         />
       )}
@@ -3184,6 +4933,7 @@ export function DaglatroCenter({
         <DaglatroModeSelectorModal
           unlockedJokerCount={unlockedJokerIds.length}
           unlockedUmamusumeCount={unlockedUmamusumeIds.length}
+          unlockedWarframeCount={unlockedWarframeIds.length}
           canCancel
           onSelectMode={startRunWithMode}
           onCancel={() => setModePickerOpen(false)}

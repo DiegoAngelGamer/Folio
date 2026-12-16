@@ -55,6 +55,7 @@ import {
   getUnclaimedAchievements,
   getUnlockedBalatroJokerIds,
   getUnlockedUmamusumeCardIds,
+  getUnlockedWarframeCardIds,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
   isDaglatroUnlocked,
@@ -644,6 +645,7 @@ function FolioStudioApp() {
   const daglatroUnlocked = useMemo(() => isDaglatroUnlocked(state), [state]);
   const unlockedBalatroJokerIds = useMemo(() => getUnlockedBalatroJokerIds(state), [state]);
   const unlockedUmamusumeCardIds = useMemo(() => getUnlockedUmamusumeCardIds(state), [state]);
+  const unlockedWarframeCardIds = useMemo(() => getUnlockedWarframeCardIds(state), [state]);
   const isArenaTutorialFullscreen =
     entered &&
     !isPackOpening &&
@@ -1977,17 +1979,19 @@ function FolioStudioApp() {
         {/* Main Active Content */}
         <main
           key={resetEpoch}
-          className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 ${
-            isPackOpening
-              ? 'flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
-              : 'pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
+          className={`flex-1 w-full mx-auto ${
+            activeNav === 'daglatro' && !isPackOpening
+              ? 'max-w-[1640px] px-2 sm:px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : isPackOpening
+              ? 'max-w-7xl px-4 sm:px-8 flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
+              : 'max-w-7xl px-4 sm:px-8 pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
           }`}
         >
           {!isPackOpening && !hwAccelStatus.accelerated && !hwNoticeDismissed && (
             <HardwareAccelerationNotice
               reason={hwAccelStatus.reason}
               onDismiss={() => setHwNoticeDismissed(true)}
-              className="mb-5"
+              className={activeNav === 'daglatro' ? 'mb-2' : 'mb-5'}
             />
           )}
 
@@ -2159,6 +2163,7 @@ function FolioStudioApp() {
                 <DaglatroCenter
                   unlockedJokerIds={unlockedBalatroJokerIds}
                   unlockedUmamusumeIds={unlockedUmamusumeCardIds}
+                  unlockedWarframeIds={unlockedWarframeCardIds}
                   onOpenHelp={() => openSectionHelp('daglatro')}
                   onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                   onReplayTutorial={() => {

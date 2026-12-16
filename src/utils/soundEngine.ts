@@ -38,6 +38,7 @@ import {
   type UiSwitchKind,
   clampPan,
   clampUnit,
+  computeBalatroChipPitch,
   computeBalatroScoringPitch,
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
@@ -78,7 +79,9 @@ class SoundEngine {
   private activeBuildupStopper: (() => void) | null = null;
   private activeUnlockBuildupStopper: (() => void) | null = null;
   private activeFireStopper: (() => void) | null = null;
+  private activeFireIntensityUpdater: ((intensity: number) => void) | null = null;
   private isFireLoopActive = false;
+  private activeFireIntensity = 1;
   private expeditionCompleteAudioBuffer: AudioBuffer | null = null;
   private expeditionCompleteAudioBufferLoading: Promise<AudioBuffer | null> | null = null;
 
@@ -1758,11 +1761,32 @@ class SoundEngine {
     ]);
   }
 
-  startDaglatroFireLoop() {
-    if (this.muted || typeof window === 'undefined' || this.isFireLoopActive) return;
+  private mapFireIntensityToGain(intensity: number): { volume: number; rate: number } {
+    const clamped = Math.max(0.35, Math.min(2.3, intensity));
+    const norm = (clamped - 0.35) / (2.3 - 0.35);
+    return {
+      volume: Number((0.28 + norm * 0.64).toFixed(3)),
+      rate: Number((0.94 + norm * 0.18).toFixed(3)),
+    };
+  }
+
+  setDaglatroFireIntensity(intensity: number) {
+    this.activeFireIntensity = intensity;
+    if (this.activeFireIntensityUpdater) {
+      this.activeFireIntensityUpdater(intensity);
+    }
+  }
+
+  startDaglatroFireLoop(intensity = 1) {
+    this.activeFireIntensity = intensity;
+    if (this.isFireLoopActive) {
+      this.setDaglatroFireIntensity(intensity);
+      return;
+    }
+    if (this.muted || typeof window === 'undefined') return;
     this.isFireLoopActive = true;
     const url = ambientFire1OggUrl;
-    const volume = 0.52;
+    const initialParams = this.mapFireIntensityToGain(intensity);
     const bus = this.getAudioBus();
 
     if (bus) {
@@ -1771,21 +1795,39 @@ class SoundEngine {
       let activeGain: GainNode | null = null;
       let activeFallbackAudio: HTMLAudioElement | null = null;
 
+      const updateIntensity = (nextIntensity: number) => {
+        const nextParams = this.mapFireIntensityToGain(nextIntensity);
+        if (activeGain && this.ctx) {
+          const now = this.ctx.currentTime;
+          activeGain.gain.cancelScheduledValues(now);
+          activeGain.gain.setTargetAtTime(nextParams.volume, now, 0.08);
+        }
+        if (activeSrc && this.ctx) {
+          activeSrc.playbackRate.setTargetAtTime(nextParams.rate, this.ctx.currentTime, 0.1);
+        }
+        if (activeFallbackAudio) {
+          activeFallbackAudio.volume = Math.min(1, nextParams.volume);
+          activeFallbackAudio.playbackRate = nextParams.rate;
+        }
+      };
+      this.activeFireIntensityUpdater = updateIntensity;
+
       const stopper = () => {
         cancelled = true;
         this.isFireLoopActive = false;
+        this.activeFireIntensityUpdater = null;
         if (activeGain && this.ctx) {
           const now = this.ctx.currentTime;
           activeGain.gain.cancelScheduledValues(now);
           activeGain.gain.setValueAtTime(activeGain.gain.value, now);
-          activeGain.gain.linearRampToValueAtTime(0.0001, now + 0.12);
+          activeGain.gain.linearRampToValueAtTime(0.0001, now + 0.14);
         }
         if (activeSrc) {
           const srcToStop = activeSrc;
           activeSrc = null;
           try {
             srcToStop.loop = false;
-            srcToStop.stop((this.ctx?.currentTime ?? 0) + 0.14);
+            srcToStop.stop((this.ctx?.currentTime ?? 0) + 0.16);
           } catch {
             // Ignore stop errors if already ended
           }
@@ -1807,12 +1849,14 @@ class SoundEngine {
       const startDecoded = (decoded: AudioBuffer) => {
         if (cancelled || this.muted || !this.ctx || !this.bus) return;
         const now = this.ctx.currentTime;
+        const latest = this.mapFireIntensityToGain(this.activeFireIntensity);
         const src = this.ctx.createBufferSource();
         src.buffer = decoded;
         src.loop = true;
+        src.playbackRate.setValueAtTime(latest.rate, now);
         const gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(volume, now + 0.12);
+        gain.gain.linearRampToValueAtTime(latest.volume, now + 0.14);
         src.connect(gain);
         gain.connect(this.bus.dryInput);
         src.start(now);
@@ -1821,6 +1865,7 @@ class SoundEngine {
         src.onended = () => {
           if (this.activeFireStopper === stopper) {
             this.activeFireStopper = null;
+            this.activeFireIntensityUpdater = null;
             this.isFireLoopActive = false;
           }
         };
@@ -1839,9 +1884,11 @@ class SoundEngine {
           return;
         }
         try {
+          const latest = this.mapFireIntensityToGain(this.activeFireIntensity);
           const audio = new Audio(url);
           audio.loop = true;
-          audio.volume = volume;
+          audio.volume = Math.min(1, latest.volume);
+          audio.playbackRate = latest.rate;
           activeFallbackAudio = audio;
           void audio.play().catch(() => {});
         } catch {
@@ -1854,9 +1901,16 @@ class SoundEngine {
     try {
       const audio = new Audio(url);
       audio.loop = true;
-      audio.volume = volume;
+      audio.volume = Math.min(1, initialParams.volume);
+      audio.playbackRate = initialParams.rate;
+      this.activeFireIntensityUpdater = (nextIntensity: number) => {
+        const nextParams = this.mapFireIntensityToGain(nextIntensity);
+        audio.volume = Math.min(1, nextParams.volume);
+        audio.playbackRate = nextParams.rate;
+      };
       this.activeFireStopper = () => {
         this.isFireLoopActive = false;
+        this.activeFireIntensityUpdater = null;
         try {
           audio.loop = false;
           audio.pause();
@@ -1873,10 +1927,57 @@ class SoundEngine {
 
   stopDaglatroFireLoop() {
     this.isFireLoopActive = false;
+    this.activeFireIntensityUpdater = null;
     if (this.activeFireStopper) {
       this.activeFireStopper();
       this.activeFireStopper = null;
     }
+  }
+
+  playDaglatroCashOutStep(stepIdx = 0) {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.34, 0.08);
+    const freq = 680 * Math.pow(1.07, Math.min(10, Math.max(0, stepIdx)));
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.24, now + 0.065);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.002, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  playDaglatroCashOutTotal() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.4, 0.12);
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const t0 = now + idx * 0.048;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t0 + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
   }
 
   playDaglatroCardSelect(selected: boolean) {
@@ -1914,7 +2015,7 @@ class SoundEngine {
     this.playWavUrl(cardDiscardOggUrl, 0.92);
   }
 
-  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative') {
+  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze') {
     if (this.muted || edition === 'base') return;
     if (edition === 'foil') {
       const url = this.balatroFoilRoundRobin ? foil2OggUrl : foil1OggUrl;
@@ -1930,7 +2031,63 @@ class SoundEngine {
       this.playWavUrl(polychrome1OggUrl, 0.94);
       return;
     }
+    if (edition === 'ablaze') {
+      this.playAblazeIgnite();
+      return;
+    }
     this.playWavUrl(negativeOggUrl, 0.94);
+  }
+
+  private playAblazeIgnite() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.28, 0);
+
+    // Warm flame whoosh (pink noise swept bandpass) + ember crackle pops
+    const len = Math.floor(ctx.sampleRate * 0.28);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    const samples = generatePinkNoiseSamples(len);
+    for (let i = 0; i < len; i++) data[i] = samples[i];
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1950, now + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(680, now + 0.28);
+    filter.Q.setValueAtTime(1.6, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.exponentialRampToValueAtTime(0.45, now + 0.035);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(out);
+    src.start(now);
+    src.stop(now + 0.28);
+
+    // Crisp ember spark harmonic ping
+    [587.33, 880].forEach((freq, idx) => {
+      const t0 = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t0 + 0.11);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.085, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.14);
+    });
   }
 
   playWheelNope() {
@@ -1955,9 +2112,9 @@ class SoundEngine {
     });
   }
 
-  playDaglatroChipBlip(streakIndex = 0) {
+  playDaglatroChipBlip(streakIndex = 0, totalChipTriggers = 1) {
     if (this.muted) return;
-    this.playWavUrl(chips1OggUrl, 0.9, computeBalatroScoringPitch(streakIndex));
+    this.playWavUrl(chips1OggUrl, 0.9, computeBalatroChipPitch(streakIndex, totalChipTriggers));
   }
 
   playDaglatroMultHit(isXMult = false, streakIndex = 0) {

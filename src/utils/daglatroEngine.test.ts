@@ -13,6 +13,7 @@ import {
   POKER_HAND_ORDER,
   POKER_HAND_SPECS,
   SEAL_SPECS,
+  SKIP_TAG_SPECS,
   SPECTRAL_CARDS,
   TAROT_CARDS,
   VOUCHERS,
@@ -20,6 +21,12 @@ import {
   type Suit,
 } from '../data/daglatroCatalog';
 import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
+import {
+  isPrimeWarframeId,
+  resolveWarframeRuleId,
+  WARFRAME_JOKER_SPECS,
+  WARFRAME_PRIME_TO_BASE,
+} from '../data/warframeJokers';
 import {
   applySpectralEffect,
   buyShopOffer,
@@ -42,21 +49,36 @@ import {
   getJokerEffectiveSellValue,
   getJokerLiveBadge,
   getJokerSlotLimit,
+  canSkipCurrentBlind,
+  enterEndlessFromVictory,
   getRerollBaseCost,
+  getScoreFireMetrics,
+  getSkipTagForBlind,
   leaveShopAndStartNextBlind,
   openShopBoosterPack,
   pickBoosterOption,
   playHand,
   rerollBossBlindWithVoucher,
   rerollShop,
+  rollGuaranteedWarframePrimeEdition,
   rollNaturalJokerEdition,
   rollNextAnteVoucher,
+  selectBlindToPlay,
   sellJoker,
+  skipBlindFromSelect,
   skipBoosterPack,
+  skipCurrentBlind,
+  skipUpcomingBigBlindFromShop,
   startBlind,
   useConsumableFromSlot,
   type PlayingCard,
 } from './daglatroEngine';
+import {
+  decodeBasicHtmlEntities,
+  getEffectiveConsumableTooltipText,
+  getLiveJokerDescription,
+  getLiveSkipTagDescription,
+} from './daglatroJokerText';
 
 function makeSeededRng(seed = 1234567): () => number {
   let state = seed >>> 0;
@@ -70,10 +92,12 @@ function card(id: string, suit: Suit, rank: Rank, extraChips = 0): PlayingCard {
   return { id, suit, rank, extraChips };
 }
 
-test('Catalog completeness: 150 Jokers + 38 Umamusume Jokers, 10 Poker Hands, 28 Boss Blinds, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 18 Packs, 8 Enhancements, 4 Seals', () => {
+test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 10 Poker Hands, 28 Boss Blinds, 24 Skip Tags, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 21 Packs, 8 Enhancements, 4 Seals', () => {
   assert.equal(JOKER_SPECS.length, 150);
   assert.equal(Object.keys(JOKER_MAP).length, 150);
   assert.equal(UMAMUSUME_JOKER_SPECS.length, 38);
+  assert.equal(WARFRAME_JOKER_SPECS.length, 25);
+  assert.equal(SKIP_TAG_SPECS.length, 24);
   for (const j of JOKER_SPECS) {
     assert.ok(j.cost >= 1, `${j.name} should have valid cost`);
     assert.ok(j.sellValue >= 1, `${j.name} should have valid sellValue`);
@@ -84,6 +108,11 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume Jokers, 10 Poker Hands, 28
     assert.ok(resolved, `${u.id} must resolve via getAnyJokerSpec`);
     assert.equal(resolved.isUmamusume, true);
   }
+  for (const w of WARFRAME_JOKER_SPECS) {
+    const resolved = getAnyJokerSpec(w.id);
+    assert.ok(resolved, `${w.id} must resolve via getAnyJokerSpec`);
+    assert.equal(resolved.isWarframe, true);
+  }
   assert.equal(POKER_HAND_ORDER.length, 10);
   assert.equal(ANTE_BASE_CHIPS.length, 8);
   assert.equal(BOSS_BLINDS.length, 28);
@@ -91,7 +120,8 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume Jokers, 10 Poker Hands, 28
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
-  assert.equal(BOOSTER_PACK_SPECS.length, 18);
+  assert.equal(BOOSTER_PACK_SPECS.length, 21);
+  assert.equal(EDITION_SPECS.ablaze.extraCost, 3);
   assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
   assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
 });
@@ -230,7 +260,7 @@ test('Strict left-to-right Joker evaluation order affects final score (+Mult bef
   const rng = makeSeededRng(42);
 
   // Setup scenario A: [Joker (+4 Mult), Cavendish (X3 Mult)]
-  const runA = createNewRun(rng);
+  const runA = selectBlindToPlay(createNewRun(rng), rng);
   runA.hand = [card('h1', 'Spades', 14)]; // High Card Ace: base 5x1 + Ace(11) = 16 Chips x 1 Mult
   runA.targetScore = 999999;
   runA.jokers = [
@@ -242,7 +272,7 @@ test('Strict left-to-right Joker evaluation order affects final score (+Mult bef
   assert.equal(resA.handScore, 240);
 
   // Setup scenario B: [Cavendish (X3 Mult), Joker (+4 Mult)]
-  const runB = createNewRun(rng);
+  const runB = selectBlindToPlay(createNewRun(rng), rng);
   runB.hand = [card('h1', 'Spades', 14)];
   runB.targetScore = 999999;
   runB.jokers = [
@@ -257,7 +287,7 @@ test('Strict left-to-right Joker evaluation order affects final score (+Mult bef
 
 test('Held-in-hand abilities (Baron, Shoot the Moon, Raised Fist, Mime) & Blueprint/Hanging Chad work accurately', () => {
   const rng = makeSeededRng(77);
-  const run = createNewRun(rng);
+  const run = selectBlindToPlay(createNewRun(rng), rng);
   run.targetScore = 999999;
   run.hand = [
     card('p1', 'Hearts', 12), // played Queen
@@ -329,7 +359,7 @@ test('Boss Blinds apply authentic handicaps and Chicot / Luchador disable them',
 
 test('Cash Out calculates Blind reward, remaining hands, $5 interest cap, and To the Moon bonus', () => {
   const rng = makeSeededRng(123);
-  const run = createNewRun(rng);
+  const run = selectBlindToPlay(createNewRun(rng), rng);
   run.money = 30; // normal interest cap $5; with To the Moon -> $5 + $6 = $11
   run.jokers = [createActiveJoker(run, 'bal-084-to-the-moon', rng)];
   run.hand = [
@@ -353,7 +383,7 @@ test('Strict Base-Game Joker Pool Rule: Shop and Buffoon Packs ONLY use base-gam
   const rng = makeSeededRng(2025);
 
   // Win Small Blind cleanly
-  let run = createNewRun(rng);
+  let run = selectBlindToPlay(createNewRun(rng), rng);
   run.money = 5000;
   run.hand = [
     card('1', 'Spades', 14),
@@ -441,7 +471,7 @@ test('Strict Base-Game Joker Pool Rule: Shop and Buffoon Packs ONLY use base-gam
 
 test('Planets, Tarots, Canio, Constellation, Red Card, Mr. Bones, and Victory on Ante 8 work properly', () => {
   const rng = makeSeededRng(555);
-  let run = createNewRun(rng);
+  let run = selectBlindToPlay(createNewRun(rng), rng);
   run.jokers = [
     createActiveJoker(run, 'bal-055-constellation', rng),
     createActiveJoker(run, 'bal-146-canio', rng),
@@ -495,7 +525,7 @@ test('Planets, Tarots, Canio, Constellation, Red Card, Mr. Bones, and Victory on
   assert.equal(winRes.run.phase, 'victory');
 
   // Mr. Bones saves if >= 25% of targetScore on final hand
-  const boneRun = createNewRun(rng);
+  const boneRun = selectBlindToPlay(createNewRun(rng), rng);
   boneRun.targetScore = 100;
   boneRun.roundScore = 0;
   boneRun.handsLeft = 1;
@@ -550,12 +580,13 @@ test('Editions: Wiki probabilities, extra costs, sell values, and Negative +1 Jo
   assert.equal(EDITION_SPECS.polychrome.extraCost, 5);
   assert.equal(EDITION_SPECS.negative.extraCost, 5);
 
-  // Exact Wiki threshold verification: 0.003 Neg, 0.003 Poly, 0.014 Holo, 0.020 Foil, 0.960 Base
+  // Exact natural weights: 0.003 Neg, 0.003 Poly, 0.014 Holo, 0.008 Ablaze, 0.020 Foil, rest Base
   assert.equal(rollNaturalJokerEdition(() => 0.001, true), 'negative');
   assert.equal(rollNaturalJokerEdition(() => 0.004, true), 'polychrome');
   assert.equal(rollNaturalJokerEdition(() => 0.015, true), 'holographic');
+  assert.equal(rollNaturalJokerEdition(() => 0.023, true), 'ablaze');
   assert.equal(rollNaturalJokerEdition(() => 0.035, true), 'foil');
-  assert.equal(rollNaturalJokerEdition(() => 0.045, true), 'base');
+  assert.equal(rollNaturalJokerEdition(() => 0.055, true), 'base');
   // Standard playing cards / allowNegative=false must never roll Negative
   assert.equal(rollNaturalJokerEdition(() => 0.001, false), 'polychrome');
 
@@ -600,7 +631,7 @@ test('Editions: Wiki probabilities, extra costs, sell values, and Negative +1 Jo
   assert.equal(soldInv.run.jokers.length, 2);
   assert.equal(soldInv.run.jokers[1].edition, 'base');
 
-  const stencilRun = createNewRun(rng);
+  const stencilRun = selectBlindToPlay(createNewRun(rng), rng);
   stencilRun.targetScore = 999999;
   stencilRun.hand = [card('s1', 'Spades', 14)]; // High Card Ace: 16 Chips x 1 Mult
   stencilRun.jokers = [
@@ -619,7 +650,7 @@ test('Strict L->R scoring math for card Editions, Joker Editions, Blueprint, and
   // Card 1 (Ace Foil): +11C -> 21C, +50C -> 71C (x2M).
   // Card 2 (Ace Polychrome): +11C -> 82C, X1.5M -> 3M.
   // Card 3? Let's put Holographic Ace first and Polychrome Ace second vs reversed to prove order!
-  const cardOrderRun = createNewRun(rng);
+  const cardOrderRun = selectBlindToPlay(createNewRun(rng), rng);
   cardOrderRun.targetScore = 999999;
   cardOrderRun.hand = [
     { id: 'a1', suit: 'Spades', rank: 14, extraChips: 0, edition: 'holographic' },
@@ -635,7 +666,7 @@ test('Strict L->R scoring math for card Editions, Joker Editions, Blueprint, and
   assert.equal(resPolyThenHolo.handScore, 416);
 
   // Joker ability executes before its own Edition, Blueprint does NOT copy right Joker's Edition
-  const jokerOrderRun = createNewRun(rng);
+  const jokerOrderRun = selectBlindToPlay(createNewRun(rng), rng);
   jokerOrderRun.targetScore = 999999;
   jokerOrderRun.hand = [card('s1', 'Spades', 14)]; // High Card Ace -> 16 Chips x 1 Mult
   jokerOrderRun.jokers = [
@@ -732,7 +763,7 @@ test('All 8 Card Enhancements & 4 Card Seals work accurately in evaluation, scor
   assert.equal(stoneEval.handName, 'High Card');
   assert.deepEqual(stoneEval.scoringCardIds, ['1', '2']);
 
-  const enhRun = createNewRun(rng);
+  const enhRun = selectBlindToPlay(createNewRun(rng), rng);
   enhRun.targetScore = 999999;
   enhRun.money = 0;
   enhRun.hand = [
@@ -746,7 +777,7 @@ test('All 8 Card Enhancements & 4 Card Seals work accurately in evaluation, scor
   assert.equal(enhRes.handScore, 846);
 
   // 2. Glass Card: X2 Mult & 1/4 shatter (rng()=0.1 shatters), scales Glass Joker & Canio
-  const glassRun = createNewRun(() => 0.1);
+  const glassRun = selectBlindToPlay(createNewRun(() => 0.1), () => 0.1);
   glassRun.targetScore = 999999;
   const gCard: PlayingCard = { id: 'g1', suit: 'Hearts', rank: 13, extraChips: 0, enhancement: 'glass' };
   glassRun.deck = [gCard];
@@ -769,7 +800,7 @@ test('All 8 Card Enhancements & 4 Card Seals work accurately in evaluation, scor
   assert.equal(followRes.handScore, 56);
 
   // 3. Lucky Card: 1/5 +20M & 1/15 +$20, scales Lucky Cat (+0.25 per hit)
-  const luckyRun = createNewRun(() => 0.01);
+  const luckyRun = selectBlindToPlay(createNewRun(() => 0.01), () => 0.01);
   luckyRun.targetScore = 999999;
   luckyRun.money = 0;
   luckyRun.hand = [{ id: 'l1', suit: 'Diamonds', rank: 14, extraChips: 0, enhancement: 'lucky' }];
@@ -781,7 +812,7 @@ test('All 8 Card Enhancements & 4 Card Seals work accurately in evaluation, scor
   assert.equal(lRes.handScore, 504);
 
   // 4. Seals: Red Seal (retriggers scoring + held Steel + Gold), Gold Seal (+$3 score), Purple Seal (Tarot on discard), Blue Seal (Planet on win)
-  const sealRun = createNewRun(() => 0.1);
+  const sealRun = selectBlindToPlay(createNewRun(() => 0.1), () => 0.1);
   sealRun.targetScore = 50;
   sealRun.money = 0;
   sealRun.jokers = [createActiveJoker(sealRun, 'bal-001-joker', () => 0.1)];
@@ -986,7 +1017,7 @@ test('All 32 Vouchers (16 Tier 1 -> Tier 2 chains): prerequisites, discounts, sl
   assert.equal(canRerollBossBlind(retconRun), true);
 
   // 6. Observatory (X1.5 Mult for matching Planet held in consumables)
-  const obsRun = createNewRun(rng);
+  const obsRun = selectBlindToPlay(createNewRun(rng), rng);
   obsRun.vouchers = ['observatory'];
   obsRun.consumables = [createConsumable(obsRun, 'planet', 'pluto')];
   obsRun.hand = [{ id: 'a1', suit: 'Spades', rank: 14, extraChips: 0 }];
@@ -1019,7 +1050,7 @@ test('All 32 Vouchers (16 Tier 1 -> Tier 2 chains): prerequisites, discounts, sl
 
 test('Upgraded Jokers: Vampire consumes enhancements, Midas Mask turns face cards Gold, Golden Ticket pays $4, Driver’s License requires 16+ enhanced', () => {
   const rng = makeSeededRng(1111);
-  const run = createNewRun(rng);
+  const run = selectBlindToPlay(createNewRun(rng), rng);
   run.money = 0;
   run.targetScore = 999999;
   run.jokers = [
@@ -1079,7 +1110,7 @@ test('Director’s Cut & Retcon refresh live Boss Blind state when rerolled at s
 
 test('estimateSelectedHandScore accurately predicts single-hand lethal score for Balatro fire without mutating run', () => {
   const rng = makeSeededRng(777);
-  const run = createNewRun(rng);
+  const run = selectBlindToPlay(createNewRun(rng), rng);
   run.targetScore = 300;
   run.jokers = [createActiveJoker(run, 'bal-006-jolly-joker', rng)]; // +8 Mult if Pair
   run.hand = [
@@ -1189,7 +1220,7 @@ test('All 38 Umamusume Joker effects trigger accurately including both favored E
   const fixedRng = () => 0.5;
 
   const makeDeckRun = (jokerIds: string[]) => {
-    const r = createNewRun(fixedRng, 'folio');
+    const r = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
     r.targetScore = 999_999_999;
     r.jokers = jokerIds.map((id) => createActiveJoker(r, id, fixedRng));
     return r;
@@ -1622,6 +1653,567 @@ test('All 38 Umamusume Joker effects trigger accurately including both favored E
     assert.equal(getJokerLiveBadge(res.run.jokers[1], res.run), 'X2.25 DÚO/1.ª');
   }
 });
+
+test('Steel Cards: Chariot Tarot, held X1.5 Mult, Mime/Red Seal retriggers, debuffing, played vs held, and Steel Joker badge', () => {
+  const fixedRng = () => 0.999;
+
+  // 1. Chariot Tarot turns selected card into Steel in both hand and deck
+  {
+    const run = createNewRun(fixedRng);
+    const aceSpades = card('c1', 'Spades', 14);
+    const twoHearts = card('c2', 'Hearts', 2);
+    run.hand = [aceSpades, twoHearts];
+    run.deck = [{ ...aceSpades }, { ...twoHearts }];
+    run.consumables = [createConsumable(run, 'tarot', 'the-chariot')];
+
+    const chariotRes = useConsumableFromSlot(
+      run,
+      run.consumables[0].instanceId,
+      ['c2'],
+      fixedRng
+    );
+    assert.equal(chariotRes.ok, true);
+    assert.equal(chariotRes.run.hand[1].enhancement, 'steel');
+    assert.equal(chariotRes.run.deck[1].enhancement, 'steel');
+  }
+
+  // 2. Held Steel Card grants X1.5 Mult (with Mime & Red Seal retriggering -> X1.5^3)
+  {
+    const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+    run.targetScore = 999999;
+    run.hand = [
+      card('p1', 'Spades', 14), // Played Ace High Card: 5 + 11 = 16 Chips, Mult = 1
+      { ...card('h_steel', 'Hearts', 4), enhancement: 'steel' }, // Held -> X1.5
+    ];
+    const est = estimateSelectedHandScore(run, ['p1']);
+    const res = playHand(run, ['p1'], fixedRng);
+    // 16 * (1 * 1.5) = 24
+    assert.equal(res.handScore, 24);
+    assert.equal(est, 24);
+    assert.ok(
+      res.events.some(
+        (ev) => ev.targetType === 'card' && ev.targetId === 'h_steel' && ev.deltaText === 'X1.5 Mult'
+      )
+    );
+
+    // Playing the Steel Card itself does NOT grant X1.5 Mult (must remain held in hand)
+    const playedSteelRes = playHand(run, ['h_steel'], fixedRng);
+    // 4 of Hearts High Card: 5 + 4 = 9 * 1 = 9
+    assert.equal(playedSteelRes.handScore, 9);
+
+    // Mime + Red Seal retrigger held Steel Card 3 times total (1 + 1 + 1 -> 1.5^3 = 3.375 -> rounded 2 decimals per step)
+    const retriggerRun = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+    retriggerRun.targetScore = 999999;
+    retriggerRun.jokers = [createActiveJoker(retriggerRun, 'bal-019-mime', fixedRng)];
+    retriggerRun.hand = [
+      card('p1', 'Spades', 14),
+      { ...card('h_red_steel', 'Hearts', 4), enhancement: 'steel', seal: 'red' },
+    ];
+    const retriggerRes = playHand(retriggerRun, ['p1'], fixedRng);
+    // Step 1: 1 * 1.5 = 1.5; Step 2: 1.5 * 1.5 = 2.25; Step 3: 2.25 * 1.5 = 3.38 -> 16 * 3.38 = 54
+    assert.equal(retriggerRes.handScore, Math.round(16 * 3.38));
+    assert.equal(
+      retriggerRes.events.filter((ev) => ev.targetId === 'h_red_steel' && ev.deltaText === 'X1.5 Mult').length,
+      3
+    );
+  }
+
+  // 3. Debuffed Steel Card in hand does NOT trigger X1.5 Mult
+  {
+    const run = createNewRun(fixedRng);
+    run.blindType = 'boss';
+    run.anteBosses[1] = 'the-club';
+    const started = startBlind(run, fixedRng);
+    started.targetScore = 999999;
+    started.hand = [
+      card('p1', 'Spades', 14),
+      { ...card('h_debuffed_steel', 'Clubs', 5), enhancement: 'steel' },
+    ];
+    const res = playHand(started, ['p1'], fixedRng);
+    assert.equal(res.handScore, 16);
+  }
+
+  // 4. Steel Joker scales X(1 + 0.2 * steelCountInDeck) and exposes accurate live badge
+  {
+    const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+    run.targetScore = 999999;
+    const steelJoker = createActiveJoker(run, 'bal-032-steel-joker', fixedRng);
+    run.jokers = [steelJoker];
+    run.deck = [
+      { ...card('d1', 'Spades', 2), enhancement: 'steel' },
+      { ...card('d2', 'Hearts', 3), enhancement: 'steel' },
+      card('d3', 'Clubs', 4),
+    ];
+    run.hand = [card('p1', 'Spades', 14), card('h2', 'Diamonds', 5)];
+    assert.equal(getJokerLiveBadge(steelJoker, run), 'X1.4 Mult');
+
+    const res = playHand(run, ['p1'], fixedRng);
+    // High Card Ace (16 Chips * 1 Mult) * X1.4 Steel Joker = 22.4 -> 22
+    assert.equal(res.handScore, Math.round(16 * 1.4));
+  }
+});
+
+test('Mega Arcana Pack consumes picked conversion Tarot options and decrements picksRemaining', () => {
+  const fixedRng = () => 0.999;
+  const run = createNewRun(fixedRng);
+  const c1 = card('m1', 'Spades', 10);
+  const c2 = card('m2', 'Hearts', 9);
+  const c3 = card('m3', 'Diamonds', 8);
+  run.hand = [];
+  run.drawPile = [];
+  run.deck = [{ ...c1 }, { ...c2 }, { ...c3 }];
+  run.phase = 'booster_open';
+  run.boosterReturnPhase = 'shop';
+  run.openedBooster = {
+    packId: 'arcana-mega',
+    picksRemaining: 2,
+    packHand: [c1, c2, c3],
+    options: [
+      { optionId: 'opt-magician', kind: 'tarot', tarotId: 'the-magician' },
+      { optionId: 'opt-star', kind: 'tarot', tarotId: 'the-star' },
+      { optionId: 'opt-empress', kind: 'tarot', tarotId: 'the-empress' },
+    ],
+  };
+
+  // Pick 1: The Magician converts m1 to Lucky, consumes option & decrements picksRemaining 2 -> 1
+  const pick1 = pickBoosterOption(run, 'opt-magician', ['m1'], fixedRng, JOKER_SPECS.map((j) => j.id));
+  assert.equal(pick1.ok, true);
+  assert.equal(pick1.run.phase, 'booster_open');
+  assert.ok(pick1.run.openedBooster);
+  assert.equal(pick1.run.openedBooster.picksRemaining, 1);
+  assert.equal(pick1.run.openedBooster.options.some((o) => o.optionId === 'opt-magician'), false);
+  assert.equal(pick1.run.openedBooster.packHand?.[0]?.enhancement, 'lucky');
+  assert.equal(pick1.run.lastConsumableUsed?.id, 'the-magician');
+
+  // Trying to reuse the already consumed option fails cleanly
+  const replayPick = pickBoosterOption(pick1.run, 'opt-magician', ['m2'], fixedRng);
+  assert.equal(replayPick.ok, false);
+
+  // Pick 2: The Star converts m2 & m3 to Diamonds, finishes booster and returns to shop
+  const pick2 = pickBoosterOption(pick1.run, 'opt-star', ['m2', 'm3'], fixedRng);
+  assert.equal(pick2.ok, true);
+  assert.equal(pick2.run.phase, 'shop');
+  assert.equal(pick2.run.openedBooster, null);
+  assert.equal(pick2.run.deck[1].suit, 'Diamonds');
+  assert.equal(pick2.run.deck[2].suit, 'Diamonds');
+});
+
+test('The Fool validates lastConsumableUsed & free slots before consuming or charging money', () => {
+  const fixedRng = () => 0.5;
+  const run = createNewRun(fixedRng);
+  run.money = 10;
+  run.lastConsumableUsed = null;
+
+  // 1. Using The Fool from slot with no prior Tarot/Planet fails and keeps The Fool in slot
+  const foolInst = createConsumable(run, 'tarot', 'the-fool');
+  run.consumables = [foolInst];
+  const failSlot = useConsumableFromSlot(run, foolInst.instanceId, [], fixedRng);
+  assert.equal(failSlot.ok, false);
+  assert.equal(failSlot.run.consumables.length, 1);
+
+  // 2. Buying & using The Fool when a prior Tarot exists succeeds cleanly and spawns copy
+  const withLast: typeof run = {
+    ...run,
+    consumables: [],
+    lastConsumableUsed: { kind: 'planet', id: 'jupiter' },
+    phase: 'shop',
+    shopOffers: [{ offerId: 'shop-fool', kind: 'tarot', tarotId: 'the-fool', cost: 3, sold: false }],
+  };
+  const buyRes = buyShopOffer(withLast, 'shop-fool', 'keep', fixedRng);
+  assert.equal(buyRes.ok, true);
+  assert.equal(buyRes.run.consumables.length, 1);
+  assert.equal(buyRes.run.consumables[0].kind, 'tarot');
+
+  const foolSaved = buyRes.run.consumables[0];
+  const copyRes = useConsumableFromSlot(buyRes.run, foolSaved.instanceId, [], fixedRng);
+  assert.equal(copyRes.ok, true);
+  assert.equal(copyRes.run.consumables.length, 1);
+  assert.equal(copyRes.run.consumables[0].kind, 'planet');
+  if (copyRes.run.consumables[0].kind === 'planet') {
+    assert.equal(copyRes.run.consumables[0].planetId, 'jupiter');
+  }
+  // Using The Fool itself should keep lastConsumableUsed as jupiter, not overwrite with the-fool
+  assert.equal(copyRes.run.lastConsumableUsed?.id, 'jupiter');
+
+  // 3. Using The Fool from a booster when consumable tray is already full fails cleanly without losing booster state
+  const fullBoosterRun = createNewRun(fixedRng);
+  fullBoosterRun.consumables = [
+    createConsumable(fullBoosterRun, 'tarot', 'the-empress'),
+    createConsumable(fullBoosterRun, 'tarot', 'the-hierophant'),
+  ];
+  fullBoosterRun.lastConsumableUsed = { kind: 'tarot', id: 'the-hermit' };
+  fullBoosterRun.phase = 'booster_open';
+  fullBoosterRun.openedBooster = {
+    packId: 'arcana-normal',
+    picksRemaining: 1,
+    options: [{ optionId: 'opt-fool', kind: 'tarot', tarotId: 'the-fool' }],
+  };
+  const blockedPick = pickBoosterOption(fullBoosterRun, 'opt-fool', [], fixedRng);
+  assert.equal(blockedPick.ok, false);
+  assert.equal(blockedPick.run.phase, 'booster_open');
+  assert.equal(blockedPick.run.openedBooster?.options.length, 1);
+});
+
+test('Scoreboard Fire: Misprint conservative floor prevents false flames, and overkill ratio scales intensity', () => {
+  const fixedRng = () => 0.999;
+  const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+  run.targetScore = 300;
+  run.roundScore = 0;
+  run.jokers = [createActiveJoker(run, 'bal-027-misprint', fixedRng)];
+  run.hand = [card('p1', 'Spades', 2), card('p2', 'Hearts', 5)]; // High Card 5 -> 5 + 5 = 10 Chips x 1 Mult
+
+  // Conservative estimate treats Misprint as +0 Mult -> est = 10 < 300 -> NO false fire!
+  const est = estimateSelectedHandScore(run, ['p1']);
+  assert.equal(est, 7);
+  assert.equal(getScoreFireMetrics(run.roundScore + est, run.targetScore).active, false);
+
+  // If roundScore is already 295 + 7 = 302 >= 300, fire activates cleanly
+  const fireAlmost = getScoreFireMetrics(295 + est, 300);
+  assert.equal(fireAlmost.active, true);
+
+  // Overkill intensity increases strictly as projected score dwarfs targetScore
+  const fire1x = getScoreFireMetrics(300, 300);
+  const fire3x = getScoreFireMetrics(900, 300);
+  const fire50x = getScoreFireMetrics(15000, 300);
+  assert.equal(fire1x.active, true);
+  assert.ok(fire3x.intensity > fire1x.intensity);
+  assert.ok(fire50x.intensity > fire3x.intensity);
+  assert.ok(fire50x.intensity <= 2.25);
+});
+
+test('Skip Blind & Endless Mode (Ante 9+) work cleanly with Blind Select flow', () => {
+  const fixedRng = () => 0.123;
+  const run = createNewRun(fixedRng);
+  assert.equal(run.phase, 'blind_select');
+  assert.equal(canSkipCurrentBlind(run), true);
+  run.anteTags.small = { tagId: 'economy' };
+  run.anteTags.big = { tagId: 'd6' };
+  const smallTag = getSkipTagForBlind(run, 'small');
+  assert.equal(smallTag.id, 'economy');
+  const skipped = skipCurrentBlind(run, fixedRng);
+  assert.equal(skipped.ok, true);
+  assert.equal(skipped.run.blindType, 'big');
+  assert.equal(skipped.run.phase, 'blind_select');
+  assert.equal(skipped.run.money, 8); // Economy doubled $4 -> $8
+
+  // Start Big Blind and verify after playing 1 hand, cannot skip mid-round
+  const startedBig = selectBlindToPlay(skipped.run, fixedRng);
+  assert.equal(startedBig.phase, 'playing');
+  const afterHand = playHand(startedBig, [startedBig.hand[0].id], fixedRng);
+  assert.equal(canSkipCurrentBlind(afterHand.run), false);
+
+  // Endless mode unlocks Ante 9+ targets after Ante 8 Boss victory
+  const ante8BossRun = createNewRun(fixedRng);
+  ante8BossRun.ante = 8;
+  ante8BossRun.blindType = 'boss';
+  ante8BossRun.phase = 'victory';
+  ante8BossRun.cashOut = {
+    blindName: 'Amber Acorn',
+    blindReward: 8,
+    remainingHands: 2,
+    handsBonus: 2,
+    interestEarned: 3,
+    interestCap: 5,
+    jokerPayouts: [],
+    totalEarned: 13,
+  };
+  const endlessCashOut = enterEndlessFromVictory(ante8BossRun, fixedRng);
+  assert.equal(endlessCashOut.phase, 'cash_out');
+  const inShop = enterShopFromCashOut(endlessCashOut, JOKER_SPECS.map((j) => j.id), fixedRng);
+  const ante9Small = leaveShopAndStartNextBlind(inShop, fixedRng);
+  assert.equal(ante9Small.ante, 9);
+  assert.equal(ante9Small.blindType, 'small');
+  assert.equal(ante9Small.phase, 'blind_select');
+  assert.ok(ante9Small.targetScore >= 110000);
+
+  // Skipping upcoming Big Blind from Shop after Small Blind
+  const smallShop = createNewRun(fixedRng);
+  smallShop.phase = 'shop';
+  smallShop.blindType = 'small';
+  smallShop.anteTags.big = { tagId: 'speed' };
+  const skipBigRes = skipUpcomingBigBlindFromShop(smallShop, fixedRng);
+  assert.equal(skipBigRes.ok, true);
+  assert.equal(skipBigRes.run.blindType, 'big');
+  const nextIsBoss = leaveShopAndStartNextBlind(skipBigRes.run, fixedRng);
+  assert.equal(nextIsBoss.blindType, 'boss');
+  assert.equal(nextIsBoss.phase, 'blind_select');
+});
+
+test('Live Joker & Consumable description helpers resolve dynamic run state and strip HTML entities', () => {
+  const fixedRng = () => 0.5;
+  const run = createNewRun(fixedRng);
+  run.money = 25;
+  run.discardsLeft = 2;
+  run.lastConsumableUsed = { kind: 'tarot', id: 'the-hermit' };
+
+  const bull = createActiveJoker(run, 'bal-093-bull', fixedRng);
+  const banner = createActiveJoker(run, 'bal-022-banner', fixedRng);
+  const stencil = createActiveJoker(run, 'bal-017-joker-stencil', fixedRng);
+  run.jokers = [bull, banner, stencil];
+
+  assert.ok(getLiveJokerDescription('bal-093-bull', bull, run).text.includes('+50 Chips'));
+  assert.ok(getLiveJokerDescription('bal-022-banner', banner, run).text.includes('+60 Chips'));
+  assert.ok(getLiveJokerDescription('bal-017-joker-stencil', stencil, run).text.includes('X3 Mult'));
+  assert.equal(decodeBasicHtmlEntities('a &gt;= 4 &amp; b &lt; 2'), 'a >= 4 & b < 2');
+
+  const foolTooltip = getEffectiveConsumableTooltipText('tarot', 'the-fool', 'Copia último', run);
+  assert.ok(foolTooltip.text.includes('The Hermit'));
+});
+
+test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition & identical rules, and Ablaze edition', () => {
+  const rng = makeSeededRng(7070);
+  const unlockedJokers = JOKER_SPECS.slice(0, 10).map((j) => j.id);
+  const unlockedWarframes = WARFRAME_JOKER_SPECS.map((w) => w.id);
+
+  // Excalibur Umbra is unique, NOT Prime; 10 Primes map cleanly to base Warframes
+  assert.equal(isPrimeWarframeId('wf-excalibur-umbra'), false);
+  assert.equal(Object.keys(WARFRAME_PRIME_TO_BASE).length, 10);
+  assert.equal(resolveWarframeRuleId('wf-ember-prime'), 'wf-ember');
+
+  // Guaranteed Prime Edition is NEVER 'base'
+  for (let i = 0; i < 100; i++) {
+    const ed = rollGuaranteedWarframePrimeEdition(() => i / 100);
+    assert.notEqual(ed, 'base');
+  }
+
+  // Normal mode never rolls Warframe packs
+  for (let i = 0; i < 40; i++) {
+    const r = createNewRun(rng, 'normal');
+    r.phase = 'cash_out';
+    const shop = enterShopFromCashOut(r, unlockedJokers, rng, [], unlockedWarframes);
+    assert.equal(shop.shopPacks.some((p) => p.packId.startsWith('warframe-')), false);
+  }
+
+  // Folio mode with empty unlockedWarframes never rolls Warframe packs
+  for (let i = 0; i < 30; i++) {
+    const r = createNewRun(rng, 'folio');
+    r.phase = 'cash_out';
+    const shop = enterShopFromCashOut(r, unlockedJokers, rng, [], []);
+    assert.equal(shop.shopPacks.some((p) => p.packId.startsWith('warframe-')), false);
+  }
+
+  // Folio mode offers Warframe packs, Prime rate stays rare (~12%), and Primes always have non-base edition
+  let totalPulled = 0;
+  let primeCount = 0;
+  const packRun = createNewRun(rng, 'folio');
+  packRun.phase = 'shop';
+  packRun.money = 1000;
+  for (let i = 0; i < 80; i++) {
+    packRun.shopPacks = [{ slotId: `wf_${i}`, packId: 'warframe-mega', cost: 9, opened: false }];
+    const opened = openShopBoosterPack(packRun, `wf_${i}`, unlockedJokers, rng, [], unlockedWarframes);
+    assert.equal(opened.ok, true);
+    for (const opt of opened.run.openedBooster?.options ?? []) {
+      assert.equal(opt.kind, 'joker');
+      if (opt.kind === 'joker') {
+        totalPulled += 1;
+        if (isPrimeWarframeId(opt.jokerId)) {
+          primeCount += 1;
+          assert.notEqual(opt.edition ?? 'base', 'base', 'Prime Warframes must always roll a non-base Edition');
+        }
+      }
+    }
+  }
+  assert.ok(primeCount > 0 && primeCount < totalPulled * 0.35, `Expected rare Primes (~12%), got ${primeCount}/${totalPulled}`);
+
+  // Ablaze Edition gives +35 Chips and +6 Mult on both Playing Cards and Jokers
+  const fixedRng = () => 0.9;
+  const ablazeRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  ablazeRun.targetScore = 999999;
+  ablazeRun.jokers = [createActiveJoker(ablazeRun, 'wf-ember-prime', fixedRng, 'ablaze')];
+  ablazeRun.hand = [
+    { id: 'a1', suit: 'Spades', rank: 14, extraChips: 0, edition: 'ablaze' },
+    card('a2', 'Hearts', 2),
+  ];
+  // Base HC A = 5+11 = 16C x 1M
+  // Ablaze on card: +35C -> 51C, +6M -> 7M
+  // wf-ember (rule shared with wf-ember-prime): pre-scoring +4M permanent because ablaze Joker/card active -> +40C -> 91C, +(8+4)M -> 19M
+  // Ember own Ablaze edition: +35C -> 126C, +6M -> 25M => 126 * 25 = 3150
+  const ablazeRes = playHand(ablazeRun, ['a1'], fixedRng);
+  assert.equal(ablazeRes.handScore, 3150);
+
+  // Uriel scales with Ablaze cards in deck and ignites a deck card on victory
+  const urielRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  urielRun.targetScore = 20;
+  urielRun.deck = [
+    { ...card('u1', 'Spades', 14), edition: 'ablaze' },
+    card('u2', 'Hearts', 10),
+  ];
+  urielRun.hand = [{ ...card('u1', 'Spades', 14), edition: 'ablaze' }];
+  urielRun.jokers = [createActiveJoker(urielRun, 'wf-uriel', fixedRng)];
+  const urielRes = playHand(urielRun, ['u1'], fixedRng);
+  assert.equal(urielRes.run.phase, 'cash_out');
+  // Base 5+11=16 + 35(Ablaze) = 51C; Mult = (1 + 6 Ablaze) * 2.85 (2.5 + 0.35) = 19.95 => round(51 * 19.95) = 1017
+  assert.equal(urielRes.handScore, Math.round(51 * 19.95));
+  assert.equal(urielRes.run.deck[1].edition, 'ablaze');
+
+  // Valkyr destroys single discarded 2-6 card and gains +X0.2 Mult
+  let valkRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  valkRun.jokers = [createActiveJoker(valkRun, 'wf-valkyr', fixedRng)];
+  valkRun.hand = [card('v1', 'Clubs', 4), card('v2', 'Spades', 14)];
+  valkRun.deck = structuredClone(valkRun.hand);
+  valkRun = discardCards(valkRun, ['v1'], fixedRng);
+  assert.equal(valkRun.deck.length, 1);
+  assert.equal(valkRun.jokers[0].xMult, 1.2);
+
+  // Octavia cycles 4/4 beats across hands (1:+70C, 2:+14M, 3:X1.65M, 4:+$5 & +1 Hand Level)
+  let octRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  octRun.targetScore = 999999;
+  octRun.handsLeft = 5;
+  octRun.money = 0;
+  octRun.jokers = [createActiveJoker(octRun, 'wf-octavia', fixedRng)];
+  octRun.hand = [card('o1', 'Spades', 10), card('o2', 'Hearts', 2)];
+  const b1 = playHand(octRun, ['o1'], fixedRng);
+  assert.equal(b1.handScore, (5 + 10 + 70) * 1);
+  b1.run.hand = [card('o1', 'Spades', 10), card('o2', 'Hearts', 2)];
+  const b2 = playHand(b1.run, ['o1'], fixedRng);
+  assert.equal(b2.handScore, (5 + 10) * (1 + 14));
+  b2.run.hand = [card('o1', 'Spades', 10), card('o2', 'Hearts', 2)];
+  const b3 = playHand(b2.run, ['o1'], fixedRng);
+  assert.equal(b3.handScore, Math.round(15 * 1.65));
+  b3.run.hand = [card('o1', 'Spades', 10), card('o2', 'Hearts', 2)];
+  const b4 = playHand(b3.run, ['o1'], fixedRng);
+  assert.equal(b4.run.money, 5);
+  assert.equal(b4.run.handLevels['High Card'].level, 2);
+});
+
+test('Blind Select & All 24 Skip Tags: Ante restrictions, Double Tag chaining, Shop tags, Diet Cola & Throwback', () => {
+  const rng = makeSeededRng(2424);
+
+  // 1. Ante 1 never rolls Ante 2+ exclusive Skip Tags; Ante 2+ can roll all 24
+  const ante2OnlyIds = new Set(SKIP_TAG_SPECS.filter((t) => t.minAnte === 2).map((t) => t.id));
+  assert.ok(ante2OnlyIds.has('negative'));
+  assert.ok(ante2OnlyIds.has('buffoon'));
+  assert.ok(ante2OnlyIds.has('voucher'));
+  assert.ok(ante2OnlyIds.has('boss'));
+
+  for (let i = 0; i < 60; i++) {
+    const r1 = createNewRun(rng);
+    assert.equal(r1.phase, 'blind_select');
+    assert.equal(ante2OnlyIds.has(r1.anteTags.small.tagId), false);
+    assert.equal(ante2OnlyIds.has(r1.anteTags.big.tagId), false);
+  }
+
+  // Boss Blind can never be skipped
+  const bossSelectRun = createNewRun(rng);
+  bossSelectRun.blindType = 'boss';
+  assert.equal(canSkipCurrentBlind(bossSelectRun), false);
+  assert.equal(skipBlindFromSelect(bossSelectRun, [], rng).ok, false);
+
+  // 2. Diet Cola sell adds Double Tag, which duplicates Charm Tag -> 2 chained Mega Arcana Packs returning to blind_select
+  let chainRun = createNewRun(rng);
+  chainRun.jokers = [createActiveJoker(chainRun, 'bal-094-diet-cola', rng)];
+  chainRun = sellJoker(chainRun, chainRun.jokers[0].instanceId, rng).run;
+  assert.equal(chainRun.pendingTags.length, 1);
+  assert.equal(chainRun.pendingTags[0].tagId, 'double');
+
+  chainRun.anteTags.small = { tagId: 'charm' };
+  const skippedCharm = skipBlindFromSelect(chainRun, JOKER_SPECS.map((j) => j.id), rng);
+  assert.equal(skippedCharm.ok, true);
+  assert.equal(skippedCharm.run.phase, 'booster_open');
+  assert.equal(skippedCharm.run.openedBooster?.packId, 'arcana-mega');
+  assert.equal(skippedCharm.run.queuedFreePackIds.length, 1);
+  assert.equal(skippedCharm.run.queuedFreePackIds[0], 'arcana-mega');
+  // Skip first Mega Arcana -> immediately opens second Mega Arcana -> skip second -> returns to blind_select (Big Blind)
+  const afterPack1 = skipBoosterPack(skippedCharm.run, rng);
+  assert.equal(afterPack1.phase, 'booster_open');
+  assert.equal(afterPack1.openedBooster?.packId, 'arcana-mega');
+  const afterPack2 = skipBoosterPack(afterPack1, rng);
+  assert.equal(afterPack2.phase, 'blind_select');
+  assert.equal(afterPack2.blindType, 'big');
+
+  // 3. Double Tag does NOT duplicate another Double Tag; doubles Investment Tag (+$50 on Boss Cash Out) & Throwback scales
+  let invRun = createNewRun(rng);
+  invRun.jokers = [createActiveJoker(invRun, 'bal-114-throwback', rng)];
+  invRun.pendingTags = [{ uid: 't_d1', tagId: 'double' }];
+  invRun.anteTags.small = { tagId: 'double' };
+  invRun = skipBlindFromSelect(invRun, [], rng).run;
+  assert.equal(invRun.pendingTags.filter((t) => t.tagId === 'double').length, 2);
+  assert.equal(getJokerLiveBadge(invRun.jokers[0], invRun), 'X1.25 Mult');
+
+  invRun.anteTags.big = { tagId: 'investment' };
+  invRun = skipBlindFromSelect(invRun, [], rng).run;
+  assert.equal(invRun.blindType, 'boss');
+  assert.equal(invRun.pendingTags.filter((t) => t.tagId === 'investment').length, 3);
+  assert.equal(invRun.blindsSkippedCount, 2);
+
+  // Defeat Boss Blind -> triggers 3x Investment Tag (+$75) in cashOut
+  const bossStarted = selectBlindToPlay(invRun, rng);
+  bossStarted.targetScore = 10;
+  bossStarted.hand = [card('a1', 'Spades', 14), card('a2', 'Hearts', 14)];
+  const bossCleared = playHand(bossStarted, ['a1', 'a2'], rng).run;
+  assert.equal(bossCleared.phase, 'cash_out');
+  assert.ok(bossCleared.cashOut?.jokerPayouts.some((p) => p.amount === 75));
+  assert.equal(bossCleared.pendingTags.length, 0);
+
+  // 4. Juggle Tag gives +3 hand size ONLY for the next round
+  const jugRun = createNewRun(rng);
+  jugRun.anteTags.small = { tagId: 'juggle' };
+  const jugSkipped = skipBlindFromSelect(jugRun, [], rng).run;
+  const jugStarted = selectBlindToPlay(jugSkipped, rng);
+  assert.equal(jugStarted.juggleHandSizeBonus, 3);
+  assert.equal(jugStarted.hand.length, 11);
+
+  // 5. Next-Shop Tags (Voucher, D6, Coupon, Uncommon, Negative) resolve cleanly in enterShopFromCashOut
+  const shopTagRun = createNewRun(rng);
+  shopTagRun.phase = 'cash_out';
+  shopTagRun.money = 30;
+  shopTagRun.pendingTags = [
+    { uid: 'st_1', tagId: 'voucher' },
+    { uid: 'st_2', tagId: 'd6' },
+    { uid: 'st_3', tagId: 'coupon' },
+    { uid: 'st_4', tagId: 'uncommon' },
+    { uid: 'st_5', tagId: 'negative' },
+  ];
+  const unlocked = JOKER_SPECS.slice(0, 30).map((j) => j.id);
+  const enteredShop = enterShopFromCashOut(shopTagRun, unlocked, rng);
+  assert.equal(enteredShop.phase, 'shop');
+  assert.equal(enteredShop.pendingTags.length, 0);
+  assert.equal(enteredShop.rerollCost, 0);
+  assert.equal(enteredShop.extraVoucherIds.length, 1);
+  assert.ok(enteredShop.shopOffers.every((o) => o.cost === 0));
+  assert.ok(enteredShop.shopPacks.every((p) => p.cost === 0));
+  assert.ok(enteredShop.shopOffers.some((o) => o.kind === 'joker' && o.edition === 'negative'));
+
+  // Redeem extraVoucherId cleanly
+  const voucherBuy = buyVoucher(enteredShop, unlocked, rng, enteredShop.extraVoucherIds[0]);
+  assert.equal(voucherBuy.ok, true);
+  assert.equal(voucherBuy.run.extraVoucherIds.length, 0);
+
+  // 6. Immediate Tags (Speed, Handy, Garbage, Orbital, Boss, Top-up)
+  const immRun = createNewRun(rng);
+  immRun.ante = 2;
+  immRun.totalHandsPlayed = 4;
+  immRun.totalDiscardsUnused = 6;
+  immRun.blindsSkippedCount = 1;
+  immRun.money = 0;
+  const oldBoss = immRun.anteBosses[2];
+
+  immRun.anteTags.small = { tagId: 'handy' };
+  const afterHandy = skipBlindFromSelect(immRun, unlocked, rng).run;
+  assert.equal(afterHandy.money, 4);
+
+  afterHandy.anteTags.big = { tagId: 'garbage' };
+  const afterGarbage = skipBlindFromSelect(afterHandy, unlocked, rng).run;
+  assert.equal(afterGarbage.money, 10);
+
+  afterGarbage.blindType = 'small';
+  afterGarbage.anteTags.small = { tagId: 'orbital', orbitalHandName: 'Flush' };
+  assert.ok(getLiveSkipTagDescription(afterGarbage.anteTags.small).liveNote?.includes('Flush'));
+  const afterOrbital = skipBlindFromSelect(afterGarbage, unlocked, rng).run;
+  assert.equal(afterOrbital.handLevels.Flush.level, 4);
+
+  afterOrbital.anteTags.big = { tagId: 'boss' };
+  const afterBossReroll = skipBlindFromSelect(afterOrbital, unlocked, rng).run;
+  assert.notEqual(afterBossReroll.anteBosses[2], oldBoss);
+
+  afterBossReroll.blindType = 'small';
+  afterBossReroll.anteTags.small = { tagId: 'top-up' };
+  const afterTopUp = skipBlindFromSelect(afterBossReroll, unlocked, rng).run;
+  assert.equal(afterTopUp.jokers.length, 2);
+});
+
+
+
 
 
 

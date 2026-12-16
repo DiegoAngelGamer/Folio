@@ -40,6 +40,13 @@ function getPackThemePalette(kind: BoosterPackKind): {
         badgeText: 'TRACEN FOLIO',
         labelEs: 'Sobre Umamusume',
       };
+    case 'warframe':
+      return {
+        primary: '#F59E0B',
+        secondary: '#22D3EE',
+        badgeText: 'WARFRAME FOLIO',
+        labelEs: 'Sobre Warframe',
+      };
     case 'spectral':
       return {
         primary: '#8B5CF6',
@@ -112,7 +119,13 @@ export function DaglatroPackTearStage({
   const completedRef = useRef(false);
 
   const burstProfile = useMemo(
-    () => getPackBurstProfile(pack.kind === 'umamusume' || pack.kind === 'spectral' ? 'Mítica' : 'Ultra Rara', pack.kind === 'umamusume'),
+    () =>
+      getPackBurstProfile(
+        pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'spectral'
+          ? 'Mítica'
+          : 'Ultra Rara',
+        pack.kind === 'umamusume' || pack.kind === 'warframe'
+      ),
     [pack.kind]
   );
 
@@ -186,7 +199,7 @@ export function DaglatroPackTearStage({
         const nextPhase = computePackTearingPhase(
           elapsed,
           burstProfile,
-          pack.kind === 'umamusume'
+          pack.kind === 'umamusume' || pack.kind === 'warframe'
         );
         setBurstPhase(nextPhase);
 
@@ -281,7 +294,7 @@ export function DaglatroPackTearStage({
       stripWidth,
       velocityX: velX,
       prevProgress: origin.progress,
-      isHeavyPull: pack.kind === 'umamusume' || pack.kind === 'spectral',
+      isHeavyPull: pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'spectral',
       tearDirection: origin.direction ?? 1,
     });
 

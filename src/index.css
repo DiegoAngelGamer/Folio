@@ -1594,6 +1594,143 @@ html.sw-render-mode .blur-2xl {
   animation: unlock-celebrate-in 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes daglatro-foil-sweep {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-22deg);
+  }
+  58%, 100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes daglatro-violet-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.85)) drop-shadow(0 0 18px rgba(124, 58, 237, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 0 13px rgba(192, 132, 252, 0.95)) drop-shadow(0 0 26px rgba(139, 92, 246, 0.78));
+  }
+}
+
+.daglatro-joker-foil-glow {
+  animation: daglatro-violet-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes daglatro-ablaze-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 8px rgba(249, 115, 22, 0.88)) drop-shadow(0 0 18px rgba(220, 38, 38, 0.58));
+  }
+  50% {
+    filter: drop-shadow(0 0 13px rgba(251, 191, 36, 0.96)) drop-shadow(0 0 26px rgba(234, 88, 12, 0.78));
+  }
+}
+
+@keyframes daglatro-ablaze-sweep {
+  0% {
+    transform: translate3d(-120%, 12%, 0) skewX(-18deg);
+  }
+  62%, 100% {
+    transform: translate3d(250%, -12%, 0) skewX(-18deg);
+  }
+}
+
+.daglatro-joker-ablaze-glow {
+  animation: daglatro-ablaze-pulse 1.95s ease-in-out infinite;
+}
+
+.daglatro-ablaze-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -14% auto -14% 0;
+  width: 58%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(249, 115, 22, 0.38) 28%,
+    rgba(254, 240, 138, 0.72) 50%,
+    rgba(220, 38, 38, 0.42) 72%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: daglatro-ablaze-sweep 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.daglatro-foil-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -12% auto -12% 0;
+  width: 56%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(192, 132, 252, 0.35) 32%,
+    rgba(243, 232, 255, 0.78) 50%,
+    rgba(168, 85, 247, 0.42) 68%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: daglatro-foil-sweep 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes daglatro-cashout-line-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12px, 4px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes daglatro-cashout-total-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translate3d(0, 8px, 0);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.06) translate3d(0, -2px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes daglatro-cashout-spark {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.3);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(calc(var(--spark-x, 12px) * 0.35), calc(var(--spark-y, -18px) * 0.35), 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spark-x, 24px), var(--spark-y, -32px), 0) scale(0.2);
+  }
+}
+
+.animate-daglatro-cashout-line {
+  animation: daglatro-cashout-line-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-daglatro-cashout-total {
+  animation: daglatro-cashout-total-pop 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-daglatro-cashout-spark {
+  animation: daglatro-cashout-spark 0.85s cubic-bezier(0.14, 0.8, 0.28, 1) both;
+}
+
+.sw-render-mode .sw-fire-fallback-show {
+  display: block !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-daglatro-card-pop,
   .animate-daglatro-joker-pulse,
@@ -1605,8 +1742,23 @@ html.sw-render-mode .blur-2xl {
   .animate-daglatro-ember,
   .animate-daglatro-fire-box,
   .animate-daglatro-card-deal,
+  .animate-daglatro-cashout-line,
+  .animate-daglatro-cashout-total,
+  .animate-daglatro-cashout-spark,
   .animate-unlock-shockwave,
-  .animate-unlock-celebrate-in {
+  .animate-unlock-celebrate-in,
+  .daglatro-joker-foil-glow,
+  .daglatro-joker-ablaze-glow,
+  .daglatro-ablaze-sweep::after,
+  .daglatro-foil-sweep::after {
     animation: none !important;
   }
+  .daglatro-joker-foil-glow {
+    filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.85)) drop-shadow(0 0 20px rgba(124, 58, 237, 0.6));
+  }
+  .daglatro-joker-ablaze-glow {
+    filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.88)) drop-shadow(0 0 20px rgba(220, 38, 38, 0.6));
+  }
 }
+
+

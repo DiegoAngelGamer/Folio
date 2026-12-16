@@ -12,6 +12,7 @@ import {
   BOSS_BLINDS,
   PLANET_CARDS,
   POKER_HAND_ORDER,
+  SKIP_TAG_SPECS,
   SPECTRAL_CARDS,
   TAROT_CARDS,
   VOUCHERS,
@@ -25,6 +26,7 @@ import {
   type PlayingCardEdition,
   type PokerHandName,
   type Rank,
+  type SkipTagId,
   type SpectralId,
   type Suit,
   type TarotId,
@@ -37,6 +39,7 @@ import { BOOK_CATEGORY_REWARDS, BOOK_SERIES_REWARDS } from './bookLogic';
 import {
   SUITS,
   type ActiveJoker,
+  type AnteBlindTagSlot,
   type BlindType,
   type CashOutBreakdown,
   type ConsumableInstance,
@@ -45,6 +48,7 @@ import {
   type DaglatroRunState,
   type HandLevelState,
   type OpenedBoosterState,
+  type PendingSkipTagEntry,
   type PlayingCard,
   type ScoringStepEvent,
   type ShopOfferItem,
@@ -211,7 +215,7 @@ const DAGLATRO_PHASES: DaglatroPhase[] = [
   'victory',
   'game_over',
 ];
-const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative'];
+const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze'];
 const CARD_ENHANCEMENTS: CardEnhancement[] = [
   'none',
   'bonus',
@@ -238,6 +242,8 @@ const VOUCHER_IDS: VoucherId[] = VOUCHERS.map((v) => v.id);
 const VOUCHER_INDEX = new Map<string, number>(VOUCHER_IDS.map((id, i) => [id, i]));
 const BOOSTER_IDS: BoosterPackId[] = BOOSTER_PACK_SPECS.map((b) => b.id);
 const BOOSTER_INDEX = new Map<string, number>(BOOSTER_IDS.map((id, i) => [id, i]));
+const SKIP_TAG_IDS: SkipTagId[] = SKIP_TAG_SPECS.map((t) => t.id);
+const SKIP_TAG_INDEX = new Map<string, number>(SKIP_TAG_IDS.map((id, i) => [id, i]));
 const POKER_HAND_INDEX = new Map<PokerHandName, number>(POKER_HAND_ORDER.map((h, i) => [h, i]));
 const SUIT_INDEX = new Map<Suit, number>(SUITS.map((s, i) => [s, i]));
 const SCORING_TARGET_TYPES = ['hand', 'card', 'joker', 'boss'] as const;
@@ -1013,6 +1019,30 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
   w.writeNumber(run.bossRerollsUsedThisAnte);
   w.writeNumber(run.glassDestroyedCount);
   w.writeByte(run.mode === 'folio' ? 1 : 0);
+
+  const writeTagSlot = (slot: AnteBlindTagSlot) => {
+    w.writeIndexed(slot.tagId, SKIP_TAG_INDEX);
+    if (slot.orbitalHandName !== undefined) {
+      w.writeBool(true);
+      w.writeByte(POKER_HAND_INDEX.get(slot.orbitalHandName) ?? 0);
+    } else {
+      w.writeBool(false);
+    }
+  };
+  writeTagSlot(run.anteTags.small);
+  writeTagSlot(run.anteTags.big);
+
+  w.writeVarUint(run.pendingTags.length);
+  for (const pt of run.pendingTags) {
+    w.writeString(pt.uid);
+    w.writeIndexed(pt.tagId, SKIP_TAG_INDEX);
+  }
+  w.writeIndexedArray(run.queuedFreePackIds, BOOSTER_INDEX);
+  w.writeByte(run.boosterReturnPhase === 'blind_select' ? 1 : 0);
+  w.writeIndexedArray(run.extraVoucherIds, VOUCHER_INDEX);
+  w.writeNumber(run.juggleHandSizeBonus);
+  w.writeNumber(run.blindsSkippedCount);
+  w.writeNumber(run.totalDiscardsUnused);
 }
 
 function readDaglatroRun(r: BinaryReader): DaglatroRunState {
@@ -1276,6 +1306,36 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   const glassDestroyedCount = r.readNumber();
   const mode: DaglatroMode = r.readByte() === 1 ? 'folio' : 'normal';
 
+  const readTagSlot = (): AnteBlindTagSlot => {
+    const tagId = r.readIndexed(SKIP_TAG_IDS) as SkipTagId;
+    const hasOrbital = r.readBool();
+    if (hasOrbital) {
+      const orbitalHandName = POKER_HAND_ORDER[r.readByte()] ?? 'Flush';
+      return { tagId, orbitalHandName };
+    }
+    return { tagId };
+  };
+  const anteTags: DaglatroRunState['anteTags'] = {
+    small: readTagSlot(),
+    big: readTagSlot(),
+  };
+
+  const pendingTagCount = r.readVarUint();
+  const pendingTags: PendingSkipTagEntry[] = new Array(pendingTagCount);
+  for (let i = 0; i < pendingTagCount; i++) {
+    pendingTags[i] = {
+      uid: r.readString(),
+      tagId: r.readIndexed(SKIP_TAG_IDS) as SkipTagId,
+    };
+  }
+  const queuedFreePackIds = r.readIndexedArray(BOOSTER_IDS) as BoosterPackId[];
+  const boosterReturnPhase: 'shop' | 'blind_select' =
+    r.readByte() === 1 ? 'blind_select' : 'shop';
+  const extraVoucherIds = r.readIndexedArray(VOUCHER_IDS) as VoucherId[];
+  const juggleHandSizeBonus = r.readNumber();
+  const blindsSkippedCount = r.readNumber();
+  const totalDiscardsUnused = r.readNumber();
+
   return {
     runId,
     mode,
@@ -1283,6 +1343,14 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
     blindType,
     phase,
     anteBosses,
+    anteTags,
+    pendingTags,
+    queuedFreePackIds,
+    boosterReturnPhase,
+    extraVoucherIds,
+    juggleHandSizeBonus,
+    blindsSkippedCount,
+    totalDiscardsUnused,
     bossDisabled,
     verdantLeafSatisfied,
     targetScore,

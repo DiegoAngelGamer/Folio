@@ -109,6 +109,18 @@ export function getUnlockedUmamusumeCardIds(
   return Array.from(unlocked).sort();
 }
 
+export function getUnlockedWarframeCardIds(
+  state: Pick<CollectorState, 'cards'>
+): string[] {
+  const unlocked = new Set<string>();
+  for (const owned of state.cards ?? []) {
+    if (CARD_MAP[owned.cardId]?.series === 'Warframe') {
+      unlocked.add(owned.cardId);
+    }
+  }
+  return Array.from(unlocked).sort();
+}
+
 export interface PackUnlockStatus {
   unlocked: boolean;
   requiredOtherPacks: number;

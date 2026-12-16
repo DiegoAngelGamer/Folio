@@ -176,6 +176,11 @@ vec3 cosineIridescence(float t, int theme) {
     b = vec3(0.38, 0.30, 0.28);
     c = vec3(1.0, 1.0, 0.9);
     d = vec3(0.18, 0.05, 0.42);
+  } else if (theme == 10) {
+    a = vec3(0.56, 0.24, 0.92);
+    b = vec3(0.38, 0.26, 0.34);
+    c = vec3(1.0, 0.9, 1.0);
+    d = vec3(0.76, 0.58, 0.14);
   }
   return clamp(a + b * cos(6.2831853 * (c * t + d)), 0.0, 1.0);
 }
@@ -902,10 +907,25 @@ void main() {
     float crossGroove = cos(dot(vUv, vec2(160.0, 160.0)));
     vec3 N_etched = normalize(vec3(artGrad * 2.6 + vec2(groove * 0.28, crossGroove * 0.18), 1.0));
     float spec = pow(max(dot(halfVec, N_etched), 0.0), 26.0);
-    vec3 hue = cosineIridescence(vUv.x * 0.7 + vUv.y * 0.6 + groove * 0.12 + tiltNorm.x * 0.45, uThemeMode == 0 ? 4 : uThemeMode);
     float grooveLine = 0.5 + 0.5 * groove;
-    vec3 etchedFoil = hue * (0.35 + grooveLine * 0.42 + spec * 1.05);
-    col = blendColorDodge(base, etchedFoil, 0.74);
+    if (uThemeMode == 10) {
+      float sheenBand = exp(-pow((fract(vUv.x * 0.85 - vUv.y * 0.65 + tiltNorm.x * 0.55 + tiltNorm.y * 0.25 + 0.32) - 0.5) * 4.2, 2.0));
+      float fineHatch = 0.5 + 0.5 * sin((vUv.x + vUv.y) * 95.0 + tiltNorm.x * 4.0);
+      vec3 deepViolet = vec3(0.42, 0.14, 0.84);
+      vec3 vividViolet = vec3(0.70, 0.30, 1.00);
+      vec3 orchidHighlight = vec3(0.94, 0.76, 1.00);
+      vec3 violetTone = mix(deepViolet, vividViolet, 0.35 + 0.65 * grooveLine);
+      violetTone = mix(violetTone, orchidHighlight, clamp(sheenBand * 0.68 + spec * 0.85, 0.0, 1.0));
+      vec3 tintedBase = mix(base, base * mix(vec3(0.60, 0.38, 0.96), vec3(0.84, 0.64, 1.0), baseL), 0.62);
+      float foilGlow = 0.30 + grooveLine * 0.16 + sheenBand * 0.44 + fineHatch * 0.12 + spec * 0.72;
+      float violetSparks = microGlitter(vUv, tiltNorm, 68.0, 0.54, 1.2) + starGlint(vUv, tiltNorm, 16.0) * 0.85;
+      col = mix(tintedBase, violetTone, clamp(foilGlow * 0.56, 0.26, 0.72))
+          + vec3(0.76, 0.42, 1.0) * (borderMask * (0.32 + 0.38 * fresnel) + violetSparks * 0.68);
+    } else {
+      vec3 hue = cosineIridescence(vUv.x * 0.7 + vUv.y * 0.6 + groove * 0.12 + tiltNorm.x * 0.45, uThemeMode == 0 ? 4 : uThemeMode);
+      vec3 etchedFoil = hue * (0.35 + grooveLine * 0.42 + spec * 1.05);
+      col = blendColorDodge(base, etchedFoil, 0.74);
+    }
   } else if (uFinishMode == 17) {
     // 17: STARLIGHT (Crisp diamond micro-mesh protecting luminous skin/faces + themed Aegis resonance)
     float g0 = pow(0.5 + 0.5 * sin(vUv.x * 230.0), 20.0);

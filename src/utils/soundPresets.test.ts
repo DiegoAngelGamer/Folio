@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISHES } from '../data/finishes';
 import {
+  BALATRO_CHIP_PITCH_MAX,
   BALATRO_SCORING_PITCH_BASE,
   BALATRO_SCORING_PITCH_MAX,
   RARITY_CHIME_PROFILES,
@@ -10,6 +11,7 @@ import {
   UI_SWITCH_PROFILES,
   clampPan,
   clampUnit,
+  computeBalatroChipPitch,
   computeBalatroScoringPitch,
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
@@ -86,13 +88,24 @@ test('computeBalatroScoringPitch starts deeper than 1.0 and climbs monotonically
   assert.equal(computeBalatroScoringPitch(80), BALATRO_SCORING_PITCH_MAX);
 });
 
-test('getDaglatroScoringStepAudio routes chips/mult hits and increments streak across cards and jokers', () => {
+test('computeBalatroChipPitch dampens per-step escalation when total chip triggers are high', () => {
+  assert.equal(computeBalatroChipPitch(0, 1), BALATRO_SCORING_PITCH_BASE);
+  const sparseAtStep6 = computeBalatroChipPitch(6, 7);
+  const denseAtStep6 = computeBalatroChipPitch(6, 22);
+  assert.ok(denseAtStep6 > BALATRO_SCORING_PITCH_BASE);
+  assert.ok(denseAtStep6 < sparseAtStep6, `expected dense (${denseAtStep6}) < sparse (${sparseAtStep6})`);
+  assert.equal(computeBalatroChipPitch(120, 8), BALATRO_CHIP_PITCH_MAX);
+  assert.ok(computeBalatroChipPitch(120, 120) < BALATRO_CHIP_PITCH_MAX);
+});
+
+test('getDaglatroScoringStepAudio tracks Chip and Mult pitch streaks independently', () => {
   const events = [
     { targetType: 'hand', tone: 'chips' },
     { targetType: 'card', tone: 'chips' },
     { targetType: 'card', tone: 'chips' },
     { targetType: 'joker', tone: 'money' },
     { targetType: 'joker', tone: 'mult' },
+    { targetType: 'joker', tone: 'chips' },
     { targetType: 'joker', tone: 'xmult' },
   ] as const;
 
@@ -100,31 +113,47 @@ test('getDaglatroScoringStepAudio routes chips/mult hits and increments streak a
     kind: 'none',
     isXMult: false,
     streakIndex: 0,
+    channelTotal: 0,
   });
   assert.deepEqual(getDaglatroScoringStepAudio(events, 1), {
     kind: 'chips',
     isXMult: false,
     streakIndex: 0,
+    channelTotal: 3,
   });
   assert.deepEqual(getDaglatroScoringStepAudio(events, 2), {
     kind: 'chips',
     isXMult: false,
     streakIndex: 1,
+    channelTotal: 3,
   });
   assert.deepEqual(getDaglatroScoringStepAudio(events, 3), {
     kind: 'money',
     isXMult: false,
-    streakIndex: 2,
+    streakIndex: 0,
+    channelTotal: 0,
   });
+  // Mult channel starts at streak 0 independently of prior Chip triggers
   assert.deepEqual(getDaglatroScoringStepAudio(events, 4), {
     kind: 'mult',
     isXMult: false,
-    streakIndex: 2,
+    streakIndex: 0,
+    channelTotal: 2,
   });
+  // Chip channel continues at streak 2 (only counting prior chip triggers)
   assert.deepEqual(getDaglatroScoringStepAudio(events, 5), {
+    kind: 'chips',
+    isXMult: false,
+    streakIndex: 2,
+    channelTotal: 3,
+  });
+  // Mult channel continues at streak 1
+  assert.deepEqual(getDaglatroScoringStepAudio(events, 6), {
     kind: 'mult',
     isXMult: true,
-    streakIndex: 3,
+    streakIndex: 1,
+    channelTotal: 2,
   });
 });
+
 

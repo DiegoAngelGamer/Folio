@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Award, Layers, Lock, Play, Search, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import {
-  ANTE_BASE_CHIPS,
   BIG_BLIND_ICON_URL,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
@@ -17,10 +16,12 @@ import {
   type JokerSpec,
 } from '../data/daglatroCatalog';
 import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
+import { isPrimeWarframeId, WARFRAME_JOKER_SPECS } from '../data/warframeJokers';
 import {
   formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
+  getAnteBaseChips,
   getBossRerollAvailability,
   getCardEnhancement,
   getCardSeal,
@@ -31,6 +32,7 @@ import {
   SUITS,
   type DaglatroRunState,
 } from '../utils/daglatroEngine';
+import { getLiveJokerDescription, StyledEffectText } from '../utils/daglatroJokerText';
 import type { BalatroJokerRarity } from '../data/balatroCatalog';
 import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, TacticalButton } from './TacticalUI';
@@ -69,7 +71,7 @@ export function DaglatroRunInfoModal({
     blindType: 'boss',
     anteBosses: run.anteBosses,
   });
-  const baseChips = ANTE_BASE_CHIPS[Math.min(ANTE_BASE_CHIPS.length - 1, Math.max(0, run.ante - 1))];
+  const baseChips = getAnteBaseChips(run.ante);
   const hasBossRerollVoucher = hasVoucher(run, 'directors-cut') || hasVoucher(run, 'retcon');
   const bossRerollState = getBossRerollAvailability(run);
 
@@ -113,7 +115,7 @@ export function DaglatroRunInfoModal({
             <div className="flex items-center gap-2.5">
               <Sparkles className="w-5 h-5 text-[#FFE600]" aria-hidden="true" />
               <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-                Run Info · Ante {run.ante}/8
+                Run Info · Ante {run.ante > 8 ? `${run.ante} (Infinito)` : `${run.ante}/8`}
               </h3>
             </div>
             <button
@@ -378,12 +380,14 @@ export function DaglatroRunInfoModal({
                                 key={c.id}
                                 title={titleParts.join(' · ')}
                                 className={`px-1.5 py-0.5 text-[11px] font-mono-num border inline-flex items-center gap-0.5 ${
-                                  ed === 'polychrome'
+                                  ed === 'ablaze'
+                                    ? 'border-[#FB923C]'
+                                    : ed === 'polychrome'
                                     ? 'border-[#F472B6]'
                                     : ed === 'holographic'
                                     ? 'border-[#C084FC]'
                                     : ed === 'foil'
-                                    ? 'border-[#38BDF8]'
+                                    ? 'border-[#A855F7]'
                                     : ''
                                 } ${
                                   inDraw
@@ -468,13 +472,15 @@ export function DaglatroRunInfoModal({
 export function DaglatroCollectionModal({
   discoveredJokerIds,
   discoveredUmamusumeIds = [],
+  discoveredWarframeIds = [],
   onClose,
 }: {
   discoveredJokerIds: string[];
   discoveredUmamusumeIds?: string[];
+  discoveredWarframeIds?: string[];
   onClose: () => void;
 }) {
-  const [catalogTab, setCatalogTab] = useState<'balatro' | 'umamusume'>('balatro');
+  const [catalogTab, setCatalogTab] = useState<'balatro' | 'umamusume' | 'warframe'>('balatro');
   const [rarityFilter, setRarityFilter] = useState<'ALL' | BalatroJokerRarity>('ALL');
   const [query, setQuery] = useState('');
   const [selectedJoker, setSelectedJoker] = useState<JokerSpec | null>(null);
@@ -484,8 +490,22 @@ export function DaglatroCollectionModal({
     () => new Set(discoveredUmamusumeIds),
     [discoveredUmamusumeIds]
   );
-  const activePool = catalogTab === 'umamusume' ? UMAMUSUME_JOKER_SPECS : JOKER_SPECS;
-  const activeSet = catalogTab === 'umamusume' ? discoveredUmaSet : discoveredBalatroSet;
+  const discoveredWarframeSet = useMemo(
+    () => new Set(discoveredWarframeIds),
+    [discoveredWarframeIds]
+  );
+  const activePool =
+    catalogTab === 'umamusume'
+      ? UMAMUSUME_JOKER_SPECS
+      : catalogTab === 'warframe'
+      ? WARFRAME_JOKER_SPECS
+      : JOKER_SPECS;
+  const activeSet =
+    catalogTab === 'umamusume'
+      ? discoveredUmaSet
+      : catalogTab === 'warframe'
+      ? discoveredWarframeSet
+      : discoveredBalatroSet;
   const pct = Math.round((activeSet.size / activePool.length) * 100);
 
   const filtered = useMemo(() => {
@@ -525,11 +545,15 @@ export function DaglatroCollectionModal({
                 <h3 className="font-display text-lg sm:text-xl font-bold text-white">
                   {catalogTab === 'umamusume'
                     ? `Comodines Umamusume (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
+                    : catalogTab === 'warframe'
+                    ? `Comodines Warframe (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
                     : `Colección de Comodines · ${activeSet.size}/${activePool.length} (${pct}%)`}
                 </h3>
                 <p className="text-xs text-white/65">
                   {catalogTab === 'umamusume'
                     ? 'Solo las cartas de Umamusume desbloqueadas en tu Folio del juego base aparecen en Sobres Umamusume del Modo Folio.'
+                    : catalogTab === 'warframe'
+                    ? 'Solo los Warframes desbloqueados en tu Folio aparecen en Sobres Warframe del Modo Folio. Los Prime son raros y siempre salen con Edición.'
                     : 'Solo los Comodines que hayas conseguido en Sobres de Balatro (juego base) aparecen en Buffoon Packs y Tienda.'}
                 </p>
               </div>
@@ -571,7 +595,21 @@ export function DaglatroCollectionModal({
                   : 'bg-white/5 text-white/75 border-white/15 hover:border-[#34D399]/60'
               }`}
             >
-              Umamusume Folio ({discoveredUmaSet.size}/38)
+              Umamusume Folio ({discoveredUmaSet.size}/{UMAMUSUME_JOKER_SPECS.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCatalogTab('warframe');
+                setSelectedJoker(null);
+              }}
+              className={`px-3 py-1 text-xs font-mono-num font-bold border cursor-pointer transition-colors ${
+                catalogTab === 'warframe'
+                  ? 'bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#0891B2] text-white border-[#FDE047]'
+                  : 'bg-white/5 text-white/75 border-white/15 hover:border-[#F59E0B]/70'
+              }`}
+            >
+              Warframe Folio ({discoveredWarframeSet.size}/{WARFRAME_JOKER_SPECS.length})
             </button>
           </div>
 
@@ -650,9 +688,16 @@ export function DaglatroCollectionModal({
                   <div className="text-[11px] font-bold text-white text-center leading-tight line-clamp-1 w-full">
                     {joker.name}
                   </div>
-                  <span className={`mt-1 px-1.5 py-0.5 text-[9px] font-mono-num font-bold ${style.badge}`}>
-                    {joker.rarity}
-                  </span>
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                    <span className={`px-1.5 py-0.5 text-[9px] font-mono-num font-bold ${style.badge}`}>
+                      {joker.rarity}
+                    </span>
+                    {isPrimeWarframeId(joker.id) && (
+                      <span className="px-1 py-0.5 text-[9px] font-mono-num font-bold bg-gradient-to-r from-[#F59E0B] to-[#FDE047] text-[#111316]">
+                        PRIME
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -668,15 +713,22 @@ export function DaglatroCollectionModal({
                   className="w-12 h-16 object-contain shrink-0"
                 />
                 <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-display text-sm font-bold text-white">
                       {selectedJoker.name}
                     </span>
+                    {isPrimeWarframeId(selectedJoker.id) && (
+                      <span className="px-1.5 py-0.5 bg-gradient-to-r from-[#F59E0B] to-[#FDE047] text-[#111316] text-[10px] font-mono-num font-bold">
+                        Prime · Edición garantizada
+                      </span>
+                    )}
                     <span className="text-xs font-mono-num text-[#FBBF24]">
                       Tienda ${selectedJoker.cost} · Venta ${selectedJoker.sellValue}
                     </span>
                   </div>
-                  <p className="text-xs text-white/85">{selectedJoker.effectText}</p>
+                  <p className="text-xs text-white/85">
+                    <StyledEffectText text={getLiveJokerDescription(selectedJoker.id).text} />
+                  </p>
                   {selectedJoker.mvpNote && (
                     <p className="text-[11px] text-[#67E8F9]">{selectedJoker.mvpNote}</p>
                   )}
@@ -710,12 +762,14 @@ export function DaglatroCollectionModal({
 export function DaglatroModeSelectorModal({
   unlockedJokerCount,
   unlockedUmamusumeCount,
+  unlockedWarframeCount = 0,
   canCancel,
   onSelectMode,
   onCancel,
 }: {
   unlockedJokerCount: number;
   unlockedUmamusumeCount: number;
+  unlockedWarframeCount?: number;
   canCancel: boolean;
   onSelectMode: (mode: DaglatroMode) => void;
   onCancel: () => void;
@@ -858,10 +912,10 @@ export function DaglatroModeSelectorModal({
               <div className="relative z-10 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2 py-0.5 bg-gradient-to-r from-[#10B981] via-[#F59E0B] to-[#EC4899] text-white text-[10px] font-mono-num font-bold uppercase tracking-wider shadow">
-                    Folio Shader · Tracen
+                    Folio · Uma &amp; Warframe
                   </span>
                   <span className="text-[11px] font-mono-num text-[#6EE7B7] font-bold">
-                    {unlockedUmamusumeCount}/38 Umamusume
+                    {unlockedUmamusumeCount}/38 Uma · {unlockedWarframeCount}/25 WF
                   </span>
                 </div>
 
@@ -886,19 +940,19 @@ export function DaglatroModeSelectorModal({
                       Folio
                     </div>
                     <p className="text-xs text-white/85 leading-snug mt-0.5">
-                      Usa tus cartas de <strong>Umamusume</strong> del Folio como Comodines con efectos únicos y Ediciones especiales.
+                      Usa tus cartas de <strong>Umamusume</strong> y <strong>Warframe</strong> del Folio como Comodines con efectos únicos, Prime raros y la edición <strong>En Llamas</strong>.
                     </p>
                   </div>
                 </div>
 
                 <ul className="space-y-1.5 text-[11px] font-mono-num text-white/85 pt-2 border-t border-white/15">
-                  <li>• Sobres Umamusume Normal, Jumbo y Mega en la Tienda</li>
-                  <li>• 38 efectos estilo Cryptid (con sinergia especial para Eishin Flash)</li>
+                  <li>• Sobres Umamusume y Sobres Warframe (Normal, Jumbo y Mega) en la Tienda</li>
+                  <li>• Los Warframe Prime son raros en sobres y siempre salen con Edición especial</li>
                   <li>
                     •{' '}
-                    {unlockedUmamusumeCount > 0
-                      ? `${unlockedUmamusumeCount} cartas listas en tu pool de sobres`
-                      : 'Abre sobres de Umamusume en Sobres para llenar tu pool'}
+                    {unlockedUmamusumeCount + unlockedWarframeCount > 0
+                      ? `${unlockedUmamusumeCount} Umamusume y ${unlockedWarframeCount} Warframe listos en tu pool`
+                      : 'Abre sobres en Sobres del juego base para llenar tu pool Folio'}
                   </li>
                 </ul>
               </div>
