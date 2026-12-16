@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FINISHES } from '../data/finishes';
+import { ALL_FINISHES } from '../data/finishes';
 import {
   BALATRO_CHIP_PITCH_MAX,
   BALATRO_SCORING_PITCH_BASE,
@@ -18,9 +18,9 @@ import {
   getDaglatroScoringStepAudio,
 } from './soundPresets';
 
-test('SURFACE_BRUSH_PROFILES defines bounded acoustic profiles for all 21 card finishes', () => {
-  assert.equal(Object.keys(SURFACE_BRUSH_PROFILES).length, FINISHES.length);
-  for (const finish of FINISHES) {
+test('SURFACE_BRUSH_PROFILES defines bounded acoustic profiles for all card finishes', () => {
+  assert.equal(Object.keys(SURFACE_BRUSH_PROFILES).length, ALL_FINISHES.length);
+  for (const finish of ALL_FINISHES) {
     const profile = SURFACE_BRUSH_PROFILES[finish.id];
     assert.ok(profile, `missing brush profile for ${finish.id}`);
     assert.ok(profile.minIntervalMs >= 80 && profile.minIntervalMs <= 200);

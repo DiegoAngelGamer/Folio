@@ -22,6 +22,7 @@ export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
   'die-cut': 18,
   'ghost-rare': 19,
   lenticular: 20,
+  'oro-macizo': 21,
 };
 
 export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {

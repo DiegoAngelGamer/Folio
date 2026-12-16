@@ -17,6 +17,7 @@ import {
   getDailyRewardStatus,
   getJimboPackSpawnChance,
   getPackUnlockStatus,
+  GOLDEN_EVENT_PACK_COST,
   rollPackOutcome,
 } from '../utils/gameLogic';
 import {
@@ -66,11 +67,18 @@ interface PackOpeningStageProps {
   >;
   balatroIntroSeen?: boolean;
   isJimboOpen?: boolean;
+  isGoldenEventActive?: boolean;
   onTriggerBalatroIntro?: () => void;
   onJimboEncountered?: () => void;
   onClaimDaily: () => void;
-  onPackOpened: (pack: PackSpec, cards: OwnedCardInstance[], tokenDrop: PackTokenDrop | null) => void;
+  onPackOpened: (
+    pack: PackSpec,
+    cards: OwnedCardInstance[],
+    tokenDrop: PackTokenDrop | null,
+    costPaid?: number
+  ) => void;
   onOpeningChange?: (isOpening: boolean) => void;
+  onTokenCelebrationChange?: (celebrating: boolean) => void;
   onTokenRevealed?: (token: PackTokenDrop) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onPreviewCatalogCard?: (cardId: string, finishId: FinishId) => void;
@@ -777,11 +785,13 @@ export function PackOpeningStage({
   packUnlockState,
   balatroIntroSeen = false,
   isJimboOpen = false,
+  isGoldenEventActive = false,
   onTriggerBalatroIntro,
   onJimboEncountered,
   onClaimDaily,
   onPackOpened,
   onOpeningChange,
+  onTokenCelebrationChange,
   onTokenRevealed,
   onInspectCard,
   onPreviewCatalogCard,
@@ -914,16 +924,21 @@ export function PackOpeningStage({
   const userTouchedTopCardRef = useRef(false);
   const lenticularShowcaseRafRef = useRef<number>(0);
 
-  // Sync pack-opening focus mode with parent shell and reset on unmount
+  // Sync pack-opening focus mode and token celebration overlay with parent shell
   useEffect(() => {
     onOpeningChange?.(isPackOpening);
   }, [isPackOpening, onOpeningChange]);
 
   useEffect(() => {
+    onTokenCelebrationChange?.(Boolean(celebratingToken));
+  }, [celebratingToken, onTokenCelebrationChange]);
+
+  useEffect(() => {
     return () => {
       onOpeningChange?.(false);
+      onTokenCelebrationChange?.(false);
     };
-  }, [onOpeningChange]);
+  }, [onOpeningChange, onTokenCelebrationChange]);
 
   // Cleanup active RAFs/timers/audio on unmount
   useEffect(() => {
@@ -958,7 +973,8 @@ export function PackOpeningStage({
 
   const beginPackRitual = (pack: PackSpec) => {
     const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
-    if (!unlockStatus.unlocked || coins < pack.cost) return;
+    const effectiveCost = isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : pack.cost;
+    if (!unlockStatus.unlocked || coins < effectiveCost) return;
     void loadPack3DWrapper();
     setCornerJimboDismissed(false);
     setJimboRevealLockActive(false);
@@ -973,7 +989,11 @@ export function PackOpeningStage({
     }
 
     const jimboChance = getJimboPackSpawnChance(packUnlockState, pack.id);
-    const outcome = rollPackOutcome(pack.id, { jimboChance });
+    const outcome = rollPackOutcome(pack.id, {
+      jimboChance,
+      forceFinishId: isGoldenEventActive ? 'oro-macizo' : undefined,
+      packCostOverride: isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : undefined,
+    });
     if (outcome.jimboDrop || jimboChance > 0 || pack.id === 'balatro') {
       preloadJimboAssets();
     }
@@ -1019,7 +1039,7 @@ export function PackOpeningStage({
     buildupPlayedRef.current = false;
     onOpeningChange?.(true);
     setStage('ready');
-    onPackOpened(pack, outcome.cards, outcome.tokenDrop);
+    onPackOpened(pack, outcome.cards, outcome.tokenDrop, effectiveCost);
   };
 
   const completeTear = useCallback(() => {
@@ -1572,7 +1592,8 @@ export function PackOpeningStage({
     [selectedPack.guaranteedMinOrder, selectedPack.rarityBoost]
   );
 
-  const selectedPackAffordable = coins >= selectedPack.cost;
+  const selectedPackCost = isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : selectedPack.cost;
+  const selectedPackAffordable = coins >= selectedPackCost;
   const isSelectedSecretLocked = selectedPack.id === 'balatro' && !selectedPackUnlock.unlocked;
 
   return (
@@ -1827,7 +1848,16 @@ export function PackOpeningStage({
                                           !
                                         </span>
                                       )}
-                                      <span>{isSecretBalatro ? '??? M.' : `${pack.cost} M.`}</span>
+                                      {isSecretBalatro ? (
+                                        <span>??? M.</span>
+                                      ) : isGoldenEventActive ? (
+                                        <span className="inline-flex items-center gap-1" data-testid={`pack-price-discount-${pack.id}`}>
+                                          <span className="line-through opacity-55 text-[10px]">{pack.cost}</span>
+                                          <span className="text-[#D97706] dark:text-[#FFD700] font-bold">{GOLDEN_EVENT_PACK_COST} M.</span>
+                                        </span>
+                                      ) : (
+                                        <span>{`${pack.cost} M.`}</span>
+                                      )}
                                     </span>
                                   </div>
                                   <p className="font-display text-[13px] font-bold tracking-tight truncate">
@@ -1864,7 +1894,16 @@ export function PackOpeningStage({
                     Seleccionado: {isSelectedSecretLocked ? '???' : selectedPack.name}
                   </span>
                   <span className="text-[#111316] dark:text-[#FFE600] font-semibold shrink-0">
-                    {isSelectedSecretLocked ? '??? M.' : `${selectedPack.cost} M.`}
+                    {isSelectedSecretLocked ? (
+                      '??? M.'
+                    ) : isGoldenEventActive ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="line-through opacity-55 font-normal">{selectedPack.cost}</span>
+                        <span className="text-[#D97706] dark:text-[#FFD700] font-bold">{selectedPackCost} M.</span>
+                      </span>
+                    ) : (
+                      `${selectedPack.cost} M.`
+                    )}
                   </span>
                 </div>
               </ChamferPanel>
@@ -2354,6 +2393,18 @@ export function PackOpeningStage({
                     <span>
                       Saldo actual: <strong className="text-[#FFE600] font-mono-num">{coins} monedas</strong>
                     </span>
+                    {isGoldenEventActive && !isSelectedSecretLocked && (
+                      <>
+                        <span aria-hidden="true" className="text-white/30">/</span>
+                        <span
+                          data-testid="golden-pack-offer-pill"
+                          className="chamfer-sm bg-[#2A1D04] border border-[#FFD700]/75 px-2.5 py-0.5 font-mono-num text-[11px] font-bold text-[#FFD700]"
+                        >
+                          <span className="line-through opacity-60 mr-1.5 text-[#FDE68A]">{selectedPack.cost} M.</span>
+                          {selectedPackCost} M. · 100% Oro Macizo
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <TacticalButton
@@ -2375,8 +2426,16 @@ export function PackOpeningStage({
                       : !selectedPackUnlock.unlocked
                       ? `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
                       : selectedPackAffordable
-                      ? `Preparar sobre (${selectedPack.cost})`
-                      : `Saldo insuficiente (${selectedPack.cost})`}
+                      ? isGoldenEventActive
+                        ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>Preparar sobre</span>
+                            <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
+                            <span className="font-mono-num font-bold">{selectedPackCost}</span>
+                          </span>
+                        )
+                        : `Preparar sobre (${selectedPack.cost})`
+                      : `Saldo insuficiente (${selectedPackCost})`}
                   </TacticalButton>
                 </div>
               </ChamferPanel>
@@ -3163,6 +3222,17 @@ export function PackOpeningStage({
                         ◆ Óptica Lenticular 3D
                       </p>
                     )}
+                    {currentTopCard.finishId === 'oro-macizo' && (
+                      <p
+                        data-testid="stack-oro-macizo-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#451A03] border border-[#FFFBEB]/60 shadow-[0_0_16px_rgba(255,215,0,0.5)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #F5B800 0%, #FFF3B0 48%, #FFD700 100%)',
+                        }}
+                      >
+                        ◆ Edición Exclusiva · Oro Macizo
+                      </p>
+                    )}
                     {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
                       <p
                         data-testid="stack-favorite-rarity"
@@ -3310,6 +3380,14 @@ export function PackOpeningStage({
                     />
                     <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC]">{CARD_MAP[card.cardId].title}</p>
                     <p className="text-[11px] text-[#525866] dark:text-[#9AA3AF]">{FINISH_MAP[card.finishId].name}</p>
+                    {card.finishId === 'oro-macizo' && (
+                      <p
+                        data-testid={`summary-oro-macizo-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#F5B800] via-[#FFF3B0] to-[#FFD700] text-[#451A03] text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ◆ Oro Macizo
+                      </p>
+                    )}
                     {isFavoriteRarity && (
                       <p
                         data-testid={`summary-favorite-rarity-${card.instanceId}`}

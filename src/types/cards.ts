@@ -19,7 +19,8 @@ export type FinishId =
   | 'starlight'
   | 'die-cut'
   | 'ghost-rare'
-  | 'lenticular';
+  | 'lenticular'
+  | 'oro-macizo';
 
 export type RarityTier = 'Estándar' | 'Especial' | 'Rara' | 'Ultra Rara' | 'Mítica';
 
@@ -48,6 +49,7 @@ export interface FinishSpec {
   description: string;
   interactiveHint?: string;
   interactiveTool?: 'uv' | 'thermal' | 'dark' | 'tilt';
+  isSecret?: boolean;
 }
 
 export type BookSeriesId =
@@ -242,7 +244,50 @@ export interface AchievementDef {
     | 'prodigiousCount'
     | 'arenaWins'
     | 'arenaTowerRecord'
-    | 'arenaCupWins';
+    | 'arenaCupWins'
+    | 'daglatroRunsWon'
+    | 'daglatroFolioWins'
+    | 'daglatroHighestAnte'
+    | 'daglatroBestHandScore'
+    | 'daglatroBossesDefeated'
+    | 'daglatroPlanetsUsed'
+    | 'daglatroTarotsUsed'
+    | 'daglatroGlassBroken'
+    | 'daglatroBlindsSkipped'
+    | 'daglatroMaxMoney'
+    | 'daglatroWheelNopes'
+    | 'daglatroRoyalFlushPlayed'
+    | 'daglatroSecretHandsPlayed'
+    | 'daglatroNoDiscardBossWins'
+    | 'daglatroThinDeckWins'
+    | 'daglatroCrossoverJokerWins'
+    | 'daglatroFullHouseMadWins'
+    | 'daglatroHighCardWins'
+    | 'daglatroFlushWins'
+    | 'daglatroPairWins';
+}
+
+export interface DaglatroAchievementStats {
+  runsWon: number;
+  folioWins: number;
+  highestAnte: number;
+  bestHandScore: number;
+  bossesDefeated: number;
+  planetsUsed: number;
+  tarotsUsed: number;
+  glassBroken: number;
+  blindsSkipped: number;
+  maxMoney: number;
+  wheelNopes: number;
+  royalFlushPlayed: number;
+  secretHandsPlayed: number;
+  noDiscardBossWins: number;
+  thinDeckWins: number;
+  crossoverJokerWins: number;
+  fullHouseMadWins: number;
+  highCardWins: number;
+  flushWins: number;
+  pairWins: number;
 }
 
 export interface TradeCardSnapshot {
@@ -271,6 +316,7 @@ export interface CollectorState {
   inspectedWildcard: boolean;
   deepInspectUsed?: boolean;
   tokensFound?: number;
+  goldenEventNextTokens?: number;
   wildcardFinishesTested?: FinishId[];
   inspectorLightFlickered?: boolean;
   forensicModeUsed?: boolean;
@@ -292,4 +338,5 @@ export interface CollectorState {
   unlockedBalatroJokerIds?: string[];
   marketLockedKeys?: string[];
   seenFeatureUnlocks?: string[];
+  daglatroStats?: DaglatroAchievementStats;
 }

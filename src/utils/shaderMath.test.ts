@@ -118,6 +118,8 @@ test('isHighEnergyFinish identifies foil and optical finishes', () => {
   assert.equal(isHighEnergyFinish('holo'), true);
   assert.equal(isHighEnergyFinish('starlight'), true);
   assert.equal(isHighEnergyFinish('lenticular'), true);
+  assert.equal(FINISH_SHADER_INDEX['oro-macizo'], 21);
+  assert.equal(isHighEnergyFinish('oro-macizo'), true);
 });
 
 test('thermal field builds multi-node stroke trails and cools down smoothly to rest', () => {

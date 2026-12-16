@@ -94,6 +94,7 @@ function needsContinuousAnimation(
 }
 
 function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
+  if (finishId === 'oro-macizo') return '#FFD700';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';

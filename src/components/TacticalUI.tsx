@@ -55,11 +55,11 @@ export function ChamferPanel({
     <div
       data-testid={testId}
       style={staggerStyle}
-      className={`p-[1px] ${cutCls} ${OUTER_BG[variant]} ${
+      className={`chamfer-shell p-[1px] ${cutCls} ${OUTER_BG[variant]} ${
         typeof staggerIndex === 'number' ? 'animate-tactical-enter' : ''
       } ${className}`}
     >
-      <div className={`relative w-full h-full ${cutCls} ${INNER_BG[variant]} ${innerClassName}`}>
+      <div className={`chamfer-shell-inner relative w-full h-full ${cutCls} ${INNER_BG[variant]} ${innerClassName}`}>
         {showMarks && (
           <RegistrationMarks
             tone={variant === 'dark' ? 'light' : variant === 'hazard' ? 'dark' : 'dark'}

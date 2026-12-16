@@ -275,6 +275,17 @@ export const SURFACE_BRUSH_PROFILES: Record<FinishId, SurfaceBrushProfile> = {
     ridgeTickHz: 2920,
     ridgeTickGain: 0.017,
   },
+  'oro-macizo': {
+    category: 'foil',
+    minIntervalMs: 112,
+    centerHz: 4500,
+    q: 8.6,
+    gain: 0.026,
+    durationSec: 0.036,
+    usePinkNoise: false,
+    ridgeTickHz: 2860,
+    ridgeTickGain: 0.011,
+  },
 };
 
 export const RARITY_CHIME_PROFILES: Record<RarityTier, RarityChimeProfile> = {

@@ -92,7 +92,10 @@ export type PokerHandName =
   | 'Full House'
   | 'Four of a Kind'
   | 'Straight Flush'
-  | 'Royal Flush';
+  | 'Royal Flush'
+  | 'Five of a Kind'
+  | 'Flush House'
+  | 'Flush Five';
 
 export interface PokerHandSpec {
   name: PokerHandName;
@@ -102,6 +105,7 @@ export interface PokerHandSpec {
   levelChips: number;
   levelMult: number;
   exampleCards: string;
+  isSecret?: boolean;
 }
 
 export const POKER_HAND_ORDER: PokerHandName[] = [
@@ -115,6 +119,9 @@ export const POKER_HAND_ORDER: PokerHandName[] = [
   'Two Pair',
   'Pair',
   'High Card',
+  'Five of a Kind',
+  'Flush House',
+  'Flush Five',
 ];
 
 export type PlanetId =
@@ -126,9 +133,42 @@ export type PlanetId =
   | 'jupiter'
   | 'earth'
   | 'mars'
-  | 'neptune';
+  | 'neptune'
+  | 'planet-x'
+  | 'ceres'
+  | 'eris';
 
 export const POKER_HAND_SPECS: Record<PokerHandName, PokerHandSpec> = {
+  'Flush Five': {
+    name: 'Flush Five',
+    baseChips: 160,
+    baseMult: 16,
+    planetId: 'eris',
+    levelChips: 50,
+    levelMult: 3,
+    exampleCards: 'A♠ A♠ A♠ A♠ A♠',
+    isSecret: true,
+  },
+  'Flush House': {
+    name: 'Flush House',
+    baseChips: 140,
+    baseMult: 14,
+    planetId: 'ceres',
+    levelChips: 40,
+    levelMult: 4,
+    exampleCards: 'K♥ K♥ K♥ 7♥ 7♥',
+    isSecret: true,
+  },
+  'Five of a Kind': {
+    name: 'Five of a Kind',
+    baseChips: 120,
+    baseMult: 12,
+    planetId: 'planet-x',
+    levelChips: 35,
+    levelMult: 3,
+    exampleCards: 'A♠ A♥ A♣ A♦ A♠',
+    isSecret: true,
+  },
   'Royal Flush': {
     name: 'Royal Flush',
     baseChips: 100,
@@ -242,6 +282,7 @@ export interface PlanetCardSpec {
   cost: number;
   sellValue: number;
   imageUrl: string;
+  secretHand?: PokerHandName;
 }
 
 export const PLANET_CARDS: PlanetCardSpec[] = [
@@ -334,6 +375,39 @@ export const PLANET_CARDS: PlanetCardSpec[] = [
     cost: 3,
     sellValue: 1,
     imageUrl: 'https://balatrowiki.org/images/Neptune.png',
+  },
+  {
+    id: 'planet-x',
+    name: 'Planet X',
+    handName: 'Five of a Kind',
+    chipsBonus: 35,
+    multBonus: 3,
+    cost: 3,
+    sellValue: 1,
+    imageUrl: 'https://balatrowiki.org/images/Planet_X.png',
+    secretHand: 'Five of a Kind',
+  },
+  {
+    id: 'ceres',
+    name: 'Ceres',
+    handName: 'Flush House',
+    chipsBonus: 40,
+    multBonus: 4,
+    cost: 3,
+    sellValue: 1,
+    imageUrl: 'https://balatrowiki.org/images/Ceres.png',
+    secretHand: 'Flush House',
+  },
+  {
+    id: 'eris',
+    name: 'Eris',
+    handName: 'Flush Five',
+    chipsBonus: 50,
+    multBonus: 3,
+    cost: 3,
+    sellValue: 1,
+    imageUrl: 'https://balatrowiki.org/images/Eris.png',
+    secretHand: 'Flush Five',
   },
 ];
 

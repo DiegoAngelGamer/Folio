@@ -5,6 +5,7 @@ import { migrateAlbumSlots } from '../utils/bookLogic';
 import {
   createDefaultDaglatroProfile,
   sanitizeDaglatroRun,
+  sanitizeDaglatroStats,
   type DaglatroProfileState,
   type DaglatroRunState,
 } from '../utils/daglatroEngine';
@@ -13,7 +14,10 @@ import {
   sanitizeExpeditionBoardState,
   type ExpeditionBoardState,
 } from '../utils/expeditionLogic';
-import { createInitialCollectorState } from '../utils/gameLogic';
+import {
+  createInitialCollectorState,
+  getNextGoldenEventTokenTarget,
+} from '../utils/gameLogic';
 import {
   isManualPerformanceModeEnabled,
   setManualPerformanceModeEnabled,
@@ -230,6 +234,12 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
     }
   }
 
+  const resolvedTokensFound = safeNonNegNum(parsed.tokensFound, 0);
+  const resolvedGoldenNextTokens = getNextGoldenEventTokenTarget(resolvedTokensFound, {
+    savedNextTokens: parsed.goldenEventNextTokens,
+    hasGoldenFinishCard: resolvedCards.some((c) => c.finishId === 'oro-macizo'),
+  });
+
   return {
     ...fallback,
     ...parsed,
@@ -255,7 +265,8 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
       : [],
     inspectedWildcard: Boolean(parsed.inspectedWildcard),
     deepInspectUsed: Boolean(parsed.deepInspectUsed),
-    tokensFound: safeNonNegNum(parsed.tokensFound, 0),
+    tokensFound: resolvedTokensFound,
+    goldenEventNextTokens: resolvedGoldenNextTokens,
     wildcardFinishesTested: Array.isArray(parsed.wildcardFinishesTested)
       ? Array.from(
           new Set(
@@ -294,6 +305,7 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
     seenFeatureUnlocks: Array.isArray(parsed.seenFeatureUnlocks)
       ? Array.from(new Set(parsed.seenFeatureUnlocks.map(String).filter(Boolean)))
       : [],
+    daglatroStats: sanitizeDaglatroStats(parsed.daglatroStats),
   };
 }
 
@@ -322,6 +334,34 @@ export function saveLocalState(state: CollectorState): void {
 
 const DAGLATRO_PROFILE_KEY = 'folio_daglatro_profile_v1';
 const DAGLATRO_RUN_KEY = 'folio_daglatro_run_v1';
+const GOLDEN_EVENT_ENDS_AT_KEY = 'folio_golden_event_ends_v1';
+
+export function loadGoldenEventEndsAt(): number | null {
+  try {
+    const raw = localStorage.getItem(GOLDEN_EVENT_ENDS_AT_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+      localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
+      return null;
+    }
+    return Math.floor(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function saveGoldenEventEndsAt(endsAt: number | null): void {
+  try {
+    if (endsAt === null || !Number.isFinite(endsAt) || endsAt <= Date.now()) {
+      localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
+      return;
+    }
+    localStorage.setItem(GOLDEN_EVENT_ENDS_AT_KEY, String(Math.floor(endsAt)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
 
 export function loadDaglatroProfile<T>(createFallback: () => T): T {
   try {
@@ -376,6 +416,7 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(TRADE_NAME_KEY);
     localStorage.removeItem(DAGLATRO_PROFILE_KEY);
     localStorage.removeItem(DAGLATRO_RUN_KEY);
+    localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
     localStorage.removeItem('folio_daglatro_music_v1');
     localStorage.removeItem('folio_performance_mode_v1');
   } catch {

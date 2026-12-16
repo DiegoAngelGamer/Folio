@@ -30,7 +30,7 @@ export interface EffectTextSegment {
 }
 
 const TOKEN_PATTERN =
-  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Stone Card|Steel Card|Glass Card|Gold Card|Lucky Card|Bonus Card|Mult Card|Wild Card|Red Seal|Gold Seal|Blue Seal|Purple Seal|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
+  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Flush Five|Flush House|Five of a Kind|Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Planet X|Ceres|Eris|Stone Card|Steel Card|Glass Card|Gold Card|Lucky Card|Bonus Card|Mult Card|Wild Card|Red Seal|Gold Seal|Blue Seal|Purple Seal|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
 
 export function decodeBasicHtmlEntities(raw: string = ''): string {
   return raw

@@ -32,11 +32,18 @@ import {
   type TarotId,
   type VoucherId,
 } from '../data/daglatroCatalog';
-import { FINISHES, PACKS } from '../data/finishes';
+import { ALL_FINISHES, FINISHES, PACKS } from '../data/finishes';
 import type { SeenAlertsState, ThemeMode } from '../services/storageService';
-import type { CollectorState, FinishId, OwnedCardInstance, PackTypeId } from '../types/cards';
+import type {
+  CollectorState,
+  DaglatroAchievementStats,
+  FinishId,
+  OwnedCardInstance,
+  PackTypeId,
+} from '../types/cards';
 import { BOOK_CATEGORY_REWARDS, BOOK_SERIES_REWARDS } from './bookLogic';
 import {
+  createEmptyDaglatroStats,
   SUITS,
   type ActiveJoker,
   type AnteBlindTagSlot,
@@ -157,7 +164,7 @@ const CATALOG_CARD_IDS: string[] = Array.from(
 );
 const CATALOG_CARD_INDEX = new Map<string, number>(CATALOG_CARD_IDS.map((id, i) => [id, i]));
 
-const FINISH_IDS: FinishId[] = FINISHES.map((f) => f.id);
+const FINISH_IDS: FinishId[] = ALL_FINISHES.map((f) => f.id);
 const FINISH_INDEX = new Map<string, number>(FINISH_IDS.map((id, i) => [id, i]));
 
 const PACK_IDS: PackTypeId[] = PACKS.map((p) => p.id);
@@ -1045,6 +1052,7 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
   w.writeNumber(run.juggleHandSizeBonus);
   w.writeNumber(run.blindsSkippedCount);
   w.writeNumber(run.totalDiscardsUnused);
+  w.writeNumber(run.planetsUsedCount ?? run.uniquePlanetsUsed.length);
 }
 
 function readDaglatroRun(r: BinaryReader): DaglatroRunState {
@@ -1341,6 +1349,7 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   const juggleHandSizeBonus = r.readNumber();
   const blindsSkippedCount = r.readNumber();
   const totalDiscardsUnused = r.readNumber();
+  const planetsUsedCount = r.readNumber();
 
   return {
     runId,
@@ -1397,6 +1406,7 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
     lastScoringEvents,
     lastConsumableUsed,
     tarotsUsedCount,
+    planetsUsedCount,
     uniquePlanetsUsed,
     cardsDestroyedCount,
     bossesDefeatedCount,
@@ -1473,6 +1483,7 @@ export function serializeSavePayloadBinaryV1(payload: FullGameSavePayload): Uint
   if (c.daglatroMusicPromptSeen) boolMask |= 1 << 26;
   if (c.daglatroMusicEnabled !== undefined) boolMask |= 1 << 27;
   if (c.daglatroMusicEnabled) boolMask |= 1 << 28;
+  if (c.daglatroStats !== undefined) boolMask |= 1 << 29;
   w.writeVarUint(boolMask);
 
   // Optional numeric counters
@@ -1604,6 +1615,29 @@ export function serializeSavePayloadBinaryV1(payload: FullGameSavePayload): Uint
       w.writeByte(0);
       w.writeString(mKey);
     }
+  }
+  if (c.daglatroStats !== undefined) {
+    const ds = c.daglatroStats;
+    w.writeNumber(ds.runsWon);
+    w.writeNumber(ds.folioWins);
+    w.writeNumber(ds.highestAnte);
+    w.writeNumber(ds.bestHandScore);
+    w.writeNumber(ds.bossesDefeated);
+    w.writeNumber(ds.planetsUsed);
+    w.writeNumber(ds.tarotsUsed);
+    w.writeNumber(ds.glassBroken);
+    w.writeNumber(ds.blindsSkipped);
+    w.writeNumber(ds.maxMoney);
+    w.writeNumber(ds.wheelNopes);
+    w.writeNumber(ds.royalFlushPlayed);
+    w.writeNumber(ds.secretHandsPlayed);
+    w.writeNumber(ds.noDiscardBossWins);
+    w.writeNumber(ds.thinDeckWins);
+    w.writeNumber(ds.crossoverJokerWins);
+    w.writeNumber(ds.fullHouseMadWins);
+    w.writeNumber(ds.highCardWins);
+    w.writeNumber(ds.flushWins);
+    w.writeNumber(ds.pairWins);
   }
 
   // --- 4. Expedition Board State ---
@@ -1844,6 +1878,31 @@ function deserializeSavePayloadBinaryV1(r: BinaryReader): FullGameSavePayload {
     collector.unlockedBalatroJokerIds = unlockedBalatroJokerIds;
   }
   if (marketLockedKeys !== undefined) collector.marketLockedKeys = marketLockedKeys;
+  if (hasBit(29)) {
+    const daglatroStats: DaglatroAchievementStats = {
+      runsWon: r.readNumber(),
+      folioWins: r.readNumber(),
+      highestAnte: r.readNumber(),
+      bestHandScore: r.readNumber(),
+      bossesDefeated: r.readNumber(),
+      planetsUsed: r.readNumber(),
+      tarotsUsed: r.readNumber(),
+      glassBroken: r.readNumber(),
+      blindsSkipped: r.readNumber(),
+      maxMoney: r.readNumber(),
+      wheelNopes: r.readNumber(),
+      royalFlushPlayed: r.readNumber(),
+      secretHandsPlayed: r.readNumber(),
+      noDiscardBossWins: r.readNumber(),
+      thinDeckWins: r.readNumber(),
+      crossoverJokerWins: r.readNumber(),
+      fullHouseMadWins: r.readNumber(),
+      highCardWins: r.readNumber(),
+      flushWins: r.readNumber(),
+      pairWins: r.readNumber(),
+    };
+    collector.daglatroStats = daglatroStats;
+  }
 
   // Expedition
   const expMissions = r.readIndexedArray(EXPEDITION_MISSION_IDS);
@@ -1975,6 +2034,7 @@ const V2_COLLECTOR_SCALAR_ZERO: Record<string, unknown> = {
   unlockedBalatroJokerIds: [],
   marketLockedKeys: [],
   seenFeatureUnlocks: [],
+  daglatroStats: createEmptyDaglatroStats(),
 };
 
 const V2_EXPEDITION_ZERO: Record<string, unknown> = {
@@ -3058,6 +3118,7 @@ export function createMaxUnlockedSavePayload(
     inspectedWildcard: true,
     deepInspectUsed: true,
     tokensFound: Math.max(5, baseSnapshot?.collector?.tokensFound ?? 0),
+    goldenEventNextTokens: Math.max(5, baseSnapshot?.collector?.tokensFound ?? 0) + 1,
     wildcardFinishesTested: FINISHES.map((f) => f.id),
     inspectorLightFlickered: true,
     forensicModeUsed: true,
@@ -3086,6 +3147,28 @@ export function createMaxUnlockedSavePayload(
     seenFeatureUnlocks: baseSnapshot?.collector?.seenFeatureUnlocks
       ? [...baseSnapshot.collector.seenFeatureUnlocks]
       : [],
+    daglatroStats: {
+      runsWon: Math.max(3, baseSnapshot?.collector?.daglatroStats?.runsWon ?? 0),
+      folioWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.folioWins ?? 0),
+      highestAnte: Math.max(10, baseSnapshot?.collector?.daglatroStats?.highestAnte ?? 0),
+      bestHandScore: Math.max(1_000_000, baseSnapshot?.collector?.daglatroStats?.bestHandScore ?? 0),
+      bossesDefeated: Math.max(12, baseSnapshot?.collector?.daglatroStats?.bossesDefeated ?? 0),
+      planetsUsed: Math.max(15, baseSnapshot?.collector?.daglatroStats?.planetsUsed ?? 0),
+      tarotsUsed: Math.max(20, baseSnapshot?.collector?.daglatroStats?.tarotsUsed ?? 0),
+      glassBroken: Math.max(5, baseSnapshot?.collector?.daglatroStats?.glassBroken ?? 0),
+      blindsSkipped: Math.max(10, baseSnapshot?.collector?.daglatroStats?.blindsSkipped ?? 0),
+      maxMoney: Math.max(100, baseSnapshot?.collector?.daglatroStats?.maxMoney ?? 0),
+      wheelNopes: Math.max(3, baseSnapshot?.collector?.daglatroStats?.wheelNopes ?? 0),
+      royalFlushPlayed: Math.max(1, baseSnapshot?.collector?.daglatroStats?.royalFlushPlayed ?? 0),
+      secretHandsPlayed: Math.max(1, baseSnapshot?.collector?.daglatroStats?.secretHandsPlayed ?? 0),
+      noDiscardBossWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.noDiscardBossWins ?? 0),
+      thinDeckWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.thinDeckWins ?? 0),
+      crossoverJokerWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.crossoverJokerWins ?? 0),
+      fullHouseMadWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.fullHouseMadWins ?? 0),
+      highCardWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.highCardWins ?? 0),
+      flushWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.flushWins ?? 0),
+      pairWins: Math.max(1, baseSnapshot?.collector?.daglatroStats?.pairWins ?? 0),
+    },
   };
 
   return {

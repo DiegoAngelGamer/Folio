@@ -6,12 +6,14 @@ import {
   captureAllGameSaveData,
   clearAllLocalData,
   loadExpeditionState,
+  loadGoldenEventEndsAt,
   loadLocalState,
   loadSeenAlerts,
   loadSeenHelpSections,
   loadThemeMode,
   restoreAllGameSaveData,
   saveExpeditionState,
+  saveGoldenEventEndsAt,
   saveLocalState,
   saveSeenAlerts,
   saveSeenHelpSections,
@@ -51,17 +53,26 @@ import {
   getBalatroPacksOpenedCount,
   getDailyRewardStatus,
   getLocalDateKey,
+  getNextGoldenEventTokenTarget,
   getPinnedInstanceIds,
   getUnclaimedAchievements,
   getUnlockedBalatroJokerIds,
   getUnlockedUmamusumeCardIds,
   getUnlockedWarframeCardIds,
+  GOLDEN_EVENT_DURATION_MS,
+  GOLDEN_EVENT_TOKEN_INTERVAL,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
   isDaglatroUnlocked,
+  recordPirateTokenFound,
   rollPack,
+  shouldTriggerGoldenEvent,
   toggleMarketLockKey,
 } from './utils/gameLogic';
+import {
+  computeDaglatroStatsFromTransition,
+  type DaglatroRunState,
+} from './utils/daglatroEngine';
 import { JimboProvider, useJimbo } from './context/JimboContext';
 import {
   BALATRO_INTRO_SCRIPT,
@@ -107,6 +118,11 @@ import {
   FEATURE_UNLOCK_WAVE_FILTER_ID,
   FeatureUnlockOverlay,
 } from './components/FeatureUnlockOverlay';
+import {
+  GoldenEventAnnouncementModal,
+  GoldenEventBackdrop,
+  GoldenEventCountdownBanner,
+} from './components/GoldenEventUI';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 
 const loadPackOpeningStage = () =>
@@ -203,6 +219,13 @@ function FolioStudioApp() {
   const [resetEpoch, setResetEpoch] = useState(0);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
+  const [isTokenCelebrating, setIsTokenCelebrating] = useState(false);
+  const [goldenEventEndsAt, setGoldenEventEndsAt] = useState<number | null>(() =>
+    loadGoldenEventEndsAt()
+  );
+  const [goldenNowMs, setGoldenNowMs] = useState<number>(() => Date.now());
+  const [goldenAnnouncementOpen, setGoldenAnnouncementOpen] = useState(false);
+  const [pendingGoldenTrigger, setPendingGoldenTrigger] = useState(false);
   const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
   const [replayingDaglatroTutorial, setReplayingDaglatroTutorial] = useState(false);
   const [hwAccelStatus] = useState(() => detectHardwareAcceleration());
@@ -239,7 +262,19 @@ function FolioStudioApp() {
   const prevUnlockedAchRef = useRef<string[]>(state.unlockedAchievements);
   const skipNextAchToastRef = useRef(false);
   const prevGrantedMilestoneRef = useRef<string[]>(state.grantedMilestoneCards ?? []);
+  const prevTokensFoundRef = useRef<number>(state.tokensFound ?? 0);
+  const prevGoldenNextTokensRef = useRef<number>(
+    getNextGoldenEventTokenTarget(state.tokensFound ?? 0, {
+      savedNextTokens: state.goldenEventNextTokens,
+      hasGoldenFinishCard: state.cards.some((c) => c.finishId === 'oro-macizo'),
+    })
+  );
+  const skipNextTokenEventRef = useRef(false);
   const achToastTimerRef = useRef<number>(0);
+
+  const goldenRemainingMs =
+    goldenEventEndsAt !== null ? Math.max(0, goldenEventEndsAt - goldenNowMs) : 0;
+  const isGoldenEventActive = goldenEventEndsAt !== null && goldenRemainingMs > 0;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -261,9 +296,18 @@ function FolioStudioApp() {
       const restored = restoreAllGameSaveData(payload);
       skipNextBookToastRef.current = true;
       skipNextAchToastRef.current = true;
+      skipNextTokenEventRef.current = true;
       prevClaimedBookRef.current = restored.collector.claimedBookRewards;
       prevUnlockedAchRef.current = restored.collector.unlockedAchievements;
       prevGrantedMilestoneRef.current = restored.collector.grantedMilestoneCards ?? [];
+      prevTokensFoundRef.current = restored.collector.tokensFound ?? 0;
+      prevGoldenNextTokensRef.current = getNextGoldenEventTokenTarget(
+        restored.collector.tokensFound ?? 0,
+        {
+          savedNextTokens: restored.collector.goldenEventNextTokens,
+          hasGoldenFinishCard: restored.collector.cards.some((c) => c.finishId === 'oro-macizo'),
+        }
+      );
 
       setState(restored.collector);
       setExpeditionState(restored.expedition);
@@ -284,6 +328,11 @@ function FolioStudioApp() {
       setReplayingArenaTutorial(false);
       setReplayingDaglatroTutorial(false);
       setPendingHiddenRefund(0);
+      setIsTokenCelebrating(false);
+      setPendingGoldenTrigger(false);
+      setGoldenAnnouncementOpen(false);
+      setGoldenEventEndsAt(null);
+      saveGoldenEventEndsAt(null);
       setCollectionTabKey('cards');
 
       if (
@@ -308,9 +357,12 @@ function FolioStudioApp() {
     const fresh = createInitialCollectorState();
     skipNextBookToastRef.current = true;
     skipNextAchToastRef.current = true;
+    skipNextTokenEventRef.current = true;
     prevClaimedBookRef.current = fresh.claimedBookRewards;
     prevUnlockedAchRef.current = fresh.unlockedAchievements;
     prevGrantedMilestoneRef.current = fresh.grantedMilestoneCards ?? [];
+    prevTokensFoundRef.current = 0;
+    prevGoldenNextTokensRef.current = GOLDEN_EVENT_TOKEN_INTERVAL;
     setState(fresh);
     setExpeditionState(createInitialExpeditionState());
     setIsExpeditionReady(false);
@@ -324,6 +376,10 @@ function FolioStudioApp() {
     setReplayingArenaTutorial(false);
     setReplayingDaglatroTutorial(false);
     setPendingHiddenRefund(0);
+    setIsTokenCelebrating(false);
+    setPendingGoldenTrigger(false);
+    setGoldenAnnouncementOpen(false);
+    setGoldenEventEndsAt(null);
     setCollectionTabKey('cards');
     setTheme('light');
     setManualPerformanceModeEnabled(false);
@@ -636,6 +692,76 @@ function FolioStudioApp() {
     return () => clearTimeout(achToastTimerRef.current);
   }, []);
 
+  // Countdown tick for active 3-minute Pirate Token Golden Event
+  useEffect(() => {
+    if (goldenEventEndsAt === null) return;
+    const now = Date.now();
+    setGoldenNowMs(now);
+    if (now >= goldenEventEndsAt) {
+      setGoldenEventEndsAt(null);
+      saveGoldenEventEndsAt(null);
+      setGoldenAnnouncementOpen(false);
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      const current = Date.now();
+      setGoldenNowMs(current);
+      if (current >= goldenEventEndsAt) {
+        clearInterval(intervalId);
+        setGoldenEventEndsAt(null);
+        saveGoldenEventEndsAt(null);
+        setGoldenAnnouncementOpen(false);
+      }
+    }, 250);
+    return () => clearInterval(intervalId);
+  }, [goldenEventEndsAt]);
+
+  // Queue secret Golden Rush whenever tokensFound reaches the scheduled threshold
+  useEffect(() => {
+    const currentTokens = state.tokensFound ?? 0;
+    const prevTokens = prevTokensFoundRef.current;
+    const prevTarget = prevGoldenNextTokensRef.current;
+    prevTokensFoundRef.current = currentTokens;
+    prevGoldenNextTokensRef.current = getNextGoldenEventTokenTarget(currentTokens, {
+      savedNextTokens: state.goldenEventNextTokens,
+      hasGoldenFinishCard: state.cards.some((c) => c.finishId === 'oro-macizo'),
+    });
+
+    if (skipNextTokenEventRef.current) {
+      skipNextTokenEventRef.current = false;
+      return;
+    }
+
+    if (
+      currentTokens > prevTokens &&
+      shouldTriggerGoldenEvent(prevTokens, currentTokens - prevTokens, prevTarget)
+    ) {
+      setPendingGoldenTrigger(true);
+    }
+  }, [state.tokensFound, state.goldenEventNextTokens, state.cards]);
+
+  // Launch Golden Rush + Giant Announcement cleanly once pack/token modal finishes
+  useEffect(() => {
+    if (
+      !pendingGoldenTrigger ||
+      !entered ||
+      isPackOpening ||
+      isTokenCelebrating ||
+      isJimboOpen
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const endsAt = now + GOLDEN_EVENT_DURATION_MS;
+    setPendingGoldenTrigger(false);
+    setGoldenNowMs(now);
+    setGoldenEventEndsAt(endsAt);
+    saveGoldenEventEndsAt(endsAt);
+    setGoldenAnnouncementOpen(true);
+    soundEngine.playPirateTokenFanfare();
+    soundEngine.playRarityChime('Mítica');
+  }, [pendingGoldenTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen]);
+
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
   const arenaUnlocked = useMemo(() => isPokemonArenaUnlocked(state.cards), [state.cards]);
@@ -677,7 +803,7 @@ function FolioStudioApp() {
     wildcardOpen,
     creditsOpen,
     saveLoadOpen,
-    hasActiveHelpSection: activeHelpSection !== null,
+    hasActiveHelpSection: activeHelpSection !== null || goldenAnnouncementOpen,
     isTutorialFullscreen,
     isDaglatroMusicPromptPending,
   });
@@ -874,10 +1000,7 @@ function FolioStudioApp() {
   const finalizePendingToken = useCallback(() => {
     if (pendingHiddenRefund <= 0) return;
     setPendingHiddenRefund(0);
-    commitState((prev) => ({
-      ...prev,
-      tokensFound: (prev.tokensFound ?? 0) + 1,
-    }));
+    commitState((prev) => recordPirateTokenFound(prev));
   }, [pendingHiddenRefund, commitState]);
 
   useEffect(() => {
@@ -922,7 +1045,8 @@ function FolioStudioApp() {
   const handlePackOpened = (
     pack: PackSpec,
     rolledCards: OwnedCardInstance[],
-    tokenDrop: PackTokenDrop | null
+    tokenDrop: PackTokenDrop | null,
+    costPaid = pack.cost
   ) => {
     setIsPackOpening(true);
     if (tokenDrop) {
@@ -930,7 +1054,7 @@ function FolioStudioApp() {
     } else {
       setPendingHiddenRefund(0);
     }
-    const netCoinDelta = -pack.cost + (tokenDrop ? tokenDrop.refundCoins : 0);
+    const netCoinDelta = -costPaid + (tokenDrop ? tokenDrop.refundCoins : 0);
     const pulledBalatroIds = rolledCards
       .map((c) => c.cardId)
       .filter((id) => CARD_MAP[id]?.series === 'Balatro');
@@ -989,10 +1113,7 @@ function FolioStudioApp() {
     (token: PackTokenDrop) => {
       soundEngine.playRarityChime('Mítica');
       setPendingHiddenRefund(0);
-      commitState((prev) => ({
-        ...prev,
-        tokensFound: (prev.tokensFound ?? 0) + 1,
-      }));
+      commitState((prev) => recordPirateTokenFound(prev));
       showToast(`Pirate Shop Access [ T O K E N ]: +${token.refundCoins} monedas devueltas`);
     },
     [commitState, showToast]
@@ -1306,6 +1427,29 @@ function FolioStudioApp() {
     [commitState, showToast]
   );
 
+  const handleSyncDaglatroRunTransition = useCallback(
+    (
+      prevRun: DaglatroRunState | null,
+      nextRun: DaglatroRunState,
+      extras?: { wheelNope?: boolean }
+    ) => {
+      commitState((prev) => {
+        const nextStats = computeDaglatroStatsFromTransition(
+          prev.daglatroStats,
+          prevRun,
+          nextRun,
+          extras
+        );
+        if (nextStats === prev.daglatroStats) return prev;
+        return {
+          ...prev,
+          daglatroStats: nextStats,
+        };
+      });
+    },
+    [commitState]
+  );
+
   const openWildcardInspector = (finishId: FinishId = 'lenticular') => {
     setWildcardFinish(finishId);
     setInspectingCard(null);
@@ -1600,17 +1744,18 @@ function FolioStudioApp() {
   return (
     <ErrorBoundary>
       <div
-        className={`min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col ${
+        className={`relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col ${
           activeNav === 'daglatro' && !isPackOpening && !isTutorialFullscreen
             ? 'daglatro-active-mode'
             : ''
-        }`}
+        } ${isGoldenEventActive ? 'golden-event' : ''}`}
         style={
           unlockDistortionActive
             ? { filter: `url(#${FEATURE_UNLOCK_WAVE_FILTER_ID})` }
             : undefined
         }
       >
+        {isGoldenEventActive && <GoldenEventBackdrop />}
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
         <header className="daglatro-app-header border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
@@ -1881,7 +2026,7 @@ function FolioStudioApp() {
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
               <DiamondPips
-                filled={Math.max(1, Math.round((stats.uniqueFinishes / 21) * 5))}
+                filled={Math.max(1, Math.round((stats.uniqueFinishes / stats.totalFinishes) * 5))}
                 total={5}
                 tone="light"
               />
@@ -1905,7 +2050,9 @@ function FolioStudioApp() {
               </span>
               <span className="daglatro-landscape-hide">
                 Acabados:{' '}
-                <strong className="font-mono-num text-white">{stats.uniqueFinishes}/21</strong>
+                <strong className="font-mono-num text-white">
+                  {stats.uniqueFinishes}/{stats.totalFinishes}
+                </strong>
               </span>
             </div>
 
@@ -1977,10 +2124,21 @@ function FolioStudioApp() {
         </div>
         )}
 
+        {/* Persistent 3-Minute Golden Rush Countdown & Reminder Banner */}
+        {isGoldenEventActive && !isTutorialFullscreen && (
+          <GoldenEventCountdownBanner
+            remainingMs={goldenRemainingMs}
+            compact={isPackOpening}
+            showGoToPacks={!isPackOpening && activeNav !== 'packs'}
+            onGoToPacks={() => setActiveNav('packs')}
+            onOpenDetails={() => setGoldenAnnouncementOpen(true)}
+          />
+        )}
+
         {/* Main Active Content */}
         <main
           key={resetEpoch}
-          className={`flex-1 w-full mx-auto ${
+          className={`relative z-[2] flex-1 w-full mx-auto ${
             activeNav === 'daglatro' && !isPackOpening
               ? 'daglatro-app-main max-w-[1640px] px-2 sm:px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : isPackOpening
@@ -2010,11 +2168,13 @@ function FolioStudioApp() {
                 }}
                 balatroIntroSeen={Boolean(state.jimboBalatroIntroSeen)}
                 isJimboOpen={isJimboOpen}
+                isGoldenEventActive={isGoldenEventActive}
                 onTriggerBalatroIntro={handleTriggerBalatroIntro}
                 onJimboEncountered={handleJimboEncountered}
                 onClaimDaily={handleClaimDaily}
                 onPackOpened={handlePackOpened}
                 onOpeningChange={setIsPackOpening}
+                onTokenCelebrationChange={setIsTokenCelebrating}
                 onTokenRevealed={handleTokenRevealed}
                 onOpenHelp={() => openSectionHelp('packs')}
                 onInspectCard={(card) => {
@@ -2172,6 +2332,7 @@ function FolioStudioApp() {
                       coins: prev.coins + amount,
                     }));
                   }}
+                  onSyncDaglatroRunTransition={handleSyncDaglatroRunTransition}
                   onOpenHelp={() => openSectionHelp('daglatro')}
                   onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                   onReplayTutorial={() => {
@@ -2295,6 +2456,18 @@ function FolioStudioApp() {
             />
           </Suspense>
         )}
+
+        {/* Giant Pirate Token Secret Golden Event Announcement Modal */}
+        <GoldenEventAnnouncementModal
+          open={goldenAnnouncementOpen && isGoldenEventActive}
+          tokensFound={state.tokensFound ?? 0}
+          remainingMs={goldenRemainingMs}
+          onGoToPacks={() => {
+            setGoldenAnnouncementOpen(false);
+            setActiveNav('packs');
+          }}
+          onClose={() => setGoldenAnnouncementOpen(false)}
+        />
       </div>
 
       {/* First-Time Feature Unlock Sequence (triggers when player is free) */}

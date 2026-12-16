@@ -273,7 +273,27 @@ export const FINISHES: FinishSpec[] = [
   },
 ];
 
-export const FINISH_MAP: Record<FinishId, FinishSpec> = FINISHES.reduce(
+export const ORO_MACIZO_FINISH: FinishSpec = {
+  id: 'oro-macizo',
+  order: 22,
+  name: 'Oro Macizo',
+  englishName: 'Solid Gold',
+  tier: 'Mítica',
+  weight: 0,
+  sellValue: 1200,
+  edgeColor: '#FFD700',
+  lightLeakColor: '#F5B800',
+  description:
+    'Baño áureo macizo exclusivo de la Fiebre del Oro Pirata. Funde toda la lámina e ilustración en oro líquido de 24 quilates con reflejos bruñidos y destellos áureos.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+};
+
+export const SECRET_FINISHES: FinishSpec[] = [ORO_MACIZO_FINISH];
+
+export const ALL_FINISHES: FinishSpec[] = [...FINISHES, ...SECRET_FINISHES];
+
+export const FINISH_MAP: Record<FinishId, FinishSpec> = ALL_FINISHES.reduce(
   (acc, item) => {
     acc[item.id] = item;
     return acc;

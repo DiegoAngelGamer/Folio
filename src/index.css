@@ -2545,5 +2545,147 @@ html.sw-render-mode .blur-2xl {
   }
 }
 
+/* ============================================================================
+   PIRATE TOKEN SECRET EVENT · 3-MINUTE 24K GOLDEN LUXURY UI TRANSFORMATION
+   ============================================================================ */
+
+.tactical-blueprint-bg {
+  transition: background-color 0.7s ease, color 0.45s ease;
+}
+
+.chamfer-shell,
+.daglatro-app-header,
+.daglatro-telemetry-ribbon {
+  transition:
+    background-color 0.65s ease,
+    border-color 0.65s ease,
+    box-shadow 0.65s ease;
+}
+
+.golden-event {
+  --tactical-yellow: #FFD700;
+  --tactical-border: #F5B800;
+}
+
+.tactical-blueprint-bg.golden-event {
+  background-color: #FAF1D6;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 215, 0, 0.24) 0%, transparent 58%),
+    radial-gradient(ellipse at 85% 90%, rgba(245, 184, 0, 0.16) 0%, transparent 54%),
+    linear-gradient(to right, rgba(217, 119, 6, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(217, 119, 6, 0.085) 1px, transparent 1px),
+    linear-gradient(to right, rgba(245, 184, 0, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 184, 0, 0.16) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.dark .tactical-blueprint-bg.golden-event {
+  background-color: #140F05;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 215, 0, 0.18) 0%, transparent 58%),
+    radial-gradient(ellipse at 85% 90%, rgba(245, 184, 0, 0.13) 0%, transparent 54%),
+    linear-gradient(to right, rgba(255, 215, 0, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 215, 0, 0.055) 1px, transparent 1px),
+    linear-gradient(to right, rgba(245, 184, 0, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 184, 0, 0.11) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.golden-event .daglatro-app-header {
+  background-color: #FFFBF0 !important;
+  border-color: #F5B800 !important;
+  box-shadow: 0 6px 26px -10px rgba(245, 184, 0, 0.42);
+}
+
+.dark .golden-event .daglatro-app-header {
+  background-color: #1A1305 !important;
+  border-color: rgba(255, 215, 0, 0.55) !important;
+  box-shadow: 0 8px 28px -10px rgba(255, 215, 0, 0.3);
+}
+
+.golden-event .daglatro-app-mobile-nav {
+  background-color: #FEF7E0 !important;
+  border-color: rgba(245, 184, 0, 0.5) !important;
+}
+
+.dark .golden-event .daglatro-app-mobile-nav {
+  background-color: #140E04 !important;
+  border-color: rgba(255, 215, 0, 0.32) !important;
+}
+
+.golden-event .daglatro-telemetry-ribbon {
+  background: linear-gradient(90deg, #1E1404 0%, #2C1D05 50%, #1E1404 100%) !important;
+  border-color: #F5B800 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 243, 176, 0.25), 0 4px 18px -6px rgba(245, 184, 0, 0.38);
+}
+
+.golden-event .chamfer-shell {
+  background-image: linear-gradient(
+    135deg,
+    #FFD700 0%,
+    #B45309 32%,
+    #FFF3B0 52%,
+    #F5B800 76%,
+    #92400E 100%
+  ) !important;
+  filter: drop-shadow(0 4px 14px rgba(245, 184, 0, 0.22));
+}
+
+.golden-event .chamfer-shell-inner {
+  box-shadow: inset 0 1px 0 rgba(255, 243, 176, 0.35);
+}
+
+@keyframes golden-mote-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale3d(0.75, 0.75, 1) rotate(0deg);
+  }
+  20% {
+    opacity: var(--mote-alpha, 0.65);
+  }
+  80% {
+    opacity: var(--mote-alpha, 0.65);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mote-dx, 14px), -110px, 0) scale3d(1.1, 1.1, 1) rotate(45deg);
+  }
+}
+
+.animate-golden-mote {
+  animation: golden-mote-float var(--mote-dur, 7s) ease-in-out infinite;
+  animation-delay: var(--mote-delay, 0s);
+  will-change: transform, opacity;
+}
+
+@keyframes golden-border-sheen {
+  0%, 100% {
+    box-shadow:
+      0 0 22px rgba(255, 215, 0, 0.28),
+      inset 0 1px 0 rgba(255, 248, 200, 0.6);
+  }
+  50% {
+    box-shadow:
+      0 0 36px rgba(245, 184, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+}
+
+.golden-banner-gleam {
+  animation: golden-border-sheen 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-golden-mote,
+  .golden-banner-gleam {
+    animation: none !important;
+  }
+}
+
+html.sw-render-mode .animate-golden-mote,
+html.sw-render-mode .golden-banner-gleam {
+  animation: none !important;
+}
+
 
 

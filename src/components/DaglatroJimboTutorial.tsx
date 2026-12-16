@@ -29,8 +29,8 @@ import { getPlayingCardImageUrl } from '../data/balatroPlayingCards';
 import {
   buyShopOffer,
   computePlaybackFireScore,
+  computeSelectionFireScore,
   discardCards,
-  estimateSelectedHandScore,
   formatRankLabel,
   getActiveBossSpec,
   getBlindPreview,
@@ -649,13 +649,6 @@ export function DaglatroJimboTutorial({
     [run, orderedSelectedIds]
   );
 
-  const estimatedSelectedScore = useMemo(() => {
-    if (run.phase !== 'playing' || scoringPlayback || orderedSelectedIds.length === 0) {
-      return 0;
-    }
-    return estimateSelectedHandScore(run, orderedSelectedIds);
-  }, [run, scoringPlayback, orderedSelectedIds]);
-
   const blindInfo = useMemo(() => getBlindPreview(run), [run]);
   const activeBoss = useMemo(() => getActiveBossSpec(run), [run]);
   const activeArrow: DaglatroTutorialArrowTarget = useMemo(
@@ -692,7 +685,6 @@ export function DaglatroJimboTutorial({
     if (!vis.showHudChipsMult || run.targetScore <= 0) return 0;
     if (scoringPlayback) {
       return computePlaybackFireScore(
-        run.roundScore,
         false,
         scoringPlayback.baseChips,
         scoringPlayback.baseMult,
@@ -702,17 +694,17 @@ export function DaglatroJimboTutorial({
       );
     }
     if (run.phase === 'playing' && orderedSelectedIds.length > 0) {
-      return run.roundScore + estimatedSelectedScore;
+      return computeSelectionFireScore(handPreview.displayChips, handPreview.displayMult);
     }
     return 0;
   }, [
     vis.showHudChipsMult,
     run.targetScore,
-    run.roundScore,
     run.phase,
     scoringPlayback,
     orderedSelectedIds.length,
-    estimatedSelectedScore,
+    handPreview.displayChips,
+    handPreview.displayMult,
   ]);
 
   const scoreFireMetrics = useMemo(

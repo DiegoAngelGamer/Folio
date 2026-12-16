@@ -1621,7 +1621,7 @@ export function CardInspectorModal({
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono-num text-[#FFE600]">#{String(serial || 1).padStart(4, '0')}</span>
                   </p>
-                  <DiamondPips filled={Math.max(1, Math.ceil((finishSpec.order / 21) * 5))} total={5} tone="light" />
+                  <DiamondPips filled={Math.min(5, Math.max(1, Math.ceil((finishSpec.order / 21) * 5)))} total={5} tone="light" />
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight text-white mt-1.5">
                   {cardDef.title}

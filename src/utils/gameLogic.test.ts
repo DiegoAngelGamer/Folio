@@ -8,12 +8,17 @@ import {
   evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
   filterDuplicateGroupsByScope,
+  formatGoldenCountdown,
   getAchievementProgress,
   getBalatroPacksOpenedCount,
   getBaseArchiveDuplicateSummary,
   getDailyRewardStatus,
   getDuplicateGroups,
+  GOLDEN_EVENT_DURATION_MS,
+  GOLDEN_EVENT_PACK_COST,
+  GOLDEN_EVENT_TOKEN_INTERVAL,
   getMarketBulkSellSummary,
+  getNextGoldenEventTokenTarget,
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
   getUnlockedBalatroJokerIds,
@@ -24,11 +29,14 @@ import {
   isSpecialLenticularCandidate,
   pickCardForFinish,
   PIRATE_TOKEN_IMAGE_URL,
+  recordPirateTokenFound,
   rollPack,
   rollPackOutcome,
   SECRET_DDLC_CARD_ID,
+  shouldTriggerGoldenEvent,
   toggleMarketLockKey,
 } from './gameLogic';
+import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
 import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
@@ -1074,6 +1082,174 @@ test('rollPack("warframe") drops Warframe cards, final card is never Archivo Bas
   assert.ok(unlocked.includes('ach-wf-6'));
   assert.ok(unlocked.includes('ach-wf-all'));
 });
+
+test('DAGlatro achievements include serious and playful milestones (including Full House Mad) and stay locked/hidden until DAGlatro unlocks', () => {
+  const dagAchs = ACHIEVEMENTS.filter((a) => a.id.startsWith('ach-daglatro-'));
+  assert.ok(dagAchs.length >= 20, `Expected >=20 DAGlatro achievements, got ${dagAchs.length}`);
+
+  const fullHouseMad = dagAchs.find((a) => a.id === 'ach-daglatro-full-house-mad');
+  assert.ok(fullHouseMad);
+  assert.equal(fullHouseMad.title, 'Full House Mad');
+  assert.equal(fullHouseMad.metric, 'daglatroFullHouseMadWins');
+
+  const initial = createInitialCollectorState();
+  assert.equal(isDaglatroUnlocked(initial), false);
+  for (const ach of dagAchs) {
+    assert.equal(getAchievementProgress(initial, ach.metric), 0);
+  }
+
+  const progressed = {
+    ...initial,
+    daglatroStats: {
+      ...initial.daglatroStats!,
+      runsWon: 3,
+      folioWins: 1,
+      highestAnte: 10,
+      bestHandScore: 1_200_000,
+      bossesDefeated: 12,
+      planetsUsed: 15,
+      tarotsUsed: 20,
+      glassBroken: 5,
+      blindsSkipped: 10,
+      maxMoney: 100,
+      wheelNopes: 3,
+      royalFlushPlayed: 1,
+      secretHandsPlayed: 1,
+      noDiscardBossWins: 1,
+      thinDeckWins: 1,
+      crossoverJokerWins: 1,
+      fullHouseMadWins: 1,
+      highCardWins: 1,
+      flushWins: 1,
+      pairWins: 1,
+    },
+  };
+  const unlocked = evaluateNewAchievements(progressed);
+  for (const ach of dagAchs) {
+    assert.ok(unlocked.includes(ach.id), `Expected ${ach.id} to unlock when stats meet targets`);
+  }
+});
+
+test('Pirate Token Golden Event triggers every 5 tokens, forces 100% Oro Macizo drops at 100-coin pack cost, and keeps Oro Macizo secret until owned', () => {
+  assert.equal(GOLDEN_EVENT_DURATION_MS, 180_000);
+  assert.equal(GOLDEN_EVENT_PACK_COST, 100);
+  assert.equal(GOLDEN_EVENT_TOKEN_INTERVAL, 5);
+
+  // Trigger cadence: fires only when crossing multiples of 5 (5, 10, 15...)
+  assert.equal(shouldTriggerGoldenEvent(0, 1), false);
+  assert.equal(shouldTriggerGoldenEvent(3, 1), false);
+  assert.equal(shouldTriggerGoldenEvent(4, 1), true);
+  assert.equal(shouldTriggerGoldenEvent(5, 1), false);
+  assert.equal(shouldTriggerGoldenEvent(8, 1), false);
+  assert.equal(shouldTriggerGoldenEvent(9, 1), true);
+  assert.equal(shouldTriggerGoldenEvent(14, 1), true);
+  assert.equal(shouldTriggerGoldenEvent(4, 0), false);
+
+  // Countdown formatting
+  assert.equal(formatGoldenCountdown(180_000), '03:00');
+  assert.equal(formatGoldenCountdown(61_000), '01:01');
+  assert.equal(formatGoldenCountdown(0), '00:00');
+
+  // Normal packs NEVER drop Oro Macizo
+  let seed = 424242;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 60; i++) {
+    const normalCards = rollPack('collector', rng);
+    assert.equal(
+      normalCards.some((c) => c.finishId === 'oro-macizo'),
+      false,
+      'Oro Macizo must never drop from normal pack pulls'
+    );
+  }
+
+  // During the Golden Event, 100% of pulled cards receive oro-macizo and token refunds use 100 coins
+  const eventOutcome = rollPackOutcome('collector', {
+    rng,
+    tokenRoll: 0.01,
+    forceFinishId: 'oro-macizo',
+    packCostOverride: GOLDEN_EVENT_PACK_COST,
+  });
+  assert.ok(eventOutcome.cards.length > 0);
+  for (const c of eventOutcome.cards) {
+    assert.equal(c.finishId, 'oro-macizo');
+  }
+  assert.equal(eventOutcome.tokenDrop?.refundCoins, GOLDEN_EVENT_PACK_COST);
+
+  // Conditional finish count hides Oro Macizo from collection totals until at least one copy is owned
+  const baseCard = createCardInstance('gen-monolito', 'holo', () => 0.1);
+  const statsBefore = computeCollectionStats([baseCard]);
+  assert.equal(statsBefore.totalFinishes, FINISHES.length);
+  assert.equal(statsBefore.totalFinishes, 21);
+
+  const goldCard = createCardInstance('gen-monolito', 'oro-macizo', () => 0.2);
+  const statsAfter = computeCollectionStats([baseCard, goldCard]);
+  assert.equal(statsAfter.totalFinishes, 22);
+  assert.equal(statsAfter.uniqueFinishes, 2);
+});
+
+test('Pre-update saves that already met token requirements (>= 5 tokens without Oro Macizo) trigger Golden Rush on the very next token and every 5 thereafter', () => {
+  // Fresh state starts with target = 5 and triggers at 5, 10, 15...
+  let fresh = createInitialCollectorState();
+  assert.equal(fresh.goldenEventNextTokens, 5);
+  for (let i = 0; i < 4; i++) {
+    const prevT: number = fresh.tokensFound ?? 0;
+    const prevTarget: number | undefined = fresh.goldenEventNextTokens;
+    fresh = recordPirateTokenFound(fresh);
+    assert.equal(shouldTriggerGoldenEvent(prevT, 1, prevTarget), false);
+    assert.equal(fresh.goldenEventNextTokens, 5);
+  }
+  const fifthTarget: number | undefined = fresh.goldenEventNextTokens;
+  fresh = recordPirateTokenFound(fresh);
+  assert.equal(fresh.tokensFound, 5);
+  assert.equal(shouldTriggerGoldenEvent(4, 1, fifthTarget), true);
+  assert.equal(fresh.goldenEventNextTokens, 10);
+
+  // Pre-update veteran with 6 tokens and NO Oro Macizo cards yet (goldenEventNextTokens undefined)
+  const veteran6 = normalizeCollectorState({
+    tokensFound: 6,
+    cards: [createCardInstance('gen-monolito', 'holo', () => 0.1)],
+  });
+  assert.equal(veteran6.goldenEventNextTokens, 7);
+  assert.equal(shouldTriggerGoldenEvent(6, 1, veteran6.goldenEventNextTokens), true);
+
+  // Pulling the 7th token triggers the event and schedules the next trigger 5 tokens later (12)
+  const afterVeteranTrigger = recordPirateTokenFound(veteran6);
+  assert.equal(afterVeteranTrigger.tokensFound, 7);
+  assert.equal(afterVeteranTrigger.goldenEventNextTokens, 12);
+  assert.equal(shouldTriggerGoldenEvent(7, 1, afterVeteranTrigger.goldenEventNextTokens), false);
+
+  // Pre-update veteran with 5 tokens also triggers on the very next token (6), then 11
+  const veteran5 = normalizeCollectorState({
+    tokensFound: 5,
+    cards: [createCardInstance('gen-monolito', 'holo', () => 0.1)],
+  });
+  assert.equal(veteran5.goldenEventNextTokens, 6);
+  assert.equal(shouldTriggerGoldenEvent(5, 1, veteran5.goldenEventNextTokens), true);
+  assert.equal(recordPirateTokenFound(veteran5).goldenEventNextTokens, 11);
+
+  // Pre-update save with 4 tokens keeps target at 5
+  const veteran4 = normalizeCollectorState({
+    tokensFound: 4,
+    cards: [createCardInstance('gen-monolito', 'holo', () => 0.1)],
+  });
+  assert.equal(veteran4.goldenEventNextTokens, 5);
+
+  // Save that ALREADY earned Oro Macizo at 6 tokens resumes standard 5-token schedule (10)
+  const alreadyGold6 = normalizeCollectorState({
+    tokensFound: 6,
+    cards: [createCardInstance('gen-monolito', 'oro-macizo', () => 0.2)],
+  });
+  assert.equal(alreadyGold6.goldenEventNextTokens, 10);
+  assert.equal(
+    getNextGoldenEventTokenTarget(6, { hasGoldenFinishCard: true }),
+    10
+  );
+});
+
+
 
 
 

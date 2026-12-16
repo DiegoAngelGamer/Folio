@@ -35,8 +35,8 @@ uniform vec4 uThermal2;
 uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
-uniform int uFinishMode;    // 0..20
-uniform int uThemeMode;     // 0..9
+uniform int uFinishMode;    // 0..21
+uniform int uThemeMode;     // 0..10
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
@@ -1170,10 +1170,46 @@ void main() {
     col += mix(vec3(0.97, 0.99, 1.0), prismCurtain, 0.35) * (ribSpec * 0.22 + anamorphicFlare * (0.52 + 0.48 * lensDome));
     col += mix(vec3(0.98, 0.98, 1.0), prismCurtain, 0.45) * fgStars * (0.48 + 0.40 * (lentWLeft + lentWRight));
     col += bevelPrism * innerBevel * (0.36 + 0.50 * fresnel + 0.32 * max(lentTransFront, lentFlipCurtain));
+  } else if (uFinishMode == 21) {
+    // 21: ORO MACIZO (Solid 24k Bullion Gold Bath with Brushed Anisotropy, Embossed Relief & Champagne Specular)
+    vec2 brushGrain = vec2(
+      noise2(vec2(vUv.x * 26.0, vUv.y * 230.0)) - 0.5,
+      noise2(vec2(vUv.x * 230.0, vUv.y * 26.0)) - 0.5
+    ) * 0.14;
+    vec3 goldN = normalize(vec3(artGrad * 2.15 + brushGrain, 1.0));
+    float goldDiff = dot(goldN, lightDir);
+    float goldL = clamp(pow(baseL, 0.86) * 1.05 + goldDiff * 0.16 - artEdge * 0.05, 0.0, 1.32);
+
+    vec3 gBronze = vec3(0.30, 0.17, 0.02);
+    vec3 gBullion = vec3(0.86, 0.56, 0.05);
+    vec3 gPure24k = vec3(1.00, 0.85, 0.15);
+    vec3 gChampagne = vec3(1.00, 0.97, 0.72);
+
+    vec3 goldTone = mix(gBronze, gBullion, smoothstep(0.06, 0.42, goldL));
+    goldTone = mix(goldTone, gPure24k, smoothstep(0.38, 0.80, goldL));
+    goldTone = mix(goldTone, gChampagne, smoothstep(0.76, 1.18, goldL));
+
+    float sweepCoord = vUv.x * 0.82 + vUv.y * 0.56;
+    float ptrCoord = pUv.x * 0.82 + pUv.y * 0.56 + tiltNorm.x * 0.24;
+    float moltenSweep = exp(-pow((sweepCoord - ptrCoord) * 3.8, 2.0));
+    float anisoWave = exp(-pow((sweepCoord - ptrCoord - 0.24) * 9.5, 2.0));
+    float specGold = pow(max(dot(halfVec, goldN), 0.0), 32.0);
+    float microFoil = 0.94 + 0.06 * sin(vUv.y * 310.0 + tiltNorm.x * 4.5);
+
+    float goldGlitter = microGlitter(vUv, tiltNorm, 66.0, 0.62, 1.15);
+    float goldStars = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 16.0);
+    float rimBevel = borderMask * (0.28 + 0.72 * fresnel);
+
+    col = goldTone * microFoil * (0.90 + 0.18 * moltenSweep);
+    col += gPure24k * (artEdge * (0.24 + 0.48 * specGold) + anisoWave * 0.24 + rimBevel * 0.34);
+    col += gChampagne * (specGold * 0.56 + moltenSweep * 0.26 + goldGlitter * 0.74 + goldStars * 0.88);
+    if (uLightsOff > 0.5) {
+      col *= 0.38;
+    }
   }
 
   // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles and Pyra fire for theme 9)
-  if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
+  if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15 && uFinishMode != 21) {
     float rotEnergy = clamp(length(tiltNorm) * 0.92 + abs(lentTilt.x) * 0.38, 0.0, 1.25);
     float slashWave = vUv.x * 0.92 - vUv.y * 0.56 + lentTilt.x * 0.52 - lentTilt.y * 0.24;
     float slashDist = fract(slashWave * 0.85 + 0.5) - 0.5;
@@ -1207,7 +1243,12 @@ void main() {
 
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
     float rimGlint = fresnel * (0.07 + 0.12 * max(0.0, dot(vec2(tiltNorm.x, tiltNorm.y), normalize(cardPos + 0.001))));
-    col += ((uThemeMode == 8 || uThemeMode == 9) ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45) : vec3(0.95, 0.97, 1.0)) * max(0.0, rimGlint);
+    vec3 rimTone = uFinishMode == 21
+      ? vec3(1.00, 0.88, 0.34)
+      : (uThemeMode == 8 || uThemeMode == 9)
+      ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45)
+      : vec3(0.95, 0.97, 1.0);
+    col += rimTone * max(0.0, rimGlint);
   }
 
   // Composite sculpted frame / typography overlays directly inside 3D geometry

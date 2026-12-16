@@ -62,12 +62,12 @@ import {
   buyShopOffer,
   buyVoucher,
   computePlaybackFireScore,
+  computeSelectionFireScore,
   createDefaultDaglatroProfile,
   createNewRun,
   discardCards,
   enterEndlessFromVictory,
   enterShopFromCashOut,
-  estimateSelectedHandScore,
   formatCardLabel,
   formatRankLabel,
   getActiveBossSpec,
@@ -151,6 +151,11 @@ interface DaglatroCenterProps {
   onReplayTutorial?: () => void;
   onUnmuteMasterIfNeeded?: () => void;
   onAwardBaseCoins?: (amount: number) => void;
+  onSyncDaglatroRunTransition?: (
+    prevRun: DaglatroRunState | null,
+    nextRun: DaglatroRunState,
+    extras?: { wheelNope?: boolean }
+  ) => void;
 }
 
 interface CardRectSnapshot {
@@ -658,6 +663,7 @@ export function DaglatroCenter({
   onReplayTutorial,
   onUnmuteMasterIfNeeded,
   onAwardBaseCoins,
+  onSyncDaglatroRunTransition,
 }: DaglatroCenterProps) {
   const [profile, setProfile] = useState<DaglatroProfileState>(() =>
     loadDaglatroProfile(createDefaultDaglatroProfile)
@@ -1121,6 +1127,15 @@ export function DaglatroCenter({
     }, 650);
   }, []);
 
+  // Sync DAGlatro achievement stats cleanly on settled run transitions
+  const prevTrackedRunRef = useRef<DaglatroRunState | null>(hasSavedRun ? initialRun : null);
+  useEffect(() => {
+    if (!hasActiveRun || retiringHand || scoringPlayback) return;
+    const prevRun = prevTrackedRunRef.current;
+    prevTrackedRunRef.current = run;
+    onSyncDaglatroRunTransition?.(prevRun, run);
+  }, [hasActiveRun, retiringHand, scoringPlayback, run, onSyncDaglatroRunTransition]);
+
   const handleWheelResultFeedback = useCallback(
     (wheelResult?: WheelFortuneResult) => {
       if (!wheelResult) return false;
@@ -1130,11 +1145,12 @@ export function DaglatroCenter({
       }
       if (!wheelResult.hit) {
         triggerWheelNopeAnimation();
+        onSyncDaglatroRunTransition?.(null, run, { wheelNope: true });
         return true;
       }
       return false;
     },
-    [triggerEditionAnimation, triggerWheelNopeAnimation]
+    [triggerEditionAnimation, triggerWheelNopeAnimation, onSyncDaglatroRunTransition, run]
   );
 
   // Delayed ~1s live Edition reveal when Shop offers spawn with a non-base Edition
@@ -1554,13 +1570,6 @@ export function DaglatroCenter({
     [run, orderedSelectedIds]
   );
 
-  const estimatedSelectedScore = useMemo(() => {
-    if (run.phase !== 'playing' || scoringPlayback || orderedSelectedIds.length === 0) {
-      return 0;
-    }
-    return estimateSelectedHandScore(run, orderedSelectedIds);
-  }, [run, scoringPlayback, orderedSelectedIds]);
-
   const blindInfo = useMemo(() => getBlindPreview(run), [run]);
   const activeBoss = useMemo(() => getActiveBossSpec(run), [run]);
   const upcomingAnteBoss = useMemo(
@@ -1594,7 +1603,6 @@ export function DaglatroCenter({
     if (run.targetScore <= 0) return 0;
     if (scoringPlayback) {
       return computePlaybackFireScore(
-        run.roundScore,
         Boolean(scoringPlayback.isSlidingIn),
         scoringPlayback.baseChips,
         scoringPlayback.baseMult,
@@ -1606,19 +1614,21 @@ export function DaglatroCenter({
     if (
       run.phase === 'playing' &&
       !discardingFlight &&
+      !retiringHand &&
       orderedSelectedIds.length > 0
     ) {
-      return run.roundScore + estimatedSelectedScore;
+      return computeSelectionFireScore(handPreview.displayChips, handPreview.displayMult);
     }
     return 0;
   }, [
     run.targetScore,
-    run.roundScore,
     run.phase,
     scoringPlayback,
     discardingFlight,
+    retiringHand,
     orderedSelectedIds.length,
-    estimatedSelectedScore,
+    handPreview.displayChips,
+    handPreview.displayMult,
   ]);
 
   const scoreFireMetrics = useMemo(

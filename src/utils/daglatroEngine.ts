@@ -49,6 +49,7 @@ import {
   isPrimeWarframeId,
   resolveWarframeRuleId,
 } from '../data/warframeJokers';
+import type { DaglatroAchievementStats } from '../types/cards';
 
 export {
   SKIP_TAG_SPECS,
@@ -336,6 +337,7 @@ export interface DaglatroRunState {
   lastScoringEvents: ScoringStepEvent[];
   lastConsumableUsed: { kind: 'planet'; id: PlanetId } | { kind: 'tarot'; id: TarotId } | null;
   tarotsUsedCount: number;
+  planetsUsedCount: number;
   uniquePlanetsUsed: PlanetId[];
   cardsDestroyedCount: number;
   bossesDefeatedCount: number;
@@ -624,7 +626,28 @@ export function evaluatePokerHand(
   let handName: PokerHandName = 'High Card';
   let scoringSet = new Set<string>();
 
-  if (flushIds && straightIds) {
+  const topGroupCards = sortedGroups[0]?.[1] ?? [];
+  const secondGroupCards = sortedGroups[1]?.[1] ?? [];
+  const isFiveKind = topGroupCards.length >= 5;
+  const fiveKindCards = isFiveKind ? topGroupCards.slice(0, 5) : [];
+  const isFlushFive = isFiveKind && findFlushIds(fiveKindCards, 5, smeared) !== null;
+
+  const isFullHouse = topGroupCards.length === 3 && secondGroupCards.length >= 2;
+  const fullHouseCards = isFullHouse
+    ? [...topGroupCards, ...secondGroupCards.slice(0, 2)]
+    : [];
+  const isFlushHouse = isFullHouse && findFlushIds(fullHouseCards, 5, smeared) !== null;
+
+  if (isFlushFive) {
+    handName = 'Flush Five';
+    for (const c of fiveKindCards) scoringSet.add(c.id);
+  } else if (isFlushHouse) {
+    handName = 'Flush House';
+    for (const c of fullHouseCards) scoringSet.add(c.id);
+  } else if (isFiveKind) {
+    handName = 'Five of a Kind';
+    for (const c of fiveKindCards) scoringSet.add(c.id);
+  } else if (flushIds && straightIds) {
     const straightCards = rankableCards.filter((c) => straightIds.includes(c.id));
     const ranks = new Set(straightCards.map((c) => c.rank));
     const isRoyal = ranks.has(14) && ranks.has(13) && ranks.has(12) && ranks.has(11) && ranks.has(10);
@@ -633,29 +656,28 @@ export function evaluatePokerHand(
     const sharedRoyal = isRoyal && flushSet.size >= reqLen;
     handName = sharedRoyal ? 'Royal Flush' : 'Straight Flush';
     scoringSet = new Set(combinedIds);
-  } else if (sortedGroups[0]?.[1].length >= 4) {
+  } else if (topGroupCards.length >= 4) {
     handName = 'Four of a Kind';
-    for (const c of sortedGroups[0][1]) scoringSet.add(c.id);
-  } else if (sortedGroups[0]?.[1].length === 3 && sortedGroups[1]?.[1].length >= 2) {
+    for (const c of topGroupCards) scoringSet.add(c.id);
+  } else if (isFullHouse) {
     handName = 'Full House';
-    for (const c of sortedGroups[0][1]) scoringSet.add(c.id);
-    for (const c of sortedGroups[1][1].slice(0, 2)) scoringSet.add(c.id);
+    for (const c of fullHouseCards) scoringSet.add(c.id);
   } else if (flushIds) {
     handName = 'Flush';
     for (const id of flushIds) scoringSet.add(id);
   } else if (straightIds) {
     handName = 'Straight';
     for (const id of straightIds) scoringSet.add(id);
-  } else if (sortedGroups[0]?.[1].length === 3) {
+  } else if (topGroupCards.length === 3) {
     handName = 'Three of a Kind';
-    for (const c of sortedGroups[0][1]) scoringSet.add(c.id);
-  } else if (sortedGroups[0]?.[1].length === 2 && sortedGroups[1]?.[1].length === 2) {
+    for (const c of topGroupCards) scoringSet.add(c.id);
+  } else if (topGroupCards.length === 2 && secondGroupCards.length === 2) {
     handName = 'Two Pair';
-    for (const c of sortedGroups[0][1]) scoringSet.add(c.id);
-    for (const c of sortedGroups[1][1]) scoringSet.add(c.id);
-  } else if (sortedGroups[0]?.[1].length === 2) {
+    for (const c of topGroupCards) scoringSet.add(c.id);
+    for (const c of secondGroupCards) scoringSet.add(c.id);
+  } else if (topGroupCards.length === 2) {
     handName = 'Pair';
-    for (const c of sortedGroups[0][1]) scoringSet.add(c.id);
+    for (const c of topGroupCards) scoringSet.add(c.id);
   } else {
     handName = 'High Card';
     const highest = [...rankableCards].sort((a, b) => b.rank - a.rank)[0];
@@ -706,17 +728,28 @@ export function handContainsSubhand(
     handName === 'Three of a Kind' ||
     handName === 'Full House' ||
     handName === 'Four of a Kind' ||
+    handName === 'Five of a Kind' ||
+    handName === 'Flush House' ||
+    handName === 'Flush Five' ||
     (vals[0] ?? 0) >= 2;
   const twoPair =
     handName === 'Two Pair' ||
     handName === 'Full House' ||
+    handName === 'Flush House' ||
     ((vals[0] ?? 0) >= 2 && (vals[1] ?? 0) >= 2);
   const threeKind =
     handName === 'Three of a Kind' ||
     handName === 'Full House' ||
     handName === 'Four of a Kind' ||
+    handName === 'Five of a Kind' ||
+    handName === 'Flush House' ||
+    handName === 'Flush Five' ||
     (vals[0] ?? 0) >= 3;
-  const fourKind = handName === 'Four of a Kind' || (vals[0] ?? 0) >= 4;
+  const fourKind =
+    handName === 'Four of a Kind' ||
+    handName === 'Five of a Kind' ||
+    handName === 'Flush Five' ||
+    (vals[0] ?? 0) >= 4;
   const fourFingers = hasRuleJoker(jokers, 'bal-018-four-fingers');
   const shortcut = hasRuleJoker(jokers, 'bal-069-shortcut');
   const smeared = hasRuleJoker(jokers, 'bal-113-smeared-joker');
@@ -730,6 +763,8 @@ export function handContainsSubhand(
     handName === 'Flush' ||
     handName === 'Straight Flush' ||
     handName === 'Royal Flush' ||
+    handName === 'Flush House' ||
+    handName === 'Flush Five' ||
     findFlushIds(rankable, reqLen, smeared) !== null;
 
   return { pair, twoPair, threeKind, fourKind, straight, flush };
@@ -1070,6 +1105,25 @@ export function getPackCost(
   return applyShopDiscount(spec.cost, { vouchers });
 }
 
+const STANDARD_POKER_HANDS = POKER_HAND_ORDER.filter((h) => !POKER_HAND_SPECS[h].isSecret);
+const TO_DO_LIST_HAND_POOL = STANDARD_POKER_HANDS.filter(
+  (h) => h !== 'Royal Flush' && h !== 'Straight Flush' && h !== 'Four of a Kind'
+);
+
+export function isPlanetUnlockedForRun(
+  run: Pick<DaglatroRunState, 'handLevels'>,
+  planetId: PlanetId
+): boolean {
+  const spec = PLANET_MAP[planetId];
+  if (!spec) return false;
+  if (!spec.secretHand) return true;
+  return (run.handLevels[spec.secretHand]?.timesPlayed ?? 0) > 0;
+}
+
+export function getEligiblePlanetsForRun(run: Pick<DaglatroRunState, 'handLevels'>) {
+  return PLANET_CARDS.filter((p) => isPlanetUnlockedForRun(run, p.id));
+}
+
 export function createActiveJoker(
   run: DaglatroRunState,
   jokerId: string,
@@ -1109,7 +1163,7 @@ export function createActiveJoker(
     handsLeft,
     targetSuit: pickRandom(SUITS, rng),
     targetRank: pickRandom(RANKS, rng),
-    targetHand: pickRandom(POKER_HAND_ORDER.slice(3), rng), // Avoid ultra-rare defaults on To Do List
+    targetHand: pickRandom(TO_DO_LIST_HAND_POOL, rng), // Avoid ultra-rare defaults on To Do List
     disabledForHand: false,
     faceDown: false,
     midasTriggeredThisRound: false,
@@ -1184,7 +1238,8 @@ function addRandomConsumableIfRoom(
   const resolvedKind = kind === 'either' ? (rng() < 0.5 ? 'planet' : 'tarot') : kind;
   let item: ConsumableInstance;
   if (resolvedKind === 'planet') {
-    item = createConsumable(run, 'planet', pickRandom(PLANET_CARDS, rng).id);
+    const eligiblePlanets = getEligiblePlanetsForRun(run);
+    item = createConsumable(run, 'planet', pickRandom(eligiblePlanets.length > 0 ? eligiblePlanets : PLANET_CARDS, rng).id);
   } else if (resolvedKind === 'spectral') {
     const regularSpectrals = SPECTRAL_CARDS.filter((s) => !s.rareOnly);
     item = createConsumable(run, 'spectral', pickRandom(regularSpectrals, rng).id);
@@ -1234,7 +1289,7 @@ function rollAnteTagsForAnte(
   const bigSpec = pickRandom(bigCandidates.length > 0 ? bigCandidates : pool, rng);
   const makeSlot = (spec: SkipTagSpec): AnteBlindTagSlot => ({
     tagId: spec.id,
-    ...(spec.id === 'orbital' ? { orbitalHandName: pickRandom(POKER_HAND_ORDER, rng) } : {}),
+    ...(spec.id === 'orbital' ? { orbitalHandName: pickRandom(STANDARD_POKER_HANDS, rng) } : {}),
   });
   return {
     small: makeSlot(smallSpec),
@@ -1302,6 +1357,7 @@ export function createNewRun(
     lastScoringEvents: [],
     lastConsumableUsed: null,
     tarotsUsedCount: 0,
+    planetsUsedCount: 0,
     uniquePlanetsUsed: [],
     cardsDestroyedCount: 0,
     bossesDefeatedCount: 0,
@@ -1642,8 +1698,14 @@ export function getScoreFireMetrics(
   return { active: true, intensity, ratio };
 }
 
+export function computeSelectionFireScore(
+  baseHandChips: number,
+  baseHandMult: number
+): number {
+  return Math.round(Math.max(0, baseHandChips) * Math.max(0, baseHandMult));
+}
+
 export function computePlaybackFireScore(
-  roundScoreBeforeHand: number,
   isSlidingIn: boolean,
   baseHandChips: number,
   baseHandMult: number,
@@ -1653,19 +1715,19 @@ export function computePlaybackFireScore(
 ): number {
   const baseProduct = Math.round(baseHandChips * baseHandMult);
   if (isSlidingIn) {
-    return roundScoreBeforeHand + baseProduct;
+    return baseProduct;
   }
   if (stepIndex >= events.length) {
-    return roundScoreBeforeHand + handScore;
+    return handScore;
   }
   const activeEvent = events[stepIndex];
   if (!activeEvent) {
-    return roundScoreBeforeHand + baseProduct;
+    return baseProduct;
   }
   if (activeEvent.chipsAfter === 0 && activeEvent.multAfter === 0 && activeEvent.targetType === 'joker') {
-    return roundScoreBeforeHand + baseProduct;
+    return baseProduct;
   }
-  return roundScoreBeforeHand + Math.round(activeEvent.chipsAfter * activeEvent.multAfter);
+  return Math.round(activeEvent.chipsAfter * activeEvent.multAfter);
 }
 
 export function estimateSelectedHandScore(
@@ -4177,7 +4239,7 @@ function finalizeBlindVictory(run: DaglatroRunState, rng: RngFn): DaglatroRunSta
     } else if (j.jokerId === 'bal-137-invisible-joker') {
       j.counter += 1;
     } else if (j.jokerId === 'bal-060-to-do-list') {
-      j.targetHand = pickRandom(POKER_HAND_ORDER.slice(3), rng);
+      j.targetHand = pickRandom(TO_DO_LIST_HAND_POOL, rng);
     } else if (j.jokerId === 'bal-083-mail-in-rebate') {
       j.targetRank = pickRandom(RANKS, rng);
     } else if (j.jokerId === 'bal-099-ancient-joker') {
@@ -4380,7 +4442,7 @@ function resolveCollectedSkipTag(
       return `${spec.name}${copyLabel}: +$${totalGain}`;
     }
     case 'orbital': {
-      const targetHand = tagSlot.orbitalHandName ?? pickRandom(POKER_HAND_ORDER, rng);
+      const targetHand = tagSlot.orbitalHandName ?? pickRandom(STANDARD_POKER_HANDS, rng);
       const levels = 3 * copies;
       run.handLevels[targetHand].level += levels;
       return `${spec.name}${copyLabel}: ${targetHand} +${levels} Nv. (Nv.${run.handLevels[targetHand].level})`;
@@ -4643,7 +4705,8 @@ function generateSingleShopOffer(
   roll -= tarotWeight;
 
   if (roll < planetWeight || cardWeight <= 0) {
-    const p = pickRandom(PLANET_CARDS, rng);
+    const eligiblePlanets = getEligiblePlanetsForRun(run);
+    const p = pickRandom(eligiblePlanets.length > 0 ? eligiblePlanets : PLANET_CARDS, rng);
     return {
       offerId: nextRunUid(run, 'offer'),
       kind: 'planet',
@@ -5437,11 +5500,13 @@ function openBoosterPackSpec(
         edition,
       });
     } else if (spec.kind === 'celestial') {
+      const eligiblePlanets = getEligiblePlanetsForRun(run);
+      const celestialPool = eligiblePlanets.length > 0 ? eligiblePlanets : PLANET_CARDS;
       if (i === 0 && mostPlayedHand) {
         const mapped =
-          PLANET_CARDS.find((p) => p.handName === mostPlayedHand) ??
+          celestialPool.find((p) => p.handName === mostPlayedHand) ??
           (mostPlayedHand === 'Royal Flush' ? PLANET_MAP['neptune'] : null);
-        if (mapped) {
+        if (mapped && isPlanetUnlockedForRun(run, mapped.id)) {
           seenInPack.add(mapped.id);
           options.push({ optionId: nextRunUid(run, 'opt'), kind: 'planet', planetId: mapped.id });
           continue;
@@ -5452,8 +5517,8 @@ function openBoosterPackSpec(
         options.push({ optionId: nextRunUid(run, 'opt'), kind: 'spectral', spectralId: 'black-hole' });
         continue;
       }
-      let pool = PLANET_CARDS.filter((p) => showman || !seenInPack.has(p.id));
-      if (pool.length === 0) pool = PLANET_CARDS;
+      let pool = celestialPool.filter((p) => showman || !seenInPack.has(p.id));
+      if (pool.length === 0) pool = celestialPool;
       const picked = pickRandom(pool, rng);
       seenInPack.add(picked.id);
       options.push({ optionId: nextRunUid(run, 'opt'), kind: 'planet', planetId: picked.id });
@@ -5879,6 +5944,7 @@ export function applyPlanetEffect(prevRun: DaglatroRunState, planetId: PlanetId)
   if (!run.uniquePlanetsUsed.includes(planetId)) {
     run.uniquePlanetsUsed.push(planetId);
   }
+  run.planetsUsedCount += 1;
   run.lastConsumableUsed = { kind: 'planet', id: planetId };
   for (const j of run.jokers) {
     if (j.jokerId === 'bal-055-constellation') {
@@ -7370,6 +7436,10 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
     lastScoringEvents: Array.isArray(saved.lastScoringEvents) ? saved.lastScoringEvents : [],
     lastConsumableUsed,
     tarotsUsedCount: Math.max(0, Math.floor(safeFiniteNumber(saved.tarotsUsedCount, 0))),
+    planetsUsedCount: Math.max(
+      Array.isArray(saved.uniquePlanetsUsed) ? saved.uniquePlanetsUsed.length : 0,
+      Math.floor(safeFiniteNumber(saved.planetsUsedCount, 0))
+    ),
     uniquePlanetsUsed: Array.isArray(saved.uniquePlanetsUsed)
       ? saved.uniquePlanetsUsed.filter((p): p is PlanetId => typeof p === 'string' && p in PLANET_MAP)
       : [],
@@ -7381,6 +7451,164 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
     statusBanner: typeof saved.statusBanner === 'string' ? saved.statusBanner : base.statusBanner,
     nextUid: Math.max(100, Math.floor(safeFiniteNumber(saved.nextUid, 100))),
   };
+}
+
+export function createEmptyDaglatroStats(): DaglatroAchievementStats {
+  return {
+    runsWon: 0,
+    folioWins: 0,
+    highestAnte: 0,
+    bestHandScore: 0,
+    bossesDefeated: 0,
+    planetsUsed: 0,
+    tarotsUsed: 0,
+    glassBroken: 0,
+    blindsSkipped: 0,
+    maxMoney: 0,
+    wheelNopes: 0,
+    royalFlushPlayed: 0,
+    secretHandsPlayed: 0,
+    noDiscardBossWins: 0,
+    thinDeckWins: 0,
+    crossoverJokerWins: 0,
+    fullHouseMadWins: 0,
+    highCardWins: 0,
+    flushWins: 0,
+    pairWins: 0,
+  };
+}
+
+export function sanitizeDaglatroStats(
+  raw: Partial<DaglatroAchievementStats> | null | undefined
+): DaglatroAchievementStats {
+  const base = createEmptyDaglatroStats();
+  if (!raw || typeof raw !== 'object') return base;
+  const nonNegInt = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  return {
+    runsWon: nonNegInt(raw.runsWon),
+    folioWins: nonNegInt(raw.folioWins),
+    highestAnte: nonNegInt(raw.highestAnte),
+    bestHandScore: nonNegInt(raw.bestHandScore),
+    bossesDefeated: nonNegInt(raw.bossesDefeated),
+    planetsUsed: nonNegInt(raw.planetsUsed),
+    tarotsUsed: nonNegInt(raw.tarotsUsed),
+    glassBroken: nonNegInt(raw.glassBroken),
+    blindsSkipped: nonNegInt(raw.blindsSkipped),
+    maxMoney: nonNegInt(raw.maxMoney),
+    wheelNopes: nonNegInt(raw.wheelNopes),
+    royalFlushPlayed: nonNegInt(raw.royalFlushPlayed),
+    secretHandsPlayed: nonNegInt(raw.secretHandsPlayed),
+    noDiscardBossWins: nonNegInt(raw.noDiscardBossWins),
+    thinDeckWins: nonNegInt(raw.thinDeckWins),
+    crossoverJokerWins: nonNegInt(raw.crossoverJokerWins),
+    fullHouseMadWins: nonNegInt(raw.fullHouseMadWins),
+    highCardWins: nonNegInt(raw.highCardWins),
+    flushWins: nonNegInt(raw.flushWins),
+    pairWins: nonNegInt(raw.pairWins),
+  };
+}
+
+export function computeDaglatroStatsFromTransition(
+  prevStatsRaw: DaglatroAchievementStats | undefined,
+  prevRun: DaglatroRunState | null,
+  nextRun: DaglatroRunState,
+  extras?: { wheelNope?: boolean }
+): DaglatroAchievementStats {
+  const base = sanitizeDaglatroStats(prevStatsRaw);
+  let changed = !prevStatsRaw;
+  const next: DaglatroAchievementStats = { ...base };
+
+  const bump = (key: keyof DaglatroAchievementStats, delta: number) => {
+    if (delta > 0) {
+      next[key] += delta;
+      changed = true;
+    }
+  };
+  const raiseMax = (key: keyof DaglatroAchievementStats, candidate: number) => {
+    const safe = Number.isFinite(candidate) ? Math.max(0, Math.floor(candidate)) : 0;
+    if (safe > next[key]) {
+      next[key] = safe;
+      changed = true;
+    }
+  };
+
+  raiseMax('highestAnte', nextRun.ante);
+  raiseMax('bestHandScore', nextRun.bestHandScore);
+  raiseMax('maxMoney', nextRun.money);
+
+  if (extras?.wheelNope) {
+    bump('wheelNopes', 1);
+  }
+
+  if (prevRun && prevRun.runId === nextRun.runId) {
+    if (nextRun.totalHandsPlayed > prevRun.totalHandsPlayed) {
+      if (nextRun.lastPlayedHandName === 'Royal Flush') {
+        bump('royalFlushPlayed', 1);
+      } else if (
+        nextRun.lastPlayedHandName === 'Four of a Kind' ||
+        nextRun.lastPlayedHandName === 'Five of a Kind' ||
+        nextRun.lastPlayedHandName === 'Flush House' ||
+        nextRun.lastPlayedHandName === 'Flush Five'
+      ) {
+        bump('secretHandsPlayed', 1);
+      }
+    }
+
+    if (nextRun.bossesDefeatedCount > prevRun.bossesDefeatedCount) {
+      bump('bossesDefeated', nextRun.bossesDefeatedCount - prevRun.bossesDefeatedCount);
+      if (nextRun.discardsUsedThisRound === 0) {
+        bump('noDiscardBossWins', 1);
+      }
+    }
+
+    if (nextRun.glassDestroyedCount > prevRun.glassDestroyedCount) {
+      bump('glassBroken', nextRun.glassDestroyedCount - prevRun.glassDestroyedCount);
+    }
+
+    if (nextRun.tarotsUsedCount > prevRun.tarotsUsedCount) {
+      bump('tarotsUsed', nextRun.tarotsUsedCount - prevRun.tarotsUsedCount);
+    }
+
+    const prevPlanets = prevRun.planetsUsedCount ?? prevRun.uniquePlanetsUsed.length;
+    const nextPlanets = nextRun.planetsUsedCount ?? nextRun.uniquePlanetsUsed.length;
+    if (nextPlanets > prevPlanets) {
+      bump('planetsUsed', nextPlanets - prevPlanets);
+    }
+
+    if (nextRun.blindsSkippedCount > prevRun.blindsSkippedCount) {
+      bump('blindsSkipped', nextRun.blindsSkippedCount - prevRun.blindsSkippedCount);
+    }
+
+    if (prevRun.phase !== 'victory' && nextRun.phase === 'victory') {
+      bump('runsWon', 1);
+      if (nextRun.mode === 'folio') {
+        bump('folioWins', 1);
+        if (
+          nextRun.jokers.some(
+            (j) => j.jokerId.startsWith('uma-') || j.jokerId.startsWith('wf-')
+          )
+        ) {
+          bump('crossoverJokerWins', 1);
+        }
+      }
+      if (nextRun.deck.length <= 40) {
+        bump('thinDeckWins', 1);
+      }
+      const favHand = getMostPlayedHandName(nextRun.handLevels);
+      if (favHand === 'Full House') {
+        bump('fullHouseMadWins', 1);
+      } else if (favHand === 'High Card') {
+        bump('highCardWins', 1);
+      } else if (favHand === 'Flush') {
+        bump('flushWins', 1);
+      } else if (favHand === 'Pair' || favHand === 'Two Pair') {
+        bump('pairWins', 1);
+      }
+    }
+  }
+
+  return changed ? next : prevStatsRaw!;
 }
 
 

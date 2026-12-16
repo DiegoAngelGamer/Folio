@@ -140,6 +140,28 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
       `${cards[11].cardId}::${cards[11].finishId}`,
       'custom-key::weird-finish',
     ],
+    daglatroStats: {
+      runsWon: 3,
+      folioWins: 1,
+      highestAnte: 10,
+      bestHandScore: 1_250_000,
+      bossesDefeated: 12,
+      planetsUsed: 15,
+      tarotsUsed: 22,
+      glassBroken: 5,
+      blindsSkipped: 11,
+      maxMoney: 140,
+      wheelNopes: 4,
+      royalFlushPlayed: 1,
+      secretHandsPlayed: 1,
+      noDiscardBossWins: 2,
+      thinDeckWins: 1,
+      crossoverJokerWins: 1,
+      fullHouseMadWins: 1,
+      highCardWins: 0,
+      flushWins: 1,
+      pairWins: 0,
+    },
   };
 
   const expedition: ExpeditionBoardState = {
@@ -251,6 +273,7 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
     baseCoinsCredited: false,
   };
   run.lastConsumableUsed = { kind: 'tarot', id: 'the-wheel-of-fortune' };
+  run.planetsUsedCount = 2;
   run.uniquePlanetsUsed = ['jupiter', 'saturn'];
 
   return {
@@ -656,3 +679,61 @@ test('pre-update V1 save with Arena PKM and DAGlatro already unlocked triggers e
   const normalizedV2 = normalizeCollectorState(decodedV2.collector);
   assert.deepEqual(getPendingFeatureUnlocks(normalizedV2), []);
 });
+
+test('Oro Macizo cards and DAGlatro secret hands & planets (Planet X, Ceres, Eris) round-trip losslessly', async () => {
+  const base = buildHeavyEndgameSavePayload();
+  const goldCard: OwnedCardInstance = {
+    instanceId: 'gold_inst_1',
+    cardId: 'xb-pyra',
+    finishId: 'oro-macizo',
+    serial: 777,
+    pulledAt: new Date(Date.UTC(2026, 11, 16, 12, 0, 0)).toISOString(),
+  };
+
+  const secretRun = structuredClone(base.daglatroRun!);
+  secretRun.handLevels['Five of a Kind'].timesPlayed = 2;
+  secretRun.handLevels['Five of a Kind'].level = 3;
+  secretRun.handLevels['Flush House'].timesPlayed = 1;
+  secretRun.handLevels['Flush House'].level = 2;
+  secretRun.handLevels['Flush Five'].timesPlayed = 3;
+  secretRun.handLevels['Flush Five'].level = 4;
+  secretRun.consumables = [
+    { instanceId: 'c_px', kind: 'planet', planetId: 'planet-x', sellBonus: 0 },
+    { instanceId: 'c_cer', kind: 'planet', planetId: 'ceres', sellBonus: 0 },
+    { instanceId: 'c_eri', kind: 'planet', planetId: 'eris', sellBonus: 0 },
+  ];
+  secretRun.shopOffers = [
+    { offerId: 'off_eri', kind: 'planet', planetId: 'eris', cost: 3, sold: false },
+  ];
+
+  const payload: FullGameSavePayload = {
+    ...base,
+    collector: {
+      ...base.collector,
+      cards: [...base.collector.cards, goldCard],
+    },
+    daglatroRun: secretRun,
+  };
+
+  const encoded = await encodeEncryptedSave(payload);
+  const decoded = await decodeEncryptedSave(encoded.code);
+  const normalizedCollector = normalizeCollectorState(decoded.collector);
+  const restoredGold = normalizedCollector.cards.find((c) => c.instanceId === 'gold_inst_1');
+  assert.ok(restoredGold);
+  assert.equal(restoredGold.finishId, 'oro-macizo');
+
+  assert.equal(decoded.daglatroRun?.handLevels['Five of a Kind'].level, 3);
+  assert.equal(decoded.daglatroRun?.handLevels['Flush House'].timesPlayed, 1);
+  assert.equal(decoded.daglatroRun?.handLevels['Flush Five'].level, 4);
+  assert.deepEqual(
+    decoded.daglatroRun?.consumables.map((c) => (c.kind === 'planet' ? c.planetId : null)),
+    ['planet-x', 'ceres', 'eris']
+  );
+  assert.equal(
+    decoded.daglatroRun?.shopOffers[0].kind === 'planet'
+      ? decoded.daglatroRun.shopOffers[0].planetId
+      : null,
+    'eris'
+  );
+});
+

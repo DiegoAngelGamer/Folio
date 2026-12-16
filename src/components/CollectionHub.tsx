@@ -3,7 +3,12 @@ import { Award, Check, Compass, Grid, HelpCircle } from 'lucide-react';
 import { ACHIEVEMENTS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP } from '../data/finishes';
 import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
-import { computeCollectionStats, getAchievementProgress, getUnclaimedAchievements } from '../utils/gameLogic';
+import {
+  computeCollectionStats,
+  getAchievementProgress,
+  getUnclaimedAchievements,
+  isDaglatroUnlocked,
+} from '../utils/gameLogic';
 import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
 
@@ -61,6 +66,7 @@ export function CollectionHub({
       ),
     [state.balatroUnlocked, stats.balatroCount, state.unlockedAchievements]
   );
+  const isDaglatroAchUnlocked = useMemo(() => isDaglatroUnlocked(state), [state]);
 
   const filteredCards = useMemo(() => {
     const sorted = [...state.cards].sort(
@@ -119,10 +125,21 @@ export function CollectionHub({
     const rank = (achId: string) => {
       if (unclaimedAchievementSet.has(achId)) return 0;
       if (state.claimedAchievements.includes(achId)) return 2;
+      const isUnlocked = state.unlockedAchievements.includes(achId);
+      const isHiddenMystery =
+        (achId.startsWith('ach-balatro-') && !isBalatroUnlocked && !isUnlocked) ||
+        (achId.startsWith('ach-daglatro-') && !isDaglatroAchUnlocked && !isUnlocked);
+      if (isHiddenMystery) return 3;
       return 1;
     };
     return [...ACHIEVEMENTS].sort((a, b) => rank(a.id) - rank(b.id));
-  }, [unclaimedAchievementSet, state.claimedAchievements]);
+  }, [
+    unclaimedAchievementSet,
+    state.claimedAchievements,
+    state.unlockedAchievements,
+    isBalatroUnlocked,
+    isDaglatroAchUnlocked,
+  ]);
 
   return (
     <section className="space-y-6">
@@ -444,7 +461,10 @@ export function CollectionHub({
                 const canClaim = isUnlocked && !isClaimed;
                 const isHiddenBalatroAch =
                   ach.id.startsWith('ach-balatro-') && !isBalatroUnlocked && !isUnlocked;
-                const pct = isHiddenBalatroAch ? 0 : Math.round((progress / ach.target) * 100);
+                const isHiddenDaglatroAch =
+                  ach.id.startsWith('ach-daglatro-') && !isDaglatroAchUnlocked && !isUnlocked;
+                const isHiddenAch = isHiddenBalatroAch || isHiddenDaglatroAch;
+                const pct = isHiddenAch ? 0 : Math.round((progress / ach.target) * 100);
 
                 return (
                   <ChamferPanel
@@ -467,15 +487,15 @@ export function CollectionHub({
                             </span>
                           )}
                           <h4 className="font-display text-sm font-semibold text-[#111316] dark:text-[#F8FAFC] truncate">
-                            {isHiddenBalatroAch ? '???' : ach.title}
+                            {isHiddenAch ? '???' : ach.title}
                           </h4>
                         </div>
                         <span className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF] shrink-0">
-                          {isHiddenBalatroAch ? '?/???' : `${progress}/${ach.target}`}
+                          {isHiddenAch ? '?/???' : `${progress}/${ach.target}`}
                         </span>
                       </div>
                       <p className="text-xs text-[#525866] dark:text-[#9AA3AF]">
-                        {isHiddenBalatroAch
+                        {isHiddenAch
                           ? 'Logro oculto. Sigue explorando y abriendo sobres para descubrir su origen.'
                           : ach.id === 'ach-triple-baka' && isUnlocked
                           ? 'Descubriste la aparición secreta de Tung Tung Tung Sahur Tsundere.'

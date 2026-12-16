@@ -163,6 +163,7 @@ function drawXenoblade3FrameOnCanvas(
   const p = XC3_THEME_PALETTES[theme];
   const isFoilHighlight =
     finishId === 'metallic-foil' ||
+    finishId === 'oro-macizo' ||
     finishId === 'starlight' ||
     finishId === 'refractor' ||
     finishId === 'etched' ||
@@ -753,11 +754,18 @@ function drawCardFooterOnCanvas(
   ctx.textAlign = 'left';
 
   ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.fillStyle = finishId === 'oro-macizo' ? '#FDE68A' : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
 
   ctx.font = '700 50px "Archivo", sans-serif';
-  if (finishId === 'metallic-foil') {
+  if (finishId === 'oro-macizo') {
+    const bullionGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.82, bottomY);
+    bullionGrad.addColorStop(0, '#FFFBEB');
+    bullionGrad.addColorStop(0.28, '#FFD700');
+    bullionGrad.addColorStop(0.62, '#F5B800');
+    bullionGrad.addColorStop(1, '#FFF7CC');
+    ctx.fillStyle = bullionGrad;
+  } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
     goldGrad.addColorStop(0, '#FDE68A');
     goldGrad.addColorStop(0.45, '#F59E0B');
@@ -802,7 +810,9 @@ export function getCardOverlayCanvas(
   // Subtle metallic perimeter hairline for standard cards (matches DOM border-color framing)
   const finish = FINISH_MAP[finishId];
   const borderColor =
-    finishId === 'metallic-foil'
+    finishId === 'oro-macizo'
+      ? '#FFD700'
+      : finishId === 'metallic-foil'
       ? '#D97706'
       : finishId === 'starlight'
       ? '#EAB308'
@@ -814,7 +824,20 @@ export function getCardOverlayCanvas(
 
   if (!card.frameTheme && finishId !== 'die-cut' && !isBalatro) {
     ctx.save();
-    if (finishId === 'lenticular') {
+    if (finishId === 'oro-macizo') {
+      const goldRimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+      goldRimGrad.addColorStop(0, '#FFFBEB');
+      goldRimGrad.addColorStop(0.3, '#FFD700');
+      goldRimGrad.addColorStop(0.68, '#F5B800');
+      goldRimGrad.addColorStop(1, '#FFF3B0');
+      ctx.strokeStyle = goldRimGrad;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, OVERLAY_W - 10, OVERLAY_H - 10);
+
+      ctx.strokeStyle = 'rgba(255, 245, 190, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(15, 15, OVERLAY_W - 30, OVERLAY_H - 30);
+    } else if (finishId === 'lenticular') {
       const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
       rimGrad.addColorStop(0, '#67E8F9');
       rimGrad.addColorStop(0.34, '#E0E7FF');

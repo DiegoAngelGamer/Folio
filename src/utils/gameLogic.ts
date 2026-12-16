@@ -22,7 +22,7 @@ import {
   XENOBLADE_CARDS,
 } from '../data/catalog';
 import { getAlbumOptimalSummary } from './bookLogic';
-import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import { ALL_FINISHES, FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
   CardDefinition,
   CollectorState,
@@ -35,9 +35,104 @@ import type {
   PackTypeId,
 } from '../types/cards';
 import { JIMBO_FALLBACK_SPRITE_URL, JIMBO_SPRITE_URL } from './jimboLogic';
+import { createEmptyDaglatroStats } from './daglatroEngine';
 
 export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
 export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
+export const GOLDEN_EVENT_DURATION_MS = 180_000;
+export const GOLDEN_EVENT_PACK_COST = 100;
+export const GOLDEN_EVENT_TOKEN_INTERVAL = 5;
+
+export function getNextGoldenEventTokenTarget(
+  tokensFound: number,
+  options: {
+    savedNextTokens?: number | null;
+    hasGoldenFinishCard?: boolean;
+  } = {}
+): number {
+  const tokens =
+    typeof tokensFound === 'number' && Number.isFinite(tokensFound)
+      ? Math.max(0, Math.floor(tokensFound))
+      : 0;
+  if (
+    typeof options.savedNextTokens === 'number' &&
+    Number.isFinite(options.savedNextTokens) &&
+    options.savedNextTokens >= GOLDEN_EVENT_TOKEN_INTERVAL &&
+    options.savedNextTokens > tokens
+  ) {
+    return Math.floor(options.savedNextTokens);
+  }
+  if (tokens >= GOLDEN_EVENT_TOKEN_INTERVAL && !options.hasGoldenFinishCard) {
+    return tokens + 1;
+  }
+  return Math.max(
+    GOLDEN_EVENT_TOKEN_INTERVAL,
+    (Math.floor(tokens / GOLDEN_EVENT_TOKEN_INTERVAL) + 1) * GOLDEN_EVENT_TOKEN_INTERVAL
+  );
+}
+
+export function shouldTriggerGoldenEvent(
+  previousTokensFound: number,
+  increment = 1,
+  nextTargetTokens?: number | null
+): boolean {
+  const prev =
+    typeof previousTokensFound === 'number' && Number.isFinite(previousTokensFound)
+      ? Math.max(0, Math.floor(previousTokensFound))
+      : 0;
+  const inc =
+    typeof increment === 'number' && Number.isFinite(increment)
+      ? Math.max(0, Math.floor(increment))
+      : 0;
+  if (inc <= 0) return false;
+  const next = prev + inc;
+  if (
+    typeof nextTargetTokens === 'number' &&
+    Number.isFinite(nextTargetTokens) &&
+    nextTargetTokens >= GOLDEN_EVENT_TOKEN_INTERVAL
+  ) {
+    const target = Math.floor(nextTargetTokens);
+    return prev < target && next >= target;
+  }
+  return (
+    next >= GOLDEN_EVENT_TOKEN_INTERVAL &&
+    Math.floor(next / GOLDEN_EVENT_TOKEN_INTERVAL) > Math.floor(prev / GOLDEN_EVENT_TOKEN_INTERVAL)
+  );
+}
+
+export function recordPirateTokenFound(state: CollectorState, increment = 1): CollectorState {
+  const prevTokens =
+    typeof state.tokensFound === 'number' && Number.isFinite(state.tokensFound)
+      ? Math.max(0, Math.floor(state.tokensFound))
+      : 0;
+  const inc =
+    typeof increment === 'number' && Number.isFinite(increment)
+      ? Math.max(0, Math.floor(increment))
+      : 0;
+  if (inc <= 0) return state;
+
+  const currentTarget = getNextGoldenEventTokenTarget(prevTokens, {
+    savedNextTokens: state.goldenEventNextTokens,
+    hasGoldenFinishCard: state.cards.some((c) => c.finishId === 'oro-macizo'),
+  });
+  const nextTokens = prevTokens + inc;
+  const triggered = shouldTriggerGoldenEvent(prevTokens, inc, currentTarget);
+  const nextTarget = triggered ? nextTokens + GOLDEN_EVENT_TOKEN_INTERVAL : currentTarget;
+
+  return {
+    ...state,
+    tokensFound: nextTokens,
+    goldenEventNextTokens: nextTarget,
+  };
+}
+
+export function formatGoldenCountdown(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export const POKEMON_PACK_UNLOCK_OTHER_COUNT = 5;
 export const BALATRO_PACK_UNLOCK_OTHER_COUNT = 20;
 export const DAGLATRO_UNLOCK_BALATRO_PACK_COUNT = 1;
@@ -609,19 +704,25 @@ export function createCardInstance(
   };
 }
 
+export interface RollPackOptions {
+  forceFinishId?: FinishId;
+}
+
 export function rollPack(
   packType: PackTypeId,
   rng: () => number = Math.random,
-  now = new Date()
+  now = new Date(),
+  options: RollPackOptions = {}
 ): OwnedCardInstance[] {
   const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
   const seriesPack = isSeriesPack(packType);
+  const forcedFinish = options.forceFinishId;
   const rolledEntries: Array<{ instance: OwnedCardInstance; isLastSlot: boolean }> = [];
 
   for (let i = 0; i < pack.cardCount; i++) {
     const isLast = i === pack.cardCount - 1;
     const minOrder = isLast ? pack.guaranteedMinOrder : 1;
-    const finishId = pickWeightedFinish(minOrder, pack.rarityBoost, rng);
+    const finishId = forcedFinish ?? pickWeightedFinish(minOrder, pack.rarityBoost, rng);
     const cardDef = pickCardForFinish(finishId, packType, rng, {
       excludeBaseArchive: seriesPack && isLast,
     });
@@ -663,6 +764,8 @@ export interface PackOutcomeOptions {
   tokenRoll?: number;
   jimboChance?: number;
   jimboRoll?: number;
+  forceFinishId?: FinishId;
+  packCostOverride?: number;
 }
 
 /**
@@ -678,12 +781,18 @@ export function rollPackOutcome(
   const rng = options.rng ?? Math.random;
   const now = options.now ?? new Date();
   const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
-  let cards = rollPack(packType, rng, now);
+  const effectiveCost =
+    typeof options.packCostOverride === 'number' && Number.isFinite(options.packCostOverride)
+      ? Math.max(0, Math.round(options.packCostOverride))
+      : pack.cost;
+  const forcedFinish = options.forceFinishId;
+  let cards = rollPack(packType, rng, now, { forceFinishId: forcedFinish });
 
   const secretChance = packType === 'ddlc' ? 0.055 : 0;
   const sRoll = options.secretRoll ?? rng();
   if (secretChance > 0 && sRoll < secretChance && CARD_MAP[SECRET_DDLC_CARD_ID]) {
-    const secretFinish = pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
+    const secretFinish =
+      forcedFinish ?? pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
     cards[cards.length - 1] = createCardInstance(SECRET_DDLC_CARD_ID, secretFinish, rng, now);
     cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
     if (isSeriesPack(packType) && cards.length > 0) {
@@ -700,7 +809,7 @@ export function rollPackOutcome(
 
   let tokenDrop: PackTokenDrop | null = null;
   let tokenInsertIdx = -1;
-  const tokenChance = pack.cost > 0 ? 0.045 : 0;
+  const tokenChance = effectiveCost > 0 ? 0.045 : 0;
   const tRoll = options.tokenRoll ?? rng();
   if (tokenChance > 0 && tRoll < tokenChance && cards.length >= 2) {
     tokenInsertIdx = Math.min(1, cards.length - 2);
@@ -710,7 +819,7 @@ export function rollPackOutcome(
         .toString(36)
         .padStart(4, '0')}`,
       name: 'Pirate Shop Access [ T O K E N ]',
-      refundCoins: pack.cost,
+      refundCoins: effectiveCost,
       imageUrl: PIRATE_TOKEN_IMAGE_URL,
     };
   }
@@ -1029,7 +1138,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     totalBalatroCatalogCards,
     balatroLegendaryCount: balatroLegendarySet.size,
     uniqueFinishes: uniqueFinishSet.size,
-    totalFinishes: FINISHES.length,
+    totalFinishes: uniqueFinishSet.has('oro-macizo') ? ALL_FINISHES.length : FINISHES.length,
     xenobladeCount: xenobladeSet.size,
     ddlcCount: ddlcSet.size,
     aceAttorneyCount: aceAttorneySet.size,
@@ -1204,6 +1313,112 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return state.arenaTowerRecord ?? 0;
     case 'arenaCupWins':
       return (state.arenaClaimedCups ?? []).length;
+    case 'daglatroRunsWon': {
+      const floor = state.unlockedAchievements.includes('ach-daglatro-three-wins')
+        ? 3
+        : state.unlockedAchievements.includes('ach-daglatro-first-win')
+        ? 1
+        : 0;
+      return Math.max(floor, state.daglatroStats?.runsWon ?? 0);
+    }
+    case 'daglatroFolioWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-folio-win') ? 1 : 0,
+        state.daglatroStats?.folioWins ?? 0
+      );
+    case 'daglatroHighestAnte':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-endless-10') ? 10 : 0,
+        state.daglatroStats?.highestAnte ?? 0
+      );
+    case 'daglatroBestHandScore': {
+      const floor = state.unlockedAchievements.includes('ach-daglatro-big-number-brrr')
+        ? 1_000_000
+        : state.unlockedAchievements.includes('ach-daglatro-score-100k')
+        ? 100_000
+        : 0;
+      return Math.max(floor, state.daglatroStats?.bestHandScore ?? 0);
+    }
+    case 'daglatroBossesDefeated':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-bosses-12') ? 12 : 0,
+        state.daglatroStats?.bossesDefeated ?? 0
+      );
+    case 'daglatroPlanetsUsed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-planets-15') ? 15 : 0,
+        state.daglatroStats?.planetsUsed ?? 0
+      );
+    case 'daglatroTarotsUsed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-tarots-20') ? 20 : 0,
+        state.daglatroStats?.tarotsUsed ?? 0
+      );
+    case 'daglatroGlassBroken':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-glass-cannon') ? 5 : 0,
+        state.daglatroStats?.glassBroken ?? 0
+      );
+    case 'daglatroBlindsSkipped':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-skip-addict') ? 10 : 0,
+        state.daglatroStats?.blindsSkipped ?? 0
+      );
+    case 'daglatroMaxMoney':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-rich-ante') ? 100 : 0,
+        state.daglatroStats?.maxMoney ?? 0
+      );
+    case 'daglatroWheelNopes':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-wheel-nope') ? 3 : 0,
+        state.daglatroStats?.wheelNopes ?? 0
+      );
+    case 'daglatroRoyalFlushPlayed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-royal-flush') ? 1 : 0,
+        state.daglatroStats?.royalFlushPlayed ?? 0
+      );
+    case 'daglatroSecretHandsPlayed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-secret-hand') ? 1 : 0,
+        state.daglatroStats?.secretHandsPlayed ?? 0
+      );
+    case 'daglatroNoDiscardBossWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-no-discard-boss') ? 1 : 0,
+        state.daglatroStats?.noDiscardBossWins ?? 0
+      );
+    case 'daglatroThinDeckWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-minimalist-win') ? 1 : 0,
+        state.daglatroStats?.thinDeckWins ?? 0
+      );
+    case 'daglatroCrossoverJokerWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-multiverse-win') ? 1 : 0,
+        state.daglatroStats?.crossoverJokerWins ?? 0
+      );
+    case 'daglatroFullHouseMadWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-full-house-mad') ? 1 : 0,
+        state.daglatroStats?.fullHouseMadWins ?? 0
+      );
+    case 'daglatroHighCardWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-high-card-enjoyer') ? 1 : 0,
+        state.daglatroStats?.highCardWins ?? 0
+      );
+    case 'daglatroFlushWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-flush-brainrot') ? 1 : 0,
+        state.daglatroStats?.flushWins ?? 0
+      );
+    case 'daglatroPairWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-pair-enjoyer') ? 1 : 0,
+        state.daglatroStats?.pairWins ?? 0
+      );
     default:
       return 0;
   }
@@ -1323,6 +1538,7 @@ export function createInitialCollectorState(): CollectorState {
     inspectedWildcard: false,
     deepInspectUsed: false,
     tokensFound: 0,
+    goldenEventNextTokens: GOLDEN_EVENT_TOKEN_INTERVAL,
     wildcardFinishesTested: [],
     inspectorLightFlickered: false,
     forensicModeUsed: false,
@@ -1344,5 +1560,6 @@ export function createInitialCollectorState(): CollectorState {
     unlockedBalatroJokerIds: [],
     marketLockedKeys: [],
     seenFeatureUnlocks: [],
+    daglatroStats: createEmptyDaglatroStats(),
   };
 }

@@ -119,6 +119,14 @@ export function DaglatroRunInfoModal({
 
   const drawIds = useMemo(() => new Set(run.drawPile.map((c) => c.id)), [run.drawPile]);
 
+  const visibleHandNames = useMemo(() => {
+    const unlockedSecrets = (['Flush Five', 'Flush House', 'Five of a Kind'] as const).filter(
+      (name) => (run.handLevels[name]?.timesPlayed ?? 0) > 0
+    );
+    const standardHands = POKER_HAND_ORDER.filter((name) => !POKER_HAND_SPECS[name].isSecret);
+    return [...unlockedSecrets, ...standardHands];
+  }, [run.handLevels]);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
@@ -153,7 +161,7 @@ export function DaglatroRunInfoModal({
 
           <div className="flex flex-wrap gap-2 py-3 border-b border-white/10">
             {[
-              { id: 'hands' as const, label: 'Manos de Póker (10)' },
+              { id: 'hands' as const, label: `Manos de Póker (${visibleHandNames.length})` },
               { id: 'blinds' as const, label: 'Blinds del Ante' },
               { id: 'deck' as const, label: `Baraja (${run.deck.length})` },
               { id: 'vouchers' as const, label: `Vales (${run.vouchers.length})` },
@@ -176,7 +184,7 @@ export function DaglatroRunInfoModal({
           <div className="flex-1 overflow-y-auto tactical-scroll pt-3 space-y-2">
             {tab === 'hands' && (
               <div className="space-y-1.5">
-                {POKER_HAND_ORDER.map((handName) => {
+                {visibleHandNames.map((handName) => {
                   const spec = POKER_HAND_SPECS[handName];
                   const state = run.handLevels[handName];
                   const vals = getHandChipsAndMult(handName, state.level);
@@ -184,15 +192,24 @@ export function DaglatroRunInfoModal({
                   return (
                     <div
                       key={handName}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 bg-[#161B24] border border-white/10"
+                      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 border ${
+                        spec.isSecret
+                          ? 'bg-[#221A2B] border-[#C084FC]/45'
+                          : 'bg-[#161B24] border-white/10'
+                      }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="px-2 py-0.5 bg-white/10 text-[#FFE600] font-mono-num text-[11px] font-bold shrink-0">
                           Nv.{state.level}
                         </span>
                         <div className="min-w-0">
-                          <div className="font-display text-sm font-bold text-white truncate">
-                            {handName}
+                          <div className="font-display text-sm font-bold text-white truncate flex items-center gap-1.5">
+                            <span>{handName}</span>
+                            {spec.isSecret && (
+                              <span className="px-1.5 py-0.5 bg-[#7E22CE] text-[#FDE047] font-mono-num text-[9px] uppercase tracking-wider">
+                                Secreta
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-white/55 font-mono-num truncate">
                             {spec.exampleCards} · {planet.name} (+{planet.chipsBonus}/+{planet.multBonus})

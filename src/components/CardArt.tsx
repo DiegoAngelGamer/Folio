@@ -70,10 +70,15 @@ export function CardArt({
     );
   }, [card.id, card.imageUrl, retryEpoch, onReadyChange]);
 
+  const isSolidGold = finishId === 'oro-macizo';
+
   if (card.imageUrl) {
     const pos = card.imagePosition ?? '50% 50%';
     const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
     const isShapeAdaptive = card.series === 'Balatro';
+    const goldFilter = isSolidGold
+      ? 'sepia(1) saturate(3.2) hue-rotate(4deg) brightness(1.06) contrast(1.08)'
+      : undefined;
     return (
       <div
         className={`relative w-full h-full overflow-hidden ${
@@ -96,6 +101,7 @@ export function CardArt({
               objectPosition: pos,
               transformOrigin: pos,
               transform: scale ? `scale(${scale})` : undefined,
+              filter: goldFilter,
             }}
             draggable={false}
           />
@@ -116,23 +122,44 @@ export function CardArt({
               objectPosition: pos,
               transformOrigin: pos,
               transform: scale ? `scale(${scale})` : undefined,
+              filter: goldFilter,
             }}
             draggable={false}
           />
         ) : null}
+        {isSolidGold && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 mix-blend-screen opacity-55"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(255,215,0,0.45) 0%, rgba(255,248,185,0.65) 45%, rgba(245,184,0,0.42) 100%)',
+            }}
+          />
+        )}
       </div>
     );
   }
 
   // Lenticular phase calculation (-1, 0, 1)
   const phase = tiltY < -6 ? -1 : tiltY > 6 ? 1 : 0;
-  const strokeColor = lightsOff && finishId === 'glow-in-dark' ? '#34D399' : card.inkHex;
-  const accent = lightsOff && finishId === 'glow-in-dark' ? '#6EE7B7' : card.accentHex;
+  const strokeColor =
+    lightsOff && finishId === 'glow-in-dark'
+      ? '#34D399'
+      : isSolidGold
+      ? '#78350F'
+      : card.inkHex;
+  const accent =
+    lightsOff && finishId === 'glow-in-dark'
+      ? '#6EE7B7'
+      : isSolidGold
+      ? '#D97706'
+      : card.accentHex;
 
   return (
     <div
       className="relative w-full h-full flex items-center justify-center overflow-hidden"
-      style={{ backgroundColor: card.paperHex }}
+      style={{ backgroundColor: isSolidGold ? '#FDE68A' : card.paperHex }}
     >
       <svg
         viewBox="0 0 240 300"

@@ -33,10 +33,13 @@ import {
   buyVoucher,
   calculateBossBaseCoinsReward,
   canRerollBossBlind,
+  computeDaglatroStatsFromTransition,
   computePlaybackFireScore,
+  computeSelectionFireScore,
   createActiveJoker,
   createConsumable,
   createDefaultDaglatroProfile,
+  createEmptyDaglatroStats,
   createNewRun,
   discardCards,
   enterShopFromCashOut,
@@ -48,6 +51,7 @@ import {
   getEffectiveConsumableSlots,
   getEffectiveInterestCap,
   getEffectiveShopSlots,
+  getEligiblePlanetsForRun,
   getJokerEffectiveSellValue,
   getJokerLiveBadge,
   getJokerSlotLimit,
@@ -56,10 +60,13 @@ import {
   getRerollBaseCost,
   getScoreFireMetrics,
   getSkipTagForBlind,
+  handContainsSubhand,
+  isPlanetUnlockedForRun,
   leaveShopAndStartNextBlind,
   openShopBoosterPack,
   pickBoosterOption,
   playHand,
+  previewSelectedHand,
   rerollBossBlindWithVoucher,
   rerollShop,
   rollGuaranteedWarframePrimeEdition,
@@ -94,7 +101,7 @@ function card(id: string, suit: Suit, rank: Rank, extraChips = 0): PlayingCard {
   return { id, suit, rank, extraChips };
 }
 
-test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 10 Poker Hands, 28 Boss Blinds, 24 Skip Tags, 9 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 21 Packs, 8 Enhancements, 4 Seals', () => {
+test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 Poker Hands, 28 Boss Blinds, 24 Skip Tags, 12 Planets, 22 Tarots, 18 Spectrals, 32 Vouchers, 21 Packs, 8 Enhancements, 4 Seals', () => {
   assert.equal(JOKER_SPECS.length, 150);
   assert.equal(Object.keys(JOKER_MAP).length, 150);
   assert.equal(UMAMUSUME_JOKER_SPECS.length, 38);
@@ -115,10 +122,10 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 10 P
     assert.ok(resolved, `${w.id} must resolve via getAnyJokerSpec`);
     assert.equal(resolved.isWarframe, true);
   }
-  assert.equal(POKER_HAND_ORDER.length, 10);
+  assert.equal(POKER_HAND_ORDER.length, 13);
   assert.equal(ANTE_BASE_CHIPS.length, 8);
   assert.equal(BOSS_BLINDS.length, 28);
-  assert.equal(PLANET_CARDS.length, 9);
+  assert.equal(PLANET_CARDS.length, 12);
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
@@ -1856,22 +1863,75 @@ test('The Fool validates lastConsumableUsed & free slots before consuming or cha
   assert.equal(blockedPick.run.openedBooster?.options.length, 1);
 });
 
-test('Scoreboard Fire: Misprint conservative floor prevents false flames, and overkill ratio scales intensity', () => {
+test('Scoreboard Fire: compares single-hand score against full Blind targetScore and ignores card chips during selection', () => {
   const fixedRng = () => 0.999;
   const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
   run.targetScore = 300;
   run.roundScore = 0;
-  run.jokers = [createActiveJoker(run, 'bal-027-misprint', fixedRng)];
-  run.hand = [card('p1', 'Spades', 2), card('p2', 'Hearts', 5)]; // High Card 5 -> 5 + 5 = 10 Chips x 1 Mult
 
-  // Conservative estimate treats Misprint as +0 Mult -> est = 10 < 300 -> NO false fire!
-  const est = estimateSelectedHandScore(run, ['p1']);
-  assert.equal(est, 7);
-  assert.equal(getScoreFireMetrics(run.roundScore + est, run.targetScore).active, false);
+  // Flush (Lv.1 = 35 Chips x 4 Mult = 140 base) with high-value cards (total 84 x 4 = 336 >= 300 after scoring)
+  run.hand = [
+    card('s1', 'Spades', 14),
+    card('s2', 'Spades', 13),
+    card('s3', 'Spades', 12),
+    card('s4', 'Spades', 11),
+    card('s5', 'Spades', 8),
+  ];
+  const selPreview = previewSelectedHand(run, ['s1', 's2', 's3', 's4', 's5']);
+  assert.equal(selPreview.handName, 'Flush');
+  assert.equal(selPreview.displayChips, 35);
+  assert.equal(selPreview.displayMult, 4);
 
-  // If roundScore is already 295 + 7 = 302 >= 300, fire activates cleanly
-  const fireAlmost = getScoreFireMetrics(295 + est, 300);
-  assert.equal(fireAlmost.active, true);
+  // Selection preview uses ONLY base Chips * base Mult (140 < 300) -> NO fire before playing!
+  const selFireScore = computeSelectionFireScore(selPreview.displayChips, selPreview.displayMult);
+  assert.equal(selFireScore, 140);
+  assert.equal(getScoreFireMetrics(selFireScore, run.targetScore).active, false);
+
+  // If roundScore is already 150 and second hand scores 260 (total 410 >= 300), single hand is 260 < 300 -> NO fire!
+  run.roundScore = 150;
+  run.handLevels.Flush.level = 1;
+  run.hand = [
+    card('l1', 'Hearts', 2),
+    card('l2', 'Hearts', 4),
+    card('l3', 'Hearts', 6),
+    card('l4', 'Hearts', 8),
+    card('l5', 'Hearts', 10),
+  ];
+  // 35 + 30 = 65 Chips * 4 Mult = 260 < 300 (completes blind 150+260=410, but single hand < 300!)
+  const secondLowHand = playHand(run, ['l1', 'l2', 'l3', 'l4', 'l5'], fixedRng);
+  assert.equal(secondLowHand.handScore, 260);
+  assert.equal(secondLowHand.run.phase, 'cash_out');
+  for (let i = 0; i <= secondLowHand.events.length; i++) {
+    const stepScore = computePlaybackFireScore(
+      false,
+      35,
+      4,
+      secondLowHand.events,
+      i,
+      secondLowHand.handScore
+    );
+    assert.equal(
+      getScoreFireMetrics(stepScore, 300).active,
+      false,
+      `Step ${i} (${stepScore}) must NOT ignite when single hand < targetScore 300`
+    );
+  }
+
+  // Exact 150 + 150 scenario -> NO fire
+  assert.equal(getScoreFireMetrics(150, 300).active, false);
+
+  // Second hand scoring >= 300 after a 150-point first hand -> DOES ignite!
+  assert.equal(getScoreFireMetrics(300, 300).active, true);
+
+  // Leveled-up Flush (Lv.5 = 95 Chips x 12 Mult = 1140 >= 300) -> ignites immediately on selection
+  run.handLevels.Flush.level = 5;
+  const highLvlPreview = previewSelectedHand(run, ['l1', 'l2', 'l3', 'l4', 'l5']);
+  const highLvlSelFire = computeSelectionFireScore(
+    highLvlPreview.displayChips,
+    highLvlPreview.displayMult
+  );
+  assert.ok(highLvlSelFire >= 300);
+  assert.equal(getScoreFireMetrics(highLvlSelFire, 300).active, true);
 
   // Overkill intensity increases strictly as projected score dwarfs targetScore
   const fire1x = getScoreFireMetrics(300, 300);
@@ -1883,38 +1943,42 @@ test('Scoreboard Fire: Misprint conservative floor prevents false flames, and ov
   assert.ok(fire50x.intensity <= 2.25);
 });
 
-test('Mid-hand Scoreboard Fire ignites on the exact card whose chips x base mult surpass targetScore', () => {
+test('Mid-hand Scoreboard Fire ignites on the exact card whose chips x base mult surpass targetScore (even when roundScore > 0)', () => {
   const fixedRng = () => 0.5;
   const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
-  run.targetScore = 100;
-  run.roundScore = 0;
-  // Pair base: 10 Chips x 2 Mult = 20 (below 100).
-  // Card 1 (Queen Bonus +10 +30 = +40 Chips) -> 50 x 2 = 100! Still <100 on base+hand, crosses on Card 1 Bonus!
-  // Let's make target 115 so Card 1 (+10, +30 Bonus) = 50*2 = 100 (OFF) and Card 2 (+10) = 60*2 = 120 >= 115 (ON mid-hand!)
-  run.targetScore = 115;
+  run.targetScore = 300;
+  run.roundScore = 200; // Prior hands already scored 200, must NOT trigger early fire!
+  // Flush base: 35 Chips x 4 Mult = 140 (< 300).
+  // Card 1: A♠ (+11 -> 46x4 = 184) OFF
+  // Card 2: K♠ (+10 -> 56x4 = 224) OFF
+  // Card 3: Q♠ (+10 -> 66x4 = 264) OFF
+  // Card 4: J♠ (+10 -> 76x4 = 304 >= 300) IGNITES MID-HAND!
   run.hand = [
-    { ...card('q1', 'Spades', 12), enhancement: 'bonus' },
-    card('q2', 'Hearts', 12),
+    card('s1', 'Spades', 14),
+    card('s2', 'Spades', 13),
+    card('s3', 'Spades', 12),
+    card('s4', 'Spades', 11),
+    card('s5', 'Spades', 8),
   ];
 
-  const { events, handScore } = playHand(run, ['q1', 'q2'], fixedRng);
-  // Step 0: base Pair (10 * 2 = 20) -> OFF
-  const slideScore = computePlaybackFireScore(0, true, 10, 2, events, 0, handScore);
-  assert.equal(getScoreFireMetrics(slideScore, 115).active, false);
+  const { events, handScore } = playHand(run, ['s1', 's2', 's3', 's4', 's5'], fixedRng);
+  // Slide-in & Step 0: base Flush (35 * 4 = 140) -> OFF
+  const slideScore = computePlaybackFireScore(true, 35, 4, events, 0, handScore);
+  assert.equal(getScoreFireMetrics(slideScore, 300).active, false);
 
-  const step0 = computePlaybackFireScore(0, false, 10, 2, events, 0, handScore);
-  assert.equal(getScoreFireMetrics(step0, 115).active, false);
+  const step0 = computePlaybackFireScore(false, 35, 4, events, 0, handScore);
+  assert.equal(getScoreFireMetrics(step0, 300).active, false);
 
-  // Step 1 (q1 base +10 -> 20 * 2 = 40) -> OFF; Step 2 (q1 Bonus +30 -> 50 * 2 = 100) -> OFF
-  const step1 = computePlaybackFireScore(0, false, 10, 2, events, 1, handScore);
-  const step2 = computePlaybackFireScore(0, false, 10, 2, events, 2, handScore);
-  assert.equal(getScoreFireMetrics(step1, 115).active, false);
-  assert.equal(getScoreFireMetrics(step2, 115).active, false);
+  // Steps 1, 2, 3 (A♠, K♠, Q♠) -> 184, 224, 264 -> still OFF!
+  for (const idx of [1, 2, 3]) {
+    const s = computePlaybackFireScore(false, 35, 4, events, idx, handScore);
+    assert.equal(getScoreFireMetrics(s, 300).active, false);
+  }
 
-  // Step 3 (q2 base +10 -> 60 * 2 = 120 >= 115) -> IGNITES MID-HAND!
-  const step3 = computePlaybackFireScore(0, false, 10, 2, events, 3, handScore);
-  assert.equal(step3, 120);
-  assert.equal(getScoreFireMetrics(step3, 115).active, true);
+  // Step 4 (J♠ -> 76 * 4 = 304 >= 300) -> IGNITES MID-HAND!
+  const step4 = computePlaybackFireScore(false, 35, 4, events, 4, handScore);
+  assert.equal(step4, 304);
+  assert.equal(getScoreFireMetrics(step4, 300).active, true);
 });
 
 test('Skip Blind & Endless Mode (Ante 9+) work cleanly with Blind Select flow', () => {
@@ -2373,6 +2437,280 @@ test('ConsumableVisualEffect & playHand destroyedCards emit accurate animation m
   assert.equal(gPlay.destroyedCards?.[0]?.id, 'g1');
   assert.equal(gPlay.destroyedCards?.[0]?.enhancement, 'glass');
 });
+
+test('computeDaglatroStatsFromTransition tracks Full House Mad, Royal Flush, No-Discard Boss, Folio Crossover, Planets, Tarots, Skips, and Wheel Nopes without double-counting', () => {
+  const fixedRng = () => 0.15;
+  let stats = createEmptyDaglatroStats();
+
+  const start = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  stats = computeDaglatroStatsFromTransition(stats, null, start);
+  assert.equal(stats.highestAnte, 1);
+  assert.equal(stats.runsWon, 0);
+
+  // Mid-run transition: play a Royal Flush, defeat Ante 8 boss with 0 discards used, slim deck, Umamusume Joker, Full House most played!
+  const mid = structuredClone(start);
+  mid.ante = 8;
+  mid.blindType = 'boss';
+  mid.phase = 'playing';
+  mid.discardsUsedThisRound = 0;
+  mid.deck = mid.deck.slice(0, 36);
+  mid.jokers = [createActiveJoker(mid, 'uma-kitasan-black', fixedRng)];
+  mid.handLevels['Full House'].timesPlayed = 9;
+  mid.handLevels['Flush'].timesPlayed = 3;
+
+  const afterPlay = structuredClone(mid);
+  afterPlay.totalHandsPlayed += 1;
+  afterPlay.lastPlayedHandName = 'Royal Flush';
+  afterPlay.bossesDefeatedCount += 1;
+  afterPlay.glassDestroyedCount += 2;
+  afterPlay.tarotsUsedCount += 4;
+  afterPlay.planetsUsedCount += 3;
+  afterPlay.blindsSkippedCount += 2;
+  afterPlay.bestHandScore = 1_500_000;
+  afterPlay.money = 125;
+  afterPlay.phase = 'victory';
+  afterPlay.cashOut = {
+    blindName: 'Amber Acorn',
+    blindReward: 5,
+    remainingHands: 2,
+    handsBonus: 2,
+    interestEarned: 5,
+    interestCap: 5,
+    jokerPayouts: [],
+    totalEarned: 12,
+    baseCoinsEarned: 1600,
+    baseCoinsCredited: false,
+  };
+
+  stats = computeDaglatroStatsFromTransition(stats, mid, afterPlay);
+  assert.equal(stats.runsWon, 1);
+  assert.equal(stats.folioWins, 1);
+  assert.equal(stats.crossoverJokerWins, 1);
+  assert.equal(stats.thinDeckWins, 1);
+  assert.equal(stats.fullHouseMadWins, 1);
+  assert.equal(stats.highCardWins, 0);
+  assert.equal(stats.flushWins, 0);
+  assert.equal(stats.pairWins, 0);
+  assert.equal(stats.noDiscardBossWins, 1);
+  assert.equal(stats.royalFlushPlayed, 1);
+  assert.equal(stats.bossesDefeated, 1);
+  assert.equal(stats.glassBroken, 2);
+  assert.equal(stats.tarotsUsed, 4);
+  assert.equal(stats.planetsUsed, 3);
+  assert.equal(stats.blindsSkipped, 2);
+  assert.equal(stats.bestHandScore, 1_500_000);
+  assert.equal(stats.maxMoney, 125);
+  assert.equal(stats.highestAnte, 8);
+
+  // Settling baseCoinsCredited on victory must be a strict no-op (no double count!)
+  const afterCredit = structuredClone(afterPlay);
+  afterCredit.cashOut = { ...afterCredit.cashOut!, baseCoinsCredited: true };
+  const unchanged = computeDaglatroStatsFromTransition(stats, afterPlay, afterCredit);
+  assert.equal(unchanged, stats);
+
+  // Wheel of Fortune fail increments wheelNopes
+  stats = computeDaglatroStatsFromTransition(stats, null, afterCredit, { wheelNope: true });
+  assert.equal(stats.wheelNopes, 1);
+
+  // Four of a Kind transition increments secretHandsPlayed (Poker Face)
+  const secretNext = structuredClone(afterCredit);
+  secretNext.phase = 'playing';
+  secretNext.ante = 10;
+  secretNext.totalHandsPlayed += 1;
+  secretNext.lastPlayedHandName = 'Four of a Kind';
+  stats = computeDaglatroStatsFromTransition(stats, afterCredit, secretNext);
+  assert.equal(stats.secretHandsPlayed, 1);
+  assert.equal(stats.highestAnte, 10);
+});
+
+test('Secret poker hands (Five of a Kind, Flush House, Flush Five) detect accurately and gate Planet X, Ceres, and Eris until played in the run', () => {
+  const rng = makeSeededRng(20261216);
+
+  // 1. Hand evaluation priority & subhand containment
+  const fiveKindCards = [
+    card('fk1', 'Spades', 14),
+    card('fk2', 'Hearts', 14),
+    card('fk3', 'Clubs', 14),
+    card('fk4', 'Diamonds', 14),
+    card('fk5', 'Spades', 14),
+  ];
+  const fkEval = evaluatePokerHand(fiveKindCards);
+  assert.equal(fkEval.handName, 'Five of a Kind');
+  assert.equal(fkEval.scoringCardIds.length, 5);
+  assert.equal(fkEval.baseChips, 120);
+  assert.equal(fkEval.baseMult, 12);
+  const fkSub = handContainsSubhand(fkEval.handName, fiveKindCards, []);
+  assert.equal(fkSub.fourKind, true);
+  assert.equal(fkSub.flush, false);
+
+  const flushHouseCards = [
+    card('fh1', 'Hearts', 13),
+    card('fh2', 'Hearts', 13),
+    card('fh3', 'Hearts', 13),
+    card('fh4', 'Hearts', 7),
+    card('fh5', 'Hearts', 7),
+  ];
+  const fhEval = evaluatePokerHand(flushHouseCards);
+  assert.equal(fhEval.handName, 'Flush House');
+  assert.equal(fhEval.scoringCardIds.length, 5);
+  assert.equal(fhEval.baseChips, 140);
+  assert.equal(fhEval.baseMult, 14);
+  const fhSub = handContainsSubhand(fhEval.handName, flushHouseCards, []);
+  assert.equal(fhSub.threeKind, true);
+  assert.equal(fhSub.twoPair, true);
+  assert.equal(fhSub.flush, true);
+
+  const flushFiveCards = [
+    card('ff1', 'Spades', 12),
+    card('ff2', 'Spades', 12),
+    card('ff3', 'Spades', 12),
+    card('ff4', 'Spades', 12),
+    card('ff5', 'Spades', 12),
+  ];
+  const ffEval = evaluatePokerHand(flushFiveCards);
+  assert.equal(ffEval.handName, 'Flush Five');
+  assert.equal(ffEval.scoringCardIds.length, 5);
+  assert.equal(ffEval.baseChips, 160);
+  assert.equal(ffEval.baseMult, 16);
+  const ffSub = handContainsSubhand(ffEval.handName, flushFiveCards, []);
+  assert.equal(ffSub.fourKind, true);
+  assert.equal(ffSub.flush, true);
+
+  // 2. Secret planets start locked in a fresh run and never appear in shop or Celestial Packs
+  let run = createNewRun(rng);
+  assert.equal(isPlanetUnlockedForRun(run, 'planet-x'), false);
+  assert.equal(isPlanetUnlockedForRun(run, 'ceres'), false);
+  assert.equal(isPlanetUnlockedForRun(run, 'eris'), false);
+  assert.equal(getEligiblePlanetsForRun(run).length, 9);
+
+  // Verify To Do List & Orbital tags never roll secret hands
+  for (let i = 0; i < 40; i++) {
+    const todo = createActiveJoker(run, 'bal-060-to-do-list', rng);
+    assert.ok(
+      todo.targetHand !== 'Five of a Kind' &&
+        todo.targetHand !== 'Flush House' &&
+        todo.targetHand !== 'Flush Five'
+    );
+    const rProbe = createNewRun(rng);
+    assert.ok(
+      rProbe.anteTags.small.orbitalHandName !== 'Five of a Kind' &&
+        rProbe.anteTags.small.orbitalHandName !== 'Flush House' &&
+        rProbe.anteTags.small.orbitalHandName !== 'Flush Five'
+    );
+  }
+
+  // Sweep many shop offers & Celestial Mega Packs while all 3 secret hands have 0 plays
+  const shopRun = enterShopFromCashOut(
+    {
+      ...selectBlindToPlay(run, rng),
+      phase: 'cash_out',
+      vouchers: ['planet-tycoon', 'telescope'],
+      cashOut: {
+        blindName: 'Small Blind',
+        blindReward: 3,
+        remainingHands: 2,
+        handsBonus: 2,
+        interestEarned: 0,
+        interestCap: 5,
+        jokerPayouts: [],
+        totalEarned: 5,
+        baseCoinsEarned: 100,
+        baseCoinsCredited: false,
+      },
+    },
+    [],
+    rng
+  );
+  for (let trial = 0; trial < 30; trial++) {
+    const offers = generateShopOffers(shopRun, [], rng);
+    for (const offer of offers) {
+      if (offer.kind === 'planet') {
+        assert.ok(
+          offer.planetId !== 'planet-x' && offer.planetId !== 'ceres' && offer.planetId !== 'eris',
+          `Locked secret planet ${offer.planetId} appeared in shop before its hand was played`
+        );
+      }
+    }
+    const probePackRun = {
+      ...shopRun,
+      money: 999,
+      shopPacks: [{ slotId: 'sp_0', packId: 'celestial-mega' as const, cost: 8, opened: false }],
+    };
+    const opened = openShopBoosterPack(probePackRun, 'sp_0', [], rng).run.openedBooster;
+    for (const opt of opened?.options ?? []) {
+      if (opt.kind === 'planet') {
+        assert.ok(
+          opt.planetId !== 'planet-x' && opt.planetId !== 'ceres' && opt.planetId !== 'eris',
+          `Locked secret planet ${opt.planetId} appeared in Celestial Pack before its hand was played`
+        );
+      }
+    }
+  }
+
+  // 3. Playing Five of a Kind unlocks ONLY Planet X, then Flush House unlocks Ceres, then Flush Five unlocks Eris
+  let active = selectBlindToPlay(createNewRun(rng), rng);
+  active.targetScore = 999_999_999;
+  active.handsLeft = 10;
+  active.hand = [...fiveKindCards, ...flushHouseCards];
+  active = playHand(active, fiveKindCards.map((c) => c.id), rng).run;
+  assert.equal(active.handLevels['Five of a Kind'].timesPlayed, 1);
+  assert.equal(isPlanetUnlockedForRun(active, 'planet-x'), true);
+  assert.equal(isPlanetUnlockedForRun(active, 'ceres'), false);
+  assert.equal(isPlanetUnlockedForRun(active, 'eris'), false);
+
+  active = playHand(active, flushHouseCards.map((c) => c.id), rng).run;
+  assert.equal(active.handLevels['Flush House'].timesPlayed, 1);
+  assert.equal(isPlanetUnlockedForRun(active, 'ceres'), true);
+  assert.equal(isPlanetUnlockedForRun(active, 'eris'), false);
+
+  active.hand = [...flushFiveCards];
+  active = playHand(active, flushFiveCards.map((c) => c.id), rng).run;
+  assert.equal(active.handLevels['Flush Five'].timesPlayed, 1);
+  assert.equal(isPlanetUnlockedForRun(active, 'eris'), true);
+  assert.equal(getEligiblePlanetsForRun(active).length, 12);
+
+  // Telescope guarantees the unlocked secret planet if that secret hand is the most-played hand
+  const telescopeRun: typeof active = {
+    ...active,
+    phase: 'shop',
+    money: 100,
+    vouchers: ['telescope'],
+    handLevels: {
+      ...active.handLevels,
+      'Flush Five': { ...active.handLevels['Flush Five'], timesPlayed: 99 },
+    },
+    shopPacks: [{ slotId: 'sp_0', packId: 'celestial-normal', cost: 4, opened: false }],
+  };
+  const openedTelescope = openShopBoosterPack(telescopeRun, 'sp_0', [], rng).run.openedBooster;
+  assert.equal(openedTelescope?.options[0]?.kind, 'planet');
+  if (openedTelescope?.options[0]?.kind === 'planet') {
+    assert.equal(openedTelescope.options[0].planetId, 'eris');
+  }
+
+  // Using Planet X, Ceres, and Eris levels up their corresponding hands properly
+  let levelRun = {
+    ...active,
+    consumables: [
+      createConsumable(active, 'planet', 'planet-x'),
+      createConsumable(active, 'planet', 'ceres'),
+    ],
+  };
+  const useX = useConsumableFromSlot(levelRun, levelRun.consumables[0].instanceId, [], rng);
+  assert.equal(useX.ok, true);
+  assert.equal(useX.run.handLevels['Five of a Kind'].level, 2);
+  const useCeres = useConsumableFromSlot(useX.run, useX.run.consumables[0].instanceId, [], rng);
+  assert.equal(useCeres.ok, true);
+  assert.equal(useCeres.run.handLevels['Flush House'].level, 2);
+
+  levelRun = {
+    ...useCeres.run,
+    consumables: [createConsumable(useCeres.run, 'planet', 'eris')],
+  };
+  const useEris = useConsumableFromSlot(levelRun, levelRun.consumables[0].instanceId, [], rng);
+  assert.equal(useEris.ok, true);
+  assert.equal(useEris.run.handLevels['Flush Five'].level, 2);
+});
+
 
 
 
