@@ -16,6 +16,7 @@ import multHit1OggUrl from '../assets/sounds/multhit1.ogg';
 import negativeOggUrl from '../assets/sounds/negative.ogg';
 import polychrome1OggUrl from '../assets/sounds/polychrome1.ogg';
 import seguroWavUrl from '../assets/sounds/seguro.wav';
+import sellOggUrl from '../assets/sounds/sell.ogg';
 import umaCardWavUrl from '../assets/sounds/umacard.wav';
 import umaRareWavUrl from '../assets/sounds/umarare.wav';
 import type { FinishId, RarityTier } from '../types/cards';
@@ -1758,6 +1759,8 @@ class SoundEngine {
       holo1OggUrl,
       polychrome1OggUrl,
       negativeOggUrl,
+      sellOggUrl,
+      magicCrumpleOggUrl,
     ]);
   }
 
@@ -2167,6 +2170,554 @@ class SoundEngine {
 
   playDaglatroBlindClear() {
     this.playExpeditionClaim();
+  }
+
+  /** Heavy case shut thud + double brass clasp latch for Shop -> Blind Select briefcase close */
+  playDaglatroBriefcaseClose() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.42, 0.06);
+
+    // 1. Air sweep as briefcase lid closes
+    const sweepSrc = this.startNoiseBurst(bus, true, now, 0.14);
+    const sweepBp = ctx.createBiquadFilter();
+    sweepBp.type = 'bandpass';
+    sweepBp.frequency.setValueAtTime(950, now);
+    sweepBp.frequency.exponentialRampToValueAtTime(320, now + 0.13);
+    sweepBp.Q.setValueAtTime(1.4, now);
+    const sweepG = ctx.createGain();
+    sweepG.gain.setValueAtTime(0.002, now);
+    sweepG.gain.linearRampToValueAtTime(0.09, now + 0.04);
+    sweepG.gain.exponentialRampToValueAtTime(0.001, now + 0.135);
+    sweepSrc.connect(sweepBp);
+    sweepBp.connect(sweepG);
+    sweepG.connect(out);
+
+    // 2. Leather & hardwood case thud at shut point
+    const thudAt = now + 0.12;
+    const thudOsc = ctx.createOscillator();
+    thudOsc.type = 'triangle';
+    thudOsc.frequency.setValueAtTime(148, thudAt);
+    thudOsc.frequency.exponentialRampToValueAtTime(42, thudAt + 0.12);
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.002, thudAt);
+    thudGain.gain.linearRampToValueAtTime(0.24, thudAt + 0.008);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, thudAt + 0.13);
+    thudOsc.connect(thudGain);
+    thudGain.connect(out);
+    thudOsc.start(thudAt);
+    thudOsc.stop(thudAt + 0.14);
+
+    // 3. Twin metallic brass clasp snaps ("clack-click")
+    [0.165, 0.22].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const snapNoise = this.startNoiseBurst(bus, false, t0, 0.04);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(idx === 0 ? 2350 : 3100, t0);
+      hp.Q.setValueAtTime(3.2, t0);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.002, t0);
+      ng.gain.linearRampToValueAtTime(0.11, t0 + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.036);
+      snapNoise.connect(hp);
+      hp.connect(ng);
+      ng.connect(out);
+
+      const ping = ctx.createOscillator();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(idx === 0 ? 1580 : 2120, t0);
+      ping.frequency.exponentialRampToValueAtTime(idx === 0 ? 960 : 1480, t0 + 0.045);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.002, t0);
+      pg.gain.linearRampToValueAtTime(0.075, t0 + 0.004);
+      pg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.05);
+      ping.connect(pg);
+      pg.connect(out);
+      ping.start(t0);
+      ping.stop(t0 + 0.055);
+    });
+  }
+
+  /** Creative phase transition foley for non-briefcase transitions */
+  playDaglatroPhaseTransition(kind: 'shop_enter' | 'table_enter' | 'cashout_enter' | 'booster_exit') {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.36, 0.06);
+
+    if (kind === 'shop_enter') {
+      // Cash drawer roll + warm brass shopkeeper chime
+      const slide = this.startNoiseBurst(bus, true, now, 0.14);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(700, now);
+      bp.frequency.exponentialRampToValueAtTime(1900, now + 0.12);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.002, now);
+      sg.gain.linearRampToValueAtTime(0.08, now + 0.03);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      slide.connect(bp);
+      bp.connect(sg);
+      sg.connect(out);
+
+      [880, 1318.5].forEach((freq, i) => {
+        const t0 = now + 0.08 + i * 0.055;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.002, t0);
+        g.gain.linearRampToValueAtTime(0.07, t0 + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t0);
+        osc.stop(t0 + 0.2);
+      });
+    } else if (kind === 'table_enter') {
+      // Felt table curtain wipe + soft baize thump
+      const felt = this.startNoiseBurst(bus, true, now, 0.16);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(620, now);
+      lp.frequency.exponentialRampToValueAtTime(1450, now + 0.14);
+      lp.Q.setValueAtTime(1.2, now);
+      const fg = ctx.createGain();
+      fg.gain.setValueAtTime(0.002, now);
+      fg.gain.linearRampToValueAtTime(0.11, now + 0.04);
+      fg.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      felt.connect(lp);
+      lp.connect(fg);
+      fg.connect(out);
+    } else if (kind === 'cashout_enter') {
+      // Golden ledger flip
+      [587.33, 880].forEach((freq, i) => {
+        const t0 = now + i * 0.05;
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.002, t0);
+        g.gain.linearRampToValueAtTime(0.08, t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t0);
+        osc.stop(t0 + 0.16);
+      });
+    } else {
+      // Booster exit soft fold
+      const fold = this.startNoiseBurst(bus, true, now, 0.09);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1750, now);
+      bp.frequency.exponentialRampToValueAtTime(800, now + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, now);
+      g.gain.linearRampToValueAtTime(0.075, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      fold.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+    }
+  }
+
+  /** Dusty shadow stamp + tag chime when skipping a Blind */
+  playDaglatroBlindSkip() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.38, 0.06);
+
+    // 1. Dusty puff burst
+    const dust = this.startNoiseBurst(bus, true, now, 0.25);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.23);
+    bp.Q.setValueAtTime(0.95, now);
+    const dg = ctx.createGain();
+    dg.gain.setValueAtTime(0.002, now);
+    dg.gain.linearRampToValueAtTime(0.16, now + 0.025);
+    dg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    dust.connect(bp);
+    bp.connect(dg);
+    dg.connect(out);
+
+    // 2. Dry stamp thump
+    const stamp = ctx.createOscillator();
+    stamp.type = 'triangle';
+    stamp.frequency.setValueAtTime(128, now);
+    stamp.frequency.exponentialRampToValueAtTime(44, now + 0.09);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.002, now);
+    sg.gain.linearRampToValueAtTime(0.18, now + 0.007);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    stamp.connect(sg);
+    sg.connect(out);
+    stamp.start(now);
+    stamp.stop(now + 0.11);
+
+    // 3. Skip Tag reward ping
+    const tagOsc = ctx.createOscillator();
+    tagOsc.type = 'sine';
+    tagOsc.frequency.setValueAtTime(740, now + 0.07);
+    tagOsc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.16);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.002, now + 0.07);
+    tg.gain.linearRampToValueAtTime(0.075, now + 0.085);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    tagOsc.connect(tg);
+    tg.connect(out);
+    tagOsc.start(now + 0.07);
+    tagOsc.stop(now + 0.21);
+  }
+
+  /** Crisp individual card deal flick for staggered blind start hand deal */
+  playDaglatroCardDeal(cardIndex = 0) {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const pan = Math.max(-0.55, Math.min(0.55, (cardIndex - 3.5) * 0.13));
+    const out = this.createVoiceRouter(bus, 0.26, pan);
+    const pitchScale = 1 + Math.min(9, Math.max(0, cardIndex)) * 0.032;
+
+    const src = this.startNoiseBurst(bus, true, now, 0.055);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1750 * pitchScale, now);
+    bp.frequency.exponentialRampToValueAtTime(2450 * pitchScale, now + 0.045);
+    bp.Q.setValueAtTime(2.1, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.002, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+  }
+
+  /** Sell confirmation prompt in DAGlatro using authentic sell.ogg */
+  playDaglatroSellConfirm() {
+    if (this.muted) return;
+    this.playWavUrl(sellOggUrl, 0.92, 1.0);
+  }
+
+  /** Ante 8 Boss Victory fanfare (Balatro-inspired win stinger) */
+  playDaglatroVictory() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    // Warm sub bass drop + rich rising major-9th brass/chime victory arpeggio
+    const subOut = this.createVoiceRouter(bus, 0.45, 0);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(130.81, now);
+    sub.frequency.exponentialRampToValueAtTime(65.41, now + 0.45);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.002, now);
+    subGain.gain.linearRampToValueAtTime(0.24, now + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    sub.connect(subGain);
+    subGain.connect(subOut);
+    sub.start(now);
+    sub.stop(now + 0.55);
+
+    const melody = [
+      { freq: 523.25, delay: 0.0, dur: 0.24, type: 'triangle' as OscillatorType, gain: 0.13, pan: -0.25 },
+      { freq: 659.25, delay: 0.09, dur: 0.24, type: 'triangle' as OscillatorType, gain: 0.13, pan: -0.1 },
+      { freq: 783.99, delay: 0.18, dur: 0.26, type: 'triangle' as OscillatorType, gain: 0.14, pan: 0.1 },
+      { freq: 1046.5, delay: 0.29, dur: 0.58, type: 'triangle' as OscillatorType, gain: 0.17, pan: 0.0 },
+      { freq: 1318.51, delay: 0.32, dur: 0.55, type: 'sine' as OscillatorType, gain: 0.1, pan: 0.24 },
+      { freq: 1567.98, delay: 0.36, dur: 0.62, type: 'sine' as OscillatorType, gain: 0.095, pan: -0.22 },
+      { freq: 2093.0, delay: 0.42, dur: 0.68, type: 'sine' as OscillatorType, gain: 0.07, pan: 0.18 },
+    ];
+    for (const note of melody) {
+      const t0 = now + note.delay;
+      const noteOut = this.createVoiceRouter(bus, 0.5, note.pan);
+      const osc = ctx.createOscillator();
+      osc.type = note.type;
+      osc.frequency.setValueAtTime(note.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(note.freq * 1.008, t0 + note.dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, t0);
+      g.gain.linearRampToValueAtTime(note.gain, t0 + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + note.dur);
+      osc.connect(g);
+      g.connect(noteOut);
+      osc.start(t0);
+      osc.stop(t0 + note.dur + 0.03);
+    }
+  }
+
+  /** Randomly plays one of two distinct crystalline glass shatter profiles */
+  playDaglatroGlassShatter() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const variant = Math.random() < 0.5 ? 0 : 1;
+    const out = this.createVoiceRouter(bus, 0.52, variant === 0 ? -0.08 : 0.08);
+
+    // 1. Sharp crystalline fracture transient
+    const crack = this.startNoiseBurst(bus, false, now, 0.14);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(variant === 0 ? 4400 : 5100, now);
+    bp.frequency.exponentialRampToValueAtTime(variant === 0 ? 2100 : 2650, now + 0.13);
+    bp.Q.setValueAtTime(1.8, now);
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.002, now);
+    cg.gain.linearRampToValueAtTime(0.28, now + 0.003);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.135);
+    crack.connect(bp);
+    bp.connect(cg);
+    cg.connect(out);
+
+    // 2. Cascading razor-thin glass shard resonances
+    const shardSets =
+      variant === 0
+        ? [
+            { freq: 3180, delay: 0.0, dur: 0.14, pan: -0.35 },
+            { freq: 4620, delay: 0.022, dur: 0.16, pan: 0.25 },
+            { freq: 2540, delay: 0.048, dur: 0.18, pan: -0.15 },
+            { freq: 5490, delay: 0.075, dur: 0.14, pan: 0.42 },
+            { freq: 3890, delay: 0.115, dur: 0.16, pan: -0.28 },
+          ]
+        : [
+            { freq: 3650, delay: 0.0, dur: 0.13, pan: 0.32 },
+            { freq: 5180, delay: 0.018, dur: 0.15, pan: -0.36 },
+            { freq: 2890, delay: 0.042, dur: 0.19, pan: 0.18 },
+            { freq: 4310, delay: 0.068, dur: 0.14, pan: -0.22 },
+            { freq: 6120, delay: 0.105, dur: 0.15, pan: 0.4 },
+          ];
+    for (const s of shardSets) {
+      const t0 = now + s.delay;
+      const sOut = this.createVoiceRouter(bus, 0.42, s.pan);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(s.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(s.freq * 0.91, t0 + s.dur);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.002, t0);
+      sg.gain.linearRampToValueAtTime(0.095, t0 + 0.003);
+      sg.gain.exponentialRampToValueAtTime(0.0008, t0 + s.dur);
+      osc.connect(sg);
+      sg.connect(sOut);
+      osc.start(t0);
+      osc.stop(t0 + s.dur + 0.02);
+    }
+  }
+
+  /** Crisp sequential card retire sound when clearing remaining hand cards before Cash Out */
+  playDaglatroCardRetire(cardIndex = 0) {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const pan = Math.max(-0.55, Math.min(0.55, (cardIndex - 3.5) * 0.14));
+    const out = this.createVoiceRouter(bus, 0.3, pan);
+    const pitch = 1 + Math.min(8, Math.max(0, cardIndex)) * 0.055;
+
+    const src = this.startNoiseBurst(bus, true, now, 0.075);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400 * pitch, now);
+    bp.frequency.exponentialRampToValueAtTime(2950 * pitch, now + 0.068);
+    bp.Q.setValueAtTime(2.0, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.002, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+
+    const tick = ctx.createOscillator();
+    tick.type = 'triangle';
+    tick.frequency.setValueAtTime(520 * pitch, now);
+    tick.frequency.exponentialRampToValueAtTime(760 * pitch, now + 0.055);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.002, now);
+    tg.gain.linearRampToValueAtTime(0.055, now + 0.006);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    tick.connect(tg);
+    tg.connect(out);
+    tick.start(now);
+    tick.stop(now + 0.065);
+  }
+
+  /** Distinct per-component Endfield mechanical/tactical assembly foley */
+  playDaglatroUiAssemble(
+    piece:
+      | 'header'
+      | 'blind_box'
+      | 'score_panel'
+      | 'counters'
+      | 'money'
+      | 'jokers'
+      | 'consumables'
+      | 'center_stage'
+      | 'hand_panel'
+  ) {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    const configs: Record<
+      typeof piece,
+      { freqA: number; freqB: number; pan: number; sweepStart: number; sweepEnd: number; wave: OscillatorType; thud: boolean }
+    > = {
+      header: { freqA: 330, freqB: 495, pan: -0.35, sweepStart: 620, sweepEnd: 1400, wave: 'triangle', thud: true },
+      blind_box: { freqA: 240, freqB: 360, pan: -0.45, sweepStart: 420, sweepEnd: 980, wave: 'sawtooth', thud: true },
+      score_panel: { freqA: 440, freqB: 660, pan: -0.4, sweepStart: 780, sweepEnd: 1650, wave: 'triangle', thud: true },
+      counters: { freqA: 587, freqB: 880, pan: -0.35, sweepStart: 1200, sweepEnd: 2200, wave: 'sine', thud: false },
+      money: { freqA: 784, freqB: 1175, pan: -0.3, sweepStart: 1500, sweepEnd: 2800, wave: 'sine', thud: false },
+      jokers: { freqA: 392, freqB: 587, pan: 0.1, sweepStart: 850, sweepEnd: 1950, wave: 'triangle', thud: true },
+      consumables: { freqA: 523, freqB: 784, pan: 0.4, sweepStart: 1100, sweepEnd: 2400, wave: 'sine', thud: false },
+      center_stage: { freqA: 294, freqB: 587, pan: 0.15, sweepStart: 500, sweepEnd: 1700, wave: 'triangle', thud: true },
+      hand_panel: { freqA: 494, freqB: 988, pan: 0.0, sweepStart: 900, sweepEnd: 2500, wave: 'triangle', thud: true },
+    };
+
+    const cfg = configs[piece];
+    const out = this.createVoiceRouter(bus, 0.36, cfg.pan);
+
+    // Pneumatic / magnetic rail slide
+    const slide = this.startNoiseBurst(bus, true, now, 0.09);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(cfg.sweepStart, now);
+    bp.frequency.exponentialRampToValueAtTime(cfg.sweepEnd, now + 0.08);
+    bp.Q.setValueAtTime(2.2, now);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.002, now);
+    sg.gain.linearRampToValueAtTime(0.075, now + 0.015);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    slide.connect(bp);
+    bp.connect(sg);
+    sg.connect(out);
+
+    // Mechanical latch tone
+    const osc = ctx.createOscillator();
+    osc.type = cfg.wave;
+    osc.frequency.setValueAtTime(cfg.freqA, now + 0.025);
+    osc.frequency.exponentialRampToValueAtTime(cfg.freqB, now + 0.095);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.002, now + 0.025);
+    og.gain.linearRampToValueAtTime(cfg.wave === 'sawtooth' ? 0.045 : 0.085, now + 0.034);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(og);
+    og.connect(out);
+    osc.start(now + 0.025);
+    osc.stop(now + 0.14);
+
+    if (cfg.thud) {
+      const thud = ctx.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(115, now + 0.03);
+      thud.frequency.exponentialRampToValueAtTime(46, now + 0.095);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.002, now + 0.03);
+      tg.gain.linearRampToValueAtTime(0.14, now + 0.036);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+      thud.connect(tg);
+      tg.connect(out);
+      thud.start(now + 0.03);
+      thud.stop(now + 0.115);
+    }
+  }
+
+  /** Card flip sound for Tarot suit conversion animations */
+  playTarotSuitFlip() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.34, 0);
+
+    [0, 0.24].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const src = this.startNoiseBurst(bus, true, t0, 0.09);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(idx === 0 ? 1250 : 1850, t0);
+      bp.frequency.exponentialRampToValueAtTime(idx === 0 ? 2450 : 3200, t0 + 0.08);
+      bp.Q.setValueAtTime(1.8, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.085);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+    });
+  }
+
+  /** Golden coin burst for Hermit / Temperance / Immolate money Tarots */
+  playTarotMoneyBurst() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    [987.77, 1318.51, 1567.98, 1975.53].forEach((freq, idx) => {
+      const t0 = now + idx * 0.042;
+      const out = this.createVoiceRouter(bus, 0.38, (idx - 1.5) * 0.2);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, t0);
+      g.gain.linearRampToValueAtTime(0.085, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.22);
+    });
+  }
+
+  /** Arcane enhancement / rank / seal transformation sparkle */
+  playTarotTransform() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    [587.33, 880, 1174.66, 1760].forEach((freq, idx) => {
+      const t0 = now + idx * 0.038;
+      const out = this.createVoiceRouter(bus, 0.34, (idx - 1.5) * 0.16);
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t0 + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.002, t0);
+      g.gain.linearRampToValueAtTime(0.075, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
   }
 
   stopUnlockReverseBuildup() {

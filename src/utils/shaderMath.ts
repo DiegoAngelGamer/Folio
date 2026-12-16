@@ -183,10 +183,10 @@ export function sampleCosineIridescence(
       Math.round(clamp(nihility[2] * 0.55 + pyra[2] * 0.45, 0, 255)),
     ];
   } else if (theme === 'daglatro-violet-foil') {
-    a = [0.56, 0.24, 0.92];
-    b = [0.38, 0.26, 0.34];
-    c = [1.0, 0.9, 1.0];
-    d = [0.76, 0.58, 0.14];
+    a = [0.34, 0.62, 0.78];
+    b = [0.34, 0.32, 0.22];
+    c = [1.0, 1.0, 0.9];
+    d = [0.48, 0.14, 0.05];
   }
 
   return [0, 1, 2].map((i) => {

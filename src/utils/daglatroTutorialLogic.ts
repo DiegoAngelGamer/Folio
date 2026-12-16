@@ -391,11 +391,11 @@ export const DAGLATRO_TUTORIAL_STEPS: readonly DaglatroTutorialStepSpec[] = [
       segments: [
         { text: '¡Jefe ' },
         { text: 'The Club', bold: true, color: '#DC2626' },
-        { text: '! Debilita los Tréboles (♣). Además, mira tus Comodines: deja siempre ' },
+        { text: '! Debilita los Tréboles (♣). Además, mira tus Comodines: arrastra para dejar siempre ' },
         { text: '+Mult a la izquierda', bold: true, color: '#0284C7' },
         { text: ' y ' },
         { text: '×Mult a la derecha', bold: true, color: '#EAB308' },
-        { text: ' con ← → para multiplicar mucho más.' },
+        { text: ' y multiplicar mucho más.' },
       ],
     },
   },
@@ -623,11 +623,41 @@ export function startTutorialBossRound(prevRun: DaglatroRunState): DaglatroRunSt
   };
 }
 
+export function canTutorialPlayHand(
+  stepId: DaglatroTutorialStepId
+): { ok: boolean; reason?: string } {
+  if (stepId === 'play_small_blind' || stepId === 'boss_play_and_win') {
+    return { ok: true };
+  }
+  if (stepId === 'boss_explain_and_order') {
+    return {
+      ok: false,
+      reason: 'Pulsa primero «¡A por el Jefe!» en el diálogo de Jimbo para empezar el combate.',
+    };
+  }
+  return {
+    ok: false,
+    reason: 'Completa primero la indicación actual de Jimbo.',
+  };
+}
+
 export function canTutorialDiscardSelection(
   stepId: DaglatroTutorialStepId,
   hand: PlayingCard[],
   selectedIds: string[]
 ): { ok: boolean; reason?: string } {
+  if (stepId === 'boss_explain_and_order') {
+    return {
+      ok: false,
+      reason: 'Pulsa primero «¡A por el Jefe!» en el diálogo de Jimbo antes de descartar.',
+    };
+  }
+  if (stepId !== 'hand_discard' && stepId !== 'play_small_blind' && stepId !== 'boss_play_and_win') {
+    return {
+      ok: false,
+      reason: 'Completa primero la indicación actual de Jimbo.',
+    };
+  }
   if (selectedIds.length === 0) {
     return { ok: false, reason: 'Selecciona al menos 1 carta primero.' };
   }

@@ -102,14 +102,56 @@ class SharedCardShaderEngine {
   private textureCache = new Map<string, TextureBundle>();
   private chromeTexCache = new Map<string, THREE.Texture>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
-  private coldRenderQueue: Array<{ cancelled: boolean; run: () => void }> = [];
+  private coldRenderQueue: Array<{ cancelled: boolean; run: () => void; onFail?: () => void }> = [];
   private coldDrainScheduled = false;
+  private shadersWarmed = false;
+  private shaderWarmupPromise: Promise<void> | null = null;
+  private contextLost = false;
+  private contextRestoredListeners = new Set<() => void>();
   private isSoftwareGl(): boolean {
     return detectSoftwareGl();
   }
   private curW = BASE_PREVIEW_W;
   private curH = BASE_PREVIEW_H;
   private failed = false;
+
+  public subscribeContextRestored(listener: () => void): () => void {
+    this.contextRestoredListeners.add(listener);
+    return () => {
+      this.contextRestoredListeners.delete(listener);
+    };
+  }
+
+  private handleContextLost() {
+    this.contextLost = true;
+    this.shadersWarmed = false;
+    this.shaderWarmupPromise = null;
+    while (this.coldRenderQueue.length > 0) {
+      const next = this.coldRenderQueue.shift()!;
+      if (!next.cancelled) next.onFail?.();
+    }
+  }
+
+  private handleContextRestored() {
+    this.contextLost = false;
+    this.shadersWarmed = false;
+    this.shaderWarmupPromise = null;
+    if (this.placeholderTex) this.placeholderTex.needsUpdate = true;
+    if (this.transparentTex) this.transparentTex.needsUpdate = true;
+    this.textureCache.forEach((bundle) => {
+      bundle.map.needsUpdate = true;
+      if (bundle.left) bundle.left.needsUpdate = true;
+      if (bundle.right) bundle.right.needsUpdate = true;
+    });
+    this.chromeTexCache.forEach((tex) => {
+      tex.needsUpdate = true;
+    });
+    if (this.frontMat) this.frontMat.needsUpdate = true;
+    if (this.backMat) this.backMat.needsUpdate = true;
+    if (this.edgeMat) this.edgeMat.needsUpdate = true;
+    if (this.acetateMat) this.acetateMat.needsUpdate = true;
+    this.contextRestoredListeners.forEach((listener) => listener());
+  }
 
   private ensureInitialized(): boolean {
     if (this.failed) return false;
@@ -124,7 +166,11 @@ class SharedCardShaderEngine {
       this.mesh &&
       this.acetateMesh
     ) {
-      return true;
+      if (this.renderer.getContext().isContextLost()) {
+        this.handleContextLost();
+        return false;
+      }
+      return !this.contextLost;
     }
 
     try {
@@ -256,6 +302,22 @@ class SharedCardShaderEngine {
       this.acetateMesh = acetateMesh;
       this.placeholderTex = placeholderTex;
       this.transparentTex = transparentTex;
+
+      renderer.domElement.addEventListener(
+        'webglcontextlost',
+        (ev) => {
+          ev.preventDefault();
+          this.handleContextLost();
+        },
+        false
+      );
+      renderer.domElement.addEventListener(
+        'webglcontextrestored',
+        () => {
+          this.handleContextRestored();
+        },
+        false
+      );
       return true;
     } catch {
       this.failed = true;
@@ -263,9 +325,8 @@ class SharedCardShaderEngine {
     }
   }
 
-  private scheduleColdRender(job: { cancelled: boolean; run: () => void }) {
-    this.coldRenderQueue.push(job);
-    if (this.coldDrainScheduled) return;
+  private scheduleColdDrainNextFrame() {
+    if (this.coldDrainScheduled || this.coldRenderQueue.length === 0) return;
     this.coldDrainScheduled = true;
     const raf =
       typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
@@ -277,29 +338,62 @@ class SharedCardShaderEngine {
     });
   }
 
+  private ensureShadersWarmed(onReady: () => void): boolean {
+    if (this.shadersWarmed) return true;
+    if (!this.renderer || !this.scene || !this.camera || this.contextLost) return false;
+    if (!this.shaderWarmupPromise) {
+      const renderer = this.renderer;
+      const scene = this.scene;
+      const camera = this.camera;
+      if (typeof renderer.compileAsync === 'function') {
+        this.shaderWarmupPromise = renderer
+          .compileAsync(scene, camera)
+          .then(() => {
+            this.shadersWarmed = true;
+          })
+          .catch(() => {
+            this.shadersWarmed = true;
+          });
+      } else {
+        this.shadersWarmed = true;
+        return true;
+      }
+    }
+    void this.shaderWarmupPromise.then(() => {
+      if (!this.contextLost) onReady();
+    });
+    return false;
+  }
+
+  private scheduleColdRender(job: { cancelled: boolean; run: () => void; onFail?: () => void }) {
+    this.coldRenderQueue.push(job);
+    this.scheduleColdDrainNextFrame();
+  }
+
   private drainColdRenderQueue() {
+    if (this.contextLost) return;
+    if (
+      !this.ensureShadersWarmed(() => {
+        this.scheduleColdDrainNextFrame();
+      })
+    ) {
+      return;
+    }
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let executed = 0;
     while (this.coldRenderQueue.length > 0) {
+      if (this.contextLost) break;
       const next = this.coldRenderQueue.shift()!;
       if (next.cancelled) continue;
       next.run();
       executed++;
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
-      if (executed >= 1 && elapsed > 8) {
+      if (executed >= 1 && elapsed > 6) {
         break;
       }
     }
-    if (this.coldRenderQueue.length > 0 && !this.coldDrainScheduled) {
-      this.coldDrainScheduled = true;
-      const raf =
-        typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
-          ? window.requestAnimationFrame.bind(window)
-          : (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0);
-      raf(() => {
-        this.coldDrainScheduled = false;
-        this.drainColdRenderQueue();
-      });
+    if (this.coldRenderQueue.length > 0 && !this.coldDrainScheduled && !this.contextLost) {
+      this.scheduleColdDrainNextFrame();
     }
   }
 
@@ -411,7 +505,7 @@ class SharedCardShaderEngine {
     params: PreviewRenderParams,
     renderW: number,
     renderH: number
-  ) {
+  ): boolean {
     if (
       !this.renderer ||
       !this.scene ||
@@ -421,9 +515,14 @@ class SharedCardShaderEngine {
       !this.edgeMat ||
       !this.acetateMat ||
       !this.mesh ||
-      !this.acetateMesh
+      !this.acetateMesh ||
+      this.contextLost
     ) {
-      return;
+      return false;
+    }
+    if (this.renderer.getContext().isContextLost()) {
+      this.handleContextLost();
+      return false;
     }
     if (this.curW !== renderW || this.curH !== renderH) {
       this.renderer.setSize(renderW, renderH, false);
@@ -579,6 +678,12 @@ class SharedCardShaderEngine {
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+    this.shadersWarmed = true;
+
+    if (this.renderer.getContext().isContextLost()) {
+      this.handleContextLost();
+      return false;
+    }
 
     if (target.width !== renderW || target.height !== renderH) {
       target.width = renderW;
@@ -591,6 +696,7 @@ class SharedCardShaderEngine {
       ctx.clearRect(0, 0, renderW, renderH);
       ctx.drawImage(this.renderer.domElement, 0, 0, renderW, renderH);
     }
+    return true;
   }
 
   /**
@@ -676,13 +782,18 @@ class SharedCardShaderEngine {
         (quality === 'preview' ? this.textureCache.get(prevImgKey) : undefined);
 
       if (existing) {
-        if (isRestingSnapshot) {
+        if (isRestingSnapshot || !this.shadersWarmed) {
           const job = {
             cancelled: false,
+            onFail: () => onError?.(),
             run: () => {
-              this.drawWithBundle(target, existing, params, renderW, renderH);
-              saveSnapshot();
-              onReady?.();
+              const ok = this.drawWithBundle(target, existing, params, renderW, renderH);
+              if (ok) {
+                saveSnapshot();
+                onReady?.();
+              } else {
+                onError?.();
+              }
             },
           };
           this.scheduleColdRender(job);
@@ -690,17 +801,22 @@ class SharedCardShaderEngine {
             job.cancelled = true;
           };
         }
-        this.drawWithBundle(target, existing, params, renderW, renderH);
-        saveSnapshot();
-        onReady?.();
+        const ok = this.drawWithBundle(target, existing, params, renderW, renderH);
+        if (ok) {
+          saveSnapshot();
+          onReady?.();
+        } else {
+          onError?.();
+        }
         return () => {};
       }
 
-      if (quality === 'hd') {
+      if (quality === 'hd' && this.shadersWarmed) {
         const existingPreview = this.textureCache.get(prevImgKey);
         if (existingPreview) {
-          this.drawWithBundle(target, existingPreview, params, renderW, renderH);
-          onReady?.();
+          if (this.drawWithBundle(target, existingPreview, params, renderW, renderH)) {
+            onReady?.();
+          }
         }
       } else {
         const clearCtx = target.getContext('2d');
@@ -725,7 +841,7 @@ class SharedCardShaderEngine {
       let rightTex: THREE.Texture | undefined;
       let rightW: number | undefined;
       let rightH: number | undefined;
-      let activeJob: { cancelled: boolean; run: () => void } | null = null;
+      let activeJob: { cancelled: boolean; run: () => void; onFail?: () => void } | null = null;
 
       const emitBundle = (shouldCacheSnapshot: boolean) => {
         if (!mainLoaded || !mainTex) return;
@@ -749,22 +865,31 @@ class SharedCardShaderEngine {
           this.textureCache.set(cacheSlotKey, bundle);
           this.evictTextureIfNeeded();
         }
-        if (isRestingSnapshot) {
+        if (isRestingSnapshot || !this.shadersWarmed) {
           if (activeJob) activeJob.cancelled = true;
           const job = {
             cancelled: false,
+            onFail: () => onError?.(),
             run: () => {
-              this.drawWithBundle(target, bundle, params, renderW, renderH);
-              if (shouldCacheSnapshot) saveSnapshot();
-              onReady?.();
+              const ok = this.drawWithBundle(target, bundle, params, renderW, renderH);
+              if (ok) {
+                if (shouldCacheSnapshot) saveSnapshot();
+                onReady?.();
+              } else {
+                onError?.();
+              }
             },
           };
           activeJob = job;
           this.scheduleColdRender(job);
         } else {
-          this.drawWithBundle(target, bundle, params, renderW, renderH);
-          if (shouldCacheSnapshot) saveSnapshot();
-          onReady?.();
+          const ok = this.drawWithBundle(target, bundle, params, renderW, renderH);
+          if (ok) {
+            if (shouldCacheSnapshot) saveSnapshot();
+            onReady?.();
+          } else {
+            onError?.();
+          }
         }
       };
 
@@ -853,13 +978,18 @@ class SharedCardShaderEngine {
       params.finishId,
       Boolean(params.lightsOffActive)
     );
-    if (isRestingSnapshot) {
+    if (isRestingSnapshot || !this.shadersWarmed) {
       const job = {
         cancelled: false,
+        onFail: () => onError?.(),
         run: () => {
-          this.drawWithBundle(target, bundle, params, renderW, renderH);
-          saveSnapshot();
-          onReady?.();
+          const ok = this.drawWithBundle(target, bundle, params, renderW, renderH);
+          if (ok) {
+            saveSnapshot();
+            onReady?.();
+          } else {
+            onError?.();
+          }
         },
       };
       this.scheduleColdRender(job);
@@ -867,9 +997,12 @@ class SharedCardShaderEngine {
         job.cancelled = true;
       };
     }
-    this.drawWithBundle(target, bundle, params, renderW, renderH);
-    saveSnapshot();
-    onReady?.();
+    if (this.drawWithBundle(target, bundle, params, renderW, renderH)) {
+      saveSnapshot();
+      onReady?.();
+    } else {
+      onError?.();
+    }
     return () => {};
   }
 }

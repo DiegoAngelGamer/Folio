@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
@@ -21,6 +21,7 @@ import {
   loadCardImage,
   prepareCardTextureSource,
   renderCardBaseCanvas,
+  subscribeImageRetry,
   type CardImageQuality,
 } from '../utils/cardCanvasTexture';
 import {
@@ -195,6 +196,7 @@ export function HoloShaderCanvas({
   const ownedChromeTexturesRef = useRef<THREE.Texture[]>([]);
   const backTexRef = useRef<THREE.Texture | null>(null);
   const ensureBackTexRef = useRef<() => void>(() => {});
+  const [artRetryEpoch, setArtRetryEpoch] = useState(0);
   const readyCardIdRef = useRef<string>('');
   const notifiedReadyCardRef = useRef<string>('');
   const placeholderTexRef = useRef<THREE.DataTexture | null>(null);
@@ -349,6 +351,7 @@ export function HoloShaderCanvas({
     scene.add(mesh);
 
     let disposed = false;
+    let contextLost = false;
     let rafId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -478,6 +481,7 @@ export function HoloShaderCanvas({
     }
 
     const updateSize = () => {
+      if (disposed || contextLost) return;
       const s = stateRef.current;
       const stageSize = s.inspectorStageSize;
       const w = Math.max(2, stageSize ? stageSize.width : container.clientWidth);
@@ -511,7 +515,15 @@ export function HoloShaderCanvas({
     ro.observe(container);
 
     function drawFrame() {
-      if (disposed) return;
+      if (disposed || contextLost) {
+        renderBusy = false;
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        renderBusy = false;
+        renderDirty = true;
+        return;
+      }
       const now = performance.now();
       const poseTransitioning = syncUniformsAndPose(now);
       renderer.render(scene, camera);
@@ -543,20 +555,63 @@ export function HoloShaderCanvas({
           );
 
       renderBusy = false;
-      if (!disposed && (renderDirty || animActive)) {
+      if (!disposed && !contextLost && (renderDirty || animActive)) {
         renderDirty = false;
         requestRender();
       }
     }
 
     function requestRender() {
-      if (disposed) return;
+      if (disposed || contextLost) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        renderDirty = true;
+        return;
+      }
       if (renderBusy) {
         renderDirty = true;
         return;
       }
       renderBusy = true;
       rafId = window.requestAnimationFrame(drawFrame);
+    }
+
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      renderBusy = false;
+      window.cancelAnimationFrame(rafId);
+    };
+
+    const onContextRestored = () => {
+      if (disposed) return;
+      contextLost = false;
+      placeholderTex.needsUpdate = true;
+      transparentTex.needsUpdate = true;
+      ownedArtTexturesRef.current.forEach((t) => {
+        t.needsUpdate = true;
+      });
+      ownedChromeTexturesRef.current.forEach((t) => {
+        t.needsUpdate = true;
+      });
+      if (backTexRef.current) backTexRef.current.needsUpdate = true;
+      frontMat.needsUpdate = true;
+      backMat.needsUpdate = true;
+      edgeMat.needsUpdate = true;
+      acetateMat.needsUpdate = true;
+      requestRender();
+    };
+
+    const onVisibilityChange = () => {
+      if (!disposed && !contextLost && typeof document !== 'undefined' && !document.hidden) {
+        lastFrameMs = performance.now();
+        requestRender();
+      }
+    };
+
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
+    canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
     requestRenderRef.current = requestRender;
@@ -568,6 +623,11 @@ export function HoloShaderCanvas({
       readyCallbackRef.current?.(null);
       updateSizeRef.current = () => {};
       window.cancelAnimationFrame(rafId);
+      canvas.removeEventListener('webglcontextlost', onContextLost, false);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       ro.disconnect();
       ownedArtTexturesRef.current.forEach((t) => t.dispose());
       ownedArtTexturesRef.current = [];
@@ -976,7 +1036,16 @@ export function HoloShaderCanvas({
     return () => {
       cancelled = true;
     };
-  }, [card, finishId, lightsOffActive, imageQuality, performanceMode]);
+  }, [card, finishId, lightsOffActive, imageQuality, performanceMode, artRetryEpoch]);
+
+  useEffect(() => {
+    return subscribeImageRetry(() => {
+      if (card.imageUrl && readyCardIdRef.current !== card.id) {
+        loadedArtSpecRef.current = '';
+        setArtRetryEpoch((n) => n + 1);
+      }
+    });
+  }, [card.id, card.imageUrl]);
 
   useEffect(() => {
     updateSizeRef.current();

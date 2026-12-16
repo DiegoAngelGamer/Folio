@@ -50,7 +50,7 @@ export function DaglatroMusicBar({
   return (
     <div
       data-testid="daglatro-music-bar"
-      className={`${
+      className={`daglatro-landscape-music ${
         fullWidth ? 'flex w-full justify-between' : 'inline-flex'
       } items-center gap-1.5 border border-[#2D3542] bg-[#12161F] text-white select-none ${
         compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'

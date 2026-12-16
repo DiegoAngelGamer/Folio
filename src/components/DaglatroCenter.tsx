@@ -61,7 +61,7 @@ import {
 import {
   buyShopOffer,
   buyVoucher,
-  canSkipCurrentBlind,
+  computePlaybackFireScore,
   createDefaultDaglatroProfile,
   createNewRun,
   discardCards,
@@ -107,12 +107,12 @@ import {
   sellJoker,
   skipBlindFromSelect,
   skipBoosterPack,
-  skipCurrentBlind,
   skipUpcomingBigBlindFromShop,
   sortHand,
   useConsumableFromSlot,
   type ActiveJoker,
   type ConsumableInstance,
+  type ConsumableVisualEffect,
   type DaglatroProfileState,
   type DaglatroRunState,
   type PlayingCard,
@@ -127,14 +127,19 @@ import {
   getLiveSkipTagDescription,
   StyledEffectText,
 } from '../utils/daglatroJokerText';
-import { BalatroScoreFire } from './BalatroScoreFire';
+import { BalatroScoreFire, type ScoreFireZoneBounds } from './BalatroScoreFire';
+import {
+  CardBurnCrumpleOverlay,
+  type DestroyedCardSnapshot,
+} from './CardBurnCrumpleOverlay';
 import { CollectibleCard } from './CollectibleCard';
 import {
   DaglatroCollectionModal,
-  DaglatroModeSelectorModal,
+  DaglatroModeScreen,
   DaglatroRunInfoModal,
 } from './DaglatroModals';
 import { DaglatroPackTearStage } from './DaglatroPackTearStage';
+import { ResilientImage } from './ResilientImage';
 import { ChamferPanel, DiamondPips, TacticalButton } from './TacticalUI';
 import { DaglatroMusicBar } from './DaglatroMusicBar';
 
@@ -145,6 +150,7 @@ interface DaglatroCenterProps {
   onOpenHelp?: () => void;
   onReplayTutorial?: () => void;
   onUnmuteMasterIfNeeded?: () => void;
+  onAwardBaseCoins?: (amount: number) => void;
 }
 
 interface CardRectSnapshot {
@@ -159,10 +165,20 @@ interface ScoringPlaybackState {
   events: ScoringStepEvent[];
   stepIndex: number;
   handScore: number;
+  baseChips: number;
+  baseMult: number;
   nextRun: DaglatroRunState;
+  destroyedCards?: PlayingCard[];
   isSlidingIn?: boolean;
   startRects?: Record<string, CardRectSnapshot>;
 }
+
+type PhaseTransitionKind =
+  | 'briefcase'
+  | 'shop_sweep'
+  | 'table_felt'
+  | 'cashout_sweep'
+  | 'booster_exit';
 
 interface DiscardingFlightItem {
   card: PlayingCard;
@@ -219,6 +235,42 @@ function getJokerRenderCard(
     : baseCard;
 }
 
+function getJokerEditionGlowCls(edition: CardEdition, faceDown = false): string {
+  if (faceDown) return '';
+  switch (edition) {
+    case 'foil':
+      return 'daglatro-joker-foil-glow';
+    case 'holographic':
+      return 'daglatro-joker-holo-glow';
+    case 'polychrome':
+      return 'daglatro-joker-polychrome-glow';
+    case 'negative':
+      return 'daglatro-joker-negative-glow';
+    case 'ablaze':
+      return 'daglatro-joker-ablaze-glow';
+    default:
+      return '';
+  }
+}
+
+function getJokerEditionOverlayCls(edition: CardEdition, faceDown = false): string {
+  if (faceDown) return '';
+  switch (edition) {
+    case 'foil':
+      return 'daglatro-foil-sweep';
+    case 'holographic':
+      return 'daglatro-holo-sweep';
+    case 'polychrome':
+      return 'daglatro-polychrome-sweep';
+    case 'negative':
+      return 'daglatro-negative-sweep';
+    case 'ablaze':
+      return 'daglatro-ablaze-sweep';
+    default:
+      return '';
+  }
+}
+
 const CASHOUT_SPARKS: ReadonlyArray<{ x: string; y: string; delay: string; size: number }> = [
   { x: '-42px', y: '-26px', delay: '0s', size: 6 },
   { x: '-26px', y: '-38px', delay: '0.05s', size: 5 },
@@ -228,6 +280,27 @@ const CASHOUT_SPARKS: ReadonlyArray<{ x: string; y: string; delay: string; size:
   { x: '-38px', y: '18px', delay: '0.08s', size: 5 },
   { x: '38px', y: '20px', delay: '0.04s', size: 5 },
   { x: '16px', y: '28px', delay: '0.09s', size: 4 },
+];
+
+const SKIP_DUST_PUFFS: ReadonlyArray<{
+  left: string;
+  top: string;
+  dx: string;
+  dy: string;
+  size: number;
+  delay: string;
+  tone: string;
+}> = [
+  { left: '14%', top: '26%', dx: '-46px', dy: '-38px', size: 22, delay: '0s', tone: 'rgba(148,163,184,0.58)' },
+  { left: '34%', top: '18%', dx: '-22px', dy: '-52px', size: 26, delay: '0.03s', tone: 'rgba(203,213,225,0.52)' },
+  { left: '62%', top: '20%', dx: '28px', dy: '-48px', size: 24, delay: '0.02s', tone: 'rgba(148,163,184,0.58)' },
+  { left: '84%', top: '30%', dx: '48px', dy: '-32px', size: 20, delay: '0.05s', tone: 'rgba(226,232,240,0.48)' },
+  { left: '12%', top: '62%', dx: '-52px', dy: '-14px', size: 24, delay: '0.04s', tone: 'rgba(100,116,139,0.56)' },
+  { left: '46%', top: '54%', dx: '-10px', dy: '-40px', size: 30, delay: '0.01s', tone: 'rgba(203,213,225,0.5)' },
+  { left: '56%', top: '66%', dx: '18px', dy: '-28px', size: 26, delay: '0.06s', tone: 'rgba(148,163,184,0.55)' },
+  { left: '86%', top: '68%', dx: '52px', dy: '-12px', size: 22, delay: '0.03s', tone: 'rgba(100,116,139,0.54)' },
+  { left: '26%', top: '82%', dx: '-34px', dy: '26px', size: 19, delay: '0.07s', tone: 'rgba(148,163,184,0.46)' },
+  { left: '72%', top: '82%', dx: '36px', dy: '24px', size: 20, delay: '0.05s', tone: 'rgba(203,213,225,0.46)' },
 ];
 
 const RARITY_BADGE_CLS: Record<string, string> = {
@@ -245,7 +318,7 @@ const RARITY_BORDER_CLS: Record<string, string> = {
 };
 
 const EDITION_BADGE_CLS: Record<Exclude<CardEdition, 'base'>, string> = {
-  foil: 'bg-gradient-to-r from-[#7C3AED] via-[#A855F7] to-[#C084FC] text-white border border-[#E9D5FF]/85 shadow-[0_0_10px_rgba(168,85,247,0.65)]',
+  foil: 'bg-gradient-to-r from-[#0E4A5C] via-[#0891B2] to-[#14B8A6] text-[#ECFEFF] border border-[#67E8F9]/60 shadow-sm',
   holographic: 'bg-gradient-to-r from-[#EC4899] via-[#A855F7] to-[#06B6D4] text-white border border-white/50',
   polychrome: 'bg-gradient-to-r from-[#F59E0B] via-[#EC4899] to-[#6366F1] text-white border border-[#FDE68A]/80',
   negative: 'bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80',
@@ -270,6 +343,8 @@ function PlayingCardTile({
   forced,
   scoringHighlight,
   editionTriggerActive,
+  suitFlipping,
+  tarotMorphing,
   floatBadge,
   onClick,
   onPointerDown,
@@ -282,6 +357,8 @@ function PlayingCardTile({
   forced?: boolean;
   scoringHighlight?: boolean;
   editionTriggerActive?: boolean;
+  suitFlipping?: boolean;
+  tarotMorphing?: boolean;
   floatBadge?: { text: string; tone: ScoringStepEvent['tone'] } | null;
   onClick?: () => void;
   onPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
@@ -298,7 +375,7 @@ function PlayingCardTile({
   const cardImgUrl = getPlayingCardImageUrl(card.suit, card.rank);
   const widthCls = compact
     ? 'w-[74px] sm:w-[82px] aspect-[142/190]'
-    : 'w-[76px] sm:w-[88px] aspect-[142/190]';
+    : 'daglatro-landscape-card w-[76px] sm:w-[88px] aspect-[142/190]';
 
   if (card.faceDown) {
     return (
@@ -319,7 +396,7 @@ function PlayingCardTile({
           title="Carta boca abajo (efecto de Boss Blind)"
         >
           {BALATRO_CARD_BACK_URL ? (
-            <img
+            <ResilientImage
               src={BALATRO_CARD_BACK_URL}
               alt="Reverso de carta Balatro"
               draggable={false}
@@ -354,32 +431,32 @@ function PlayingCardTile({
     edition === 'foil'
       ? {
           backgroundImage:
-            'repeating-linear-gradient(125deg, rgba(168,85,247,0.34) 0px, rgba(168,85,247,0.34) 3px, rgba(233,213,255,0.22) 3px, rgba(124,58,237,0.38) 7px), linear-gradient(135deg, rgba(124,58,237,0.42) 0%, rgba(192,132,252,0.48) 50%, rgba(147,51,234,0.46) 100%)',
+            'repeating-linear-gradient(128deg, rgba(14,116,144,0.22) 0px, rgba(14,116,144,0.22) 1.5px, rgba(207,250,254,0.16) 1.5px, rgba(207,250,254,0.16) 3.5px), repeating-linear-gradient(38deg, rgba(15,118,110,0.14) 0px, rgba(15,118,110,0.14) 1px, transparent 1px, transparent 3px), linear-gradient(135deg, rgba(14,116,144,0.34) 0%, rgba(45,212,191,0.24) 48%, rgba(8,145,178,0.36) 100%)',
         }
       : edition === 'holographic'
       ? {
           backgroundImage:
-            'linear-gradient(135deg, rgba(236,72,153,0.28), rgba(250,204,21,0.22), rgba(34,211,238,0.28), rgba(168,85,247,0.28))',
+            'linear-gradient(135deg, rgba(236,72,153,0.36), rgba(250,204,21,0.28), rgba(34,211,238,0.38), rgba(168,85,247,0.38))',
         }
       : edition === 'polychrome'
       ? {
           backgroundImage:
-            'linear-gradient(125deg, rgba(245,158,11,0.34), rgba(236,72,153,0.32), rgba(56,189,248,0.34), rgba(139,92,246,0.34))',
+            'linear-gradient(125deg, rgba(239,68,68,0.44), rgba(245,158,11,0.44), rgba(16,185,129,0.44), rgba(56,189,248,0.46), rgba(168,85,247,0.48), rgba(236,72,153,0.46))',
         }
       : edition === 'ablaze'
       ? {
           backgroundImage:
-            'radial-gradient(circle at 50% 85%, rgba(254,240,138,0.42) 0%, rgba(249,115,22,0.4) 48%, rgba(220,38,38,0.44) 100%)',
+            'radial-gradient(circle at 50% 85%, rgba(254,240,138,0.48) 0%, rgba(249,115,22,0.44) 48%, rgba(220,38,38,0.48) 100%)',
         }
       : undefined;
 
   const editionRingCls =
     edition === 'foil'
-      ? 'ring-2 ring-[#A855F7] shadow-[0_0_16px_rgba(168,85,247,0.72),0_0_28px_rgba(124,58,237,0.48)]'
+      ? 'ring-2 ring-[#0E7490]/85 shadow-[0_2px_6px_rgba(8,47,73,0.4)]'
       : edition === 'holographic'
-      ? 'ring-2 ring-[#C084FC] shadow-[0_0_14px_rgba(192,132,252,0.4)]'
+      ? 'ring-2 ring-[#E879F9] shadow-[0_0_15px_rgba(232,121,249,0.58)]'
       : edition === 'polychrome'
-      ? 'ring-2 ring-[#F472B6] shadow-[0_0_16px_rgba(244,114,182,0.48)]'
+      ? 'ring-2 ring-[#F472B6] shadow-[0_0_18px_rgba(244,114,182,0.62)]'
       : edition === 'ablaze'
       ? 'ring-2 ring-[#F97316] shadow-[0_0_16px_rgba(249,115,22,0.72),0_0_28px_rgba(220,38,38,0.46)]'
       : '';
@@ -419,7 +496,11 @@ function PlayingCardTile({
   return (
     <div
       className={`relative shrink-0 ${
-        editionTriggerActive
+        suitFlipping
+          ? 'animate-daglatro-suit-flip'
+          : tarotMorphing
+          ? 'animate-daglatro-tarot-morph'
+          : editionTriggerActive
           ? 'animate-daglatro-edition-hit'
           : scoringHighlight
           ? 'animate-daglatro-card-pop'
@@ -461,7 +542,7 @@ function PlayingCardTile({
             </span>
           </div>
         ) : (
-          <img
+          <ResilientImage
             src={cardImgUrl}
             alt={cardTooltip}
             draggable={false}
@@ -489,6 +570,20 @@ function PlayingCardTile({
           <div
             aria-hidden="true"
             className="absolute inset-0 pointer-events-none overflow-hidden daglatro-foil-sweep"
+          />
+        )}
+
+        {edition === 'holographic' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none overflow-hidden daglatro-holo-sweep"
+          />
+        )}
+
+        {edition === 'polychrome' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none overflow-hidden daglatro-polychrome-sweep"
           />
         )}
 
@@ -562,6 +657,7 @@ export function DaglatroCenter({
   onOpenHelp,
   onReplayTutorial,
   onUnmuteMasterIfNeeded,
+  onAwardBaseCoins,
 }: DaglatroCenterProps) {
   const [profile, setProfile] = useState<DaglatroProfileState>(() =>
     loadDaglatroProfile(createDefaultDaglatroProfile)
@@ -575,8 +671,20 @@ export function DaglatroCenter({
     return { initialRun: createNewRun(Math.random, 'normal'), hasSavedRun: false };
   });
   const [run, setRun] = useState<DaglatroRunState>(initialRun);
+  const [hasActiveRun, setHasActiveRun] = useState<boolean>(hasSavedRun);
   const [modePickerOpen, setModePickerOpen] = useState<boolean>(() => !hasSavedRun);
   const [pendingTearPackId, setPendingTearPackId] = useState<BoosterPackId | null>(null);
+  const [uiAssemblyStep, setUiAssemblyStep] = useState<number>(99);
+  const [handPanelEntering, setHandPanelEntering] = useState<boolean>(false);
+  const [destroyedCardFX, setDestroyedCardFX] = useState<DestroyedCardSnapshot[]>([]);
+  const [suitFlipCardIds, setSuitFlipCardIds] = useState<string[]>([]);
+  const [tarotMorphCardIds, setTarotMorphCardIds] = useState<string[]>([]);
+  const [tarotJokerPulseIds, setTarotJokerPulseIds] = useState<string[]>([]);
+  const [moneyPopDelta, setMoneyPopDelta] = useState<{ key: number; amount: number } | null>(null);
+  const [retiringHand, setRetiringHand] = useState<{
+    cards: PlayingCard[];
+    staggerMs: number;
+  } | null>(null);
 
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>(() =>
     run.forcedCardId ? [run.forcedCardId] : []
@@ -624,7 +732,54 @@ export function DaglatroCenter({
   const [cashOutAnimDone, setCashOutAnimDone] = useState(false);
   const [cashOutDisplayTotal, setCashOutDisplayTotal] = useState(0);
 
+  const [phaseTransition, setPhaseTransition] = useState<{
+    key: number;
+    kind: PhaseTransitionKind;
+    durationMs: number;
+  } | null>(null);
+  const [skippedBlindsInAnte, setSkippedBlindsInAnte] = useState<{
+    ante: number;
+    small: boolean;
+    big: boolean;
+  }>({ ante: initialRun.ante, small: false, big: false });
+  const [dustingBlind, setDustingBlind] = useState<{
+    key: number;
+    blind: 'small' | 'big';
+  } | null>(null);
+  const [handDealState, setHandDealState] = useState<{
+    key: number;
+    cardIds: string[];
+    staggerMs: number;
+  } | null>(null);
+  const [newlyDrawnCardIds, setNewlyDrawnCardIds] = useState<string[]>([]);
+  const [scoreFireZones, setScoreFireZones] = useState<{
+    chips: ScoreFireZoneBounds;
+    mult: ScoreFireZoneBounds;
+    boxesTopPx: number;
+  }>({
+    chips: { leftFrac: 0.03, rightFrac: 0.435 },
+    mult: { leftFrac: 0.565, rightFrac: 0.97 },
+    boxesTopPx: 40,
+  });
+  const [isCompactLandscape, setIsCompactLandscape] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(orientation: landscape) and (max-height: 540px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
+    const sync = () => setIsCompactLandscape(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const scoreboardRef = useRef<HTMLDivElement | null>(null);
+  const chipsBoxRef = useRef<HTMLDivElement | null>(null);
+  const multBoxRef = useRef<HTMLDivElement | null>(null);
   const handCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const packCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const centerCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const playFlightElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const editionAnimTimerRef = useRef<number | null>(null);
@@ -633,6 +788,309 @@ export function DaglatroCenter({
   const playSlideTimerRef = useRef<number | null>(null);
   const seenShopOfferIdsRef = useRef<Set<string>>(new Set());
   const shopEditionTimersRef = useRef<number[]>([]);
+  const phaseTransitionTimersRef = useRef<number[]>([]);
+  const skipDustTimersRef = useRef<number[]>([]);
+  const dealTimersRef = useRef<number[]>([]);
+  const assemblyTimersRef = useRef<number[]>([]);
+  const tarotFxTimersRef = useRef<number[]>([]);
+  const retireTimersRef = useRef<number[]>([]);
+  const handPanelTimerRef = useRef<number | null>(null);
+  const newlyDrawnTimerRef = useRef<number | null>(null);
+  const prevRunPhaseRef = useRef<DaglatroRunState['phase']>(initialRun.phase);
+  const prevHandIdsRef = useRef<string[]>(initialRun.hand.map((c) => c.id));
+  const lastCreditedCashOutRef = useRef<string | null>(null);
+  const lastVictorySoundRunRef = useRef<string | null>(null);
+
+  const triggerPhaseTransition = useCallback(
+    (kind: PhaseTransitionKind, onMidpointCommit?: () => void) => {
+      phaseTransitionTimersRef.current.forEach((t) => window.clearTimeout(t));
+      phaseTransitionTimersRef.current = [];
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+          document.documentElement.classList.contains('sw-render-mode'));
+
+      if (kind === 'briefcase') {
+        soundEngine.playDaglatroBriefcaseClose();
+      } else if (kind === 'shop_sweep') {
+        soundEngine.playDaglatroPhaseTransition('shop_enter');
+      } else if (kind === 'table_felt') {
+        soundEngine.playDaglatroPhaseTransition('table_enter');
+      } else if (kind === 'cashout_sweep') {
+        soundEngine.playDaglatroPhaseTransition('cashout_enter');
+      } else {
+        soundEngine.playDaglatroPhaseTransition('booster_exit');
+      }
+
+      if (playbackSpeed === 'instant' || prefersReduced) {
+        setPhaseTransition(null);
+        onMidpointCommit?.();
+        return;
+      }
+
+      const baseMs = kind === 'briefcase' ? 480 : 390;
+      const durationMs = playbackSpeed === '2x' ? Math.round(baseMs * 0.58) : baseMs;
+      const midpointMs = Math.round(durationMs * 0.46);
+
+      setPhaseTransition({ key: Date.now(), kind, durationMs });
+
+      if (onMidpointCommit) {
+        const commitTimer = window.setTimeout(() => {
+          onMidpointCommit();
+        }, midpointMs);
+        phaseTransitionTimersRef.current.push(commitTimer);
+      }
+
+      const endTimer = window.setTimeout(() => {
+        setPhaseTransition(null);
+        phaseTransitionTimersRef.current = [];
+      }, durationMs + 30);
+      phaseTransitionTimersRef.current.push(endTimer);
+    },
+    [playbackSpeed]
+  );
+
+  const triggerSkipBlindDust = useCallback(
+    (blind: 'small' | 'big') => {
+      skipDustTimersRef.current.forEach((t) => window.clearTimeout(t));
+      skipDustTimersRef.current = [];
+      soundEngine.playDaglatroBlindSkip();
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+          document.documentElement.classList.contains('sw-render-mode'));
+      if (playbackSpeed === 'instant' || prefersReduced) {
+        setDustingBlind(null);
+        return;
+      }
+
+      const clearMs = playbackSpeed === '2x' ? 420 : 740;
+      setDustingBlind({ key: Date.now(), blind });
+      const t = window.setTimeout(() => {
+        setDustingBlind(null);
+        skipDustTimersRef.current = [];
+      }, clearMs);
+      skipDustTimersRef.current.push(t);
+    },
+    [playbackSpeed]
+  );
+
+  // Keep skipped blind darkening scoped per Ante
+  useEffect(() => {
+    setSkippedBlindsInAnte((prev) =>
+      prev.ante === run.ante ? prev : { ante: run.ante, small: false, big: false }
+    );
+  }, [run.ante]);
+
+  // One-by-one clean card dealing on Blind / Ante start & newly drawn card tracking
+  useEffect(() => {
+    const prevPhase = prevRunPhaseRef.current;
+    prevRunPhaseRef.current = run.phase;
+
+    const currentIds = run.hand.map((c) => c.id);
+    const prevSet = new Set(prevHandIdsRef.current);
+    prevHandIdsRef.current = currentIds;
+
+    if (run.phase !== 'playing') {
+      dealTimersRef.current.forEach((t) => window.clearTimeout(t));
+      dealTimersRef.current = [];
+      if (handPanelTimerRef.current !== null) {
+        window.clearTimeout(handPanelTimerRef.current);
+        handPanelTimerRef.current = null;
+      }
+      setHandPanelEntering(false);
+      setHandDealState(null);
+      setNewlyDrawnCardIds([]);
+      return;
+    }
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.classList.contains('sw-render-mode'));
+
+    if (prevPhase !== 'playing' && currentIds.length > 0) {
+      dealTimersRef.current.forEach((t) => window.clearTimeout(t));
+      dealTimersRef.current = [];
+      setNewlyDrawnCardIds([]);
+
+      if (playbackSpeed === 'instant' || prefersReduced) {
+        setHandPanelEntering(false);
+        setHandDealState(null);
+        return;
+      }
+
+      // First slide up "Tu mano" panel, then stagger-deal the opening hand cards
+      setHandPanelEntering(true);
+      soundEngine.playDaglatroUiAssemble('hand_panel');
+      if (handPanelTimerRef.current !== null) {
+        window.clearTimeout(handPanelTimerRef.current);
+      }
+      handPanelTimerRef.current = window.setTimeout(() => {
+        setHandPanelEntering(false);
+        handPanelTimerRef.current = null;
+      }, 380);
+
+      const leadDelayMs = playbackSpeed === '2x' ? 95 : 170;
+      const staggerMs = playbackSpeed === '2x' ? 30 : 56;
+      setHandDealState({
+        key: Date.now(),
+        cardIds: currentIds,
+        staggerMs,
+      });
+
+      currentIds.forEach((_, idx) => {
+        const audioTimer = window.setTimeout(() => {
+          soundEngine.playDaglatroCardDeal(idx);
+        }, leadDelayMs + idx * staggerMs);
+        dealTimersRef.current.push(audioTimer);
+      });
+
+      const doneTimer = window.setTimeout(() => {
+        setHandDealState(null);
+        dealTimersRef.current = [];
+      }, leadDelayMs + (currentIds.length - 1) * staggerMs + 340);
+      dealTimersRef.current.push(doneTimer);
+      return;
+    }
+
+    if (prevPhase === 'playing' && !scoringPlayback && !retiringHand) {
+      const added = currentIds.filter((id) => !prevSet.has(id));
+      if (added.length > 0 && playbackSpeed !== 'instant' && !prefersReduced) {
+        setNewlyDrawnCardIds(added);
+        if (newlyDrawnTimerRef.current !== null) {
+          window.clearTimeout(newlyDrawnTimerRef.current);
+        }
+        newlyDrawnTimerRef.current = window.setTimeout(() => {
+          setNewlyDrawnCardIds([]);
+          newlyDrawnTimerRef.current = null;
+        }, 320);
+      }
+    }
+  }, [run.phase, run.hand, playbackSpeed, scoringPlayback, retiringHand]);
+
+  const captureCardRects = useCallback(
+    (map: Map<string, HTMLDivElement>): Record<string, CardRectSnapshot> => {
+      const rects: Record<string, CardRectSnapshot> = {};
+      map.forEach((el, id) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          rects[id] = { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      });
+      return rects;
+    },
+    []
+  );
+
+  const triggerDestroyedCardsVisual = useCallback(
+    (destroyedCards: PlayingCard[], rectMap: Record<string, CardRectSnapshot>) => {
+      if (!destroyedCards || destroyedCards.length === 0) return;
+      const now = Date.now();
+      const snapshots: DestroyedCardSnapshot[] = destroyedCards.map((c, idx) => ({
+        key: `${c.id}-${now}-${idx}`,
+        card: c,
+        rect: rectMap[c.id],
+      }));
+      const hasGlass = destroyedCards.some((c) => getCardEnhancement(c) === 'glass');
+      const hasNonGlass = destroyedCards.some((c) => getCardEnhancement(c) !== 'glass');
+      if (hasGlass) {
+        soundEngine.playDaglatroGlassShatter();
+      }
+      if (hasNonGlass) {
+        soundEngine.playJimboCrumple();
+      }
+      setDestroyedCardFX(snapshots);
+    },
+    []
+  );
+
+  const triggerConsumableVisualEffect = useCallback(
+    (effect: ConsumableVisualEffect | undefined, rectMap: Record<string, CardRectSnapshot>) => {
+      if (!effect) return;
+      tarotFxTimersRef.current.forEach((t) => window.clearTimeout(t));
+      tarotFxTimersRef.current = [];
+
+      if (effect.destroyedCards.length > 0) {
+        triggerDestroyedCardsVisual(effect.destroyedCards, rectMap);
+      }
+
+      if (effect.moneyDelta !== 0) {
+        setMoneyPopDelta({ key: Date.now(), amount: effect.moneyDelta });
+        soundEngine.playTarotMoneyBurst();
+        tarotFxTimersRef.current.push(
+          window.setTimeout(() => setMoneyPopDelta(null), 1200)
+        );
+      }
+
+      if (effect.suitChangedCardIds.length > 0) {
+        setSuitFlipCardIds(effect.suitChangedCardIds);
+        soundEngine.playTarotSuitFlip();
+        tarotFxTimersRef.current.push(
+          window.setTimeout(() => setSuitFlipCardIds([]), 660)
+        );
+      }
+
+      const morphSet = new Set<string>([
+        ...effect.rankChangedCardIds,
+        ...effect.enhancedCardIds,
+        ...effect.sealedCardIds,
+        ...effect.editionedCardIds,
+        ...effect.addedCardIds,
+        ...(effect.copiedToCardId ? [effect.copiedToCardId] : []),
+      ]);
+      if (morphSet.size > 0) {
+        setTarotMorphCardIds(Array.from(morphSet));
+        if (effect.suitChangedCardIds.length === 0) {
+          soundEngine.playTarotTransform();
+        }
+        tarotFxTimersRef.current.push(
+          window.setTimeout(() => setTarotMorphCardIds([]), 620)
+        );
+      }
+
+      if (effect.targetJokerIds.length > 0) {
+        setTarotJokerPulseIds(effect.targetJokerIds);
+        if (morphSet.size === 0 && effect.suitChangedCardIds.length === 0 && !effect.wheelHit) {
+          soundEngine.playTarotTransform();
+        }
+        tarotFxTimersRef.current.push(
+          window.setTimeout(() => setTarotJokerPulseIds([]), 680)
+        );
+      }
+    },
+    [triggerDestroyedCardsVisual]
+  );
+
+  // Award progressive base-game coins once per cleared Boss Blind / Victory cashOut
+  useEffect(() => {
+    if (scoringPlayback || retiringHand) return;
+    if (run.phase !== 'cash_out' && run.phase !== 'victory') return;
+    const cashOut = run.cashOut;
+    if (!cashOut || cashOut.baseCoinsEarned <= 0 || cashOut.baseCoinsCredited) return;
+
+    const creditKey = `${run.runId}:${run.ante}:${run.blindType}`;
+    if (lastCreditedCashOutRef.current === creditKey) return;
+    lastCreditedCashOutRef.current = creditKey;
+
+    onAwardBaseCoins?.(cashOut.baseCoinsEarned);
+    setRun((prev) =>
+      prev.cashOut && !prev.cashOut.baseCoinsCredited
+        ? { ...prev, cashOut: { ...prev.cashOut, baseCoinsCredited: true } }
+        : prev
+    );
+  }, [run.phase, run.runId, run.ante, run.blindType, run.cashOut, scoringPlayback, retiringHand, onAwardBaseCoins]);
+
+  // Play win.ogg victory fanfare once on entering Ante 8 victory
+  useEffect(() => {
+    if (scoringPlayback || retiringHand || run.phase !== 'victory') return;
+    const victoryKey = `${run.runId}:victory:${run.ante}`;
+    if (lastVictorySoundRunRef.current === victoryKey) return;
+    lastVictorySoundRunRef.current = victoryKey;
+    soundEngine.playDaglatroVictory();
+  }, [run.phase, run.runId, run.ante, scoringPlayback, retiringHand]);
 
   const triggerEditionAnimation = useCallback(
     (jokerInstanceId: string, edition: CardEdition) => {
@@ -747,7 +1205,15 @@ export function DaglatroCenter({
       if (nopeAnimTimerRef.current !== null) window.clearTimeout(nopeAnimTimerRef.current);
       if (discardTimerRef.current !== null) window.clearTimeout(discardTimerRef.current);
       if (playSlideTimerRef.current !== null) window.clearTimeout(playSlideTimerRef.current);
+      if (newlyDrawnTimerRef.current !== null) window.clearTimeout(newlyDrawnTimerRef.current);
       shopEditionTimersRef.current.forEach((t) => window.clearTimeout(t));
+      phaseTransitionTimersRef.current.forEach((t) => window.clearTimeout(t));
+      skipDustTimersRef.current.forEach((t) => window.clearTimeout(t));
+      dealTimersRef.current.forEach((t) => window.clearTimeout(t));
+      assemblyTimersRef.current.forEach((t) => window.clearTimeout(t));
+      tarotFxTimersRef.current.forEach((t) => window.clearTimeout(t));
+      retireTimersRef.current.forEach((t) => window.clearTimeout(t));
+      if (handPanelTimerRef.current !== null) window.clearTimeout(handPanelTimerRef.current);
       soundEngine.stopDaglatroFireLoop();
     };
   }, []);
@@ -897,6 +1363,67 @@ export function DaglatroCenter({
     [handSortMode]
   );
 
+  const commitFinalBlindEnd = useCallback(
+    (finalRun: DaglatroRunState) => {
+      setRetiringHand(null);
+      setRun(finalRun);
+      setSelectedCardIds([]);
+      commitRunOutcomeStats(finalRun);
+      if (finalRun.phase === 'cash_out' || finalRun.phase === 'victory') {
+        soundEngine.playDaglatroBlindClear();
+      }
+      if (finalRun.phase === 'cash_out') {
+        triggerPhaseTransition('cashout_sweep');
+      }
+    },
+    [commitRunOutcomeStats, triggerPhaseTransition]
+  );
+
+  const beginBlindWinRetirementOrCommit = useCallback(
+    (finalRun: DaglatroRunState) => {
+      retireTimersRef.current.forEach((t) => window.clearTimeout(t));
+      retireTimersRef.current = [];
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+          document.documentElement.classList.contains('sw-render-mode'));
+
+      const isWinPhase = finalRun.phase === 'cash_out' || finalRun.phase === 'victory';
+      if (
+        !isWinPhase ||
+        playbackSpeed === 'instant' ||
+        prefersReduced ||
+        finalRun.hand.length === 0
+      ) {
+        commitFinalBlindEnd(finalRun);
+        return;
+      }
+
+      const staggerMs = playbackSpeed === '2x' ? 42 : 76;
+      const cardsToRetire = finalRun.hand;
+      // Keep bottom hand tray mounted briefly while remaining cards retire one by one
+      setRun({ ...finalRun, phase: 'playing' });
+      setSelectedCardIds([]);
+      setRetiringHand({ cards: cardsToRetire, staggerMs });
+
+      cardsToRetire.forEach((_, idx) => {
+        const audioTimer = window.setTimeout(() => {
+          soundEngine.playDaglatroCardRetire(idx);
+        }, idx * staggerMs);
+        retireTimersRef.current.push(audioTimer);
+      });
+
+      const doneDelay = (cardsToRetire.length - 1) * staggerMs + 310;
+      const finishTimer = window.setTimeout(() => {
+        retireTimersRef.current = [];
+        commitFinalBlindEnd(finalRun);
+      }, doneDelay);
+      retireTimersRef.current.push(finishTimer);
+    },
+    [commitFinalBlindEnd, playbackSpeed]
+  );
+
   // Scoring animation stepper
   const finishPlaybackNow = useCallback(
     (playback: ScoringPlaybackState) => {
@@ -904,16 +1431,23 @@ export function DaglatroCenter({
         window.clearTimeout(playSlideTimerRef.current);
         playSlideTimerRef.current = null;
       }
+      if (playback.destroyedCards && playback.destroyedCards.length > 0) {
+        const rects = {
+          ...captureCardRects(handCardElMapRef.current),
+          ...captureCardRects(centerCardElMapRef.current),
+        };
+        triggerDestroyedCardsVisual(playback.destroyedCards, rects);
+      }
       const finalRun = applyActiveHandSort(playback.nextRun);
       setScoringPlayback(null);
-      setRun(finalRun);
-      setSelectedCardIds([]);
-      commitRunOutcomeStats(finalRun);
-      if (finalRun.phase === 'cash_out' || finalRun.phase === 'victory') {
-        soundEngine.playDaglatroBlindClear();
-      }
+      beginBlindWinRetirementOrCommit(finalRun);
     },
-    [applyActiveHandSort, commitRunOutcomeStats]
+    [
+      applyActiveHandSort,
+      beginBlindWinRetirementOrCommit,
+      captureCardRects,
+      triggerDestroyedCardsVisual,
+    ]
   );
 
   // Slide-to-center FLIP flight when playing a hand
@@ -1059,19 +1593,15 @@ export function DaglatroCenter({
   const projectedScoreForFire = useMemo(() => {
     if (run.targetScore <= 0) return 0;
     if (scoringPlayback) {
-      if (scoringPlayback.isSlidingIn) {
-        return (
-          run.roundScore +
-          estimateSelectedHandScore(
-            run,
-            scoringPlayback.playedCards.map((c) => c.id)
-          )
-        );
-      }
-      if (scoringPlayback.stepIndex >= scoringPlayback.events.length) {
-        return run.roundScore + scoringPlayback.handScore;
-      }
-      return run.roundScore + Math.round(displayedChips * displayedMult);
+      return computePlaybackFireScore(
+        run.roundScore,
+        Boolean(scoringPlayback.isSlidingIn),
+        scoringPlayback.baseChips,
+        scoringPlayback.baseMult,
+        scoringPlayback.events,
+        scoringPlayback.stepIndex,
+        scoringPlayback.handScore
+      );
     }
     if (
       run.phase === 'playing' &&
@@ -1082,13 +1612,13 @@ export function DaglatroCenter({
     }
     return 0;
   }, [
-    run,
+    run.targetScore,
+    run.roundScore,
+    run.phase,
     scoringPlayback,
     discardingFlight,
     orderedSelectedIds.length,
     estimatedSelectedScore,
-    displayedChips,
-    displayedMult,
   ]);
 
   const scoreFireMetrics = useMemo(
@@ -1115,7 +1645,8 @@ export function DaglatroCenter({
     }
 
     const totalEarned = run.cashOut.totalEarned;
-    const totalStep = 3 + run.cashOut.jokerPayouts.length;
+    const hasBaseCoinsLine = run.cashOut.baseCoinsEarned > 0 ? 1 : 0;
+    const totalStep = 3 + hasBaseCoinsLine + run.cashOut.jokerPayouts.length;
 
     if (playbackSpeed === 'instant') {
       setCashOutRevealStep(totalStep + 1);
@@ -1174,6 +1705,50 @@ export function DaglatroCenter({
     ? `${handPreview.handName} (Nv.${handPreview.level})`
     : 'Selecciona hasta 5 cartas';
 
+  // Measure Blue Chips & Red Mult boxes relative to scoreboard for exact horizontal & vertical fire alignment
+  useEffect(() => {
+    const boardEl = scoreboardRef.current;
+    const chipsEl = chipsBoxRef.current;
+    const multEl = multBoxRef.current;
+    if (!boardEl || !chipsEl || !multEl) return;
+
+    const measureZones = () => {
+      const bRect = boardEl.getBoundingClientRect();
+      if (bRect.width <= 0) return;
+      const cRect = chipsEl.getBoundingClientRect();
+      const mRect = multEl.getBoundingClientRect();
+      const clampFrac = (v: number) => Math.max(0.01, Math.min(0.99, v));
+      const boxesTopPx = Math.max(20, Math.round(Math.min(cRect.top, mRect.top) - bRect.top));
+      setScoreFireZones((prev) => {
+        const nextChipsLeft = clampFrac((cRect.left - bRect.left) / bRect.width);
+        const nextChipsRight = clampFrac((cRect.right - bRect.left) / bRect.width);
+        const nextMultLeft = clampFrac((mRect.left - bRect.left) / bRect.width);
+        const nextMultRight = clampFrac((mRect.right - bRect.left) / bRect.width);
+        if (
+          Math.abs(prev.chips.leftFrac - nextChipsLeft) < 0.002 &&
+          Math.abs(prev.chips.rightFrac - nextChipsRight) < 0.002 &&
+          Math.abs(prev.mult.leftFrac - nextMultLeft) < 0.002 &&
+          Math.abs(prev.mult.rightFrac - nextMultRight) < 0.002 &&
+          prev.boxesTopPx === boxesTopPx
+        ) {
+          return prev;
+        }
+        return {
+          chips: { leftFrac: nextChipsLeft, rightFrac: nextChipsRight },
+          mult: { leftFrac: nextMultLeft, rightFrac: nextMultRight },
+          boxesTopPx,
+        };
+      });
+    };
+
+    measureZones();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measureZones);
+    ro.observe(boardEl);
+    ro.observe(chipsEl);
+    return () => ro.disconnect();
+  }, [isScoreFireActive, displayedHandTitle, handPreview.blockedReason]);
+
   const progressPct = Math.min(
     100,
     run.targetScore > 0 ? Math.round((run.roundScore / run.targetScore) * 100) : 0
@@ -1184,7 +1759,7 @@ export function DaglatroCenter({
       suppressNextCardClickRef.current = false;
       return;
     }
-    if (scoringPlayback || discardingFlight || run.phase !== 'playing') return;
+    if (scoringPlayback || discardingFlight || retiringHand || run.phase !== 'playing') return;
     if (cardId === run.forcedCardId && selectedCardIds.includes(cardId)) {
       soundEngine.playUiSwitch('tab');
       return;
@@ -1216,6 +1791,7 @@ export function DaglatroCenter({
     if (
       scoringPlayback ||
       discardingFlight ||
+      retiringHand ||
       run.phase !== 'playing' ||
       orderedSelectedIds.length === 0 ||
       run.handsLeft <= 0
@@ -1235,13 +1811,17 @@ export function DaglatroCenter({
     const snapshotCards = run.hand.filter((c) => orderedSelectedIds.includes(c.id));
     const res = playHand(run, orderedSelectedIds);
     if (playbackSpeed === 'instant' || res.events.length === 0) {
+      if (res.destroyedCards && res.destroyedCards.length > 0) {
+        const rects = captureCardRects(handCardElMapRef.current);
+        triggerDestroyedCardsVisual(res.destroyedCards, rects);
+      }
       const finalRun = applyActiveHandSort(res.run);
-      setRun(finalRun);
-      setSelectedCardIds([]);
-      commitRunOutcomeStats(finalRun);
       if (finalRun.phase === 'cash_out' || finalRun.phase === 'victory') {
-        soundEngine.playDaglatroBlindClear();
+        beginBlindWinRetirementOrCommit(finalRun);
       } else {
+        setRun(finalRun);
+        setSelectedCardIds([]);
+        commitRunOutcomeStats(finalRun);
         soundEngine.playDaglatroMultHit(false, 2);
       }
       return;
@@ -1254,7 +1834,10 @@ export function DaglatroCenter({
       events: res.events,
       stepIndex: 0,
       handScore: res.handScore,
+      baseChips: handPreview.displayChips,
+      baseMult: handPreview.displayMult,
       nextRun: res.run,
+      destroyedCards: res.destroyedCards,
       isSlidingIn: !prefersReduced && Object.keys(startRects).length > 0,
       startRects,
     });
@@ -1264,6 +1847,7 @@ export function DaglatroCenter({
     if (
       scoringPlayback ||
       discardingFlight ||
+      retiringHand ||
       run.phase !== 'playing' ||
       orderedSelectedIds.length === 0 ||
       run.discardsLeft <= 0
@@ -1325,18 +1909,18 @@ export function DaglatroCenter({
   };
 
   // Single-row Joker overlap calculation
-  const jokerSlotCardWidth = 108;
+  const jokerSlotCardWidth = isCompactLandscape ? 60 : 108;
   const jokerOverlapMarginLeft = useMemo(() => {
     const count = run.jokers.length;
     if (count <= 1) return 0;
-    const defaultGap = 10;
+    const defaultGap = isCompactLandscape ? 6 : 10;
     const needed = count * jokerSlotCardWidth + (count - 1) * defaultGap;
     if (jokersBarWidth <= 0 || needed <= jokersBarWidth) return defaultGap;
     return Math.max(
       -(jokerSlotCardWidth - 36),
       Math.floor((jokersBarWidth - count * jokerSlotCardWidth) / Math.max(1, count - 1))
     );
-  }, [run.jokers.length, jokersBarWidth]);
+  }, [run.jokers.length, jokersBarWidth, isCompactLandscape, jokerSlotCardWidth]);
 
   // Smooth pointer drag-to-reorder for Hand Cards (7px threshold preserves click selection)
   const startHandCardPointerDown = (
@@ -1344,12 +1928,19 @@ export function DaglatroCenter({
     cardId: string,
     index: number
   ) => {
-    if (e.button !== 0 || scoringPlayback || discardingFlight || run.phase !== 'playing') return;
+    if (
+      e.button !== 0 ||
+      scoringPlayback ||
+      discardingFlight ||
+      retiringHand ||
+      run.phase !== 'playing'
+    )
+      return;
     if (run.hand.length <= 1) return;
     const startX = e.clientX;
     const startY = e.clientY;
     const rect = handCardElMapRef.current.get(cardId)?.getBoundingClientRect();
-    const stepPx = Math.max(48, (rect?.width ?? 84) + 8);
+    const stepPx = Math.max(40, (rect?.width ?? (isCompactLandscape ? 54 : 84)) + 8);
     let dragging = false;
 
     const onMove = (ev: PointerEvent) => {
@@ -1407,7 +1998,7 @@ export function DaglatroCenter({
     instanceId: string,
     index: number
   ) => {
-    if (e.button !== 0 || scoringPlayback) return;
+    if (e.button !== 0 || scoringPlayback || retiringHand) return;
     if (run.jokers.length <= 1) return;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -1460,7 +2051,7 @@ export function DaglatroCenter({
   };
 
   const handleToggleSort = (mode: 'rank' | 'suit') => {
-    if (scoringPlayback) return;
+    if (scoringPlayback || retiringHand) return;
     soundEngine.playCardSlide(0.55);
     if (handSortMode === mode) {
       setHandSortMode(null);
@@ -1471,7 +2062,7 @@ export function DaglatroCenter({
   };
 
   const handleUseConsumable = (item: ConsumableInstance) => {
-    if (scoringPlayback) return;
+    if (scoringPlayback || retiringHand) return;
     if (item.kind === 'tarot' || item.kind === 'spectral') {
       const spec =
         item.kind === 'tarot' ? TAROT_MAP[item.tarotId] : SPECTRAL_MAP[item.spectralId];
@@ -1486,6 +2077,7 @@ export function DaglatroCenter({
         }
       }
     }
+    const handRects = captureCardRects(handCardElMapRef.current);
     const res = useConsumableFromSlot(
       run,
       item.instanceId,
@@ -1495,9 +2087,22 @@ export function DaglatroCenter({
     );
     if (res.ok) {
       const handledWheel = handleWheelResultFeedback(res.wheelResult);
-      if (!handledWheel) {
+      const hasTargetedFx = Boolean(
+        res.effect &&
+          (res.effect.destroyedCards.length > 0 ||
+            res.effect.moneyDelta !== 0 ||
+            res.effect.suitChangedCardIds.length > 0 ||
+            res.effect.rankChangedCardIds.length > 0 ||
+            res.effect.enhancedCardIds.length > 0 ||
+            res.effect.sealedCardIds.length > 0 ||
+            res.effect.editionedCardIds.length > 0 ||
+            res.effect.addedCardIds.length > 0 ||
+            res.effect.targetJokerIds.length > 0)
+      );
+      if (!handledWheel && !hasTargetedFx) {
         soundEngine.playDaglatroConsumable();
       }
+      triggerConsumableVisualEffect(res.effect, handRects);
       setArmedConsumableId(null);
       setRun(applyActiveHandSort(res.run));
       setSelectedCardIds([]);
@@ -1517,9 +2122,36 @@ export function DaglatroCenter({
       window.clearTimeout(playSlideTimerRef.current);
       playSlideTimerRef.current = null;
     }
+    if (handPanelTimerRef.current !== null) {
+      window.clearTimeout(handPanelTimerRef.current);
+      handPanelTimerRef.current = null;
+    }
+    phaseTransitionTimersRef.current.forEach((t) => window.clearTimeout(t));
+    phaseTransitionTimersRef.current = [];
+    skipDustTimersRef.current.forEach((t) => window.clearTimeout(t));
+    skipDustTimersRef.current = [];
+    dealTimersRef.current.forEach((t) => window.clearTimeout(t));
+    dealTimersRef.current = [];
+    assemblyTimersRef.current.forEach((t) => window.clearTimeout(t));
+    assemblyTimersRef.current = [];
+    tarotFxTimersRef.current.forEach((t) => window.clearTimeout(t));
+    tarotFxTimersRef.current = [];
+    retireTimersRef.current.forEach((t) => window.clearTimeout(t));
+    retireTimersRef.current = [];
     soundEngine.stopDaglatroFireLoop();
+    setPhaseTransition(null);
+    setDustingBlind(null);
+    setHandDealState(null);
+    setNewlyDrawnCardIds([]);
     setDiscardingFlight(null);
     setScoringPlayback(null);
+    setRetiringHand(null);
+    setDestroyedCardFX([]);
+    setSuitFlipCardIds([]);
+    setTarotMorphCardIds([]);
+    setTarotJokerPulseIds([]);
+    setMoneyPopDelta(null);
+    setHandPanelEntering(false);
     setPendingTearPackId(null);
     setSelectedCardIds([]);
     setPackSelectedCardIds([]);
@@ -1529,9 +2161,56 @@ export function DaglatroCenter({
     setConfirmSellConsumableId(null);
     setHandDrag(null);
     setJokerDrag(null);
+    setHasActiveRun(true);
     setModePickerOpen(false);
+    lastCreditedCashOutRef.current = null;
+    lastVictorySoundRunRef.current = null;
+
     const created = createNewRun(Math.random, mode);
+    setSkippedBlindsInAnte({ ante: created.ante, small: false, big: false });
     setRun(applyActiveHandSort(created));
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.classList.contains('sw-render-mode'));
+
+    if (prefersReduced || playbackSpeed === 'instant') {
+      setUiAssemblyStep(99);
+      return;
+    }
+
+    // Staggered Endfield HUD & Table Assembly starting from the left Blind menu
+    const stages: Array<{
+      step: number;
+      delayMs: number;
+      sound: Parameters<typeof soundEngine.playDaglatroUiAssemble>[0];
+    }> = [
+      { step: 1, delayMs: 20, sound: 'header' },
+      { step: 2, delayMs: 110, sound: 'blind_box' },
+      { step: 3, delayMs: 205, sound: 'score_panel' },
+      { step: 4, delayMs: 300, sound: 'counters' },
+      { step: 5, delayMs: 385, sound: 'money' },
+      { step: 6, delayMs: 475, sound: 'jokers' },
+      { step: 7, delayMs: 565, sound: 'consumables' },
+      { step: 8, delayMs: 655, sound: 'center_stage' },
+    ];
+
+    setUiAssemblyStep(0);
+    for (const st of stages) {
+      assemblyTimersRef.current.push(
+        window.setTimeout(() => {
+          setUiAssemblyStep(st.step);
+          soundEngine.playDaglatroUiAssemble(st.sound);
+        }, st.delayMs)
+      );
+    }
+    assemblyTimersRef.current.push(
+      window.setTimeout(() => {
+        setUiAssemblyStep(99);
+        assemblyTimersRef.current = [];
+      }, 1050)
+    );
   };
 
   const handleStartNewRun = () => {
@@ -1564,14 +2243,6 @@ export function DaglatroCenter({
   );
 
   const discoveredPct = Math.round((unlockedJokerIds.length / JOKER_SPECS.length) * 100);
-  const currentSkipSlot =
-    run.blindType === 'small' || run.blindType === 'big'
-      ? getSkipTagSlotForBlind(run, run.blindType)
-      : null;
-  const currentSkipTag =
-    run.blindType === 'small' || run.blindType === 'big'
-      ? getSkipTagForBlind(run, run.blindType)
-      : null;
   const shopBigSkipTag =
     run.phase === 'shop' && run.blindType === 'small'
       ? getSkipTagForBlind(run, 'big')
@@ -1588,20 +2259,68 @@ export function DaglatroCenter({
     }));
   }, [run.pendingTags]);
 
+  const getAsmCls = (step: number, dir: 'left' | 'top' | 'right' | 'bottom') => {
+    if (uiAssemblyStep < step) return 'opacity-0 pointer-events-none';
+    if (uiAssemblyStep <= 8) return `animate-daglatro-assemble-${dir}`;
+    return '';
+  };
+
+  if (modePickerOpen) {
+    return (
+      <div className="w-full">
+        <DaglatroModeScreen
+          unlockedJokerCount={unlockedJokerIds.length}
+          unlockedUmamusumeCount={unlockedUmamusumeIds.length}
+          unlockedWarframeCount={unlockedWarframeIds.length}
+          profile={profile}
+          canCancel={hasActiveRun}
+          onSelectMode={startRunWithMode}
+          onCancel={() => setModePickerOpen(false)}
+          onOpenCollection={() => {
+            soundEngine.playUiSwitch('tab');
+            setCollectionOpen(true);
+          }}
+          onOpenHelp={onOpenHelp}
+          onReplayTutorial={onReplayTutorial}
+        />
+        {runInfoOpen && (
+          <DaglatroRunInfoModal
+            run={run}
+            onClose={() => setRunInfoOpen(false)}
+            onRerollBoss={handleRerollBossBlind}
+          />
+        )}
+        {collectionOpen && (
+          <DaglatroCollectionModal
+            discoveredJokerIds={unlockedJokerIds}
+            discoveredUmamusumeIds={unlockedUmamusumeIds}
+            discoveredWarframeIds={unlockedWarframeIds}
+            onClose={() => setCollectionOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="w-full">
-      <div className="flex flex-col lg:flex-row gap-2.5 lg:gap-3 items-stretch">
+      <div className="daglatro-landscape-shell flex flex-col lg:flex-row gap-2.5 lg:gap-3 items-stretch">
         {/* FIXED LEFT HUD PANEL + MUSIC BAR UNDERNEATH */}
-        <aside className="w-full lg:w-[272px] xl:w-[288px] shrink-0 flex flex-col gap-2">
-          <ChamferPanel variant="dark" cut="md" showMarks innerClassName="p-3 space-y-2.5">
+        <aside className="daglatro-landscape-hud w-full lg:w-[272px] xl:w-[288px] shrink-0 flex flex-col gap-2">
+          <ChamferPanel
+            variant="dark"
+            cut="md"
+            showMarks
+            className={uiAssemblyStep < 1 ? 'opacity-0 pointer-events-none' : 'transition-opacity duration-150'}
+            innerClassName="daglatro-landscape-hud-panel p-3 space-y-2.5"
+          >
             {/* Blind Header & Ante + Mode Badge */}
-            <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/15">
+            <div className={`flex items-start justify-between gap-2 pb-2 border-b border-white/15 ${getAsmCls(1, 'left')}`}>
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-10 h-10 shrink-0 bg-[#12161E] border border-white/15 flex items-center justify-center p-1">
-                  <img
+                <div className="daglatro-landscape-blind-icon w-10 h-10 shrink-0 bg-[#12161E] border border-white/15 flex items-center justify-center p-1">
+                  <ResilientImage
                     src={blindInfo.iconUrl}
                     alt={blindInfo.name}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-contain"
                   />
                 </div>
@@ -1640,9 +2359,9 @@ export function DaglatroCenter({
               )}
             </div>
 
-            {/* Blind Rule Description + Skip Blind + Director's Cut / Retcon shortcut */}
+            {/* Blind Rule Description + Director's Cut / Retcon shortcut */}
             <div
-              className="p-2 text-[11px] border leading-snug space-y-1.5"
+              className={`daglatro-landscape-rule p-2 text-[11px] border leading-snug space-y-1.5 ${getAsmCls(2, 'left')}`}
               style={{
                 borderColor: run.bossDisabled ? '#22C55E' : `${blindInfo.accentHex}88`,
                 backgroundColor: '#121721',
@@ -1661,57 +2380,6 @@ export function DaglatroCenter({
                 </div>
               ) : (
                 <p className="text-white/85">{blindInfo.descriptionEs}</p>
-              )}
-
-              {run.phase !== 'blind_select' && canSkipCurrentBlind(run) && currentSkipTag && (
-                <div className="pt-1.5 border-t border-white/10">
-                  <button
-                    type="button"
-                    data-testid="hud-skip-blind-btn"
-                    disabled={Boolean(scoringPlayback) || Boolean(discardingFlight)}
-                    onClick={() => {
-                      const res = skipCurrentBlind(
-                        run,
-                        Math.random,
-                        unlockedJokerIds,
-                        unlockedUmamusumeIds,
-                        unlockedWarframeIds
-                      );
-                      if (res.ok) {
-                        soundEngine.playDaglatroCashOut();
-                        setSelectedCardIds([]);
-                        setPendingTearPackId(
-                          res.run.phase === 'booster_open' && res.run.openedBooster
-                            ? res.run.openedBooster.packId
-                            : null
-                        );
-                        setRun(applyActiveHandSort(res.run));
-                      }
-                    }}
-                    title={
-                      currentSkipSlot
-                        ? (() => {
-                            const info = getLiveSkipTagDescription(currentSkipSlot, run);
-                            return info.liveNote
-                              ? `${info.description} (${info.liveNote})`
-                              : info.description;
-                          })()
-                        : currentSkipTag.descriptionEs
-                    }
-                    className="w-full py-1 px-2 bg-[#1A2333] hover:bg-[#243248] text-[#FFE600] border border-[#FFE600]/45 text-[10px] font-mono-num font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-1 truncate">
-                      <SkipForward className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      Omitir Blind
-                    </span>
-                    <span
-                      className="text-[9px] truncate"
-                      style={{ color: currentSkipTag.accentHex }}
-                    >
-                      {currentSkipTag.name}
-                    </span>
-                  </button>
-                </div>
               )}
 
               {(run.phase === 'playing' || run.phase === 'blind_select') &&
@@ -1748,7 +2416,7 @@ export function DaglatroCenter({
             {pendingTagCounts.length > 0 && (
               <div
                 data-testid="daglatro-pending-tags-queue"
-                className="p-2 bg-[#121721] border border-[#F59E0B]/40 space-y-1.5"
+                className={`p-2 bg-[#121721] border border-[#F59E0B]/40 space-y-1.5 ${getAsmCls(2, 'left')}`}
               >
                 <div className="flex items-center justify-between text-[10px] font-mono-num text-[#FDE68A]">
                   <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider">
@@ -1781,10 +2449,9 @@ export function DaglatroCenter({
                         onBlur={() => closeHoverTooltip(tooltipKey)}
                         className="relative px-1.5 py-1 bg-[#1A2130] border border-white/15 hover:border-[#FFE600] flex items-center gap-1 cursor-default outline-none"
                       >
-                        <img
+                        <ResilientImage
                           src={spec.imageUrl}
                           alt={spec.name}
-                          referrerPolicy="no-referrer"
                           className="w-4 h-4 object-contain shrink-0"
                         />
                         <span className="text-[10px] font-mono-num font-bold text-white leading-none">
@@ -1803,7 +2470,7 @@ export function DaglatroCenter({
             )}
 
             {/* Target Score & Round Score */}
-            <div className="p-2.5 bg-[#10141C] border border-white/15 space-y-1.5">
+            <div className={`daglatro-landscape-scorebox p-2.5 bg-[#10141C] border border-white/15 space-y-1.5 ${getAsmCls(3, 'left')}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[10px] font-mono-num uppercase text-white/60">Objetivo</span>
                 <span className="font-mono-num text-lg font-bold text-[#F87171]">
@@ -1827,116 +2494,173 @@ export function DaglatroCenter({
               </div>
             </div>
 
-            {/* Balatro Chips x Mult Readout with Dynamic Overkill Fire */}
-            <div
-              data-testid="daglatro-scoreboard"
-              data-fire-active={isScoreFireActive ? 'true' : 'false'}
-              data-fire-intensity={scoreFireMetrics.intensity}
-              className={`relative p-2.5 bg-[#0E1219] border space-y-1.5 transition-colors ${
-                isScoreFireActive
-                  ? scoreFireMetrics.intensity >= 1.38
-                    ? 'border-[#38BDF8] shadow-[0_0_26px_rgba(56,189,248,0.45)]'
-                    : 'border-[#FB923C] shadow-[0_0_24px_rgba(249,115,22,0.45)]'
-                  : 'border-white/15'
-              }`}
-            >
-              {isScoreFireActive && (
+            {/* Balatro Chips x Mult Readout with Dual-Box Blue/Red + Purple Overkill Fire */}
+            {(() => {
+              const isOverkillInferno = isScoreFireActive && scoreFireMetrics.intensity >= 1.25;
+              return (
                 <div
-                  data-testid="daglatro-score-fire"
-                  className="pointer-events-none absolute inset-0 z-0"
+                  ref={scoreboardRef}
+                  data-testid="daglatro-scoreboard"
+                  data-fire-active={isScoreFireActive ? 'true' : 'false'}
+                  data-fire-intensity={scoreFireMetrics.intensity}
+                  className={`daglatro-landscape-scoreboard relative p-2.5 bg-[#0E1219] border space-y-1.5 transition-all duration-200 ${getAsmCls(3, 'left')} ${
+                    isOverkillInferno
+                      ? 'border-[#C084FC] shadow-[0_0_30px_rgba(168,85,247,0.52),0_0_22px_rgba(14,165,233,0.34),0_0_22px_rgba(239,68,68,0.34)]'
+                      : isScoreFireActive
+                      ? 'border-[#60A5FA]/80 shadow-[-8px_0_20px_rgba(14,165,233,0.32),8px_0_20px_rgba(239,68,68,0.34)]'
+                      : 'border-white/15'
+                  }`}
                 >
-                  <BalatroScoreFire
-                    active={isScoreFireActive}
-                    intensity={scoreFireMetrics.intensity}
-                  />
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2 relative z-10">
-                <span className="font-display text-xs sm:text-sm font-bold text-[#FFE600] truncate flex items-center gap-1.5">
                   {isScoreFireActive && (
-                    <Flame
-                      className={`w-4 h-4 shrink-0 animate-pulse ${
-                        scoreFireMetrics.intensity >= 1.38 ? 'text-[#38BDF8]' : 'text-[#FB923C]'
-                      }`}
-                      aria-hidden="true"
-                    />
+                    <div
+                      data-testid="daglatro-score-fire"
+                      className="pointer-events-none absolute inset-0 z-0"
+                    >
+                      <BalatroScoreFire
+                        active={isScoreFireActive}
+                        intensity={scoreFireMetrics.intensity}
+                        chipsZone={scoreFireZones.chips}
+                        multZone={scoreFireZones.mult}
+                        boxesTopPx={scoreFireZones.boxesTopPx}
+                      />
+                    </div>
                   )}
-                  <span className="truncate">{displayedHandTitle}</span>
-                </span>
-                {scoringPlayback ? (
-                  <span className="font-mono-num text-xs font-bold text-[#4ADE80] shrink-0">
-                    ={Math.round(displayedChips * displayedMult).toLocaleString()}
-                  </span>
-                ) : (
-                  isScoreFireActive && (
-                    <span
-                      data-testid="daglatro-score-fire-badge"
-                      className={`font-mono-num text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                        scoreFireMetrics.intensity >= 1.38 ? 'text-[#7DD3FC]' : 'text-[#FDBA74]'
+                  <div className="flex items-center justify-between gap-2 relative z-10">
+                    <span className="font-display text-xs sm:text-sm font-bold text-[#FFE600] truncate flex items-center gap-1.5">
+                      {isScoreFireActive && (
+                        <Flame
+                          className={`w-4 h-4 shrink-0 animate-pulse ${
+                            isOverkillInferno ? 'text-[#C084FC]' : 'text-[#38BDF8]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="truncate">{displayedHandTitle}</span>
+                    </span>
+                    {scoringPlayback ? (
+                      <span className="font-mono-num text-xs font-bold text-[#4ADE80] shrink-0">
+                        ={Math.round(displayedChips * displayedMult).toLocaleString()}
+                      </span>
+                    ) : (
+                      isScoreFireActive && (
+                        <span
+                          data-testid="daglatro-score-fire-badge"
+                          className={`font-mono-num text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                            isOverkillInferno ? 'text-[#E9D5FF]' : 'text-[#7DD3FC]'
+                          }`}
+                        >
+                          {scoreFireMetrics.ratio >= 2
+                            ? `×${scoreFireMetrics.ratio >= 100 ? scoreFireMetrics.ratio.toFixed(0) : scoreFireMetrics.ratio.toFixed(1)} LLAMAS`
+                            : 'SUPERABLE'}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 relative z-10 pt-2">
+                    <div
+                      ref={chipsBoxRef}
+                      data-testid="daglatro-chips-box"
+                      className={`relative py-1.5 px-2 bg-[#0077CC] text-white text-center font-mono-num font-bold text-lg shadow-inner transition-shadow duration-200 ${
+                        isScoreFireActive
+                          ? 'animate-daglatro-fire-box ring-1 ring-[#7DD3FC]/90 shadow-[0_-6px_18px_rgba(56,189,248,0.75),0_0_18px_rgba(0,119,204,0.7)]'
+                          : ''
                       }`}
                     >
-                      {scoreFireMetrics.ratio >= 2
-                        ? `×${scoreFireMetrics.ratio >= 100 ? scoreFireMetrics.ratio.toFixed(0) : scoreFireMetrics.ratio.toFixed(1)} LLAMAS`
-                        : 'SUPERABLE'}
+                      {isScoreFireActive && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-gradient-to-b from-[#BAE6FD]/85 to-transparent"
+                        />
+                      )}
+                      <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                        {displayedChips.toLocaleString()}
+                      </span>
+                    </div>
+                    <span
+                      className={`font-mono-num text-base font-bold transition-all duration-200 ${
+                        isOverkillInferno
+                          ? 'text-[#E9D5FF] scale-125 drop-shadow-[0_0_10px_rgba(192,132,252,0.95)]'
+                          : 'text-[#F87171]'
+                      }`}
+                    >
+                      ×
                     </span>
-                  )
-                )}
-              </div>
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 relative z-10 pt-2">
-                <div
-                  className={`relative py-1.5 px-2 bg-[#0077CC] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
-                    isScoreFireActive ? 'animate-daglatro-fire-box' : ''
-                  }`}
-                >
-                  <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
-                    {displayedChips.toLocaleString()}
-                  </span>
+                    <div
+                      ref={multBoxRef}
+                      data-testid="daglatro-mult-box"
+                      className={`relative py-1.5 px-2 bg-[#D93829] text-white text-center font-mono-num font-bold text-lg shadow-inner transition-shadow duration-200 ${
+                        isScoreFireActive
+                          ? 'animate-daglatro-fire-box ring-1 ring-[#FCA5A5]/90 shadow-[0_-6px_18px_rgba(249,115,22,0.76),0_0_18px_rgba(217,56,41,0.72)]'
+                          : ''
+                      }`}
+                    >
+                      {isScoreFireActive && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-gradient-to-b from-[#FEF08A]/80 to-transparent"
+                        />
+                      )}
+                      <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                        {Number.isInteger(displayedMult) ? displayedMult : displayedMult.toFixed(1)}
+                      </span>
+                    </div>
+                  </div>
+                  {handPreview.blockedReason && !scoringPlayback && (
+                    <div className="text-[11px] font-semibold text-[#FCA5A5] leading-tight relative z-10">
+                      {handPreview.blockedReason}
+                    </div>
+                  )}
                 </div>
-                <span className="font-mono-num text-base font-bold text-[#F87171]">×</span>
-                <div
-                  className={`relative py-1.5 px-2 bg-[#D93829] text-white text-center font-mono-num font-bold text-lg shadow-inner ${
-                    isScoreFireActive ? 'animate-daglatro-fire-box' : ''
-                  }`}
-                >
-                  <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
-                    {Number.isInteger(displayedMult) ? displayedMult : displayedMult.toFixed(1)}
-                  </span>
-                </div>
-              </div>
-              {handPreview.blockedReason && !scoringPlayback && (
-                <div className="text-[11px] font-semibold text-[#FCA5A5] leading-tight relative z-10">
-                  {handPreview.blockedReason}
-                </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Hands / Discards / Money / Deck */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
+            <div className="daglatro-landscape-stats grid grid-cols-2 gap-1.5">
+              <div className={`p-2 bg-[#121721] border border-white/10 flex items-center justify-between ${getAsmCls(4, 'left')}`}>
                 <span className="text-[11px] font-mono-num text-white/65">Manos</span>
                 <span className="font-mono-num text-base font-bold text-[#38BDF8]">
                   {run.handsLeft}
                 </span>
               </div>
-              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
+              <div className={`p-2 bg-[#121721] border border-white/10 flex items-center justify-between ${getAsmCls(4, 'left')}`}>
                 <span className="text-[11px] font-mono-num text-white/65">Descartes</span>
                 <span className="font-mono-num text-base font-bold text-[#FB7185]">
                   {run.discardsLeft}
                 </span>
               </div>
-              <div className="p-2 bg-[#121721] border border-[#F59E0B]/35 flex items-center justify-between">
+              <div
+                data-testid="daglatro-money-tile"
+                className={`relative overflow-visible p-2 bg-[#121721] border border-[#F59E0B]/35 flex items-center justify-between ${getAsmCls(5, 'left')} ${
+                  moneyPopDelta ? 'ring-1 ring-[#FFE600] shadow-[0_0_16px_rgba(250,204,21,0.45)]' : ''
+                }`}
+              >
+                {moneyPopDelta && (
+                  <span
+                    key={moneyPopDelta.key}
+                    data-testid="daglatro-money-pop"
+                    className={`pointer-events-none absolute -top-2 left-1/2 z-30 px-2 py-0.5 font-mono-num text-xs font-black whitespace-nowrap shadow-lg animate-daglatro-money-pop ${
+                      moneyPopDelta.amount >= 0
+                        ? 'bg-[#FFE600] text-[#111316]'
+                        : 'bg-[#EF4444] text-white'
+                    }`}
+                  >
+                    {moneyPopDelta.amount >= 0
+                      ? `+$${moneyPopDelta.amount}`
+                      : `-$${Math.abs(moneyPopDelta.amount)}`}
+                  </span>
+                )}
                 <span className="text-[11px] font-mono-num text-white/65 flex items-center gap-1">
                   <Coins className="w-3 h-3 text-[#FBBF24]" aria-hidden="true" /> Dinero
                 </span>
                 <span
-                  className={`font-mono-num text-base font-bold ${
-                    run.money < 0 ? 'text-[#F87171]' : 'text-[#FBBF24]'
-                  }`}
+                  className={`font-mono-num text-base font-bold transition-transform duration-200 ${
+                    moneyPopDelta ? 'scale-115' : ''
+                  } ${run.money < 0 ? 'text-[#F87171]' : 'text-[#FBBF24]'}`}
                 >
                   ${run.money}
                 </span>
               </div>
-              <div className="p-2 bg-[#121721] border border-white/10 flex items-center justify-between">
+              <div className={`p-2 bg-[#121721] border border-white/10 flex items-center justify-between ${getAsmCls(4, 'left')}`}>
                 <span className="text-[11px] font-mono-num text-white/65 flex items-center gap-1">
                   <Layers className="w-3 h-3 text-white/60" aria-hidden="true" /> Mazo
                 </span>
@@ -1947,7 +2671,7 @@ export function DaglatroCenter({
             </div>
 
             {/* Quick HUD Actions */}
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <div className={`grid grid-cols-2 gap-1.5 pt-0.5 ${getAsmCls(5, 'left')}`}>
               <TacticalButton
                 variant="outline"
                 size="sm"
@@ -1972,7 +2696,7 @@ export function DaglatroCenter({
               </TacticalButton>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
+            <div className={`flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 ${getAsmCls(5, 'left')}`}>
               <div className="text-[10px] font-mono-num text-white/60">
                 Col: <span className="text-[#FFE600] font-bold">{discoveredPct}%</span>
               </div>
@@ -1999,19 +2723,26 @@ export function DaglatroCenter({
             </div>
           </ChamferPanel>
 
-          <DaglatroMusicBar
-            compact
-            fullWidth
-            onUnmuteMasterIfNeeded={onUnmuteMasterIfNeeded}
-          />
+          <div className={getAsmCls(5, 'left')}>
+            <DaglatroMusicBar
+              compact
+              fullWidth
+              onUnmuteMasterIfNeeded={onUnmuteMasterIfNeeded}
+            />
+          </div>
         </aside>
 
         {/* MAIN PLAY AREA */}
-        <div className="flex-1 min-w-0 flex flex-col gap-2.5">
+        <div className="daglatro-landscape-main flex-1 min-w-0 flex flex-col gap-2.5">
           {/* TOP ROW: JOKERS (SINGLE-ROW OVERLAP) + CONSUMABLES */}
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_256px] gap-2.5">
+          <div className="daglatro-landscape-top-grid grid grid-cols-1 xl:grid-cols-[1fr_256px] gap-2.5">
             {/* Equipped Jokers */}
-            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-1.5">
+            <ChamferPanel
+              variant="light"
+              cut="md"
+              className={getAsmCls(6, 'top')}
+              innerClassName="daglatro-landscape-panel p-2.5 sm:p-3 space-y-1.5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
@@ -2019,13 +2750,13 @@ export function DaglatroCenter({
                     Comodines equipados ({run.jokers.length}/{jokerSlotLimit})
                   </h3>
                 </div>
-                <span className="text-[10px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
+                <span className="daglatro-landscape-hide text-[10px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
                   2× Clic der. vende · Arrastra para reordenar
                 </span>
               </div>
 
               {run.jokers.length === 0 ? (
-                <div className="min-h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-4">
+                <div className="daglatro-landscape-tray-empty min-h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-xs text-[#64748B] dark:text-[#94A3B8] text-center px-4">
                   {run.mode === 'folio'
                     ? 'Sin Comodines equipados. Supera el Blind y abre Buffoon Packs, Sobres Umamusume o Sobres Warframe en la Tienda para equipar Comodines.'
                     : 'Sin Comodines equipados. Supera el Blind y abre un Buffoon Pack en la Tienda para descubrir y equipar Comodines.'}
@@ -2034,7 +2765,7 @@ export function DaglatroCenter({
                 <div
                   ref={jokersBarRef}
                   data-testid="daglatro-jokers-bar"
-                  className={`min-h-[144px] flex flex-nowrap items-center justify-start py-1 overflow-visible ${
+                  className={`daglatro-landscape-tray min-h-[144px] flex flex-nowrap items-center justify-start py-1 overflow-visible ${
                     nopePulse ? 'animate-daglatro-nope-shake' : ''
                   }`}
                 >
@@ -2051,6 +2782,14 @@ export function DaglatroCenter({
                     const isEditionStep =
                       (isActiveStep && Boolean(activePlaybackEvent?.editionTrigger)) ||
                       editionAnimJokerId === j.instanceId;
+                    const isTarotPulsed = tarotJokerPulseIds.includes(j.instanceId);
+                    const isFolioNonBalatro = Boolean(
+                      spec?.isUmamusume ||
+                        spec?.isWarframe ||
+                        (baseCard && baseCard.series !== 'Balatro')
+                    );
+                    const editionGlowCls = getJokerEditionGlowCls(edition, j.faceDown);
+                    const editionOverlayCls = getJokerEditionOverlayCls(edition, j.faceDown);
                     const tooltipKey = `eq-joker-${j.instanceId}`;
 
                     const isBeingDragged = jokerDrag?.activeId === j.instanceId;
@@ -2095,9 +2834,9 @@ export function DaglatroCenter({
                         onBlur={() => closeHoverTooltip(tooltipKey)}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          if (scoringPlayback || jokerDrag) return;
+                          if (scoringPlayback || retiringHand || jokerDrag) return;
                           if (confirmSellJokerId !== j.instanceId) {
-                            soundEngine.playTradeConfirmPrompt();
+                            soundEngine.playDaglatroSellConfirm();
                             setConfirmSellJokerId(j.instanceId);
                             return;
                           }
@@ -2131,7 +2870,9 @@ export function DaglatroCenter({
                         className={`relative shrink-0 select-none outline-none touch-none focus-visible:ring-2 focus-visible:ring-[#FFE600] hover:z-40 ${
                           isBeingDragged ? 'cursor-grabbing' : 'cursor-grab hover:-translate-y-1.5'
                         } ${
-                          isEditionStep
+                          isTarotPulsed
+                            ? 'animate-daglatro-tarot-morph'
+                            : isEditionStep
                             ? 'animate-daglatro-edition-hit'
                             : isActiveStep
                             ? 'animate-daglatro-joker-pulse'
@@ -2153,46 +2894,76 @@ export function DaglatroCenter({
                               : j.disabledForHand
                               ? 'ring-2 ring-[#EF4444]/80'
                               : ''
-                          } ${
-                            edition === 'foil' && !j.faceDown
-                              ? 'daglatro-joker-foil-glow'
-                              : edition === 'ablaze' && !j.faceDown
-                              ? 'daglatro-joker-ablaze-glow'
-                              : ''
-                          }`}
+                          } ${editionGlowCls}`}
                         >
                           {baseCard ? (
-                            <CollectibleCard
-                              card={getJokerRenderCard(baseCard, edition)}
-                              finishId={editionSpec.finishId}
-                              serial={spec?.number ?? 1}
-                              flipped={j.faceDown}
-                              interactiveTilt={!isBeingDragged}
-                              enableWebGL={false}
-                              fluidSize
-                              eager
-                            />
+                            <div
+                              className={
+                                edition === 'negative' && !j.faceDown
+                                  ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                  : ''
+                              }
+                            >
+                              <CollectibleCard
+                                card={getJokerRenderCard(baseCard, edition)}
+                                finishId={editionSpec.finishId}
+                                serial={spec?.number ?? 1}
+                                flipped={j.faceDown}
+                                interactiveTilt={!isBeingDragged}
+                                enableWebGL={false}
+                                fluidSize
+                                eager
+                              />
+                            </div>
                           ) : (
                             <div className="w-full aspect-[63/88] bg-[#161B24] border border-white/20 flex items-center justify-center p-2 relative overflow-hidden">
-                              <img
+                              <ResilientImage
                                 src={spec?.imageUrl}
                                 alt={spec?.name ?? j.jokerId}
                                 draggable={false}
-                                referrerPolicy="no-referrer"
-                                className="max-w-full max-h-full object-contain pointer-events-none"
+                                className={`max-w-full max-h-full object-contain pointer-events-none ${
+                                  edition === 'negative' && !j.faceDown
+                                    ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                    : ''
+                                }`}
                               />
-                              {edition === 'foil' && !j.faceDown && (
-                                <div
-                                  aria-hidden="true"
-                                  className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
-                                />
-                              )}
-                              {edition === 'ablaze' && !j.faceDown && (
-                                <div
-                                  aria-hidden="true"
-                                  className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
-                                />
-                              )}
+                            </div>
+                          )}
+
+                          {editionOverlayCls && (
+                            <div
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-0 z-[24] rounded-[4px] overflow-hidden opacity-90 ${editionOverlayCls}`}
+                            />
+                          )}
+
+                          {j.faceDown && isFolioNonBalatro && (
+                            <div
+                              aria-hidden="true"
+                              data-testid={`amber-acorn-mist-${j.instanceId}`}
+                              className="pointer-events-none absolute inset-0 z-[27] rounded-[4px] overflow-hidden"
+                            >
+                              <div
+                                className="absolute inset-x-[-14%] top-[18%] bottom-[18%]"
+                                style={{
+                                  background:
+                                    'radial-gradient(ellipse at 50% 50%, rgba(12,16,24,0.97) 0%, rgba(28,36,52,0.94) 38%, rgba(49,46,129,0.72) 66%, transparent 94%)',
+                                }}
+                              />
+                              <div
+                                className="daglatro-acorn-mist-a absolute inset-x-[-28%] top-[22%] bottom-[22%] rounded-full blur-[7px]"
+                                style={{
+                                  background:
+                                    'radial-gradient(ellipse at 42% 50%, rgba(203,213,225,0.72) 0%, rgba(129,140,248,0.48) 45%, transparent 78%)',
+                                }}
+                              />
+                              <div
+                                className="daglatro-acorn-mist-b absolute inset-x-[-24%] top-[26%] bottom-[26%] rounded-full blur-[6px]"
+                                style={{
+                                  background:
+                                    'radial-gradient(ellipse at 60% 50%, rgba(15,23,42,0.94) 0%, rgba(103,232,249,0.34) 48%, transparent 80%)',
+                                }}
+                              />
                             </div>
                           )}
 
@@ -2221,7 +2992,12 @@ export function DaglatroCenter({
             </ChamferPanel>
 
             {/* Consumables — clean transparent art cards matching Jokers + 2x right-click to sell */}
-            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-1.5">
+            <ChamferPanel
+              variant="light"
+              cut="md"
+              className={getAsmCls(7, 'right')}
+              innerClassName="daglatro-landscape-panel p-2.5 sm:p-3 space-y-1.5"
+            >
               <div className="flex items-center justify-between gap-1.5">
                 <h3 className="font-display text-xs sm:text-sm font-bold tracking-tight truncate">
                   Consumibles ({run.consumables.filter((c) => !c.negativeCopy).length}/{consumableSlotLimit})
@@ -2234,18 +3010,18 @@ export function DaglatroCenter({
                     OBS X1.5
                   </span>
                 ) : (
-                  <span className="text-[9px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                  <span className="daglatro-landscape-hide text-[9px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
                     2× Clic der. vende
                   </span>
                 )}
               </div>
 
               {run.consumables.length === 0 ? (
-                <div className="h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center px-2.5">
+                <div className="daglatro-landscape-tray-empty h-[144px] border border-dashed border-[#CBD2D9] dark:border-[#343D4B] flex items-center justify-center text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center px-2.5">
                   Sin Planetas, Tarot o Espectrales guardados.
                 </div>
               ) : (
-                <div className="min-h-[144px] flex flex-nowrap items-center justify-center overflow-visible py-1">
+                <div className="daglatro-landscape-tray min-h-[144px] flex flex-nowrap items-center justify-center overflow-visible py-1">
                   {run.consumables.map((c, cIdx) => {
                     const isPlanet = c.kind === 'planet';
                     const isSpectral = c.kind === 'spectral';
@@ -2305,9 +3081,9 @@ export function DaglatroCenter({
                         onBlur={() => closeHoverTooltip(tooltipKey)}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          if (scoringPlayback) return;
+                          if (scoringPlayback || retiringHand) return;
                           if (confirmSellConsumableId !== c.instanceId) {
-                            soundEngine.playTradeConfirmPrompt();
+                            soundEngine.playDaglatroSellConfirm();
                             setConfirmSellConsumableId(c.instanceId);
                             return;
                           }
@@ -2320,6 +3096,10 @@ export function DaglatroCenter({
                           marginLeft:
                             cIdx === 0
                               ? '0px'
+                              : isCompactLandscape
+                              ? run.consumables.length >= 3
+                                ? '-18px'
+                                : '4px'
                               : run.consumables.length >= 4
                               ? '-24px'
                               : run.consumables.length === 3
@@ -2330,7 +3110,7 @@ export function DaglatroCenter({
                         className="group relative flex flex-col items-center gap-1 select-none outline-none hover:z-40"
                       >
                         <div
-                          className={`relative w-[72px] sm:w-[78px] aspect-[63/88] rounded-[5px] overflow-hidden transition-transform duration-150 group-hover:-translate-y-1.5 group-hover:scale-[1.04] drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)] ${
+                          className={`daglatro-landscape-cons-card relative w-[72px] sm:w-[78px] aspect-[63/88] rounded-[5px] overflow-hidden transition-transform duration-150 group-hover:-translate-y-1.5 group-hover:scale-[1.04] drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)] ${
                             isArmedSell
                               ? 'ring-2 ring-[#EF4444] shadow-[0_0_20px_rgba(239,68,68,0.65)]'
                               : isArmedUse
@@ -2340,11 +3120,10 @@ export function DaglatroCenter({
                               : ''
                           }`}
                         >
-                          <img
+                          <ResilientImage
                             src={imgUrl}
                             alt={name}
                             draggable={false}
-                            referrerPolicy="no-referrer"
                             className={`w-full h-full object-contain pointer-events-none ${
                               isNegCopy ? 'invert hue-rotate-180 contrast-125' : ''
                             }`}
@@ -2373,7 +3152,7 @@ export function DaglatroCenter({
                         </div>
                         <button
                           type="button"
-                          disabled={Boolean(scoringPlayback)}
+                          disabled={Boolean(scoringPlayback) || Boolean(retiringHand)}
                           onClick={() => {
                             setHoveredTooltip(null);
                             setConfirmSellConsumableId(null);
@@ -2395,8 +3174,75 @@ export function DaglatroCenter({
           <ChamferPanel
             variant="slate"
             cut="md"
-            innerClassName="p-3 sm:p-4 min-h-[224px] flex flex-col justify-between gap-3"
+            className={getAsmCls(8, 'bottom')}
+            innerClassName="daglatro-landscape-stage relative overflow-hidden p-3 sm:p-4 min-h-[224px] flex flex-col justify-between gap-3"
           >
+            {/* CREATIVE PHASE TRANSITION OVERLAYS */}
+            {phaseTransition && (
+              <div
+                key={phaseTransition.key}
+                data-testid={`daglatro-transition-${phaseTransition.kind}`}
+                style={{ '--dag-trans-ms': `${phaseTransition.durationMs}ms` } as React.CSSProperties}
+                className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+                aria-hidden="true"
+              >
+                {phaseTransition.kind === 'briefcase' && (
+                  <>
+                    {/* Top Briefcase Lid */}
+                    <div className="animate-daglatro-briefcase-top absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-[#1D2330] via-[#131822] to-[#0C1018] border-b-[3px] border-[#D97706] shadow-[0_14px_30px_rgba(0,0,0,0.85)] flex flex-col justify-between p-3">
+                      <div className="mx-auto w-24 h-3 rounded-t-md border-2 border-b-0 border-[#94A3B8]/45 bg-[#0A0E15]" />
+                      <div className="flex items-center justify-between px-4">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#94A3B8]/55 border border-black/50" />
+                        <span className="font-mono-num text-[10px] tracking-[0.28em] uppercase text-[#FBBF24]/75 font-bold">
+                          DAGLATRO · MALETÍN TÁCTICO
+                        </span>
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#94A3B8]/55 border border-black/50" />
+                      </div>
+                    </div>
+                    {/* Bottom Briefcase Shell */}
+                    <div className="animate-daglatro-briefcase-bottom absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#1D2330] via-[#131822] to-[#0C1018] border-t-[3px] border-[#F59E0B] shadow-[0_-14px_30px_rgba(0,0,0,0.85)] flex items-end justify-between p-3">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#94A3B8]/55 border border-black/50" />
+                      <span className="font-mono-num text-[10px] tracking-[0.22em] uppercase text-white/45">
+                        PRÓXIMA CIEGA
+                      </span>
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#94A3B8]/55 border border-black/50" />
+                    </div>
+                    {/* Center Twin Brass Latch Clasps */}
+                    <div className="animate-daglatro-briefcase-clasp absolute inset-x-10 top-1/2 -translate-y-1/2 flex items-center justify-between">
+                      <div className="w-9 h-7 rounded-sm bg-gradient-to-b from-[#FDE047] via-[#D97706] to-[#78350F] border border-[#FEF08A] shadow-[0_0_20px_rgba(250,204,21,0.85)] flex items-center justify-center">
+                        <span className="w-3 h-1.5 bg-[#111316] rounded-full" />
+                      </div>
+                      <div className="w-9 h-7 rounded-sm bg-gradient-to-b from-[#FDE047] via-[#D97706] to-[#78350F] border border-[#FEF08A] shadow-[0_0_20px_rgba(250,204,21,0.85)] flex items-center justify-center">
+                        <span className="w-3 h-1.5 bg-[#111316] rounded-full" />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {phaseTransition.kind === 'shop_sweep' && (
+                  <div className="animate-daglatro-curtain-sweep absolute inset-0 bg-gradient-to-r from-[#0F172A]/85 via-[#181E2B] to-[#0F172A]/85 border-x-4 border-[#FFE600] shadow-[0_0_32px_rgba(255,230,0,0.45)] flex items-center justify-center">
+                    <div className="px-4 py-1.5 border border-[#FFE600]/80 bg-[#111316]/90 font-display text-sm font-bold tracking-widest uppercase text-[#FFE600]">
+                      Abriendo Tienda
+                    </div>
+                  </div>
+                )}
+
+                {phaseTransition.kind === 'table_felt' && (
+                  <>
+                    <div className="animate-daglatro-felt-left absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#091C16] via-[#0F2C22] to-[#133A2C] border-r-2 border-[#34D399]/75 shadow-[8px_0_24px_rgba(0,0,0,0.75)]" />
+                    <div className="animate-daglatro-felt-right absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#091C16] via-[#0F2C22] to-[#133A2C] border-l-2 border-[#34D399]/75 shadow-[-8px_0_24px_rgba(0,0,0,0.75)]" />
+                  </>
+                )}
+
+                {phaseTransition.kind === 'cashout_sweep' && (
+                  <div className="animate-daglatro-curtain-sweep absolute inset-0 bg-gradient-to-r from-transparent via-[#FACC15]/25 to-transparent border-x-2 border-[#4ADE80]/70" />
+                )}
+
+                {phaseTransition.kind === 'booster_exit' && (
+                  <div className="animate-daglatro-curtain-sweep absolute inset-0 bg-gradient-to-r from-transparent via-[#A855F7]/25 to-transparent border-x-2 border-[#C084FC]/60" />
+                )}
+              </div>
+            )}
             {/* Stage Status Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CBD2D9] dark:border-[#2E3644] pb-2">
               <div
@@ -2505,11 +3351,15 @@ export function DaglatroCenter({
               const doubleTagCount = run.pendingTags.filter((t) => t.tagId === 'double').length;
 
               const handlePlaySelectedBlind = () => {
-                soundEngine.playUiSwitch('confirm');
-                setRun((prev) => applyActiveHandSort(selectBlindToPlay(prev)));
+                if (phaseTransition) return;
+                triggerPhaseTransition('table_felt', () => {
+                  setRun((prev) => applyActiveHandSort(selectBlindToPlay(prev)));
+                });
               };
 
               const handleSkipFromSelect = () => {
+                if (phaseTransition) return;
+                const skippedBlind = run.blindType;
                 const res = skipBlindFromSelect(
                   run,
                   unlockedJokerIds,
@@ -2518,14 +3368,41 @@ export function DaglatroCenter({
                   unlockedWarframeIds
                 );
                 if (res.ok) {
-                  soundEngine.playDaglatroCashOut();
-                  setPackSelectedCardIds([]);
-                  setPendingTearPackId(
-                    res.run.phase === 'booster_open' && res.run.openedBooster
-                      ? res.run.openedBooster.packId
-                      : null
-                  );
-                  setRun(res.run);
+                  if (skippedBlind === 'small' || skippedBlind === 'big') {
+                    setSkippedBlindsInAnte((prev) => ({
+                      ante: run.ante,
+                      small: skippedBlind === 'small' ? true : prev.ante === run.ante && prev.small,
+                      big: skippedBlind === 'big' ? true : prev.ante === run.ante && prev.big,
+                    }));
+                    triggerSkipBlindDust(skippedBlind);
+                  } else {
+                    soundEngine.playDaglatroBlindSkip();
+                  }
+
+                  const commitSkipState = () => {
+                    setPackSelectedCardIds([]);
+                    setPendingTearPackId(
+                      res.run.phase === 'booster_open' && res.run.openedBooster
+                        ? res.run.openedBooster.packId
+                        : null
+                    );
+                    setRun(res.run);
+                  };
+
+                  if (
+                    res.run.phase === 'booster_open' &&
+                    playbackSpeed !== 'instant' &&
+                    !(
+                      typeof window !== 'undefined' &&
+                      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                    )
+                  ) {
+                    const holdMs = playbackSpeed === '2x' ? 190 : 350;
+                    const t = window.setTimeout(commitSkipState, holdMs);
+                    skipDustTimersRef.current.push(t);
+                  } else {
+                    commitSkipState();
+                  }
                 } else {
                   soundEngine.playUiSwitch('tab');
                   setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -2535,7 +3412,7 @@ export function DaglatroCenter({
               return (
                 <div
                   data-testid="daglatro-blind-select-stage"
-                  className="flex-1 flex flex-col justify-between gap-3 py-1"
+                  className="animate-daglatro-stage-enter flex-1 flex flex-col justify-between gap-3 py-1"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2558,30 +3435,82 @@ export function DaglatroCenter({
                     {(() => {
                       const isActive = run.blindType === 'small';
                       const isDone = run.blindType === 'big' || run.blindType === 'boss';
+                      const isSkippedShadow =
+                        (skippedBlindsInAnte.ante === run.ante && skippedBlindsInAnte.small) ||
+                        dustingBlind?.blind === 'small';
+                      const isDustingNow = dustingBlind?.blind === 'small';
                       const tagTooltipKey = 'blind-select-tag-small';
                       return (
                         <div
                           data-testid="blind-card-small"
-                          className={`p-3 bg-[#161B24] text-white border-2 flex flex-col justify-between gap-2.5 ${
-                            isActive
-                              ? 'border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
+                          data-skipped-visual={isSkippedShadow ? 'true' : 'false'}
+                          className={`relative overflow-visible p-3 text-white border-2 flex flex-col justify-between gap-2.5 transition-all duration-300 ${
+                            isSkippedShadow
+                              ? 'bg-[#0A0D12] border-white/10 brightness-[0.58] saturate-[0.3] scale-[0.98]'
+                              : isActive
+                              ? 'bg-[#161B24] border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
                               : isDone
-                              ? 'border-white/10 opacity-55'
-                              : 'border-white/20'
+                              ? 'bg-[#161B24] border-white/10 opacity-55'
+                              : 'bg-[#161B24] border-white/20'
                           }`}
                         >
+                          {isSkippedShadow && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/35"
+                            >
+                              <span className="animate-daglatro-skip-stamp px-2.5 py-0.5 border-2 border-[#94A3B8]/70 bg-[#0B0E14]/90 font-mono-num text-xs font-black tracking-[0.22em] text-[#CBD5E1] uppercase shadow-lg">
+                                OMITIDA
+                              </span>
+                            </div>
+                          )}
+                          {isDustingNow && (
+                            <div
+                              key={dustingBlind.key}
+                              data-testid="blind-skip-dust-small"
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-30 overflow-visible"
+                            >
+                              {SKIP_DUST_PUFFS.map((p, idx) => (
+                                <span
+                                  key={idx}
+                                  className="absolute rounded-full blur-[2px] animate-daglatro-dust-puff"
+                                  style={
+                                    {
+                                      left: p.left,
+                                      top: p.top,
+                                      width: `${p.size}px`,
+                                      height: `${p.size}px`,
+                                      backgroundColor: p.tone,
+                                      animationDelay: p.delay,
+                                      '--dust-x': p.dx,
+                                      '--dust-y': p.dy,
+                                    } as React.CSSProperties
+                                  }
+                                />
+                              ))}
+                            </div>
+                          )}
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <span
                                 className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold uppercase ${
-                                  isActive
+                                  isSkippedShadow
+                                    ? 'bg-white/10 text-white/55'
+                                    : isActive
                                     ? 'bg-[#FFE600] text-[#111316]'
                                     : isDone
                                     ? 'bg-[#22C55E]/20 text-[#4ADE80]'
                                     : 'bg-white/10 text-white/70'
                                 }`}
                               >
-                                {isActive ? 'Ciega Actual' : isDone ? 'Superada / Omitida' : 'Disponible'}
+                                {isSkippedShadow
+                                  ? 'Omitida'
+                                  : isActive
+                                  ? 'Ciega Actual'
+                                  : isDone
+                                  ? 'Superada'
+                                  : 'Disponible'}
                               </span>
                               <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
                                 Recompensa $3
@@ -2589,10 +3518,9 @@ export function DaglatroCenter({
                             </div>
 
                             <div className="flex items-center gap-2.5">
-                              <img
+                              <ResilientImage
                                 src={SMALL_BLIND_ICON_URL}
                                 alt="Small Blind"
-                                referrerPolicy="no-referrer"
                                 className="w-10 h-10 object-contain shrink-0"
                               />
                               <div className="min-w-0">
@@ -2635,10 +3563,9 @@ export function DaglatroCenter({
                               onBlur={() => closeHoverTooltip(tagTooltipKey)}
                               className="p-2 bg-[#10141C] border border-white/15 flex items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600]"
                             >
-                              <img
+                              <ResilientImage
                                 src={smallTag.imageUrl}
                                 alt={smallTag.name}
-                                referrerPolicy="no-referrer"
                                 className="w-7 h-7 object-contain shrink-0"
                               />
                               <div className="min-w-0">
@@ -2692,30 +3619,82 @@ export function DaglatroCenter({
                     {(() => {
                       const isActive = run.blindType === 'big';
                       const isDone = run.blindType === 'boss';
+                      const isSkippedShadow =
+                        (skippedBlindsInAnte.ante === run.ante && skippedBlindsInAnte.big) ||
+                        dustingBlind?.blind === 'big';
+                      const isDustingNow = dustingBlind?.blind === 'big';
                       const tagTooltipKey = 'blind-select-tag-big';
                       return (
                         <div
                           data-testid="blind-card-big"
-                          className={`p-3 bg-[#161B24] text-white border-2 flex flex-col justify-between gap-2.5 ${
-                            isActive
-                              ? 'border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
+                          data-skipped-visual={isSkippedShadow ? 'true' : 'false'}
+                          className={`relative overflow-visible p-3 text-white border-2 flex flex-col justify-between gap-2.5 transition-all duration-300 ${
+                            isSkippedShadow
+                              ? 'bg-[#0A0D12] border-white/10 brightness-[0.58] saturate-[0.3] scale-[0.98]'
+                              : isActive
+                              ? 'bg-[#161B24] border-[#FFE600] shadow-[0_0_24px_rgba(255,230,0,0.2)]'
                               : isDone
-                              ? 'border-white/10 opacity-55'
-                              : 'border-white/20'
+                              ? 'bg-[#161B24] border-white/10 opacity-55'
+                              : 'bg-[#161B24] border-white/20'
                           }`}
                         >
+                          {isSkippedShadow && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/35"
+                            >
+                              <span className="animate-daglatro-skip-stamp px-2.5 py-0.5 border-2 border-[#94A3B8]/70 bg-[#0B0E14]/90 font-mono-num text-xs font-black tracking-[0.22em] text-[#CBD5E1] uppercase shadow-lg">
+                                OMITIDA
+                              </span>
+                            </div>
+                          )}
+                          {isDustingNow && (
+                            <div
+                              key={dustingBlind.key}
+                              data-testid="blind-skip-dust-big"
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-30 overflow-visible"
+                            >
+                              {SKIP_DUST_PUFFS.map((p, idx) => (
+                                <span
+                                  key={idx}
+                                  className="absolute rounded-full blur-[2px] animate-daglatro-dust-puff"
+                                  style={
+                                    {
+                                      left: p.left,
+                                      top: p.top,
+                                      width: `${p.size}px`,
+                                      height: `${p.size}px`,
+                                      backgroundColor: p.tone,
+                                      animationDelay: p.delay,
+                                      '--dust-x': p.dx,
+                                      '--dust-y': p.dy,
+                                    } as React.CSSProperties
+                                  }
+                                />
+                              ))}
+                            </div>
+                          )}
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <span
                                 className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold uppercase ${
-                                  isActive
+                                  isSkippedShadow
+                                    ? 'bg-white/10 text-white/55'
+                                    : isActive
                                     ? 'bg-[#FFE600] text-[#111316]'
                                     : isDone
                                     ? 'bg-[#22C55E]/20 text-[#4ADE80]'
                                     : 'bg-white/10 text-white/70'
                                 }`}
                               >
-                                {isActive ? 'Ciega Actual' : isDone ? 'Superada / Omitida' : 'Próxima'}
+                                {isSkippedShadow
+                                  ? 'Omitida'
+                                  : isActive
+                                  ? 'Ciega Actual'
+                                  : isDone
+                                  ? 'Superada'
+                                  : 'Próxima'}
                               </span>
                               <span className="font-mono-num text-xs font-bold text-[#FBBF24]">
                                 Recompensa $4
@@ -2723,10 +3702,9 @@ export function DaglatroCenter({
                             </div>
 
                             <div className="flex items-center gap-2.5">
-                              <img
+                              <ResilientImage
                                 src={BIG_BLIND_ICON_URL}
                                 alt="Big Blind"
-                                referrerPolicy="no-referrer"
                                 className="w-10 h-10 object-contain shrink-0"
                               />
                               <div className="min-w-0">
@@ -2769,10 +3747,9 @@ export function DaglatroCenter({
                               onBlur={() => closeHoverTooltip(tagTooltipKey)}
                               className="p-2 bg-[#10141C] border border-white/15 flex items-center gap-2 outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600]"
                             >
-                              <img
+                              <ResilientImage
                                 src={bigTag.imageUrl}
                                 alt={bigTag.name}
-                                referrerPolicy="no-referrer"
                                 className="w-7 h-7 object-contain shrink-0"
                               />
                               <div className="min-w-0">
@@ -2852,10 +3829,9 @@ export function DaglatroCenter({
 
                             <div className="flex items-center gap-2.5">
                               {upcomingAnteBoss && (
-                                <img
+                                <ResilientImage
                                   src={upcomingAnteBoss.iconUrl}
                                   alt={upcomingAnteBoss.name}
-                                  referrerPolicy="no-referrer"
                                   className="w-10 h-10 object-contain shrink-0"
                                 />
                               )}
@@ -2914,7 +3890,7 @@ export function DaglatroCenter({
 
             {/* PHASE 2: ACTIVE PLAYING STAGE (IDLE) */}
             {!scoringPlayback && run.phase === 'playing' && (
-              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 py-2">
+              <div className="animate-daglatro-stage-enter flex-1 flex flex-col items-center justify-center text-center gap-3 py-2">
                 {armedConsumable && (armedConsumable.kind === 'tarot' || armedConsumable.kind === 'spectral') ? (
                   (() => {
                     const aSpec =
@@ -2952,27 +3928,27 @@ export function DaglatroCenter({
                     );
                   })()
                 ) : orderedSelectedIds.length > 0 ? (
-                  <div className="space-y-2">
-                    <div className="text-xs font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                  <div className="space-y-1 sm:space-y-2">
+                    <div className="daglatro-landscape-hide text-xs font-mono-num uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
                       Vista previa de jugada
                     </div>
-                    <div className="font-display text-2xl sm:text-3xl font-bold text-[#111316] dark:text-white">
+                    <div className="font-display text-xl sm:text-3xl font-bold text-[#111316] dark:text-white leading-tight">
                       {handPreview.handName}{' '}
-                      <span className="text-base font-mono-num text-[#D97706] dark:text-[#FFE600]">
+                      <span className="text-sm sm:text-base font-mono-num text-[#D97706] dark:text-[#FFE600]">
                         Nv.{handPreview.level}
                       </span>
                     </div>
-                    <div className="text-xs text-[#525866] dark:text-[#94A3B8] font-mono-num">
+                    <div className="text-[11px] sm:text-xs text-[#525866] dark:text-[#94A3B8] font-mono-num">
                       {handPreview.scoringCardIds.length} carta(s) puntúan ·{' '}
                       {handPreview.displayChips} Chips × {handPreview.displayMult} Mult base
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-1.5 max-w-md">
-                    <div className="font-display text-lg font-bold text-[#111316] dark:text-white">
+                    <div className="font-display text-sm sm:text-lg font-bold text-[#111316] dark:text-white">
                       Elige cartas de tu mano para jugar o descartar
                     </div>
-                    <p className="text-xs text-[#525866] dark:text-[#94A3B8]">
+                    <p className="daglatro-landscape-hide text-xs text-[#525866] dark:text-[#94A3B8]">
                       Evalúa primero las cartas que puntúan de izquierda a derecha, luego las cartas en mano y por último tus Comodines de izquierda a derecha.
                     </p>
                   </div>
@@ -2986,6 +3962,7 @@ export function DaglatroCenter({
                 key: string;
                 label: string;
                 amount: number;
+                amountText?: string;
                 colorCls: string;
               }> = [
                 {
@@ -3012,6 +3989,17 @@ export function DaglatroCenter({
                   amount: jp.amount,
                   colorCls: 'text-[#4ADE80]',
                 })),
+                ...(run.cashOut.baseCoinsEarned > 0
+                  ? [
+                      {
+                        key: 'base-coins',
+                        label: 'Monedas Folio (Juego base)',
+                        amount: run.cashOut.baseCoinsEarned,
+                        amountText: `+${run.cashOut.baseCoinsEarned} monedas`,
+                        colorCls: 'text-[#FFE600]',
+                      },
+                    ]
+                  : []),
               ];
               const isTotalVisible = cashOutRevealStep > cashLines.length;
               const skipCashOutAnimation = () => {
@@ -3050,7 +4038,7 @@ export function DaglatroCenter({
                           >
                             <span className="text-white/80">{line.label}</span>
                             <span className={`${line.colorCls} font-bold`}>
-                              +${line.amount}
+                              {line.amountText ?? `+$${line.amount}`}
                             </span>
                           </div>
                         );
@@ -3099,18 +4087,21 @@ export function DaglatroCenter({
                     <TacticalButton
                       variant="hazard"
                       className="w-full"
+                      disabled={Boolean(phaseTransition)}
                       onClick={(e) => {
                         e.stopPropagation();
                         soundEngine.playDaglatroCashOut();
-                        setRun((prev) =>
-                          enterShopFromCashOut(
-                            prev,
-                            unlockedJokerIds,
-                            Math.random,
-                            unlockedUmamusumeIds,
-                            unlockedWarframeIds
-                          )
-                        );
+                        triggerPhaseTransition('shop_sweep', () => {
+                          setRun((prev) =>
+                            enterShopFromCashOut(
+                              prev,
+                              unlockedJokerIds,
+                              Math.random,
+                              unlockedUmamusumeIds,
+                              unlockedWarframeIds
+                            )
+                          );
+                        });
                       }}
                     >
                       <ShoppingBag className="w-4 h-4" aria-hidden="true" />
@@ -3125,7 +4116,7 @@ export function DaglatroCenter({
 
             {/* PHASE 4: SHOP (3-ZONE BALATRO LAYOUT) */}
             {!scoringPlayback && run.phase === 'shop' && (
-              <div className="space-y-4">
+              <div className="animate-daglatro-stage-enter space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <ShoppingBag className="w-4 h-4 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
@@ -3171,7 +4162,12 @@ export function DaglatroCenter({
                             unlockedWarframeIds
                           );
                           if (res.ok) {
-                            soundEngine.playDaglatroCashOut();
+                            soundEngine.playDaglatroBlindSkip();
+                            setSkippedBlindsInAnte((prev) => ({
+                              ante: run.ante,
+                              small: prev.ante === run.ante && prev.small,
+                              big: true,
+                            }));
                             setPendingTearPackId(
                               res.run.phase === 'booster_open' && res.run.openedBooster
                                 ? res.run.openedBooster.packId
@@ -3188,9 +4184,12 @@ export function DaglatroCenter({
                     <TacticalButton
                       variant="hazard"
                       size="sm"
+                      disabled={Boolean(phaseTransition)}
+                      data-testid="shop-next-blind-btn"
                       onClick={() => {
-                        soundEngine.playUiSwitch('confirm');
-                        setRun((prev) => applyActiveHandSort(leaveShopAndStartNextBlind(prev)));
+                        triggerPhaseTransition('briefcase', () => {
+                          setRun((prev) => applyActiveHandSort(leaveShopAndStartNextBlind(prev)));
+                        });
                       }}
                     >
                       Siguiente Blind
@@ -3276,60 +4275,63 @@ export function DaglatroCenter({
                               <span className="text-[#FBBF24] font-bold text-xs shrink-0">${offer.cost}</span>
                             </div>
                             <div className="flex flex-col items-center text-center gap-1">
-                              {baseCard ? (
-                                <div
-                                  className={`w-[62px] py-0.5 ${
-                                    isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
-                                  } ${
-                                    offerEdition === 'foil'
-                                      ? 'daglatro-joker-foil-glow'
-                                      : offerEdition === 'ablaze'
-                                      ? 'daglatro-joker-ablaze-glow'
-                                      : ''
-                                  }`}
-                                >
-                                  <CollectibleCard
-                                    card={getJokerRenderCard(baseCard, offerEdition)}
-                                    finishId={editionSpec.finishId}
-                                    serial={spec?.number ?? 1}
-                                    interactiveTilt
-                                    enableWebGL={false}
-                                    fluidSize
-                                    eager
-                                  />
-                                </div>
-                              ) : (
-                                <div
-                                  className={`relative w-11 h-14 flex items-center justify-center overflow-hidden ${
-                                    isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
-                                  } ${
-                                    offerEdition === 'foil'
-                                      ? 'daglatro-joker-foil-glow'
-                                      : offerEdition === 'ablaze'
-                                      ? 'daglatro-joker-ablaze-glow'
-                                      : ''
-                                  }`}
-                                >
-                                  <img
-                                    src={spec?.imageUrl}
-                                    alt={spec?.name}
-                                    referrerPolicy="no-referrer"
-                                    className="max-w-full max-h-full object-contain"
-                                  />
-                                  {offerEdition === 'foil' && (
+                              {(() => {
+                                const shopGlowCls = getJokerEditionGlowCls(offerEdition);
+                                const shopOverlayCls = getJokerEditionOverlayCls(offerEdition);
+                                return baseCard ? (
+                                  <div
+                                    className={`relative w-[62px] py-0.5 rounded-[4px] ${
+                                      isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
+                                    } ${shopGlowCls}`}
+                                  >
                                     <div
-                                      aria-hidden="true"
-                                      className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
+                                      className={
+                                        offerEdition === 'negative'
+                                          ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                          : ''
+                                      }
+                                    >
+                                      <CollectibleCard
+                                        card={getJokerRenderCard(baseCard, offerEdition)}
+                                        finishId={editionSpec.finishId}
+                                        serial={spec?.number ?? 1}
+                                        interactiveTilt
+                                        enableWebGL={false}
+                                        fluidSize
+                                        eager
+                                      />
+                                    </div>
+                                    {shopOverlayCls && (
+                                      <div
+                                        aria-hidden="true"
+                                        className={`pointer-events-none absolute inset-0 z-[24] rounded-[4px] overflow-hidden opacity-90 ${shopOverlayCls}`}
+                                      />
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div
+                                    className={`relative w-11 h-14 flex items-center justify-center overflow-hidden rounded-[4px] ${
+                                      isPulsingEdition ? 'animate-daglatro-edition-hit' : ''
+                                    } ${shopGlowCls}`}
+                                  >
+                                    <ResilientImage
+                                      src={spec?.imageUrl}
+                                      alt={spec?.name}
+                                      className={`max-w-full max-h-full object-contain ${
+                                        offerEdition === 'negative'
+                                          ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                          : ''
+                                      }`}
                                     />
-                                  )}
-                                  {offerEdition === 'ablaze' && (
-                                    <div
-                                      aria-hidden="true"
-                                      className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
-                                    />
-                                  )}
-                                </div>
-                              )}
+                                    {shopOverlayCls && (
+                                      <div
+                                        aria-hidden="true"
+                                        className={`pointer-events-none absolute inset-0 z-[24] overflow-hidden opacity-90 ${shopOverlayCls}`}
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })()}
                               <div className="w-full text-xs font-bold leading-tight truncate">
                                 {spec?.name}
                               </div>
@@ -3471,10 +4473,9 @@ export function DaglatroCenter({
                             <span className="text-[#FBBF24] font-bold text-xs">${offer.cost}</span>
                           </div>
                           <div className="flex flex-col items-center text-center gap-1">
-                            <img
+                            <ResilientImage
                               src={imgUrl}
                               alt={name}
-                              referrerPolicy="no-referrer"
                               className="w-10 h-14 object-contain"
                             />
                             <div className="w-full text-xs font-bold leading-tight truncate">
@@ -3497,9 +4498,15 @@ export function DaglatroCenter({
                                   );
                                   if (res.ok) {
                                     const handledWheel = handleWheelResultFeedback(res.wheelResult);
-                                    if (!handledWheel) {
+                                    const hasTargetedFx = Boolean(
+                                      res.effect &&
+                                        (res.effect.moneyDelta !== 0 ||
+                                          res.effect.targetJokerIds.length > 0)
+                                    );
+                                    if (!handledWheel && !hasTargetedFx) {
                                       soundEngine.playDaglatroConsumable();
                                     }
+                                    triggerConsumableVisualEffect(res.effect, {});
                                     setRun(res.run);
                                   } else {
                                     setRun((prev) => ({ ...prev, statusBanner: res.message }));
@@ -3584,10 +4591,9 @@ export function DaglatroCenter({
                                   <span className="text-[#FBBF24] font-bold text-xs">${vCost}</span>
                                 </div>
                                 <div className="flex flex-col items-center text-center gap-1">
-                                  <img
+                                  <ResilientImage
                                     src={vSpec.imageUrl}
                                     alt={vSpec.name}
-                                    referrerPolicy="no-referrer"
                                     className="w-12 h-16 object-contain"
                                   />
                                   <div className="text-xs font-bold leading-tight">{vSpec.name}</div>
@@ -3620,10 +4626,9 @@ export function DaglatroCenter({
                     {hasBossRerollVoucher && upcomingAnteBoss && (
                       <div className="p-2.5 bg-[#161B24] border border-[#F87171]/45 space-y-2">
                         <div className="flex items-center gap-2">
-                          <img
+                          <ResilientImage
                             src={upcomingAnteBoss.iconUrl}
                             alt={upcomingAnteBoss.name}
-                            referrerPolicy="no-referrer"
                             className="w-6 h-6 object-contain shrink-0"
                           />
                           <div className="min-w-0">
@@ -3737,10 +4742,9 @@ export function DaglatroCenter({
                               <span className="text-[#FBBF24] font-bold text-xs">${cost}</span>
                             </div>
                             <div className="flex flex-col items-center text-center gap-1">
-                              <img
+                              <ResilientImage
                                 src={spec.imageUrl}
                                 alt={spec.name}
-                                referrerPolicy="no-referrer"
                                 className="w-11 h-14 object-contain"
                               />
                               <div className="w-full text-xs font-bold leading-tight truncate">
@@ -3804,8 +4808,8 @@ export function DaglatroCenter({
             )}
 
             {!scoringPlayback && run.phase === 'booster_open' && run.openedBooster && !pendingTearPackId && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="animate-daglatro-stage-enter space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CBD2D9] dark:border-[#2E3644] pb-2">
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#111316] dark:text-white">
                       {BOOSTER_PACK_MAP[run.openedBooster.packId].name}
@@ -3813,7 +4817,7 @@ export function DaglatroCenter({
                     <p className="text-xs font-mono-num text-[#525866] dark:text-[#94A3B8]">
                       Elige {run.openedBooster.picksRemaining} carta(s)
                       {run.openedBooster.packHand
-                        ? ` · Selecciona cartas de tu mano abajo para aplicar Tarots o Espectrales (${packSelectedCardIds.length} sel.)`
+                        ? ` · Selecciona de tu mano abajo (${packSelectedCardIds.length} sel.)`
                         : ''}
                     </p>
                   </div>
@@ -3835,7 +4839,11 @@ export function DaglatroCenter({
                           ? next.openedBooster.packId
                           : null
                       );
-                      setRun(next);
+                      if (next.phase !== 'booster_open') {
+                        triggerPhaseTransition('booster_exit', () => setRun(next));
+                      } else {
+                        setRun(next);
+                      }
                     }}
                   >
                     Saltar sobre
@@ -3885,56 +4893,57 @@ export function DaglatroCenter({
                             )}
                           </div>
                           <div className="flex flex-col items-center text-center gap-1">
-                            {baseCard ? (
-                              <div
-                                className={`w-[74px] py-0.5 ${
-                                  optEdition === 'foil'
-                                    ? 'daglatro-joker-foil-glow'
-                                    : optEdition === 'ablaze'
-                                    ? 'daglatro-joker-ablaze-glow'
-                                    : ''
-                                }`}
-                              >
-                                <CollectibleCard
-                                  card={getJokerRenderCard(baseCard, optEdition)}
-                                  finishId={editionSpec.finishId}
-                                  serial={spec?.number ?? 1}
-                                  interactiveTilt
-                                  enableWebGL={false}
-                                  fluidSize
-                                  eager
-                                />
-                              </div>
-                            ) : (
-                              <div
-                                className={`relative w-14 h-18 flex items-center justify-center overflow-hidden ${
-                                  optEdition === 'foil'
-                                    ? 'daglatro-joker-foil-glow'
-                                    : optEdition === 'ablaze'
-                                    ? 'daglatro-joker-ablaze-glow'
-                                    : ''
-                                }`}
-                              >
-                                <img
-                                  src={spec?.imageUrl}
-                                  alt={spec?.name}
-                                  referrerPolicy="no-referrer"
-                                  className="max-w-full max-h-full object-contain drop-shadow"
-                                />
-                                {optEdition === 'foil' && (
+                            {(() => {
+                              const optGlowCls = getJokerEditionGlowCls(optEdition);
+                              const optOverlayCls = getJokerEditionOverlayCls(optEdition);
+                              return baseCard ? (
+                                <div className={`relative w-[74px] py-0.5 rounded-[4px] ${optGlowCls}`}>
                                   <div
-                                    aria-hidden="true"
-                                    className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#A855F7]/30 via-[#C084FC]/15 to-[#7C3AED]/35 daglatro-foil-sweep"
+                                    className={
+                                      optEdition === 'negative'
+                                        ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                        : ''
+                                    }
+                                  >
+                                    <CollectibleCard
+                                      card={getJokerRenderCard(baseCard, optEdition)}
+                                      finishId={editionSpec.finishId}
+                                      serial={spec?.number ?? 1}
+                                      interactiveTilt
+                                      enableWebGL={false}
+                                      fluidSize
+                                      eager
+                                    />
+                                  </div>
+                                  {optOverlayCls && (
+                                    <div
+                                      aria-hidden="true"
+                                      className={`pointer-events-none absolute inset-0 z-[24] rounded-[4px] overflow-hidden opacity-90 ${optOverlayCls}`}
+                                    />
+                                  )}
+                                </div>
+                              ) : (
+                                <div
+                                  className={`relative w-14 h-18 flex items-center justify-center overflow-hidden rounded-[4px] ${optGlowCls}`}
+                                >
+                                  <ResilientImage
+                                    src={spec?.imageUrl}
+                                    alt={spec?.name}
+                                    className={`max-w-full max-h-full object-contain drop-shadow ${
+                                      optEdition === 'negative'
+                                        ? 'invert hue-rotate-180 contrast-125 brightness-95'
+                                        : ''
+                                    }`}
                                   />
-                                )}
-                                {optEdition === 'ablaze' && (
-                                  <div
-                                    aria-hidden="true"
-                                    className="absolute inset-0 pointer-events-none bg-gradient-to-br from-[#F97316]/35 via-[#FACC15]/15 to-[#DC2626]/40 daglatro-ablaze-sweep"
-                                  />
-                                )}
-                              </div>
-                            )}
+                                  {optOverlayCls && (
+                                    <div
+                                      aria-hidden="true"
+                                      className={`pointer-events-none absolute inset-0 z-[24] overflow-hidden opacity-90 ${optOverlayCls}`}
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })()}
                             <div className="w-full text-xs font-bold leading-tight truncate">
                               {spec?.name}
                             </div>
@@ -3969,7 +4978,11 @@ export function DaglatroCenter({
                                 ) {
                                   setPendingTearPackId(res.run.openedBooster.packId);
                                 }
-                                setRun(res.run);
+                                if (res.run.phase !== 'booster_open') {
+                                  triggerPhaseTransition('booster_exit', () => setRun(res.run));
+                                } else {
+                                  setRun(res.run);
+                                }
                               } else {
                                 setRun((prev) => ({ ...prev, statusBanner: res.message }));
                               }
@@ -4021,7 +5034,11 @@ export function DaglatroCenter({
                                 ) {
                                   setPendingTearPackId(res.run.openedBooster.packId);
                                 }
-                                setRun(res.run);
+                                if (res.run.phase !== 'booster_open') {
+                                  triggerPhaseTransition('booster_exit', () => setRun(res.run));
+                                } else {
+                                  setRun(res.run);
+                                }
                               } else {
                                 setRun((prev) => ({ ...prev, statusBanner: res.message }));
                               }
@@ -4100,10 +5117,9 @@ export function DaglatroCenter({
                           </span>
                         </div>
                         <div className="flex flex-col items-center text-center gap-1">
-                          <img
+                          <ResilientImage
                             src={imgUrl}
                             alt={name}
-                            referrerPolicy="no-referrer"
                             className="w-12 h-16 object-contain"
                           />
                           <div className="w-full text-xs font-bold leading-tight truncate">
@@ -4116,6 +5132,7 @@ export function DaglatroCenter({
                           onClick={() => {
                             setHoveredTooltip(null);
                             const prevPicksRemaining = run.openedBooster?.picksRemaining ?? 1;
+                            const packRects = captureCardRects(packCardElMapRef.current);
                             const res = pickBoosterOption(
                               run,
                               opt.optionId,
@@ -4127,9 +5144,22 @@ export function DaglatroCenter({
                             );
                             if (res.ok) {
                               const handledWheel = handleWheelResultFeedback(res.wheelResult);
-                              if (!handledWheel) {
+                              const hasTargetedFx = Boolean(
+                                res.effect &&
+                                  (res.effect.destroyedCards.length > 0 ||
+                                    res.effect.moneyDelta !== 0 ||
+                                    res.effect.suitChangedCardIds.length > 0 ||
+                                    res.effect.rankChangedCardIds.length > 0 ||
+                                    res.effect.enhancedCardIds.length > 0 ||
+                                    res.effect.sealedCardIds.length > 0 ||
+                                    res.effect.editionedCardIds.length > 0 ||
+                                    res.effect.addedCardIds.length > 0 ||
+                                    res.effect.targetJokerIds.length > 0)
+                              );
+                              if (!handledWheel && !hasTargetedFx) {
                                 soundEngine.playDaglatroConsumable();
                               }
+                              triggerConsumableVisualEffect(res.effect, packRects);
                               setPackSelectedCardIds([]);
                               if (
                                 prevPicksRemaining <= 1 &&
@@ -4138,7 +5168,11 @@ export function DaglatroCenter({
                               ) {
                                 setPendingTearPackId(res.run.openedBooster.packId);
                               }
-                              setRun(res.run);
+                              if (res.run.phase !== 'booster_open') {
+                                triggerPhaseTransition('booster_exit', () => setRun(res.run));
+                              } else {
+                                setRun(res.run);
+                              }
                             } else {
                               setRun((prev) => ({ ...prev, statusBanner: res.message }));
                             }
@@ -4178,20 +5212,30 @@ export function DaglatroCenter({
                         {run.openedBooster.packHand.map((c) => {
                           const isSel = packSelectedCardIds.includes(c.id);
                           return (
-                            <PlayingCardTile
+                            <div
                               key={c.id}
-                              card={c}
-                              compact
-                              selected={isSel}
-                              onClick={() => {
-                                soundEngine.playDaglatroCardSelect(!isSel);
-                                setPackSelectedCardIds((prev) =>
-                                  prev.includes(c.id)
-                                    ? prev.filter((id) => id !== c.id)
-                                    : [...prev, c.id].slice(-3)
-                                );
+                              ref={(el) => {
+                                if (el) packCardElMapRef.current.set(c.id, el);
+                                else packCardElMapRef.current.delete(c.id);
                               }}
-                            />
+                              className="shrink-0"
+                            >
+                              <PlayingCardTile
+                                card={c}
+                                compact
+                                selected={isSel}
+                                suitFlipping={suitFlipCardIds.includes(c.id)}
+                                tarotMorphing={tarotMorphCardIds.includes(c.id)}
+                                onClick={() => {
+                                  soundEngine.playDaglatroCardSelect(!isSel);
+                                  setPackSelectedCardIds((prev) =>
+                                    prev.includes(c.id)
+                                      ? prev.filter((id) => id !== c.id)
+                                      : [...prev, c.id].slice(-3)
+                                  );
+                                }}
+                              />
+                            </div>
                           );
                         })}
                       </div>
@@ -4203,7 +5247,7 @@ export function DaglatroCenter({
 
             {/* PHASE 6: VICTORY OR GAME OVER */}
             {!scoringPlayback && (run.phase === 'victory' || run.phase === 'game_over') && (
-              <div className="flex-1 flex flex-col items-center justify-center py-3">
+              <div className="animate-daglatro-stage-enter flex-1 flex flex-col items-center justify-center py-3">
                 <div className="w-full max-w-md bg-[#161B24] text-white border border-[#FFE600] p-5 text-center space-y-4">
                   <div className="flex justify-center">
                     {run.phase === 'victory' ? (
@@ -4238,6 +5282,20 @@ export function DaglatroCenter({
                       </div>
                     </div>
                   </div>
+                  {run.phase === 'victory' && run.cashOut && run.cashOut.baseCoinsEarned > 0 && (
+                    <div
+                      data-testid="daglatro-victory-base-coins"
+                      className="px-3 py-2 bg-[#1A2012] border border-[#FFE600]/65 flex items-center justify-between text-xs font-mono-num"
+                    >
+                      <span className="text-white/85 flex items-center gap-1.5">
+                        <Coins className="w-4 h-4 text-[#FFE600]" aria-hidden="true" />
+                        Monedas Folio ganadas
+                      </span>
+                      <span className="font-bold text-[#FFE600]">
+                        +{run.cashOut.baseCoinsEarned} monedas
+                      </span>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     {run.phase === 'victory' && (
                       <TacticalButton
@@ -4265,24 +5323,34 @@ export function DaglatroCenter({
 
           {/* BOTTOM HAND ROW & CONTROLS */}
           {run.phase === 'playing' && (
-            <ChamferPanel variant="light" cut="md" innerClassName="p-2.5 sm:p-3 space-y-2">
+            <ChamferPanel
+              variant="light"
+              cut="md"
+              className={
+                handPanelEntering
+                  ? 'animate-daglatro-assemble-bottom'
+                  : getAsmCls(8, 'bottom')
+              }
+              innerClassName="daglatro-landscape-hand p-2.5 sm:p-3 space-y-2"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="font-display text-sm font-bold">
+                  <h3 className="font-display text-xs sm:text-sm font-bold">
                     Tu mano ({run.hand.length})
                   </h3>
                   <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#94A3B8]">
-                    Seleccionadas: {orderedSelectedIds.length}/5 · Arrastra para ordenar
+                    Seleccionadas: {orderedSelectedIds.length}/5
+                    <span className="daglatro-landscape-hide"> · Arrastra para ordenar</span>
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={Boolean(scoringPlayback)}
+                    disabled={Boolean(scoringPlayback) || Boolean(retiringHand)}
                     aria-pressed={handSortMode === 'rank'}
                     data-testid="sort-rank-toggle"
                     onClick={() => handleToggleSort('rank')}
-                    className={`px-2.5 py-1 text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
                       handSortMode === 'rank'
                         ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
                         : 'border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600]'
@@ -4292,11 +5360,11 @@ export function DaglatroCenter({
                   </button>
                   <button
                     type="button"
-                    disabled={Boolean(scoringPlayback)}
+                    disabled={Boolean(scoringPlayback) || Boolean(retiringHand)}
                     aria-pressed={handSortMode === 'suit'}
                     data-testid="sort-suit-toggle"
                     onClick={() => handleToggleSort('suit')}
-                    className={`px-2.5 py-1 text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-mono-num font-semibold border cursor-pointer transition-colors ${
                       handSortMode === 'suit'
                         ? 'bg-[#FFE600] text-[#111316] border-[#FFE600]'
                         : 'border-[#CBD2D9] dark:border-[#343D4B] bg-[#F8FAFC] dark:bg-[#1E242E] hover:border-[#111316] dark:hover:border-[#FFE600]'
@@ -4307,11 +5375,11 @@ export function DaglatroCenter({
                   {orderedSelectedIds.length > 0 && (
                     <button
                       type="button"
-                      disabled={Boolean(scoringPlayback)}
+                      disabled={Boolean(scoringPlayback) || Boolean(retiringHand)}
                       onClick={() =>
                         setSelectedCardIds(run.forcedCardId ? [run.forcedCardId] : [])
                       }
-                      className="px-2.5 py-1 text-xs font-mono-num text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer"
+                      className="px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-mono-num text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer"
                     >
                       Limpiar
                     </button>
@@ -4319,8 +5387,8 @@ export function DaglatroCenter({
                 </div>
               </div>
 
-              <div className="pt-4 pb-1 overflow-x-auto tactical-scroll">
-                <div className="flex items-end justify-start sm:justify-center gap-2 min-w-max px-2">
+              <div className="daglatro-landscape-hand-strip pt-4 pb-1 overflow-x-auto tactical-scroll">
+                <div className="flex items-end justify-start sm:justify-center gap-1.5 sm:gap-2 min-w-max px-2">
                   {run.hand.map((c, idx) => {
                     const isSel = selectedCardIds.includes(c.id);
                     const isDiscardingCard = Boolean(
@@ -4337,6 +5405,11 @@ export function DaglatroCenter({
                       Boolean(scoringPlayback && !scoringPlayback.isSlidingIn) &&
                       activePlaybackEvent?.targetType === 'card' &&
                       activePlaybackEvent.targetId === c.id;
+
+                    const retireIdx = retiringHand
+                      ? retiringHand.cards.findIndex((rc) => rc.id === c.id)
+                      : -1;
+                    const isRetiringCard = retireIdx !== -1;
 
                     const isBeingDragged = handDrag?.activeId === c.id;
                     let siblingShiftPx = 0;
@@ -4355,6 +5428,21 @@ export function DaglatroCenter({
                       ? `translate3d(${siblingShiftPx}px, 0, 0)`
                       : undefined;
 
+                    const dealOrderIdx = handDealState
+                      ? handDealState.cardIds.indexOf(c.id)
+                      : -1;
+                    const isSequentialDeal =
+                      !isRetiringCard &&
+                      dealOrderIdx !== -1 &&
+                      !isCardInFlight &&
+                      !isBeingDragged;
+                    const isNewlyDrawn =
+                      !isRetiringCard &&
+                      !isSequentialDeal &&
+                      newlyDrawnCardIds.includes(c.id) &&
+                      !isCardInFlight &&
+                      !isBeingDragged;
+
                     return (
                       <div
                         key={c.id}
@@ -4365,16 +5453,27 @@ export function DaglatroCenter({
                         style={{
                           zIndex: isBeingDragged ? 50 : undefined,
                           transform: dragTransform,
+                          animationDelay: isRetiringCard
+                            ? `${retireIdx * (retiringHand?.staggerMs ?? 72)}ms`
+                            : isSequentialDeal
+                            ? `${dealOrderIdx * (handDealState?.staggerMs ?? 56)}ms`
+                            : undefined,
                           transition: isBeingDragged
                             ? 'none'
                             : 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 100ms ease',
                         }}
                         className={`flex flex-col items-center ${
-                          isCardInFlight
+                          isRetiringCard
+                            ? 'animate-daglatro-card-retire pointer-events-none'
+                            : isCardInFlight
                             ? 'opacity-0 pointer-events-none'
                             : isBeingDragged
                             ? ''
-                            : 'animate-daglatro-card-deal'
+                            : isSequentialDeal
+                            ? 'animate-daglatro-card-deal-seq'
+                            : isNewlyDrawn
+                            ? 'animate-daglatro-card-deal'
+                            : ''
                         }`}
                       >
                         <PlayingCardTile
@@ -4384,6 +5483,8 @@ export function DaglatroCenter({
                           forced={forced}
                           isDragging={isBeingDragged}
                           scoringHighlight={isHeldScoring}
+                          suitFlipping={suitFlipCardIds.includes(c.id)}
+                          tarotMorphing={tarotMorphCardIds.includes(c.id)}
                           floatBadge={
                             isHeldScoring && activePlaybackEvent
                               ? {
@@ -4401,31 +5502,35 @@ export function DaglatroCenter({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
+              <div className="daglatro-landscape-actions flex flex-wrap items-center justify-center gap-3 pt-0.5">
                 <TacticalButton
                   variant="primary"
+                  size={isCompactLandscape ? 'sm' : 'md'}
                   disabled={
                     Boolean(scoringPlayback) ||
                     Boolean(discardingFlight) ||
+                    Boolean(retiringHand) ||
                     orderedSelectedIds.length === 0 ||
                     run.handsLeft <= 0
                   }
                   onClick={handlePlayHand}
-                  className="min-w-[170px]"
+                  className="min-w-[132px] sm:min-w-[170px]"
                 >
                   Jugar mano ({orderedSelectedIds.length})
                 </TacticalButton>
                 <TacticalButton
                   variant="danger"
+                  size={isCompactLandscape ? 'sm' : 'md'}
                   disabled={
                     Boolean(scoringPlayback) ||
                     Boolean(discardingFlight) ||
+                    Boolean(retiringHand) ||
                     orderedSelectedIds.length === 0 ||
                     run.discardsLeft <= 0 ||
                     Boolean(run.forcedCardId && orderedSelectedIds.includes(run.forcedCardId))
                   }
                   onClick={handleDiscard}
-                  className="min-w-[170px]"
+                  className="min-w-[132px] sm:min-w-[170px]"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
                   Descartar ({orderedSelectedIds.length})
@@ -4809,10 +5914,9 @@ export function DaglatroCenter({
             >
               <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-1.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  <img
+                  <ResilientImage
                     src={tagSpec.imageUrl}
                     alt={tagSpec.name}
-                    referrerPolicy="no-referrer"
                     className="w-6 h-6 object-contain shrink-0"
                   />
                   <span
@@ -4914,6 +6018,11 @@ export function DaglatroCenter({
         </div>
       )}
 
+      <CardBurnCrumpleOverlay
+        items={destroyedCardFX}
+        onDone={() => setDestroyedCardFX([])}
+      />
+
       {runInfoOpen && (
         <DaglatroRunInfoModal
           run={run}
@@ -4927,16 +6036,6 @@ export function DaglatroCenter({
           discoveredUmamusumeIds={unlockedUmamusumeIds}
           discoveredWarframeIds={unlockedWarframeIds}
           onClose={() => setCollectionOpen(false)}
-        />
-      )}
-      {modePickerOpen && (
-        <DaglatroModeSelectorModal
-          unlockedJokerCount={unlockedJokerIds.length}
-          unlockedUmamusumeCount={unlockedUmamusumeIds.length}
-          unlockedWarframeCount={unlockedWarframeIds.length}
-          canCancel
-          onSelectMode={startRunWithMode}
-          onCancel={() => setModePickerOpen(false)}
         />
       )}
     </div>

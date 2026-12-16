@@ -192,6 +192,34 @@ export interface CashOutBreakdown {
   interestCap: number;
   jokerPayouts: Array<{ name: string; amount: number }>;
   totalEarned: number;
+  baseCoinsEarned: number;
+  baseCoinsCredited?: boolean;
+}
+
+export interface ConsumableVisualEffect {
+  kind: 'tarot' | 'spectral' | 'planet';
+  id: string;
+  moneyDelta: number;
+  destroyedCards: PlayingCard[];
+  suitChangedCardIds: string[];
+  rankChangedCardIds: string[];
+  enhancedCardIds: string[];
+  sealedCardIds: string[];
+  editionedCardIds: string[];
+  copiedFromCardId?: string;
+  copiedToCardId?: string;
+  addedCardIds: string[];
+  targetJokerIds: string[];
+  removedJokerIds: string[];
+  addedConsumableCount: number;
+  handLevelUp?: PokerHandName | 'ALL';
+  wheelHit?: boolean;
+}
+
+export function calculateBossBaseCoinsReward(ante: number): number {
+  const safeAnte = Math.max(1, Math.floor(ante));
+  if (safeAnte <= 8) return safeAnte * 200;
+  return 1600 + (safeAnte - 8) * 1000;
 }
 
 export interface ScoringStepEvent {
@@ -1614,6 +1642,32 @@ export function getScoreFireMetrics(
   return { active: true, intensity, ratio };
 }
 
+export function computePlaybackFireScore(
+  roundScoreBeforeHand: number,
+  isSlidingIn: boolean,
+  baseHandChips: number,
+  baseHandMult: number,
+  events: readonly ScoringStepEvent[],
+  stepIndex: number,
+  handScore: number
+): number {
+  const baseProduct = Math.round(baseHandChips * baseHandMult);
+  if (isSlidingIn) {
+    return roundScoreBeforeHand + baseProduct;
+  }
+  if (stepIndex >= events.length) {
+    return roundScoreBeforeHand + handScore;
+  }
+  const activeEvent = events[stepIndex];
+  if (!activeEvent) {
+    return roundScoreBeforeHand + baseProduct;
+  }
+  if (activeEvent.chipsAfter === 0 && activeEvent.multAfter === 0 && activeEvent.targetType === 'joker') {
+    return roundScoreBeforeHand + baseProduct;
+  }
+  return roundScoreBeforeHand + Math.round(activeEvent.chipsAfter * activeEvent.multAfter);
+}
+
 export function estimateSelectedHandScore(
   run: DaglatroRunState,
   selectedIds: readonly string[]
@@ -1630,22 +1684,23 @@ export function playHand(
   selectedIds: readonly string[],
   rng: RngFn = Math.random,
   conservativeEstimate = false
-): { run: DaglatroRunState; events: ScoringStepEvent[]; handScore: number } {
+): { run: DaglatroRunState; events: ScoringStepEvent[]; handScore: number; destroyedCards?: PlayingCard[] } {
   if (prevRun.phase !== 'playing' || prevRun.handsLeft <= 0 || selectedIds.length === 0) {
-    return { run: prevRun, events: [], handScore: 0 };
+    return { run: prevRun, events: [], handScore: 0, destroyedCards: [] };
   }
 
   const run: DaglatroRunState = structuredClone(prevRun);
   // Preserve hand order when extracting played cards
   const selectedSet = new Set(selectedIds);
   const playedCards = run.hand.filter((c) => selectedSet.has(c.id));
-  if (playedCards.length === 0) return { run: prevRun, events: [], handScore: 0 };
+  if (playedCards.length === 0) return { run: prevRun, events: [], handScore: 0, destroyedCards: [] };
 
   if (run.forcedCardId && run.hand.some((c) => c.id === run.forcedCardId) && !selectedSet.has(run.forcedCardId)) {
     return {
       run: { ...prevRun, statusBanner: 'Cerulean Bell: debes incluir la carta marcada en la mano.' },
       events: [],
       handScore: 0,
+      destroyedCards: [],
     };
   }
 
@@ -3851,12 +3906,17 @@ export function playHand(
     run.discardPile.push(...toHook.map((c) => ({ ...c, faceDown: false })));
   }
 
+  const destroyedCardsSnapshot = playedCards
+    .filter((c) => destroyedPlayedIds.has(c.id))
+    .map((c) => ({ ...c }));
+
   // Check Blind Clear / Out of Hands
   if (run.roundScore >= run.targetScore) {
     return {
       run: finalizeBlindVictory(run, rng),
       events,
       handScore,
+      destroyedCards: destroyedCardsSnapshot,
     };
   }
 
@@ -3868,7 +3928,7 @@ export function playHand(
       run.roundScore = run.targetScore;
       const savedRun = finalizeBlindVictory(run, rng);
       savedRun.statusBanner = '¡Mr. Bones se sacrificó para salvar la partida!';
-      return { run: savedRun, events, handScore };
+      return { run: savedRun, events, handScore, destroyedCards: destroyedCardsSnapshot };
     }
     run.phase = 'game_over';
     run.statusBanner =
@@ -3876,7 +3936,7 @@ export function playHand(
         ? `Derrota en Ante ${run.ante} (Infinito) · Faltaron ${(run.targetScore - run.roundScore).toLocaleString()} Chips`
         : `Derrota en Ante ${run.ante}/8 · Faltaron ${(run.targetScore - run.roundScore).toLocaleString()} Chips`;
     run.lastScoringEvents = events;
-    return { run, events, handScore };
+    return { run, events, handScore, destroyedCards: destroyedCardsSnapshot };
   }
 
   // Draw replacement cards for next hand
@@ -3889,7 +3949,7 @@ export function playHand(
   updateCrimsonHeartAndCeruleanBell(run, rng, false);
   run.lastScoringEvents = events;
   run.statusBanner = `${handName}: +${handScore.toLocaleString()} pts`;
-  return { run, events, handScore };
+  return { run, events, handScore, destroyedCards: destroyedCardsSnapshot };
 }
 
 export function discardCards(
@@ -4190,6 +4250,8 @@ function finalizeBlindVictory(run: DaglatroRunState, rng: RngFn): DaglatroRunSta
     interestCap: baseInterestCap + toTheMoonCount * 5,
     jokerPayouts,
     totalEarned,
+    baseCoinsEarned: run.blindType === 'boss' ? calculateBossBaseCoinsReward(run.ante) : 0,
+    baseCoinsCredited: false,
   };
   run.money += totalEarned;
 
@@ -4358,16 +4420,7 @@ function resolveCollectedSkipTag(
 }
 
 export function canSkipCurrentBlind(run: DaglatroRunState): boolean {
-  if (run.phase === 'blind_select') {
-    return run.blindType === 'small' || run.blindType === 'big';
-  }
-  return (
-    run.phase === 'playing' &&
-    (run.blindType === 'small' || run.blindType === 'big') &&
-    run.handsPlayedThisRound === 0 &&
-    run.discardsUsedThisRound === 0 &&
-    run.roundScore === 0
-  );
+  return run.phase === 'blind_select' && (run.blindType === 'small' || run.blindType === 'big');
 }
 
 export function skipBlindFromSelect(
@@ -4889,7 +4942,13 @@ export function buyShopOffer(
   action: 'keep' | 'buy_and_use' = 'keep',
   rng: RngFn = Math.random,
   discoveredJokerIds: readonly string[] = []
-): { run: DaglatroRunState; ok: boolean; message: string; wheelResult?: WheelFortuneResult } {
+): {
+  run: DaglatroRunState;
+  ok: boolean;
+  message: string;
+  wheelResult?: WheelFortuneResult;
+  effect?: ConsumableVisualEffect;
+} {
   if (prevRun.phase !== 'shop') return { run: prevRun, ok: false, message: 'No estás en la tienda.' };
   const run: DaglatroRunState = structuredClone(prevRun);
   const offer = run.shopOffers.find((o) => o.offerId === offerId && !o.sold);
@@ -4938,7 +4997,27 @@ export function buyShopOffer(
       run.money -= offer.cost;
       offer.sold = true;
       const usedRun = applyPlanetEffect(run, offer.planetId);
-      return { run: usedRun, ok: true, message: `Planeta ${PLANET_MAP[offer.planetId].name} usado` };
+      return {
+        run: usedRun,
+        ok: true,
+        message: `Planeta ${PLANET_MAP[offer.planetId].name} usado`,
+        effect: {
+          kind: 'planet',
+          id: offer.planetId,
+          moneyDelta: 0,
+          destroyedCards: [],
+          suitChangedCardIds: [],
+          rankChangedCardIds: [],
+          enhancedCardIds: [],
+          sealedCardIds: [],
+          editionedCardIds: [],
+          addedCardIds: [],
+          targetJokerIds: [],
+          removedJokerIds: [],
+          addedConsumableCount: 0,
+          handLevelUp: PLANET_MAP[offer.planetId].handName,
+        },
+      };
     }
     if (!canFitConsumable(run)) {
       return {
@@ -5011,6 +5090,15 @@ export function buyShopOffer(
       ok: true,
       message: applied.run.statusBanner,
       wheelResult: applied.wheelResult,
+      effect: buildConsumableVisualEffect(
+        'tarot',
+        offer.tarotId,
+        run,
+        { ...applied.run, money: applied.run.money + offer.cost },
+        [],
+        false,
+        applied.wheelResult
+      ),
     };
   }
   if (!canFitConsumable(run)) {
@@ -5523,7 +5611,13 @@ export function pickBoosterOption(
   discoveredJokerIds: readonly string[] = [],
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = []
-): { run: DaglatroRunState; ok: boolean; message: string; wheelResult?: WheelFortuneResult } {
+): {
+  run: DaglatroRunState;
+  ok: boolean;
+  message: string;
+  wheelResult?: WheelFortuneResult;
+  effect?: ConsumableVisualEffect;
+} {
   const selectedPackCardIds = typeof selectedOrRng === 'function' ? [] : selectedOrRng;
   const rng = typeof selectedOrRng === 'function' ? selectedOrRng : maybeRng;
 
@@ -5536,6 +5630,7 @@ export function pickBoosterOption(
   if (idx === -1) return { run: prevRun, ok: false, message: 'Opción no encontrada.' };
 
   let wheelResult: WheelFortuneResult | undefined;
+  let effect: ConsumableVisualEffect | undefined;
   const opt = initialBooster.options[idx];
   if (opt.kind === 'joker') {
     const edition = opt.edition ?? 'base';
@@ -5555,6 +5650,7 @@ export function pickBoosterOption(
   } else if (opt.kind === 'planet') {
     const updated = applyPlanetEffect(run, opt.planetId);
     Object.assign(run, updated);
+    effect = buildConsumableVisualEffect('planet', opt.planetId, prevRun, run, [], true);
   } else if (opt.kind === 'spectral') {
     const sSpec = SPECTRAL_MAP[opt.spectralId];
     if (
@@ -5595,6 +5691,7 @@ export function pickBoosterOption(
       );
       if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
       Object.assign(run, applied.run);
+      effect = buildConsumableVisualEffect('spectral', opt.spectralId, prevRun, run, selectedPackCardIds, true);
     } else if (sSpec.maxSelect === 0) {
       const applied = applySpectralEffectDetailed(
         run,
@@ -5606,6 +5703,7 @@ export function pickBoosterOption(
       );
       if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
       Object.assign(run, applied.run);
+      effect = buildConsumableVisualEffect('spectral', opt.spectralId, prevRun, run, [], true);
     } else {
       return {
         run: prevRun,
@@ -5666,6 +5764,7 @@ export function pickBoosterOption(
         }
         Object.assign(run, applied.run);
         wheelResult = applied.wheelResult;
+        effect = buildConsumableVisualEffect('tarot', opt.tarotId, prevRun, run, [], true, wheelResult);
       }
     } else if (
       initialBooster.packHand &&
@@ -5689,6 +5788,15 @@ export function pickBoosterOption(
       }
       Object.assign(run, applied.run);
       wheelResult = applied.wheelResult;
+      effect = buildConsumableVisualEffect(
+        'tarot',
+        opt.tarotId,
+        prevRun,
+        run,
+        selectedPackCardIds,
+        true,
+        wheelResult
+      );
     } else if (selectedPackCardIds.length === 0 && canFitConsumable(run)) {
       run.consumables.push(createConsumable(run, 'tarot', opt.tarotId));
       run.statusBanner = `Guardado: ${tSpec.name}`;
@@ -5725,7 +5833,7 @@ export function pickBoosterOption(
       unlockedWarframeIds
     );
   }
-  return { run, ok: true, message: run.statusBanner || 'Carta aplicada', wheelResult };
+  return { run, ok: true, message: run.statusBanner || 'Carta aplicada', wheelResult, effect };
 }
 
 export function skipBoosterPack(
@@ -6328,13 +6436,133 @@ export function applySpectralEffect(
   return applySpectralEffectDetailed(prevRun, spectralId, selectedHandCardIds, rng, discoveredJokerIds);
 }
 
+function buildConsumableVisualEffect(
+  kind: 'tarot' | 'spectral' | 'planet',
+  id: string,
+  beforeRun: DaglatroRunState,
+  afterRun: DaglatroRunState,
+  selectedCardIds: readonly string[],
+  isBoosterContext: boolean,
+  wheelResult?: WheelFortuneResult
+): ConsumableVisualEffect {
+  const beforeCards = isBoosterContext ? beforeRun.openedBooster?.packHand ?? [] : beforeRun.hand;
+  const afterCards = isBoosterContext ? afterRun.openedBooster?.packHand ?? afterRun.hand : afterRun.hand;
+  const afterDeckMap = new Map(afterRun.deck.map((c) => [c.id, c]));
+  const beforeCardMap = new Map(beforeCards.map((c) => [c.id, c]));
+
+  const destroyedCards: PlayingCard[] = [];
+  for (const bCard of beforeCards) {
+    if (!afterDeckMap.has(bCard.id)) {
+      destroyedCards.push({ ...bCard });
+    }
+  }
+
+  const suitChangedCardIds: string[] = [];
+  const rankChangedCardIds: string[] = [];
+  const enhancedCardIds: string[] = [];
+  const sealedCardIds: string[] = [];
+  const editionedCardIds: string[] = [];
+  const addedCardIds: string[] = [];
+
+  for (const aCard of afterCards) {
+    const bCard = beforeCardMap.get(aCard.id);
+    if (!bCard) {
+      addedCardIds.push(aCard.id);
+      continue;
+    }
+    if (aCard.suit !== bCard.suit) suitChangedCardIds.push(aCard.id);
+    if (aCard.rank !== bCard.rank) rankChangedCardIds.push(aCard.id);
+    if (getCardEnhancement(aCard) !== getCardEnhancement(bCard)) enhancedCardIds.push(aCard.id);
+    if (getCardSeal(aCard) !== getCardSeal(bCard)) sealedCardIds.push(aCard.id);
+    if (getPlayingCardEdition(aCard) !== getPlayingCardEdition(bCard)) editionedCardIds.push(aCard.id);
+  }
+
+  // Ensure suit-changing tarots (Star/Moon/Sun/World) & Sigil flip all targeted cards even if already same suit
+  if (
+    kind === 'tarot' &&
+    (id === 'the-star' || id === 'the-moon' || id === 'the-sun' || id === 'the-world')
+  ) {
+    for (const sid of selectedCardIds) {
+      if (!suitChangedCardIds.includes(sid) && afterDeckMap.has(sid)) {
+        suitChangedCardIds.push(sid);
+      }
+    }
+  } else if (kind === 'spectral' && id === 'sigil') {
+    for (const c of afterCards) {
+      if (!suitChangedCardIds.includes(c.id)) suitChangedCardIds.push(c.id);
+    }
+  }
+
+  const beforeJokerMap = new Map(beforeRun.jokers.map((j) => [j.instanceId, j]));
+  const afterJokerIdsSet = new Set(afterRun.jokers.map((j) => j.instanceId));
+  const targetJokerIds: string[] = [];
+  const removedJokerIds: string[] = [];
+
+  for (const j of afterRun.jokers) {
+    const prevJ = beforeJokerMap.get(j.instanceId);
+    if (!prevJ || getJokerEdition(j) !== getJokerEdition(prevJ)) {
+      targetJokerIds.push(j.instanceId);
+    }
+  }
+  for (const pj of beforeRun.jokers) {
+    if (!afterJokerIdsSet.has(pj.instanceId)) {
+      removedJokerIds.push(pj.instanceId);
+    }
+  }
+
+  const beforeConCount = isBoosterContext
+    ? beforeRun.consumables.length
+    : Math.max(0, beforeRun.consumables.length - 1);
+  const addedConsumableCount = Math.max(0, afterRun.consumables.length - beforeConCount);
+
+  let copiedFromCardId: string | undefined;
+  let copiedToCardId: string | undefined;
+  if (kind === 'tarot' && id === 'death' && selectedCardIds.length === 2) {
+    copiedToCardId = selectedCardIds[0];
+    copiedFromCardId = selectedCardIds[1];
+  }
+
+  let handLevelUp: PokerHandName | 'ALL' | undefined;
+  if (kind === 'planet') {
+    handLevelUp = PLANET_MAP[id as PlanetId]?.handName;
+  } else if (kind === 'spectral' && id === 'black-hole') {
+    handLevelUp = 'ALL';
+  }
+
+  return {
+    kind,
+    id,
+    moneyDelta: afterRun.money - beforeRun.money,
+    destroyedCards,
+    suitChangedCardIds,
+    rankChangedCardIds,
+    enhancedCardIds,
+    sealedCardIds,
+    editionedCardIds,
+    copiedFromCardId,
+    copiedToCardId,
+    addedCardIds,
+    targetJokerIds,
+    removedJokerIds,
+    addedConsumableCount,
+    handLevelUp,
+    wheelHit: wheelResult?.hit,
+  };
+}
+
 export function useConsumableFromSlot(
   prevRun: DaglatroRunState,
   instanceId: string,
   selectedHandCardIds: readonly string[],
   rng: RngFn = Math.random,
   discoveredJokerIds: readonly string[] = []
-): { run: DaglatroRunState; ok: boolean; message: string; wheelResult?: WheelFortuneResult } {
+): {
+  run: DaglatroRunState;
+  ok: boolean;
+  message: string;
+  wheelResult?: WheelFortuneResult;
+  effect?: ConsumableVisualEffect;
+} {
   const idx = prevRun.consumables.findIndex((c) => c.instanceId === instanceId);
   if (idx === -1) return { run: prevRun, ok: false, message: 'Consumible no encontrado.' };
   const item = prevRun.consumables[idx];
@@ -6391,11 +6619,21 @@ export function useConsumableFromSlot(
         message: applied.message || 'No se pudo usar este Tarot ahora.',
       };
     }
+    const effect = buildConsumableVisualEffect(
+      'tarot',
+      item.tarotId,
+      prevRun,
+      applied.run,
+      selectedHandCardIds,
+      false,
+      applied.wheelResult
+    );
     return {
       run: applied.run,
       ok: true,
       message: applied.run.statusBanner,
       wheelResult: applied.wheelResult,
+      effect,
     };
   }
 
@@ -6412,19 +6650,31 @@ export function useConsumableFromSlot(
     run.consumables.splice(idx, 1);
     const applied = applySpectralEffectDetailed(run, item.spectralId, selectedHandCardIds, rng, discoveredJokerIds);
     if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
+    const effect = buildConsumableVisualEffect(
+      'spectral',
+      item.spectralId,
+      prevRun,
+      applied.run,
+      selectedHandCardIds,
+      false
+    );
     return {
       run: applied.run,
       ok: true,
       message: applied.message,
+      effect,
     };
   }
 
   const run: DaglatroRunState = structuredClone(prevRun);
   run.consumables.splice(idx, 1);
+  const nextRun = applyPlanetEffect(run, item.planetId);
+  const effect = buildConsumableVisualEffect('planet', item.planetId, prevRun, nextRun, [], false);
   return {
-    run: applyPlanetEffect(run, item.planetId),
+    run: nextRun,
     ok: true,
     message: `${PLANET_MAP[item.planetId].name} usado`,
+    effect,
   };
 }
 
@@ -6978,6 +7228,8 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
             .map((p) => ({ name: String(p.name ?? ''), amount: safeFiniteNumber(p.amount, 0) }))
         : [],
       totalEarned: safeFiniteNumber(co.totalEarned, 0),
+      baseCoinsEarned: Math.max(0, safeFiniteNumber(co.baseCoinsEarned, 0)),
+      baseCoinsCredited: Boolean(co.baseCoinsCredited),
     };
   }
 

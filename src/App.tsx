@@ -90,7 +90,6 @@ import {
   setManualPerformanceModeEnabled,
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
-import { CardSvgFilters } from './components/CardSvgFilters';
 import { CollectibleCard } from './components/CollectibleCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
@@ -1348,7 +1347,6 @@ function FolioStudioApp() {
   if (!entered) {
     return (
       <ErrorBoundary>
-        <CardSvgFilters />
         <main className="relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col justify-between overflow-hidden safe-area-pb">
           {/* Signature Diagonal Industrial Yellow Wedge on Desktop Right */}
           <div
@@ -1542,7 +1540,7 @@ function FolioStudioApp() {
                         serial={1}
                         size="md"
                         enableWebGL={false}
-                        resolutionScale={1.5}
+                        resolutionScale={1}
                         eager={true}
                         onClick={() => {
                           setWildcardOpen(false);
@@ -1563,7 +1561,7 @@ function FolioStudioApp() {
                         serial={2}
                         size="md"
                         enableWebGL={false}
-                        resolutionScale={1.5}
+                        resolutionScale={1}
                         eager={true}
                         onClick={() => {
                           setWildcardOpen(false);
@@ -1601,9 +1599,12 @@ function FolioStudioApp() {
   // MAIN WORKSPACE
   return (
     <ErrorBoundary>
-      <CardSvgFilters />
       <div
-        className="min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col"
+        className={`min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col ${
+          activeNav === 'daglatro' && !isPackOpening && !isTutorialFullscreen
+            ? 'daglatro-active-mode'
+            : ''
+        }`}
         style={
           unlockDistortionActive
             ? { filter: `url(#${FEATURE_UNLOCK_WAVE_FILTER_ID})` }
@@ -1612,8 +1613,8 @@ function FolioStudioApp() {
       >
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
-        <header className="border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="daglatro-app-header border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
+          <div className="daglatro-app-header-row max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
             <a
               href="#top"
@@ -1787,7 +1788,7 @@ function FolioStudioApp() {
           </div>
 
           {/* Mobile Single-Row Compact Nav (Under 15% Viewport Height) */}
-          <nav className="flex md:hidden items-center gap-1.5 px-3 py-1.5 border-t border-[#DCE1E7] dark:border-[#2D3542] overflow-x-auto no-scrollbar touch-pan-x text-[11px] font-medium bg-[#F7F8FA] dark:bg-[#11151D]">
+          <nav className="daglatro-app-mobile-nav flex md:hidden items-center gap-1.5 px-3 py-1.5 border-t border-[#DCE1E7] dark:border-[#2D3542] overflow-x-auto no-scrollbar touch-pan-x text-[11px] font-medium bg-[#F7F8FA] dark:bg-[#11151D]">
             {(
               [
                 { id: 'packs', label: 'Sobres' },
@@ -1876,7 +1877,7 @@ function FolioStudioApp() {
 
         {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
-        <div className="border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
+        <div className="daglatro-telemetry-ribbon border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
             <div className="flex flex-wrap items-center gap-4">
               <DiamondPips
@@ -1899,10 +1900,10 @@ function FolioStudioApp() {
                   {state.cards.length}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-[#4B5262]">
+              <span aria-hidden="true" className="daglatro-landscape-hide text-[#4B5262]">
                 /
               </span>
-              <span>
+              <span className="daglatro-landscape-hide">
                 Acabados:{' '}
                 <strong className="font-mono-num text-white">{stats.uniqueFinishes}/21</strong>
               </span>
@@ -1981,7 +1982,7 @@ function FolioStudioApp() {
           key={resetEpoch}
           className={`flex-1 w-full mx-auto ${
             activeNav === 'daglatro' && !isPackOpening
-              ? 'max-w-[1640px] px-2 sm:px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              ? 'daglatro-app-main max-w-[1640px] px-2 sm:px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : isPackOpening
               ? 'max-w-7xl px-4 sm:px-8 flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
               : 'max-w-7xl px-4 sm:px-8 pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
@@ -2164,6 +2165,13 @@ function FolioStudioApp() {
                   unlockedJokerIds={unlockedBalatroJokerIds}
                   unlockedUmamusumeIds={unlockedUmamusumeCardIds}
                   unlockedWarframeIds={unlockedWarframeCardIds}
+                  onAwardBaseCoins={(amount: number) => {
+                    if (amount <= 0) return;
+                    commitState((prev) => ({
+                      ...prev,
+                      coins: prev.coins + amount,
+                    }));
+                  }}
                   onOpenHelp={() => openSectionHelp('daglatro')}
                   onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                   onReplayTutorial={() => {

@@ -1505,7 +1505,7 @@ export function PackOpeningStage({
     ids.forEach((id) => {
       const url = CARD_MAP[id]?.imageUrl;
       if (url) {
-        loadCardImage(url, () => {}, undefined, 'preview');
+        loadCardImage(url, () => {}, undefined, 'preview', 'low');
       }
     });
   }, []);

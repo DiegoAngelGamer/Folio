@@ -5,6 +5,7 @@ import {
   getCardPreviewCandidates,
   getCardSilhouetteCandidates,
   getProxiedImageSrc,
+  getResilientImageCandidates,
 } from './cardCanvasTexture';
 
 test('getCardImageCandidates routes Safebooru URLs through full-resolution CORS proxies on static hosts', () => {
@@ -103,4 +104,39 @@ test('media.gametora.com prioritizes fast local proxy on Express hosts and compa
 
   const staticSilhouettes = getCardSilhouetteCandidates(umaUrl, { customProxy: '', isExpressHost: false });
   assert.equal(staticSilhouettes[0], `https://wsrv.nl/?url=${encodeURIComponent(umaUrl)}&w=480&output=webp&q=75`);
+});
+
+test('balatrowiki.org prioritizes local proxy on Express hosts and CDN caches ahead of origin on static hosts', () => {
+  const balatroUrl = 'https://balatrowiki.org/images/thumb/Joker.png/142px-Joker.png';
+
+  const expressHd = getCardImageCandidates(balatroUrl, { customProxy: '', isExpressHost: true });
+  assert.equal(expressHd[0], `/api/image-proxy?url=${encodeURIComponent(balatroUrl)}`);
+  assert.ok(expressHd.includes(balatroUrl));
+
+  const staticHd = getCardImageCandidates(balatroUrl, { customProxy: '', isExpressHost: false });
+  assert.equal(staticHd[0], `https://wsrv.nl/?url=${encodeURIComponent(balatroUrl)}&q=100`);
+  assert.equal(staticHd[1], 'https://i0.wp.com/balatrowiki.org/images/thumb/Joker.png/142px-Joker.png?ssl=1');
+  assert.equal(staticHd[staticHd.length - 1], balatroUrl);
+  assert.equal(
+    staticHd.some((c) => c.includes('&w=')),
+    false,
+    'Balatro sprite HD candidates must never force &w= upscaling/downscaling'
+  );
+
+  const staticPreviews = getCardPreviewCandidates(balatroUrl, { customProxy: '', isExpressHost: false });
+  assert.equal(staticPreviews[0], `https://wsrv.nl/?url=${encodeURIComponent(balatroUrl)}&output=webp&q=95`);
+  assert.ok(staticPreviews.includes(balatroUrl));
+});
+
+test('getResilientImageCandidates appends raw origin URL as final fallback for external hosts and preserves local paths', () => {
+  const local = getResilientImageCandidates('/assets/profesor-dag.png', 'preview');
+  assert.deepEqual(local, ['/assets/profesor-dag.png']);
+
+  const wfUrl = 'https://i.redd.it/examplewarframe.jpg';
+  const candidates = getResilientImageCandidates(wfUrl, 'preview', {
+    customProxy: '',
+    isExpressHost: false,
+  });
+  assert.equal(candidates[0], `https://wsrv.nl/?url=${encodeURIComponent(wfUrl)}&w=680&q=85`);
+  assert.equal(candidates[candidates.length - 1], wfUrl);
 });

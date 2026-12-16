@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scissors, Sparkles } from 'lucide-react';
+import { Scissors } from 'lucide-react';
 import {
   BOOSTER_PACK_MAP,
   type BoosterPackId,
@@ -12,6 +12,8 @@ import {
   type PackBurstPhase,
 } from '../utils/packPhysics';
 import { soundEngine } from '../utils/soundEngine';
+import { ResilientImage } from './ResilientImage';
+import { RegistrationMarks, TacticalButton } from './TacticalUI';
 
 interface DaglatroPackTearStageProps {
   packId: BoosterPackId;
@@ -29,60 +31,23 @@ interface TearParticle {
 function getPackThemePalette(kind: BoosterPackKind): {
   primary: string;
   secondary: string;
-  badgeText: string;
-  labelEs: string;
 } {
   switch (kind) {
     case 'umamusume':
-      return {
-        primary: '#10B981',
-        secondary: '#FBBF24',
-        badgeText: 'TRACEN FOLIO',
-        labelEs: 'Sobre Umamusume',
-      };
+      return { primary: '#10B981', secondary: '#FBBF24' };
     case 'warframe':
-      return {
-        primary: '#F59E0B',
-        secondary: '#22D3EE',
-        badgeText: 'WARFRAME FOLIO',
-        labelEs: 'Sobre Warframe',
-      };
+      return { primary: '#F59E0B', secondary: '#22D3EE' };
     case 'spectral':
-      return {
-        primary: '#8B5CF6',
-        secondary: '#67E8F9',
-        badgeText: 'SPECTRAL',
-        labelEs: 'Sobre Espectral',
-      };
+      return { primary: '#8B5CF6', secondary: '#67E8F9' };
     case 'arcana':
-      return {
-        primary: '#A855F7',
-        secondary: '#FDE047',
-        badgeText: 'ARCANA',
-        labelEs: 'Sobre Arcano',
-      };
+      return { primary: '#A855F7', secondary: '#FDE047' };
     case 'celestial':
-      return {
-        primary: '#0EA5E9',
-        secondary: '#BAE6FD',
-        badgeText: 'CELESTIAL',
-        labelEs: 'Sobre Celestial',
-      };
+      return { primary: '#0EA5E9', secondary: '#BAE6FD' };
     case 'buffoon':
-      return {
-        primary: '#F59E0B',
-        secondary: '#F87171',
-        badgeText: 'BUFFOON',
-        labelEs: 'Sobre de Comodines',
-      };
+      return { primary: '#F59E0B', secondary: '#F87171' };
     case 'standard':
     default:
-      return {
-        primary: '#38BDF8',
-        secondary: '#E2E8F0',
-        badgeText: 'STANDARD',
-        labelEs: 'Sobre Estándar',
-      };
+      return { primary: '#38BDF8', secondary: '#E2E8F0' };
   }
 }
 
@@ -99,6 +64,7 @@ export function DaglatroPackTearStage({
   const [tremorIntensity, setTremorIntensity] = useState(0);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
   const [isTearingBurst, setIsTearingBurst] = useState(false);
   const [burstPhase, setBurstPhase] = useState<PackBurstPhase | null>(null);
 
@@ -130,12 +96,12 @@ export function DaglatroPackTearStage({
   );
 
   const particles = useMemo<TearParticle[]>(() => {
-    const count = 28;
+    const count = 32;
     const colors = [palette.primary, palette.secondary, '#FFFFFF', '#FFE600'];
     return Array.from({ length: count }, (_, idx) => {
       const angleRad = ((idx / count) * Math.PI * 2) + ((idx % 3) * 0.14);
-      const distancePx = 95 + ((idx * 37) % 135);
-      const sizePx = 5 + (idx % 4) * 2.5;
+      const distancePx = 95 + ((idx * 37) % 145);
+      const sizePx = 4.5 + (idx % 4) * 2.4;
       return {
         id: idx,
         angleRad,
@@ -378,32 +344,35 @@ export function DaglatroPackTearStage({
   return (
     <div
       data-testid="daglatro-pack-tear-stage"
-      className="relative flex flex-col items-center justify-center rounded-xl border border-amber-400/30 bg-[#0A0E17]/95 px-4 py-8 overflow-hidden select-none min-h-[430px]"
+      className="relative flex flex-col items-center justify-between bg-[#0B0F17] border border-white/15 px-4 py-6 overflow-hidden select-none min-h-[410px] gap-4"
       onPointerMove={(e) => {
         if (isDragging || isTearingBurst) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
         const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
-        setTilt({ rx: -ny * 8, ry: nx * 10 });
+        setTilt({ rx: -ny * 10, ry: nx * 13 });
       }}
       onPointerLeave={() => {
         if (!isDragging) setTilt({ rx: 0, ry: 0 });
+        setIsHovered(false);
       }}
     >
-      {/* Dynamic radial aura */}
+      <RegistrationMarks tone="dark" />
+
+      {/* Clean ambient radial glow centered behind floating pouch */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-opacity duration-200"
         style={{
           background: `radial-gradient(circle at 50% 48%, ${palette.primary}${
-            isTearingBurst ? '55' : lightLeakIntensity > 0.15 ? '38' : '22'
-          } 0%, ${palette.secondary}18 35%, transparent 72%)`,
+            isTearingBurst ? '55' : lightLeakIntensity > 0.12 ? '3D' : '26'
+          } 0%, ${palette.secondary}16 38%, transparent 72%)`,
         }}
       />
 
-      {/* Burst shockwave & radial particles (NO cards fan out!) */}
+      {/* Burst shockwave & radial particles */}
       {isTearingBurst && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden z-20">
           <div
             className="absolute rounded-full border-2"
             style={{
@@ -436,81 +405,75 @@ export function DaglatroPackTearStage({
         </div>
       )}
 
-      {/* Pack header info */}
-      <div className="relative z-10 mb-5 flex flex-col items-center text-center gap-1">
-        <span
-          className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border"
-          style={{
-            backgroundColor: `${palette.primary}22`,
-            borderColor: `${palette.primary}66`,
-            color: palette.secondary,
-          }}
-        >
-          {palette.badgeText}
+      {/* Minimal title bar — no pill clutter or extra subtitle wall */}
+      <div className="relative z-10 w-full flex items-center justify-between gap-3 border-b border-white/10 pb-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
+          <h3 className="font-display text-sm sm:text-base font-bold uppercase tracking-wider text-white truncate">
+            {pack.name}
+          </h3>
+        </div>
+        <span className="font-mono-num text-[11px] font-bold text-white/60 shrink-0">
+          {Math.round(tearProgress)}%
         </span>
-        <h3 className="font-display text-lg sm:text-xl font-black uppercase tracking-wide text-white">
-          {pack.name}
-        </h3>
-        <p className="text-[11px] text-slate-300 max-w-md">{pack.descriptionEs}</p>
       </div>
 
-      {/* 3D Interactive Sealed Booster Pouch using pack's exact artwork */}
+      {/* Frameless Floating Booster Pack Pouch */}
       <div
-        className="relative z-10 flex items-center justify-center"
+        className="relative z-10 flex items-center justify-center my-1"
         style={{ perspective: '950px' }}
       >
         <div
-          className="relative w-[210px] sm:w-[230px] aspect-[240/340] transition-transform duration-100"
+          className="relative w-[200px] sm:w-[224px] aspect-[240/340] transition-transform duration-100"
           style={{
             transform: `translate3d(${tremorX}px, ${tremorY + pouchDropY}px, 0) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${
-              isTearingBurst ? 1.05 - wrapperDropT * 0.14 : isDragging ? 1.03 : 1
+              isTearingBurst ? 1.06 - wrapperDropT * 0.14 : isDragging ? 1.04 : 1
             })`,
             opacity: pouchOpacity,
+            filter: `drop-shadow(0 22px 34px rgba(0,0,0,0.8)) drop-shadow(0 0 ${
+              14 + Math.round(lightLeakIntensity * 22)
+            }px ${palette.primary}44)`,
           }}
         >
-          {/* Lower Foil Pouch Body (bottom 84% of pack image) */}
+          {/* Lower Foil Pouch Body (no outer frame box!) */}
           <div
-            className="absolute inset-0 rounded-xl overflow-hidden border-2 shadow-[0_24px_55px_rgba(0,0,0,0.85)] bg-[#0E1420]"
+            className="absolute inset-0 overflow-hidden"
             style={{
               clipPath: 'polygon(0 16%, 100% 16%, 100% 100%, 0 100%)',
-              borderColor: `${palette.secondary}88`,
             }}
           >
-            <img
+            <ResilientImage
               src={pack.imageUrl}
               alt={pack.name}
-              referrerPolicy="no-referrer"
               draggable={false}
               className="w-full h-full object-contain pointer-events-none select-none"
             />
-            {/* Dynamic holographic sheen across pouch */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 mix-blend-screen opacity-55"
               style={{
-                background: `linear-gradient(${115 + tilt.ry * 2}deg, transparent 22%, ${palette.primary}44 48%, rgba(255,255,255,0.42) 52%, transparent 74%)`,
+                background: `linear-gradient(${115 + tilt.ry * 2.2}deg, transparent 22%, ${palette.primary}44 48%, rgba(255,255,255,0.46) 52%, transparent 74%)`,
               }}
             />
           </div>
 
-          {/* Glowing Light Seam along the tear line (y = 16%) */}
+          {/* Sleek Glowing Light Seam along the tear line */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-0 right-0 top-[15%] h-3 -translate-y-1/2 z-20"
+            className="pointer-events-none absolute left-0 right-0 top-[16%] h-2.5 -translate-y-1/2 z-20"
             style={{
               opacity: Math.max(lightLeakIntensity, burstPower),
-              width: isTearingBurst ? '100%' : `${Math.max(12, tearProgress)}%`,
+              width: isTearingBurst ? '100%' : `${Math.max(8, tearProgress)}%`,
               marginLeft: tearDirection === -1 ? 'auto' : '0',
               marginRight: tearDirection === -1 ? '0' : 'auto',
               background: `linear-gradient(90deg, ${palette.primary}, #FFFFFF, ${palette.secondary})`,
-              boxShadow: `0 0 ${16 + burstPower * 28}px ${4 + burstPower * 10}px #FFFFFF, 0 0 36px ${palette.primary}`,
-              borderRadius: '9999px',
+              boxShadow: `0 0 ${14 + burstPower * 28}px ${3 + burstPower * 10}px #FFFFFF, 0 0 32px ${palette.primary}`,
             }}
           />
 
-          {/* Top Tear Strip Cap (top 16.5% of pack image — peels away as player tears) */}
+          {/* Top Tear Strip Cap */}
           <div
-            className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none z-20"
+            className="absolute inset-0 overflow-hidden pointer-events-none z-20"
             style={{
               clipPath: 'polygon(0 0, 100% 0, 100% 16.5%, 0 16.5%)',
               transformOrigin: tearDirection === 1 ? 'right 16%' : 'left 16%',
@@ -518,77 +481,75 @@ export function DaglatroPackTearStage({
               opacity: Math.max(0, 1 - capFlyT * 1.1),
             }}
           >
-            <img
+            <ResilientImage
               src={pack.imageUrl}
               alt=""
-              referrerPolicy="no-referrer"
               draggable={false}
               className="w-full h-full object-contain select-none"
             />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 border-t-2 border-x-2 rounded-t-xl"
-              style={{ borderColor: `${palette.secondary}99` }}
-            />
           </div>
 
-          {/* Perforated Interactive Drag Handle */}
+          {/* Transparent Interactive Tear Hitbox — sleek dotted laser line only, zero pill clutter */}
           {!isTearingBurst && (
             <div
               ref={stripRef}
               data-testid="daglatro-pack-tear-strip"
+              onPointerEnter={() => setIsHovered(true)}
+              onPointerLeave={() => setIsHovered(false)}
               onPointerDown={handleStripPointerDown}
               onPointerMove={handleStripPointerMove}
               onPointerUp={handleStripPointerUp}
               onPointerCancel={handleStripPointerUp}
-              className={`absolute left-0 right-0 top-[4%] h-[24%] z-30 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none ${
-                isDragging ? 'scale-[1.02]' : ''
-              }`}
+              role="slider"
+              aria-label="Desliza sobre la línea superior para abrir el sobre"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(tearProgress)}
+              className="absolute left-0 right-0 top-[6%] h-[20%] z-30 flex items-center justify-center cursor-ew-resize touch-none"
             >
               <div
-                className="mx-2 w-full py-1 px-2.5 rounded-full border border-dashed backdrop-blur-sm flex items-center justify-between text-[10px] font-black uppercase tracking-wider shadow-lg transition-all"
+                className="w-full h-[2px] border-t border-dashed transition-opacity duration-150"
                 style={{
-                  backgroundColor: isDragging
-                    ? 'rgba(15, 23, 42, 0.92)'
-                    : 'rgba(10, 14, 24, 0.78)',
                   borderColor: palette.secondary,
-                  color: '#FFFFFF',
+                  opacity: isDragging || isHovered ? 0.9 : 0.42,
+                  boxShadow: isDragging ? `0 0 10px ${palette.primary}` : undefined,
                 }}
-              >
-                <Scissors className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span>
-                  {tearProgress > 8
-                    ? `Rasgando ${Math.round(tearProgress)}%`
-                    : 'Desliza para abrir'}
-                </span>
-                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              </div>
+              />
             </div>
           )}
         </div>
       </div>
 
-      {/* Tactile instant-open button */}
-      <div className="relative z-10 mt-6 flex flex-col items-center gap-2">
-        <button
+      {/* Compact Endfield tear gauge + action trigger */}
+      <div className="relative z-10 w-full max-w-xs flex flex-col items-center gap-2.5">
+        <div className="w-full h-1.5 bg-[#161C26] tactical-hatch overflow-hidden border border-white/15">
+          <div
+            className="h-full transition-all duration-75"
+            style={{
+              width: `${tearProgress}%`,
+              marginLeft: tearDirection === -1 ? 'auto' : undefined,
+              background:
+                tearProgress > 18
+                  ? `linear-gradient(90deg, ${palette.primary}, #FFE600, ${palette.secondary})`
+                  : '#FFE600',
+            }}
+          />
+        </div>
+
+        <TacticalButton
           type="button"
+          variant="hazard"
+          size="sm"
           data-testid="daglatro-tear-pack-btn"
           disabled={isTearingBurst}
           onClick={handleInstantTear}
-          className="px-5 py-2.5 rounded-lg border-2 font-display text-xs sm:text-sm font-black uppercase tracking-wider transition-all shadow-lg disabled:opacity-50 cursor-pointer flex items-center gap-2"
-          style={{
-            backgroundColor: palette.primary,
-            borderColor: palette.secondary,
-            color: '#081018',
-          }}
+          className="w-full"
         >
-          <Scissors className="w-4 h-4" />
-          {isTearingBurst ? 'Abriendo sobre...' : 'Rasgar sobre'}
-        </button>
-        <p className="text-[11px] font-mono-num text-slate-400">
-          Arrastra la banda superior de lado a lado o pulsa Rasgar sobre
-        </p>
+          <Scissors className="w-4 h-4" aria-hidden="true" />
+          <span>{isTearingBurst ? 'Abriendo sobre...' : 'Rasgar sobre'}</span>
+        </TacticalButton>
       </div>
     </div>
   );
 }
+

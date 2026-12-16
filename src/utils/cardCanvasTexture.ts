@@ -6,11 +6,14 @@ const CANVAS_H = 716;
 
 const CARD_ASPECT = 63 / 88;
 export type CardImageQuality = 'preview' | 'hd';
+export type CardImagePriority = 'high' | 'normal' | 'low';
 
 const imageCache = new Map<string, HTMLImageElement>();
 const resolvedSrcCache = new Map<string, string>();
 const decodedImageUrls = new Set<string>();
-const failedImageUrls = new Set<string>();
+const failedImageCooldowns = new Map<string, number>();
+const IMAGE_FAILURE_COOLDOWN_MS = 12000;
+const MAX_CONCURRENT_IMAGE_FETCHES = 6;
 const pendingImageLoads = new Map<
   string,
   {
@@ -19,6 +22,86 @@ const pendingImageLoads = new Map<
   }
 >();
 const downsampledTextureCache = new Map<string, HTMLCanvasElement>();
+const imageRetryListeners = new Set<() => void>();
+
+function notifyImageRetryIfFailed() {
+  if (failedImageCooldowns.size === 0) return;
+  failedImageCooldowns.clear();
+  imageRetryListeners.forEach((listener) => listener());
+}
+
+let globalRetryHooksInstalled = false;
+function ensureGlobalRetryHooks() {
+  if (globalRetryHooksInstalled || typeof window === 'undefined') return;
+  globalRetryHooksInstalled = true;
+  window.addEventListener('online', () => {
+    notifyImageRetryIfFailed();
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        notifyImageRetryIfFailed();
+      }
+    });
+  }
+}
+
+export function subscribeImageRetry(listener: () => void): () => void {
+  ensureGlobalRetryHooks();
+  imageRetryListeners.add(listener);
+  return () => {
+    imageRetryListeners.delete(listener);
+  };
+}
+
+function isCacheKeyInCooldown(cacheKey: string): boolean {
+  const expiresAt = failedImageCooldowns.get(cacheKey);
+  if (!expiresAt) return false;
+  if (Date.now() >= expiresAt) {
+    failedImageCooldowns.delete(cacheKey);
+    return false;
+  }
+  return true;
+}
+
+interface QueuedFetchTask {
+  cacheKey: string;
+  run: () => Promise<void>;
+}
+
+const queuedFetches: Record<CardImagePriority, QueuedFetchTask[]> = {
+  high: [],
+  normal: [],
+  low: [],
+};
+let activeImageFetches = 0;
+
+function pumpImageFetchQueue() {
+  while (activeImageFetches < MAX_CONCURRENT_IMAGE_FETCHES) {
+    const next =
+      queuedFetches.high.shift() ??
+      queuedFetches.normal.shift() ??
+      queuedFetches.low.shift();
+    if (!next) break;
+    activeImageFetches++;
+    void next
+      .run()
+      .catch(() => {})
+      .finally(() => {
+        activeImageFetches = Math.max(0, activeImageFetches - 1);
+        pumpImageFetchQueue();
+      });
+  }
+}
+
+function enqueueImageFetch(
+  cacheKey: string,
+  priority: CardImagePriority,
+  run: () => Promise<void>
+) {
+  queuedFetches[priority].push({ cacheKey, run });
+  pumpImageFetchQueue();
+}
 
 export interface ProxyOptions {
   customProxy?: string;
@@ -101,12 +184,17 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
     parsed.hostname === 'assets.tcgdex.net' ||
     parsed.hostname === 'images.pokemontcg.io' ||
     parsed.hostname === 'www.serebii.net';
-  const isBalatroHost = parsed.hostname === 'balatrowiki.org';
+  const isBalatroHost =
+    parsed.hostname === 'balatrowiki.org' ||
+    parsed.hostname === 'static.wikia.nocookie.net';
 
   if (isBalatroHost) {
-    candidates.push(url);
+    if (isExpressHost) {
+      candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+    }
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
+    candidates.push(url);
   } else if (isSafebooru) {
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1`);
@@ -155,7 +243,9 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       parsed.hostname === 'assets.tcgdex.net' ||
       parsed.hostname === 'images.pokemontcg.io' ||
       parsed.hostname === 'www.serebii.net';
-    const isBalatroHost = parsed.hostname === 'balatrowiki.org';
+    const isBalatroHost =
+      parsed.hostname === 'balatrowiki.org' ||
+      parsed.hostname === 'static.wikia.nocookie.net';
     const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
     const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
@@ -165,8 +255,13 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
     }
 
     if (isBalatroHost) {
-      previewList.push(url);
+      if (isExpressHost) {
+        previewList.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&q=95`);
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+      previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
+      previewList.push(url);
     } else if (isSafebooru) {
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
@@ -192,6 +287,25 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
   } catch {
     return getCardImageCandidates(url, options);
   }
+}
+
+/**
+ * Ordered candidate list for standard <img> elements (CORS not required), appending the raw origin
+ * URL as a guaranteed final fallback if external CDNs/proxies hiccup on mobile networks.
+ */
+export function getResilientImageCandidates(
+  url: string,
+  quality: CardImageQuality = 'preview',
+  options?: ProxyOptions
+): string[] {
+  const base =
+    quality === 'hd'
+      ? getCardImageCandidates(url, options)
+      : getCardPreviewCandidates(url, options);
+  if (!/^https?:\/\//i.test(url)) {
+    return base;
+  }
+  return Array.from(new Set([...base, url]));
 }
 
 /**
@@ -406,7 +520,7 @@ async function decodeImageFromSrc(src: string, crossOrigin?: string): Promise<HT
 
 async function fetchExternalImageAsBlobUrl(candidate: string): Promise<string> {
   const isSameOriginProxy = candidate.startsWith('/');
-  const timeoutMs = isSameOriginProxy ? 15000 : 4500;
+  const timeoutMs = isSameOriginProxy ? 18000 : 9000;
   const signal =
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(timeoutMs)
@@ -435,12 +549,21 @@ async function fetchExternalImageAsBlobUrl(candidate: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
-function startTieredFetch(url: string, quality: CardImageQuality) {
+function startTieredFetch(
+  url: string,
+  quality: CardImageQuality,
+  priority: CardImagePriority = 'normal'
+) {
   const cacheKey = `${quality}:${url}`;
-  const subscribers = pendingImageLoads.get(cacheKey);
-  if (!subscribers) return;
+  if (!pendingImageLoads.has(cacheKey)) return;
 
-  const startLoad = async () => {
+  enqueueImageFetch(cacheKey, priority, async () => {
+    const activeSubscribers = pendingImageLoads.get(cacheKey);
+    if (!activeSubscribers || activeSubscribers.onReady.size === 0) {
+      pendingImageLoads.delete(cacheKey);
+      return;
+    }
+
     const candidates =
       quality === 'preview' ? getCardPreviewCandidates(url) : getCardImageCandidates(url);
     const isExternal = /^https?:\/\//i.test(url);
@@ -454,6 +577,7 @@ function startTieredFetch(url: string, quality: CardImageQuality) {
           imageCache.set(cacheKey, img);
           resolvedSrcCache.set(cacheKey, blobUrl);
           decodedImageUrls.add(cacheKey);
+          failedImageCooldowns.delete(cacheKey);
           const pending = pendingImageLoads.get(cacheKey);
           pendingImageLoads.delete(cacheKey);
           pending?.onReady.forEach((cb) => cb(img));
@@ -466,13 +590,14 @@ function startTieredFetch(url: string, quality: CardImageQuality) {
         }
       }
 
-      // Direct <img> fallback for local assets or non-fetch paths
+      // Direct <img> fallback for local assets or same-origin proxy paths
       if (!isExternal || candidate.startsWith('/')) {
         try {
           const img = await decodeImageFromSrc(candidate, isExternal ? 'anonymous' : undefined);
           imageCache.set(cacheKey, img);
           resolvedSrcCache.set(cacheKey, img.src);
           decodedImageUrls.add(cacheKey);
+          failedImageCooldowns.delete(cacheKey);
           const pending = pendingImageLoads.get(cacheKey);
           pendingImageLoads.delete(cacheKey);
           pending?.onReady.forEach((cb) => cb(img));
@@ -483,24 +608,26 @@ function startTieredFetch(url: string, quality: CardImageQuality) {
       }
     }
 
-    failedImageUrls.add(cacheKey);
+    failedImageCooldowns.set(cacheKey, Date.now() + IMAGE_FAILURE_COOLDOWN_MS);
     const pending = pendingImageLoads.get(cacheKey);
     pendingImageLoads.delete(cacheKey);
     pending?.onError.forEach((cb) => cb());
-  };
-
-  void startLoad();
+  });
 }
 
 export function loadCardImage(
   url: string,
   onReady: (img: HTMLImageElement) => void,
   onError?: () => void,
-  quality: CardImageQuality = 'preview'
+  quality: CardImageQuality = 'preview',
+  priority?: CardImagePriority
 ): () => void {
+  ensureGlobalRetryHooks();
   const effectiveQuality: CardImageQuality = isPerformanceModeActive()
     ? 'preview'
     : quality;
+  const effectivePriority: CardImagePriority =
+    priority ?? (effectiveQuality === 'hd' ? 'high' : 'normal');
   const hdKey = `hd:${url}`;
   const prevKey = `preview:${url}`;
 
@@ -531,7 +658,7 @@ export function loadCardImage(
   if (effectiveQuality === 'hd') {
     if (hasPreview && existingPreview) {
       onReady(existingPreview);
-    } else if (!failedImageUrls.has(prevKey)) {
+    } else if (!isCacheKeyInCooldown(prevKey)) {
       cancelPreviewSub = subscribeQualityLoad(
         url,
         'preview',
@@ -540,13 +667,14 @@ export function loadCardImage(
             onReady(prevImg);
           }
         },
-        undefined
+        undefined,
+        'high'
       );
     }
   }
 
   const cacheKey = `${effectiveQuality}:${url}`;
-  if (failedImageUrls.has(cacheKey)) {
+  if (isCacheKeyInCooldown(cacheKey)) {
     if (!hasPreview) onError?.();
     return () => {
       cancelled = true;
@@ -563,7 +691,8 @@ export function loadCardImage(
     },
     () => {
       if (!cancelled && !hasPreview) onError?.();
-    }
+    },
+    effectivePriority
   );
 
   return () => {
@@ -577,7 +706,8 @@ function subscribeQualityLoad(
   url: string,
   quality: CardImageQuality,
   onReady: (img: HTMLImageElement) => void,
-  onError?: () => void
+  onError?: () => void,
+  priority: CardImagePriority = 'normal'
 ): () => void {
   const cacheKey = `${quality}:${url}`;
   let subscribers = pendingImageLoads.get(cacheKey);
@@ -598,7 +728,7 @@ function subscribeQualityLoad(
   if (onError) subscribers.onError.add(errorHandler);
 
   if (!alreadyLoading) {
-    startTieredFetch(url, quality);
+    startTieredFetch(url, quality, priority);
   }
 
   return () => {

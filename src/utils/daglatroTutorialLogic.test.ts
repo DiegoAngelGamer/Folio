@@ -9,6 +9,7 @@ import {
 } from './daglatroEngine';
 import {
   canTutorialDiscardSelection,
+  canTutorialPlayHand,
   createTutorialDaglatroRun,
   DAGLATRO_TUTORIAL_STEPS,
   enterTutorialShopFromCashOut,
@@ -107,4 +108,16 @@ test('Full predetermined tutorial walkthrough completes Round 1 -> Shop -> Consu
   const bossReversed = playHand(reversedRun, [...TUTORIAL_SUGGESTED_BOSS_SPADE_IDS], detRng);
   assert.equal(bossReversed.handScore, 2200);
   assert.ok(bossOptimal.handScore > bossReversed.handScore);
+
+  // Softlock guard: before clicking "¡A por el Jefe!" (boss_explain_and_order), play & discard are blocked
+  assert.equal(canTutorialPlayHand('boss_explain_and_order').ok, false);
+  assert.equal(
+    canTutorialDiscardSelection('boss_explain_and_order', run.hand, ['tut-boss-c-7']).ok,
+    false
+  );
+  assert.equal(canTutorialPlayHand('boss_play_and_win').ok, true);
+  assert.equal(
+    canTutorialDiscardSelection('boss_play_and_win', run.hand, ['tut-boss-c-7']).ok,
+    true
+  );
 });

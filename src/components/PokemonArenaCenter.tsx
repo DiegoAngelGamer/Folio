@@ -30,7 +30,7 @@ import { FINISH_MAP } from '../data/finishes';
 import { LOANER_POKEMON_IDS } from '../data/pokemonStats';
 import { useArenaRoom } from '../hooks/useArenaRoom';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
-import { getProxiedImageSrc } from '../utils/cardCanvasTexture';
+import { ResilientImage } from './ResilientImage';
 import {
   ARENA_CUPS,
   ARENA_UNLOCK_POKEMON_CARD_COUNT,
@@ -977,8 +977,9 @@ export function PokemonArenaCenter({
                           className="w-24 aspect-[63/88] border border-[#CBD2D9] dark:border-[#343D4B] overflow-hidden bg-[#1A202C] shrink-0 cursor-pointer hover:border-[#FFE600] self-center"
                         >
                           {cardDef?.imageUrl && (
-                            <img
-                              src={getProxiedImageSrc(cardDef.imageUrl)}
+                            <ResilientImage
+                              src={cardDef.imageUrl}
+                              quality="preview"
                               alt={fighter.title}
                               className="w-full h-full object-cover"
                               style={{ objectPosition: cardDef.imagePosition ?? '50% 25%' }}
@@ -1026,8 +1027,9 @@ export function PokemonArenaCenter({
                           }`}
                         >
                           {def?.imageUrl && (
-                            <img
-                              src={getProxiedImageSrc(def.imageUrl)}
+                            <ResilientImage
+                              src={def.imageUrl}
+                              quality="preview"
                               alt={def.title}
                               className="w-9 h-12 object-cover border border-black/20 shrink-0"
                             />
@@ -1116,8 +1118,9 @@ export function PokemonArenaCenter({
                               className="w-10 h-14 border border-[#CBD2D9] dark:border-[#323B4B] overflow-hidden bg-[#1A202C]"
                             >
                               {def?.imageUrl && (
-                                <img
-                                  src={getProxiedImageSrc(def.imageUrl)}
+                                <ResilientImage
+                                  src={def.imageUrl}
+                                  quality="preview"
                                   alt={def.title}
                                   className="w-full h-full object-cover"
                                 />

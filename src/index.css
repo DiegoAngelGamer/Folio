@@ -1603,17 +1603,8 @@ html.sw-render-mode .blur-2xl {
   }
 }
 
-@keyframes daglatro-violet-pulse {
-  0%, 100% {
-    filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.85)) drop-shadow(0 0 18px rgba(124, 58, 237, 0.55));
-  }
-  50% {
-    filter: drop-shadow(0 0 13px rgba(192, 132, 252, 0.95)) drop-shadow(0 0 26px rgba(139, 92, 246, 0.78));
-  }
-}
-
 .daglatro-joker-foil-glow {
-  animation: daglatro-violet-pulse 2.6s ease-in-out infinite;
+  filter: drop-shadow(0 3px 6px rgba(8, 36, 48, 0.42));
 }
 
 @keyframes daglatro-ablaze-pulse {
@@ -1656,22 +1647,396 @@ html.sw-render-mode .blur-2xl {
   animation: daglatro-ablaze-sweep 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+.daglatro-foil-sweep {
+  background-image:
+    repeating-linear-gradient(
+      128deg,
+      rgba(14, 116, 144, 0.18) 0px,
+      rgba(14, 116, 144, 0.18) 1.5px,
+      rgba(165, 243, 252, 0.10) 1.5px,
+      rgba(165, 243, 252, 0.10) 3.5px
+    ),
+    repeating-linear-gradient(
+      38deg,
+      rgba(15, 118, 110, 0.12) 0px,
+      rgba(15, 118, 110, 0.12) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
 .daglatro-foil-sweep::after {
   content: '';
   position: absolute;
   inset: -12% auto -12% 0;
+  width: 52%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 30%,
+    rgba(207, 250, 254, 0.30) 50%,
+    rgba(20, 184, 166, 0.16) 70%,
+    transparent 100%
+  );
+  mix-blend-mode: soft-light;
+  animation: daglatro-foil-sweep 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* --- Holographic, Polychrome & Negative Joker/Card Editions (Foil-equivalent punch) --- */
+@keyframes daglatro-prism-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes daglatro-holo-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.7)) drop-shadow(0 0 14px rgba(56, 189, 248, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(236, 72, 153, 0.8)) drop-shadow(0 0 18px rgba(168, 85, 247, 0.55));
+  }
+}
+
+@keyframes daglatro-polychrome-glow-pulse {
+  0% {
+    filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.85)) drop-shadow(0 0 16px rgba(250, 204, 21, 0.55));
+  }
+  33% {
+    filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.85)) drop-shadow(0 0 16px rgba(16, 185, 129, 0.58));
+  }
+  66% {
+    filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.88)) drop-shadow(0 0 16px rgba(236, 72, 153, 0.6));
+  }
+  100% {
+    filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.85)) drop-shadow(0 0 16px rgba(250, 204, 21, 0.55));
+  }
+}
+
+@keyframes daglatro-negative-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 7px rgba(34, 211, 238, 0.82)) drop-shadow(0 0 15px rgba(14, 165, 233, 0.48));
+  }
+  50% {
+    filter: drop-shadow(0 0 11px rgba(103, 232, 249, 0.92)) drop-shadow(0 0 20px rgba(244, 114, 182, 0.52));
+  }
+}
+
+.daglatro-joker-holo-glow {
+  animation: daglatro-holo-glow-pulse 2.6s ease-in-out infinite;
+}
+
+.daglatro-joker-polychrome-glow {
+  animation: daglatro-polychrome-glow-pulse 3.1s linear infinite;
+}
+
+.daglatro-joker-negative-glow {
+  animation: daglatro-negative-glow-pulse 2.4s ease-in-out infinite;
+}
+
+.daglatro-holo-sweep {
+  background-image:
+    repeating-linear-gradient(
+      118deg,
+      rgba(236, 72, 153, 0.22) 0px,
+      rgba(168, 85, 247, 0.24) 4px,
+      rgba(34, 211, 238, 0.24) 8px,
+      rgba(250, 204, 21, 0.18) 12px
+    ),
+    linear-gradient(135deg, rgba(236, 72, 153, 0.34), rgba(139, 92, 246, 0.36), rgba(6, 182, 212, 0.34));
+  background-size: 200% 200%;
+  animation: daglatro-prism-shift 4.2s ease-in-out infinite;
+}
+
+.daglatro-holo-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -14% auto -14% 0;
   width: 56%;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(192, 132, 252, 0.35) 32%,
-    rgba(243, 232, 255, 0.78) 50%,
-    rgba(168, 85, 247, 0.42) 68%,
+    rgba(236, 72, 153, 0.44) 24%,
+    rgba(255, 255, 255, 0.48) 50%,
+    rgba(34, 211, 238, 0.44) 76%,
+    transparent 100%
+  );
+  mix-blend-mode: soft-light;
+  animation: daglatro-foil-sweep 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.daglatro-polychrome-sweep {
+  background-image: linear-gradient(
+    122deg,
+    rgba(239, 68, 68, 0.48) 0%,
+    rgba(245, 158, 11, 0.46) 18%,
+    rgba(16, 185, 129, 0.46) 36%,
+    rgba(14, 165, 233, 0.50) 54%,
+    rgba(168, 85, 247, 0.50) 72%,
+    rgba(236, 72, 153, 0.48) 88%,
+    rgba(239, 68, 68, 0.48) 100%
+  );
+  background-size: 220% 220%;
+  mix-blend-mode: multiply;
+  animation: daglatro-prism-shift 3.2s linear infinite;
+}
+
+.daglatro-polychrome-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -16% auto -16% 0;
+  width: 64%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(250, 204, 21, 0.45) 22%,
+    rgba(236, 72, 153, 0.52) 44%,
+    rgba(56, 189, 248, 0.52) 66%,
+    rgba(52, 211, 153, 0.45) 84%,
     transparent 100%
   );
   mix-blend-mode: screen;
-  animation: daglatro-foil-sweep 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: daglatro-foil-sweep 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.daglatro-negative-sweep {
+  background-image:
+    repeating-linear-gradient(
+      142deg,
+      rgba(34, 211, 238, 0.16) 0px,
+      rgba(34, 211, 238, 0.16) 2px,
+      rgba(244, 114, 182, 0.12) 2px,
+      rgba(244, 114, 182, 0.12) 4px
+    ),
+    radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.22), rgba(15, 23, 42, 0.42));
+}
+
+.daglatro-negative-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -14% auto -14% 0;
+  width: 52%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(34, 211, 238, 0.32) 30%,
+    rgba(255, 255, 255, 0.52) 50%,
+    rgba(244, 114, 182, 0.34) 70%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: daglatro-foil-sweep 2.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* --- Amber Acorn center mist over flipped non-Balatro Folio Jokers --- */
+@keyframes daglatro-mist-drift-a {
+  0%, 100% {
+    transform: translate3d(-10%, -4%, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(12%, 5%, 0) scale(1.1);
+  }
+}
+
+@keyframes daglatro-mist-drift-b {
+  0%, 100% {
+    transform: translate3d(10%, 4%, 0) scale(1.08);
+  }
+  50% {
+    transform: translate3d(-12%, -5%, 0) scale(0.98);
+  }
+}
+
+.daglatro-acorn-mist-a {
+  animation: daglatro-mist-drift-a 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.daglatro-acorn-mist-b {
+  animation: daglatro-mist-drift-b 4.7s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* --- Tarot / Consumable & Hand Retirement & Endfield UI Assembly Animations --- */
+@keyframes daglatro-suit-flip {
+  0% {
+    transform: perspective(700px) rotateY(0deg) scale(1);
+  }
+  42% {
+    transform: perspective(700px) rotateY(94deg) translateY(-10px) scale(1.08);
+    filter: brightness(1.3);
+  }
+  58% {
+    transform: perspective(700px) rotateY(86deg) translateY(-10px) scale(1.08);
+    filter: brightness(1.35);
+  }
+  100% {
+    transform: perspective(700px) rotateY(0deg) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes daglatro-tarot-morph {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
+  30% {
+    transform: translate3d(0, -14px, 0) scale(1.12) rotate(-3deg);
+    filter: brightness(1.45) saturate(1.35);
+  }
+  65% {
+    transform: translate3d(0, -6px, 0) scale(1.05) rotate(2deg);
+    filter: brightness(1.18);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes daglatro-money-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale(0.75);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(-50%, -10px, 0) scale(1.14);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(-50%, -18px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -26px, 0) scale(0.95);
+  }
+}
+
+@keyframes daglatro-card-retire {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(8px, -16px, 0) rotate(4deg) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(72px, -90px, 0) rotate(14deg) scale(0.8);
+  }
+}
+
+@keyframes daglatro-assemble-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-72px, 0, 0) scale(0.96);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(4px, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes daglatro-assemble-top {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -56px, 0) scale(0.97);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes daglatro-assemble-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(72px, 0, 0) scale(0.97);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes daglatro-assemble-bottom {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 68px, 0) scale(0.97);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-daglatro-suit-flip {
+  animation: daglatro-suit-flip 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, filter;
+}
+
+.animate-daglatro-tarot-morph {
+  animation: daglatro-tarot-morph 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, filter;
+}
+
+.animate-daglatro-money-pop {
+  animation: daglatro-money-pop 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-card-retire {
+  animation: daglatro-card-retire 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-assemble-left {
+  animation: daglatro-assemble-left 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-assemble-top {
+  animation: daglatro-assemble-top 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-assemble-right {
+  animation: daglatro-assemble-right 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-assemble-bottom {
+  animation: daglatro-assemble-bottom 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 @keyframes daglatro-cashout-line-in {
@@ -1727,6 +2092,210 @@ html.sw-render-mode .blur-2xl {
   animation: daglatro-cashout-spark 0.85s cubic-bezier(0.14, 0.8, 0.28, 1) both;
 }
 
+/* --- DAGlatro Phase Transitions (Briefcase, Curtains, Stage Entrances) --- */
+@keyframes daglatro-briefcase-lid-top {
+  0% {
+    transform: translate3d(0, -104%, 0);
+  }
+  42% {
+    transform: translate3d(0, 0%, 0);
+  }
+  58% {
+    transform: translate3d(0, 0%, 0);
+  }
+  100% {
+    transform: translate3d(0, -106%, 0);
+  }
+}
+
+@keyframes daglatro-briefcase-lid-bottom {
+  0% {
+    transform: translate3d(0, 104%, 0);
+  }
+  42% {
+    transform: translate3d(0, 0%, 0);
+  }
+  58% {
+    transform: translate3d(0, 0%, 0);
+  }
+  100% {
+    transform: translate3d(0, 106%, 0);
+  }
+}
+
+@keyframes daglatro-briefcase-clasp-flash {
+  0%, 36% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  44% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  68%, 100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes daglatro-curtain-sweep-x {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(-105%, 0, 0);
+  }
+  44% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+  56% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    opacity: 0.9;
+    transform: translate3d(105%, 0, 0);
+  }
+}
+
+@keyframes daglatro-felt-door-left {
+  0% {
+    transform: translate3d(-102%, 0, 0);
+  }
+  42% {
+    transform: translate3d(0%, 0, 0);
+  }
+  58% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-104%, 0, 0);
+  }
+}
+
+@keyframes daglatro-felt-door-right {
+  0% {
+    transform: translate3d(102%, 0, 0);
+  }
+  42% {
+    transform: translate3d(0%, 0, 0);
+  }
+  58% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(104%, 0, 0);
+  }
+}
+
+@keyframes daglatro-stage-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes daglatro-dust-puff {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.35);
+  }
+  22% {
+    opacity: 0.85;
+    transform: translate3d(calc(var(--dust-x, 18px) * 0.3), calc(var(--dust-y, -20px) * 0.3), 0) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dust-x, 34px), var(--dust-y, -42px), 0) scale(1.7);
+  }
+}
+
+@keyframes daglatro-skip-stamp-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.55) rotate(-14deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-8deg);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+@keyframes daglatro-card-deal-seq {
+  0% {
+    opacity: 0;
+    transform: translate3d(96px, -22px, 0) rotate(9deg) scale(0.84);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-3px, -2px, 0) rotate(-1deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+.animate-daglatro-briefcase-top {
+  animation: daglatro-briefcase-lid-top var(--dag-trans-ms, 480ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.animate-daglatro-briefcase-bottom {
+  animation: daglatro-briefcase-lid-bottom var(--dag-trans-ms, 480ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.animate-daglatro-briefcase-clasp {
+  animation: daglatro-briefcase-clasp-flash var(--dag-trans-ms, 480ms) ease-out both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-curtain-sweep {
+  animation: daglatro-curtain-sweep-x var(--dag-trans-ms, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-felt-left {
+  animation: daglatro-felt-door-left var(--dag-trans-ms, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.animate-daglatro-felt-right {
+  animation: daglatro-felt-door-right var(--dag-trans-ms, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.animate-daglatro-stage-enter {
+  animation: daglatro-stage-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-daglatro-dust-puff {
+  animation: daglatro-dust-puff 0.72s cubic-bezier(0.16, 0.84, 0.32, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-skip-stamp {
+  animation: daglatro-skip-stamp-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-card-deal-seq {
+  animation: daglatro-card-deal-seq 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
 .sw-render-mode .sw-fire-fallback-show {
   display: block !important;
 }
@@ -1742,23 +2311,239 @@ html.sw-render-mode .blur-2xl {
   .animate-daglatro-ember,
   .animate-daglatro-fire-box,
   .animate-daglatro-card-deal,
+  .animate-daglatro-card-deal-seq,
   .animate-daglatro-cashout-line,
   .animate-daglatro-cashout-total,
   .animate-daglatro-cashout-spark,
+  .animate-daglatro-briefcase-top,
+  .animate-daglatro-briefcase-bottom,
+  .animate-daglatro-briefcase-clasp,
+  .animate-daglatro-curtain-sweep,
+  .animate-daglatro-felt-left,
+  .animate-daglatro-felt-right,
+  .animate-daglatro-stage-enter,
+  .animate-daglatro-dust-puff,
+  .animate-daglatro-skip-stamp,
   .animate-unlock-shockwave,
   .animate-unlock-celebrate-in,
   .daglatro-joker-foil-glow,
+  .daglatro-joker-holo-glow,
+  .daglatro-joker-polychrome-glow,
+  .daglatro-joker-negative-glow,
   .daglatro-joker-ablaze-glow,
   .daglatro-ablaze-sweep::after,
-  .daglatro-foil-sweep::after {
+  .daglatro-foil-sweep::after,
+  .daglatro-holo-sweep,
+  .daglatro-holo-sweep::after,
+  .daglatro-polychrome-sweep,
+  .daglatro-polychrome-sweep::after,
+  .daglatro-negative-sweep::after,
+  .daglatro-acorn-mist-a,
+  .daglatro-acorn-mist-b,
+  .animate-daglatro-suit-flip,
+  .animate-daglatro-tarot-morph,
+  .animate-daglatro-money-pop,
+  .animate-daglatro-card-retire,
+  .animate-daglatro-assemble-left,
+  .animate-daglatro-assemble-top,
+  .animate-daglatro-assemble-right,
+  .animate-daglatro-assemble-bottom {
     animation: none !important;
   }
   .daglatro-joker-foil-glow {
-    filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.85)) drop-shadow(0 0 20px rgba(124, 58, 237, 0.6));
+    filter: drop-shadow(0 3px 6px rgba(8, 36, 48, 0.42));
+  }
+  .daglatro-joker-holo-glow {
+    filter: drop-shadow(0 0 8px rgba(192, 132, 252, 0.72));
+  }
+  .daglatro-joker-polychrome-glow {
+    filter: drop-shadow(0 0 8px rgba(236, 72, 153, 0.8));
+  }
+  .daglatro-joker-negative-glow {
+    filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.82));
   }
   .daglatro-joker-ablaze-glow {
     filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.88)) drop-shadow(0 0 20px rgba(220, 38, 38, 0.6));
   }
 }
+
+/* ============================================================================
+   DAGLATRO MOBILE LANDSCAPE ZERO-SCROLL HANDHELD LAYOUT (orientation: landscape & max-height: 540px)
+   ============================================================================ */
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .daglatro-active-mode .daglatro-app-header-row {
+    height: 36px !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+
+  .daglatro-active-mode .daglatro-app-mobile-nav {
+    padding: 2px 8px !important;
+  }
+
+  .daglatro-active-mode .daglatro-app-mobile-nav button {
+    min-height: 26px !important;
+    padding: 2px 8px !important;
+    font-size: 10px !important;
+  }
+
+  .daglatro-active-mode .daglatro-telemetry-ribbon > div {
+    padding: 2px 10px !important;
+    gap: 6px !important;
+    font-size: 10px !important;
+  }
+
+  .daglatro-active-mode .daglatro-app-main {
+    padding: 4px 6px max(4px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .daglatro-landscape-shell {
+    flex-direction: row !important;
+    gap: 6px !important;
+    align-items: stretch !important;
+  }
+
+  .daglatro-landscape-hud {
+    width: 192px !important;
+    flex-shrink: 0 !important;
+    gap: 4px !important;
+    max-height: calc(100dvh - 68px);
+    overflow-y: auto;
+  }
+
+  .daglatro-landscape-hud-panel {
+    padding: 6px !important;
+  }
+
+  .daglatro-landscape-hud-panel > * + * {
+    margin-top: 4px !important;
+  }
+
+  .daglatro-landscape-blind-icon {
+    width: 28px !important;
+    height: 28px !important;
+    padding: 2px !important;
+  }
+
+  .daglatro-landscape-rule {
+    padding: 4px 6px !important;
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  .daglatro-landscape-scorebox {
+    padding: 4px 6px !important;
+  }
+
+  .daglatro-landscape-scorebox .font-mono-num {
+    font-size: 0.92rem !important;
+    line-height: 1.15 !important;
+  }
+
+  .daglatro-landscape-scoreboard {
+    padding: 4px 6px !important;
+  }
+
+  .daglatro-landscape-scoreboard .grid > div {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    font-size: 0.9rem !important;
+  }
+
+  .daglatro-landscape-stats {
+    gap: 3px !important;
+  }
+
+  .daglatro-landscape-stats > div {
+    padding: 3px 6px !important;
+  }
+
+  .daglatro-landscape-stats .font-mono-num {
+    font-size: 0.8rem !important;
+  }
+
+  .daglatro-landscape-main {
+    gap: 5px !important;
+    min-width: 0 !important;
+  }
+
+  .daglatro-landscape-top-grid {
+    grid-template-columns: 1fr 142px !important;
+    gap: 5px !important;
+  }
+
+  .daglatro-landscape-panel {
+    padding: 5px 7px !important;
+  }
+
+  .daglatro-landscape-panel > * + * {
+    margin-top: 3px !important;
+  }
+
+  .daglatro-landscape-tray,
+  .daglatro-landscape-tray-empty {
+    min-height: 76px !important;
+    height: auto !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .daglatro-landscape-cons-card {
+    width: 48px !important;
+  }
+
+  .daglatro-landscape-stage {
+    min-height: 82px !important;
+    padding: 6px 10px !important;
+    gap: 4px !important;
+  }
+
+  .daglatro-landscape-hand {
+    padding: 5px 8px !important;
+  }
+
+  .daglatro-landscape-hand > * + * {
+    margin-top: 3px !important;
+  }
+
+  .daglatro-landscape-hand-strip {
+    padding-top: 8px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .daglatro-landscape-card {
+    width: 48px !important;
+  }
+
+  .daglatro-landscape-actions {
+    gap: 8px !important;
+    padding-top: 1px !important;
+  }
+
+  .daglatro-landscape-music {
+    padding: 3px 6px !important;
+  }
+
+  .daglatro-landscape-hide {
+    display: none !important;
+  }
+
+  .daglatro-landscape-tutorial-root > * + * {
+    margin-top: 4px !important;
+  }
+
+  .daglatro-landscape-jimbo-sm {
+    width: 40px !important;
+    height: 54px !important;
+  }
+
+  .daglatro-landscape-vhs-text {
+    min-height: 24px !important;
+    font-size: 13px !important;
+    line-height: 1.18 !important;
+  }
+}
+
 
 

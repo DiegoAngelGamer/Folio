@@ -966,6 +966,8 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
       w.writeNumber(p.amount);
     }
     w.writeNumber(co.totalEarned);
+    w.writeNumber(co.baseCoinsEarned ?? 0);
+    w.writeBool(Boolean(co.baseCoinsCredited));
   }
 
   w.writeNumber(run.lastPlayedScore);
@@ -1237,6 +1239,8 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
       jokerPayouts[i] = { name: r.readString(), amount: r.readNumber() };
     }
     const totalEarned = r.readNumber();
+    const baseCoinsEarned = r.readNumber();
+    const baseCoinsCredited = r.readBool();
     cashOut = {
       blindName,
       blindReward,
@@ -1246,6 +1250,8 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
       interestCap,
       jokerPayouts,
       totalEarned,
+      baseCoinsEarned,
+      baseCoinsCredited,
     };
   }
 

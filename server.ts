@@ -19,6 +19,11 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'www.serebii.net',
   'balatrowiki.org',
   'static.wikia.nocookie.net',
+  'i.redd.it',
+  'i.pinimg.com',
+  '64.media.tumblr.com',
+  'cdna.artstation.com',
+  'cdnb.artstation.com',
 ]);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -108,6 +113,25 @@ function isAllowedImageUrl(raw: string): URL | null {
       }
     } else if (parsed.hostname === 'static.wikia.nocookie.net') {
       if (!/^\/balatrogame\/images\/[a-zA-Z0-9._/-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'i.redd.it') {
+      if (!/^\/[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'i.pinimg.com') {
+      if (!/^\/(originals|1200x|736x|564x)\/[a-zA-Z0-9/._-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === '64.media.tumblr.com') {
+      if (!/^\/[a-zA-Z0-9/._-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (
+      parsed.hostname === 'cdna.artstation.com' ||
+      parsed.hostname === 'cdnb.artstation.com'
+    ) {
+      if (!/^\/p\/assets\/images\/images\/[a-zA-Z0-9/._-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
         return null;
       }
     }
@@ -303,15 +327,30 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+  attachTradeWebSocketServer((handler) => {
+    httpServer.on('upgrade', handler);
+  });
+  attachArenaWebSocketServer((handler) => {
+    httpServer.on('upgrade', handler);
+  });
+
   if (!isProd) {
     const { createServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: { server: httpServer },
+        ...(hmrDisabled ? { hmr: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    app.use('/Folio', express.static(distDir, { index: false }));
     app.use(express.static(distDir, { index: false }));
     app.use((_req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
@@ -322,14 +361,6 @@ async function startServer() {
       }
     });
   }
-
-  const httpServer = http.createServer(app);
-  attachTradeWebSocketServer((handler) => {
-    httpServer.on('upgrade', handler);
-  });
-  attachArenaWebSocketServer((handler) => {
-    httpServer.on('upgrade', handler);
-  });
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);

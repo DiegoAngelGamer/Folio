@@ -11,10 +11,10 @@ import {
 import { CARD_MAP } from '../data/catalog';
 import { ELEMENT_VISUALS } from '../data/pokemonStats';
 import type { OwnedCardInstance } from '../types/cards';
-import { getProxiedImageSrc } from '../utils/cardCanvasTexture';
 import { createTutorialArenaFighters, getElementEffectiveness } from '../utils/pokemonArenaLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { PokemonStatColumn } from './PokemonStatColumn';
+import { ResilientImage } from './ResilientImage';
 import { ChamferPanel, TacticalButton } from './TacticalUI';
 
 type DagMood = 'welcome' | 'smug' | 'hype' | 'guard' | 'victory';
@@ -194,7 +194,7 @@ export function ProfessorDagPortrait({
         }}
       />
 
-      <img
+      <ResilientImage
         src="/assets/profesor-dag.png"
         alt="Profesor DAG"
         className="relative z-10 w-full h-full object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.55)]"
@@ -536,8 +536,9 @@ export function ArenaDagTutorial({ cards, onComplete }: ArenaDagTutorialProps) {
               <div className="flex items-center gap-4">
                 <div className="relative w-20 sm:w-24 aspect-[63/88] border-2 border-[#111316] bg-[#141820] overflow-hidden shrink-0">
                   {pDef?.imageUrl && (
-                    <img
-                      src={getProxiedImageSrc(pDef.imageUrl)}
+                    <ResilientImage
+                      src={pDef.imageUrl}
+                      quality="preview"
                       alt={initialPlayer.title}
                       className="w-full h-full object-cover"
                     />
@@ -659,8 +660,9 @@ export function ArenaDagTutorial({ cards, onComplete }: ArenaDagTutorialProps) {
               <div className="flex items-center gap-4">
                 <div className="relative w-20 sm:w-24 aspect-[63/88] border-2 border-[#FFE600]/60 bg-[#0B0E14] overflow-hidden shrink-0">
                   {dDef?.imageUrl && (
-                    <img
-                      src={getProxiedImageSrc(dDef.imageUrl)}
+                    <ResilientImage
+                      src={dDef.imageUrl}
+                      quality="preview"
                       alt={initialDag.title}
                       className={`w-full h-full object-cover transition-opacity duration-300 ${
                         dagHp <= 0 ? 'opacity-35 grayscale' : ''

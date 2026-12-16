@@ -177,10 +177,10 @@ vec3 cosineIridescence(float t, int theme) {
     c = vec3(1.0, 1.0, 0.9);
     d = vec3(0.18, 0.05, 0.42);
   } else if (theme == 10) {
-    a = vec3(0.56, 0.24, 0.92);
-    b = vec3(0.38, 0.26, 0.34);
-    c = vec3(1.0, 0.9, 1.0);
-    d = vec3(0.76, 0.58, 0.14);
+    a = vec3(0.34, 0.62, 0.78);
+    b = vec3(0.34, 0.32, 0.22);
+    c = vec3(1.0, 1.0, 0.9);
+    d = vec3(0.48, 0.14, 0.05);
   }
   return clamp(a + b * cos(6.2831853 * (c * t + d)), 0.0, 1.0);
 }
@@ -305,7 +305,7 @@ vec3 blendColorDodge(vec3 base, vec3 foil, float amount) {
   return mix(base, mixed, amount);
 }
 
-// Band-limited 9-tap Gaussian heightfield for smooth Sobel embossing/debossing without pixel tearing
+// Band-limited 5-tap Gaussian heightfield for smooth Sobel embossing/debossing without pixel tearing
 float evalReliefHeight(vec2 uv) {
   vec2 auv = artUv(uv);
   vec2 stepUv = max(uTexelSize * 4.5, vec2(1.0 / 210.0));
@@ -314,27 +314,30 @@ float evalReliefHeight(vec2 uv) {
   float r1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x, 0.0), 0.001, 0.999)));
   float d1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(0.0, -stepUv.y), 0.001, 0.999)));
   float u1 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(0.0,  stepUv.y), 0.001, 0.999)));
-  float c00 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(-stepUv.x, -stepUv.y), 0.001, 0.999)));
-  float c20 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x, -stepUv.y), 0.001, 0.999)));
-  float c02 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2(-stepUv.x,  stepUv.y), 0.001, 0.999)));
-  float c22 = luma(sampleBaseSrgb(uMap, clamp(auv + vec2( stepUv.x,  stepUv.y), 0.001, 0.999)));
-  float gaussL = (c * 4.0 + (l1 + r1 + d1 + u1) * 2.0 + (c00 + c20 + c02 + c22)) / 16.0;
+  float gaussL = (c * 4.0 + (l1 + r1 + d1 + u1) * 2.0) / 12.0;
   vec2 centerD = (uv - vec2(0.5, 0.54)) * vec2(1.0, 1.24);
   float subjectDome = 1.0 - smoothstep(0.14, 0.72, length(centerD));
   return clamp(gaussL * 0.68 + subjectDome * 0.32, 0.0, 1.0);
 }
 
-// 8-tap Sobel tangent-space gradient from smooth structural heightfield
+float evalSobelTapHeight(vec2 uv) {
+  float mipL = luma(linearToSrgb(texture2D(uMap, artUv(uv), 1.35).rgb));
+  vec2 centerD = (uv - vec2(0.5, 0.54)) * vec2(1.0, 1.24);
+  float subjectDome = 1.0 - smoothstep(0.14, 0.72, length(centerD));
+  return clamp(mipL * 0.68 + subjectDome * 0.32, 0.0, 1.0);
+}
+
+// 8-tap mip-filtered Sobel tangent-space gradient from smooth structural heightfield
 vec2 sampleSobelGradient(vec2 uv, float radiusScale) {
-  vec2 s = max(uTexelSize * 3.5, vec2(1.0 / 240.0)) * radiusScale;
-  float p00 = evalReliefHeight(clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998));
-  float p10 = evalReliefHeight(clamp(uv + vec2( 0.0, -s.y), 0.002, 0.998));
-  float p20 = evalReliefHeight(clamp(uv + vec2( s.x, -s.y), 0.002, 0.998));
-  float p01 = evalReliefHeight(clamp(uv + vec2(-s.x,  0.0), 0.002, 0.998));
-  float p21 = evalReliefHeight(clamp(uv + vec2( s.x,  0.0), 0.002, 0.998));
-  float p02 = evalReliefHeight(clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998));
-  float p12 = evalReliefHeight(clamp(uv + vec2( 0.0,  s.y), 0.002, 0.998));
-  float p22 = evalReliefHeight(clamp(uv + vec2( s.x,  s.y), 0.002, 0.998));
+  vec2 s = max(uTexelSize * 4.0, vec2(1.0 / 210.0)) * radiusScale;
+  float p00 = evalSobelTapHeight(clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998));
+  float p10 = evalSobelTapHeight(clamp(uv + vec2( 0.0, -s.y), 0.002, 0.998));
+  float p20 = evalSobelTapHeight(clamp(uv + vec2( s.x, -s.y), 0.002, 0.998));
+  float p01 = evalSobelTapHeight(clamp(uv + vec2(-s.x,  0.0), 0.002, 0.998));
+  float p21 = evalSobelTapHeight(clamp(uv + vec2( s.x,  0.0), 0.002, 0.998));
+  float p02 = evalSobelTapHeight(clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998));
+  float p12 = evalSobelTapHeight(clamp(uv + vec2( 0.0,  s.y), 0.002, 0.998));
+  float p22 = evalSobelTapHeight(clamp(uv + vec2( s.x,  s.y), 0.002, 0.998));
   float dX = (p20 + 2.0 * p21 + p22) - (p00 + 2.0 * p01 + p02);
   float dY = (p02 + 2.0 * p12 + p22) - (p00 + 2.0 * p10 + p20);
   return vec2(dX, dY);
@@ -726,9 +729,13 @@ void main() {
       vec3 fireFoil = mix(nihilitySpec, rubySpectrum, 0.52) * (0.56 + beam * 0.62 + slashPeak * 0.55 + emberGlow * 0.34);
       col = blendColorDodge(base, fireFoil, 0.72) + vec3(1.0, 0.52, 0.16) * embers * 1.05;
     } else {
-      vec3 rainbow = cosineIridescence(grating + moire * 0.14, 0);
-      float sparkle = microGlitter(vUv, tiltNorm, 58.0, 0.66, 0.9);
-      col = blendColorDodge(base, rainbow * (0.50 + beam * 0.52 + moire * 0.22), 0.70) + rainbow * sparkle * 0.70;
+      vec3 rainbow = cosineIridescence(grating + moire * 0.16, 0);
+      float sparkle = microGlitter(vUv, tiltNorm, 58.0, 0.64, 0.95);
+      float brightMask = smoothstep(0.36, 0.90, baseL);
+      vec3 holoGlaze = mix(vec3(1.0), clamp(rainbow * 1.22 + 0.14, 0.28, 1.04), 0.48 + moire * 0.24 + beam * 0.22);
+      col = blendColorDodge(base, rainbow * (0.56 + beam * 0.56 + moire * 0.26), 0.78);
+      col = mix(col, col * holoGlaze, brightMask * (0.52 + 0.30 * beam));
+      col += rainbow * sparkle * 0.78;
     }
   } else if (uFinishMode == 10) {
     vec2 rotUv = vec2(vUv.x + vUv.y, vUv.x - vUv.y) * 10.0;
@@ -909,18 +916,21 @@ void main() {
     float spec = pow(max(dot(halfVec, N_etched), 0.0), 26.0);
     float grooveLine = 0.5 + 0.5 * groove;
     if (uThemeMode == 10) {
-      float sheenBand = exp(-pow((fract(vUv.x * 0.85 - vUv.y * 0.65 + tiltNorm.x * 0.55 + tiltNorm.y * 0.25 + 0.32) - 0.5) * 4.2, 2.0));
-      float fineHatch = 0.5 + 0.5 * sin((vUv.x + vUv.y) * 95.0 + tiltNorm.x * 4.0);
-      vec3 deepViolet = vec3(0.42, 0.14, 0.84);
-      vec3 vividViolet = vec3(0.70, 0.30, 1.00);
-      vec3 orchidHighlight = vec3(0.94, 0.76, 1.00);
-      vec3 violetTone = mix(deepViolet, vividViolet, 0.35 + 0.65 * grooveLine);
-      violetTone = mix(violetTone, orchidHighlight, clamp(sheenBand * 0.68 + spec * 0.85, 0.0, 1.0));
-      vec3 tintedBase = mix(base, base * mix(vec3(0.60, 0.38, 0.96), vec3(0.84, 0.64, 1.0), baseL), 0.62);
-      float foilGlow = 0.30 + grooveLine * 0.16 + sheenBand * 0.44 + fineHatch * 0.12 + spec * 0.72;
-      float violetSparks = microGlitter(vUv, tiltNorm, 68.0, 0.54, 1.2) + starGlint(vUv, tiltNorm, 16.0) * 0.85;
-      col = mix(tintedBase, violetTone, clamp(foilGlow * 0.56, 0.26, 0.72))
-          + vec3(0.76, 0.42, 1.0) * (borderMask * (0.32 + 0.38 * fresnel) + violetSparks * 0.68);
+      float brushA = 0.5 + 0.5 * sin(dot(vUv, vec2(210.0, -145.0)) + baseL * 18.0);
+      float brushB = 0.5 + 0.5 * cos(dot(vUv, vec2(125.0, 175.0)));
+      float laminateGrain = mix(brushA, brushB, 0.42);
+      vec3 N_lam = normalize(vec3(artGrad * 2.2 + vec2((brushA - 0.5) * 0.34, (brushB - 0.5) * 0.26), 1.0));
+      float lamSpec = pow(max(dot(halfVec, N_lam), 0.0), 18.0);
+      float sheenBand = exp(-pow((fract(vUv.x * 0.80 - vUv.y * 0.60 + tiltNorm.x * 0.52 + tiltNorm.y * 0.22 + 0.30) - 0.5) * 4.5, 2.0));
+      vec3 aquaSpectrum = cosineIridescence(vUv.x * 0.55 + vUv.y * 0.45 + laminateGrain * 0.12 + tiltNorm.x * 0.38, 3);
+      vec3 deepAquaSlate = vec3(0.08, 0.24, 0.33);
+      vec3 laminatedAqua = mix(deepAquaSlate, aquaSpectrum, 0.48 + 0.36 * grooveLine);
+      vec3 satinHighlight = mix(aquaSpectrum, vec3(0.76, 0.93, 0.97), 0.45);
+      laminatedAqua = mix(laminatedAqua, satinHighlight, clamp(sheenBand * 0.38 + lamSpec * 0.46, 0.0, 0.72));
+      float textureShade = 0.88 + 0.22 * laminateGrain + 0.08 * (grooveLine - 0.5);
+      vec3 foilBase = mix(base, base * mix(vec3(0.56, 0.84, 0.92), vec3(0.78, 0.94, 0.98), baseL), 0.42);
+      col = mix(foilBase * textureShade, laminatedAqua * textureShade, clamp(0.24 + sheenBand * 0.22 + lamSpec * 0.26 + grooveLine * 0.08, 0.22, 0.54));
+      col = mix(col, satinHighlight, borderMask * (0.12 + 0.14 * fresnel));
     } else {
       vec3 hue = cosineIridescence(vUv.x * 0.7 + vUv.y * 0.6 + groove * 0.12 + tiltNorm.x * 0.45, uThemeMode == 0 ? 4 : uThemeMode);
       vec3 etchedFoil = hue * (0.35 + grooveLine * 0.42 + spec * 1.05);
@@ -944,8 +954,8 @@ void main() {
     vec3 finalPrism = mix(prism, rainbowAccent, (uThemeMode == 8 || uThemeMode == 9) ? (0.14 + 0.46 * nihilityPrismAngle) : (uThemeMode >= 5 ? 0.18 : 0.28));
     float stars = starGlint(vUv, tiltNorm, 15.0) * 0.95 + microGlitter(vUv, tiltNorm, 74.0, 0.56, 1.2) * 0.85;
     float beam = exp(-pow(distance(vUv, pUv) * 2.1, 2.0));
-    float lumaProtect = 1.0 - smoothstep(0.48, 0.88, baseL) * 0.58;
-    float foilAmt = mix(0.64, 0.24, smoothstep(0.52, 0.90, baseL));
+    float lumaProtect = 1.0 - smoothstep(0.48, 0.88, baseL) * 0.45;
+    float foilAmt = mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
     float themeMod = 0.0;
     if (uThemeMode == 5) {
       // Pneuma emerald Trinity hex-prism resonance
@@ -960,8 +970,12 @@ void main() {
       float horizonCut = exp(-pow(((vUv.y - 0.52) - (vUv.x - 0.5) * 0.48 + tiltNorm.x * 0.18) * 18.0, 2.0));
       themeMod = horizonCut * (0.38 + 0.48 * beam);
     }
-    vec3 starFoil = finalPrism * (0.24 + grid * (0.34 + 0.52 * beam) + beam * 0.28 + themeMod);
-    col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * 0.72;
+    vec3 starFoil = finalPrism * (0.28 + grid * (0.38 + 0.54 * beam) + beam * 0.32 + themeMod);
+    col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * 0.78;
+    float brightGlaze = smoothstep(0.32, 0.88, baseL);
+    vec3 polyWave = cosineIridescence(vUv.x * 1.55 - vUv.y * 1.15 + dot(tiltNorm, vec2(1.05, 0.72)) + grid * 0.16, uThemeMode == 0 ? 0 : uThemeMode);
+    vec3 polyTint = mix(vec3(1.0), clamp(mix(finalPrism, polyWave, 0.56) * 1.26 + 0.16, 0.28, 1.04), 0.56 + grid * 0.24 + beam * 0.20);
+    col = mix(col, col * polyTint, brightGlaze * (0.60 + 0.28 * beam));
     if (uThemeMode == 9) {
       float uFlame = fbm(vec2(vUv.x * 5.4, vUv.y * 4.4 - uTime * 0.52)) + fbm(vUv * 9.2 - tiltNorm * 0.35) * 0.45;
       vec3 pyraHue = cosineIridescence(uFlame * 0.85 + dot(tiltNorm, vec2(0.45, 0.35)), 1);

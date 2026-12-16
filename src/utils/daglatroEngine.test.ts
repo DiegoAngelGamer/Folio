@@ -31,7 +31,9 @@ import {
   applySpectralEffect,
   buyShopOffer,
   buyVoucher,
+  calculateBossBaseCoinsReward,
   canRerollBossBlind,
+  computePlaybackFireScore,
   createActiveJoker,
   createConsumable,
   createDefaultDaglatroProfile,
@@ -1881,6 +1883,40 @@ test('Scoreboard Fire: Misprint conservative floor prevents false flames, and ov
   assert.ok(fire50x.intensity <= 2.25);
 });
 
+test('Mid-hand Scoreboard Fire ignites on the exact card whose chips x base mult surpass targetScore', () => {
+  const fixedRng = () => 0.5;
+  const run = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+  run.targetScore = 100;
+  run.roundScore = 0;
+  // Pair base: 10 Chips x 2 Mult = 20 (below 100).
+  // Card 1 (Queen Bonus +10 +30 = +40 Chips) -> 50 x 2 = 100! Still <100 on base+hand, crosses on Card 1 Bonus!
+  // Let's make target 115 so Card 1 (+10, +30 Bonus) = 50*2 = 100 (OFF) and Card 2 (+10) = 60*2 = 120 >= 115 (ON mid-hand!)
+  run.targetScore = 115;
+  run.hand = [
+    { ...card('q1', 'Spades', 12), enhancement: 'bonus' },
+    card('q2', 'Hearts', 12),
+  ];
+
+  const { events, handScore } = playHand(run, ['q1', 'q2'], fixedRng);
+  // Step 0: base Pair (10 * 2 = 20) -> OFF
+  const slideScore = computePlaybackFireScore(0, true, 10, 2, events, 0, handScore);
+  assert.equal(getScoreFireMetrics(slideScore, 115).active, false);
+
+  const step0 = computePlaybackFireScore(0, false, 10, 2, events, 0, handScore);
+  assert.equal(getScoreFireMetrics(step0, 115).active, false);
+
+  // Step 1 (q1 base +10 -> 20 * 2 = 40) -> OFF; Step 2 (q1 Bonus +30 -> 50 * 2 = 100) -> OFF
+  const step1 = computePlaybackFireScore(0, false, 10, 2, events, 1, handScore);
+  const step2 = computePlaybackFireScore(0, false, 10, 2, events, 2, handScore);
+  assert.equal(getScoreFireMetrics(step1, 115).active, false);
+  assert.equal(getScoreFireMetrics(step2, 115).active, false);
+
+  // Step 3 (q2 base +10 -> 60 * 2 = 120 >= 115) -> IGNITES MID-HAND!
+  const step3 = computePlaybackFireScore(0, false, 10, 2, events, 3, handScore);
+  assert.equal(step3, 120);
+  assert.equal(getScoreFireMetrics(step3, 115).active, true);
+});
+
 test('Skip Blind & Endless Mode (Ante 9+) work cleanly with Blind Select flow', () => {
   const fixedRng = () => 0.123;
   const run = createNewRun(fixedRng);
@@ -1916,6 +1952,7 @@ test('Skip Blind & Endless Mode (Ante 9+) work cleanly with Blind Select flow', 
     interestCap: 5,
     jokerPayouts: [],
     totalEarned: 13,
+    baseCoinsEarned: 1600,
   };
   const endlessCashOut = enterEndlessFromVictory(ante8BossRun, fixedRng);
   assert.equal(endlessCashOut.phase, 'cash_out');
@@ -2211,6 +2248,132 @@ test('Blind Select & All 24 Skip Tags: Ante restrictions, Double Tag chaining, S
   const afterTopUp = skipBlindFromSelect(afterBossReroll, unlocked, rng).run;
   assert.equal(afterTopUp.jokers.length, 2);
 });
+
+test('Boss Blind & Victory award progressive Base Coins (200..1600, +1000 after Ante 8) reflected in CashOut', () => {
+  const fixedRng = () => 0.999;
+
+  // Verify progression curve Ante 1..10
+  assert.equal(calculateBossBaseCoinsReward(1), 200);
+  assert.equal(calculateBossBaseCoinsReward(2), 400);
+  assert.equal(calculateBossBaseCoinsReward(3), 600);
+  assert.equal(calculateBossBaseCoinsReward(4), 800);
+  assert.equal(calculateBossBaseCoinsReward(5), 1000);
+  assert.equal(calculateBossBaseCoinsReward(6), 1200);
+  assert.equal(calculateBossBaseCoinsReward(7), 1400);
+  assert.equal(calculateBossBaseCoinsReward(8), 1600);
+  assert.equal(calculateBossBaseCoinsReward(9), 2600);
+  assert.equal(calculateBossBaseCoinsReward(10), 3600);
+
+  // Small Blind awards 0 base coins
+  const smallRun = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+  smallRun.targetScore = 10;
+  smallRun.hand = [card('s1', 'Spades', 14)];
+  const smallCleared = playHand(smallRun, ['s1'], fixedRng).run;
+  assert.equal(smallCleared.phase, 'cash_out');
+  assert.equal(smallCleared.cashOut?.baseCoinsEarned, 0);
+
+  // Ante 3 Boss awards 600 base coins in cashOut
+  const ante3Boss = createNewRun(fixedRng);
+  ante3Boss.ante = 3;
+  ante3Boss.blindType = 'boss';
+  const started3 = selectBlindToPlay(ante3Boss, fixedRng);
+  started3.targetScore = 10;
+  started3.hand = [card('b3', 'Spades', 14)];
+  const cleared3 = playHand(started3, ['b3'], fixedRng).run;
+  assert.equal(cleared3.phase, 'cash_out');
+  assert.equal(cleared3.cashOut?.baseCoinsEarned, 600);
+
+  // Ante 8 Boss Victory awards 1600 base coins and keeps same cashOut on Endless transition
+  const ante8Boss = createNewRun(fixedRng);
+  ante8Boss.ante = 8;
+  ante8Boss.blindType = 'boss';
+  const started8 = selectBlindToPlay(ante8Boss, fixedRng);
+  started8.targetScore = 10;
+  started8.hand = [card('b8', 'Spades', 14)];
+  const victoryRun = playHand(started8, ['b8'], fixedRng).run;
+  assert.equal(victoryRun.phase, 'victory');
+  assert.equal(victoryRun.cashOut?.baseCoinsEarned, 1600);
+
+  const endlessCashOut = enterEndlessFromVictory(victoryRun, fixedRng);
+  assert.equal(endlessCashOut.phase, 'cash_out');
+  assert.equal(endlessCashOut.cashOut?.baseCoinsEarned, 1600);
+
+  // Ante 9 Boss awards 2600 base coins (+1000 step after Ante 8)
+  const ante9Boss = createNewRun(fixedRng);
+  ante9Boss.ante = 9;
+  ante9Boss.blindType = 'boss';
+  const started9 = selectBlindToPlay(ante9Boss, fixedRng);
+  started9.targetScore = 10;
+  started9.hand = [card('b9', 'Spades', 14)];
+  const cleared9 = playHand(started9, ['b9'], fixedRng).run;
+  assert.equal(cleared9.phase, 'cash_out');
+  assert.equal(cleared9.cashOut?.baseCoinsEarned, 2600);
+});
+
+test('Cannot skip a Blind once inside an active Blind (only during Blind Select)', () => {
+  const fixedRng = () => 0.5;
+  const run = createNewRun(fixedRng);
+  assert.equal(run.phase, 'blind_select');
+  assert.equal(canSkipCurrentBlind(run), true);
+
+  const started = selectBlindToPlay(run, fixedRng);
+  assert.equal(started.phase, 'playing');
+  assert.equal(started.handsPlayedThisRound, 0);
+  assert.equal(started.discardsUsedThisRound, 0);
+  // Even at 0 hands/discards played, cannot skip from inside active blind
+  assert.equal(canSkipCurrentBlind(started), false);
+  const skipAttempt = skipCurrentBlind(started, fixedRng);
+  assert.equal(skipAttempt.ok, false);
+  assert.equal(skipAttempt.run.phase, 'playing');
+});
+
+test('ConsumableVisualEffect & playHand destroyedCards emit accurate animation metadata', () => {
+  const zeroRng = () => 0;
+
+  // 1. Hanged Man emits destroyedCards snapshot
+  const hRun = createNewRun(zeroRng);
+  const c1 = card('h1', 'Hearts', 7);
+  const c2 = card('h2', 'Spades', 9);
+  hRun.hand = [c1, c2];
+  hRun.deck = [{ ...c1 }, { ...c2 }];
+  hRun.consumables = [createConsumable(hRun, 'tarot', 'the-hanged-man')];
+  const hRes = useConsumableFromSlot(hRun, hRun.consumables[0].instanceId, ['h1', 'h2'], zeroRng);
+  assert.equal(hRes.ok, true);
+  assert.equal(hRes.effect?.destroyedCards.length, 2);
+  assert.deepEqual(
+    hRes.effect?.destroyedCards.map((c) => c.id),
+    ['h1', 'h2']
+  );
+
+  // 2. The Star emits suitChangedCardIds & The Hermit emits moneyDelta
+  const sRun = createNewRun(zeroRng);
+  const sCard = card('s1', 'Spades', 10);
+  sRun.hand = [sCard];
+  sRun.deck = [{ ...sCard }];
+  sRun.money = 12;
+  sRun.consumables = [
+    createConsumable(sRun, 'tarot', 'the-star'),
+    createConsumable(sRun, 'tarot', 'the-hermit'),
+  ];
+  const starRes = useConsumableFromSlot(sRun, sRun.consumables[0].instanceId, ['s1'], zeroRng);
+  assert.equal(starRes.ok, true);
+  assert.deepEqual(starRes.effect?.suitChangedCardIds, ['s1']);
+  const hermitRes = useConsumableFromSlot(starRes.run, starRes.run.consumables[0].instanceId, [], zeroRng);
+  assert.equal(hermitRes.ok, true);
+  assert.equal(hermitRes.effect?.moneyDelta, 12);
+
+  // 3. Glass shatter emits destroyedCards with enhancement === 'glass'
+  const gRun = selectBlindToPlay(createNewRun(zeroRng), zeroRng);
+  gRun.targetScore = 99999;
+  const glassCard = { ...card('g1', 'Hearts', 14), enhancement: 'glass' as const };
+  gRun.hand = [glassCard, card('g2', 'Clubs', 2)];
+  gRun.deck = structuredClone(gRun.hand);
+  const gPlay = playHand(gRun, ['g1'], zeroRng);
+  assert.equal(gPlay.destroyedCards?.length, 1);
+  assert.equal(gPlay.destroyedCards?.[0]?.id, 'g1');
+  assert.equal(gPlay.destroyedCards?.[0]?.enhancement, 'glass');
+});
+
 
 
 

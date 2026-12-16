@@ -247,6 +247,8 @@ function buildHeavyEndgameSavePayload(): FullGameSavePayload {
     interestCap: 5,
     jokerPayouts: [{ name: 'Golden Joker', amount: 4 }],
     totalEarned: 14,
+    baseCoinsEarned: 400,
+    baseCoinsCredited: false,
   };
   run.lastConsumableUsed = { kind: 'tarot', id: 'the-wheel-of-fortune' };
   run.uniquePlanetsUsed = ['jupiter', 'saturn'];

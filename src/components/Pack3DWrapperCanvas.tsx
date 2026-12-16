@@ -702,9 +702,14 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     let elapsedTotal = 0;
     let frameId = 0;
     let disposed = false;
+    let contextLost = false;
 
     const tick = () => {
-      if (disposed) return;
+      if (disposed || contextLost) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        frameId = 0;
+        return;
+      }
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
       prevTime = now;
@@ -865,6 +870,48 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       frameId = requestAnimationFrame(tick);
     };
 
+    const resumeLoop = () => {
+      if (disposed || contextLost) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!frameId) {
+        prevTime = performance.now();
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+    };
+
+    const onContextRestored = () => {
+      if (disposed) return;
+      contextLost = false;
+      if (texturesRef.current.front) texturesRef.current.front.needsUpdate = true;
+      if (texturesRef.current.back) texturesRef.current.back.needsUpdate = true;
+      deckBackTex.needsUpdate = true;
+      allFoilMats.forEach((m) => {
+        m.needsUpdate = true;
+      });
+      leakMat.needsUpdate = true;
+      particleMat.needsUpdate = true;
+      resumeLoop();
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        resumeLoop();
+      }
+    };
+
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
     tick();
 
     const unsubPerf = subscribePerformanceMode(() => {
@@ -896,6 +943,11 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
       unsubPerf();
       unsubTexRefresh();
       cancelAnimationFrame(frameId);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       window.removeEventListener('resize', handleResize);
       texturesRef.current.front?.dispose();
       texturesRef.current.back?.dispose();

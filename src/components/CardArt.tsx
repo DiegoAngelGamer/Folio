@@ -4,38 +4,71 @@ import {
   getLoadedCardImageSrc,
   isCardImageReady,
   loadCardImage,
+  subscribeImageRetry,
 } from '../utils/cardCanvasTexture';
+import { ResilientImage } from './ResilientImage';
 
 interface CardArtProps {
   card: CardDefinition;
   finishId: FinishId;
   tiltY?: number;
   lightsOff?: boolean;
+  onReadyChange?: (ready: boolean) => void;
 }
 
-export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardArtProps) {
+export function CardArt({
+  card,
+  finishId,
+  tiltY = 0,
+  lightsOff = false,
+  onReadyChange,
+}: CardArtProps) {
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
     card.imageUrl ? getLoadedCardImageSrc(card.imageUrl) : null
   );
   const [imgLoaded, setImgLoaded] = useState(() => !card.imageUrl || isCardImageReady(card.imageUrl));
+  const [corsFallback, setCorsFallback] = useState(false);
+  const [retryEpoch, setRetryEpoch] = useState(0);
+
+  useEffect(() => {
+    return subscribeImageRetry(() => {
+      setCorsFallback(false);
+      setRetryEpoch((n) => n + 1);
+    });
+  }, []);
 
   useEffect(() => {
     const url = card.imageUrl;
     if (!url) {
       setResolvedSrc(null);
       setImgLoaded(true);
+      setCorsFallback(false);
+      onReadyChange?.(true);
       return;
     }
 
     const cachedSrc = getLoadedCardImageSrc(url);
+    const readyNow = isCardImageReady(url);
     setResolvedSrc(cachedSrc);
-    setImgLoaded(isCardImageReady(url));
+    setImgLoaded(readyNow);
+    setCorsFallback(false);
+    if (readyNow) {
+      onReadyChange?.(true);
+    }
 
-    return loadCardImage(url, (img) => {
-      setResolvedSrc(img.src);
-      setImgLoaded(true);
-    });
-  }, [card.id, card.imageUrl]);
+    return loadCardImage(
+      url,
+      (img) => {
+        setResolvedSrc(img.src);
+        setImgLoaded(true);
+        setCorsFallback(false);
+        onReadyChange?.(true);
+      },
+      () => {
+        setCorsFallback(true);
+      }
+    );
+  }, [card.id, card.imageUrl, retryEpoch, onReadyChange]);
 
   if (card.imageUrl) {
     const pos = card.imagePosition ?? '50% 50%';
@@ -47,12 +80,15 @@ export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardAr
           isShapeAdaptive ? 'bg-transparent' : 'bg-[#141416]'
         }`}
       >
-        {resolvedSrc && (
+        {resolvedSrc ? (
           <img
             key={`${card.id}-${resolvedSrc}`}
             src={resolvedSrc}
             alt={card.title}
-            onLoad={() => setImgLoaded(true)}
+            onLoad={() => {
+              setImgLoaded(true);
+              onReadyChange?.(true);
+            }}
             className={`w-full h-full object-cover select-none pointer-events-none transition-opacity duration-200 ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
             }`}
@@ -63,7 +99,27 @@ export function CardArt({ card, finishId, tiltY = 0, lightsOff = false }: CardAr
             }}
             draggable={false}
           />
-        )}
+        ) : corsFallback ? (
+          <ResilientImage
+            key={`${card.id}-fallback-${retryEpoch}`}
+            src={card.imageUrl}
+            alt={card.title}
+            quality="preview"
+            onLoadSuccess={() => {
+              setImgLoaded(true);
+              onReadyChange?.(true);
+            }}
+            className={`w-full h-full object-cover select-none pointer-events-none transition-opacity duration-200 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{
+              objectPosition: pos,
+              transformOrigin: pos,
+              transform: scale ? `scale(${scale})` : undefined,
+            }}
+            draggable={false}
+          />
+        ) : null}
       </div>
     );
   }

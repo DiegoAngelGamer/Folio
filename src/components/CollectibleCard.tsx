@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
-import { type CardImageQuality, isCardImageReady } from '../utils/cardCanvasTexture';
+import {
+  type CardImageQuality,
+  isCardImageReady,
+  subscribeImageRetry,
+} from '../utils/cardCanvasTexture';
 import { BLEED_FACTOR } from '../utils/card3dGeometry';
 import { formatSerialLabel } from '../utils/cardOverlayCanvas';
 import {
@@ -97,6 +101,7 @@ export function CollectibleCard({
     () => !card.imageUrl || isCardImageReady(card.imageUrl)
   );
   const [webglFailed, setWebglFailed] = useState(() => !hasWebGl);
+  const [renderEpoch, setRenderEpoch] = useState(0);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
@@ -257,6 +262,26 @@ export function CollectibleCard({
     setArtReady(!card.imageUrl || isCardImageReady(card.imageUrl));
   }, [card.id, card.imageUrl]);
 
+  useEffect(() => {
+    const unsubContext = sharedShaderEngine.subscribeContextRestored(() => {
+      if (hasWebGl) {
+        setWebglFailed(false);
+        setRenderEpoch((n) => n + 1);
+      }
+    });
+    const unsubRetry = subscribeImageRetry(() => {
+      if (hasWebGl) {
+        setWebglFailed(false);
+      }
+      setArtReady(!card.imageUrl || isCardImageReady(card.imageUrl));
+      setRenderEpoch((n) => n + 1);
+    });
+    return () => {
+      unsubContext();
+      unsubRetry();
+    };
+  }, [hasWebGl, card.imageUrl]);
+
   // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport)
   useEffect(() => {
     if (effectiveEnableWebGL || !inViewportRange) return;
@@ -334,6 +359,7 @@ export function CollectibleCard({
     externalTilt?.y,
     externalPointer?.x,
     externalPointer?.y,
+    renderEpoch,
   ]);
 
   // Sync external tilt / pointer (CardInspectorModal 360°, Showcase shelf, Loupe)
@@ -727,6 +753,9 @@ export function CollectibleCard({
             finishId={finishId}
             tiltY={tiltY}
             lightsOff={lightsOffActive}
+            onReadyChange={(ready) => {
+              if (ready) setArtReady(true);
+            }}
           />
           {card.frameTheme && (
             <Xenoblade3Frame
