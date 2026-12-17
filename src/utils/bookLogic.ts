@@ -242,6 +242,11 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'bal-uncommon-2': 580,
   'bal-rare': 720,
   'bal-legendary': 950,
+  'math-algebra-logica': 380,
+  'math-calculo-compleja': 380,
+  'math-edo-vectorial': 360,
+  'math-geometria-topologia': 380,
+  'math-universales': 600,
 };
 
 export const BOOK_SERIES_REWARDS: Record<string, number> = {
@@ -254,6 +259,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   umamusume: 1500,
   bioshock: 1050,
   warframe: 1250,
+  matematicas: 1400,
   pokemon: 2400,
   balatro: 3600,
   'archivo-base': 1200,

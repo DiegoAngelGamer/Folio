@@ -1171,38 +1171,60 @@ void main() {
     col += mix(vec3(0.98, 0.98, 1.0), prismCurtain, 0.45) * fgStars * (0.48 + 0.40 * (lentWLeft + lentWRight));
     col += bevelPrism * innerBevel * (0.36 + 0.50 * fresnel + 0.32 * max(lentTransFront, lentFlipCurtain));
   } else if (uFinishMode == 21) {
-    // 21: ORO MACIZO (Solid 24k Bullion Gold Bath with Brushed Anisotropy, Embossed Relief & Champagne Specular)
-    vec2 brushGrain = vec2(
-      noise2(vec2(vUv.x * 26.0, vUv.y * 230.0)) - 0.5,
-      noise2(vec2(vUv.x * 230.0, vUv.y * 26.0)) - 0.5
-    ) * 0.14;
-    vec3 goldN = normalize(vec3(artGrad * 2.15 + brushGrain, 1.0));
+    // 21: ORO MACIZO (Sculpted 24k Brushed & Hammered Bullion Gold — rich metallic texture + sharp detail on light/white art without glare)
+    float macroL = luma(linearToSrgb(texture2D(uMap, centerArtUv, 1.85).rgb));
+    float localDetail = clamp((baseL - macroL) * 2.4, -0.45, 0.35);
+
+    // Dual-axis brushed metal grain + subtle hammered bullion relief
+    float brushH = noise2(vec2(vUv.x * 22.0, vUv.y * 280.0)) - 0.5;
+    float brushD = noise2(vec2((vUv.x + vUv.y) * 140.0, (vUv.x - vUv.y) * 26.0)) - 0.5;
+    float hammered = (fbm(vUv * 18.0) - 0.5) * 0.22;
+    vec2 metalGrain = vec2(brushH * 0.14 + brushD * 0.10, brushD * 0.14 - brushH * 0.08);
+    vec3 goldN = normalize(vec3(artGrad * 2.75 + metalGrain, 1.0));
+
     float goldDiff = dot(goldN, lightDir);
-    float goldL = clamp(pow(baseL, 0.86) * 1.05 + goldDiff * 0.16 - artEdge * 0.05, 0.0, 1.32);
+    float fresGold = pow(1.0 - clamp(dot(goldN, viewDir), 0.0, 1.0), 2.2);
 
-    vec3 gBronze = vec3(0.30, 0.17, 0.02);
-    vec3 gBullion = vec3(0.86, 0.56, 0.05);
-    vec3 gPure24k = vec3(1.00, 0.85, 0.15);
-    vec3 gChampagne = vec3(1.00, 0.97, 0.72);
+    // Shoulder compression keeps bright/white areas as rich burnished satin gold (~0.62..0.84) while carving dark creases deeply
+    float tonalBody = mix(pow(clamp(baseL, 0.0, 1.0), 1.08), 0.62 + baseL * 0.22, smoothstep(0.55, 1.0, baseL));
+    float carvedCrease = artEdge * (0.24 + 0.16 * smoothstep(0.45, 0.92, baseL));
+    float goldL = clamp(
+      tonalBody * 0.88 + localDetail * 0.42 + goldDiff * 0.18 + hammered * 0.16 - carvedCrease,
+      0.03,
+      1.04
+    );
 
-    vec3 goldTone = mix(gBronze, gBullion, smoothstep(0.06, 0.42, goldL));
-    goldTone = mix(goldTone, gPure24k, smoothstep(0.38, 0.80, goldL));
-    goldTone = mix(goldTone, gChampagne, smoothstep(0.76, 1.18, goldL));
+    vec3 gEspresso = vec3(0.16, 0.09, 0.012);
+    vec3 gBronze   = vec3(0.44, 0.26, 0.028);
+    vec3 gBullion  = vec3(0.76, 0.53, 0.068);
+    vec3 gSatin24k = vec3(0.92, 0.72, 0.145);
+    vec3 gCrest    = vec3(0.98, 0.84, 0.34);
 
-    float sweepCoord = vUv.x * 0.82 + vUv.y * 0.56;
-    float ptrCoord = pUv.x * 0.82 + pUv.y * 0.56 + tiltNorm.x * 0.24;
-    float moltenSweep = exp(-pow((sweepCoord - ptrCoord) * 3.8, 2.0));
-    float anisoWave = exp(-pow((sweepCoord - ptrCoord - 0.24) * 9.5, 2.0));
-    float specGold = pow(max(dot(halfVec, goldN), 0.0), 32.0);
-    float microFoil = 0.94 + 0.06 * sin(vUv.y * 310.0 + tiltNorm.x * 4.5);
+    vec3 goldTone = mix(gEspresso, gBronze, smoothstep(0.04, 0.26, goldL));
+    goldTone = mix(goldTone, gBullion, smoothstep(0.24, 0.54, goldL));
+    goldTone = mix(goldTone, gSatin24k, smoothstep(0.52, 0.82, goldL));
+    goldTone = mix(goldTone, gCrest, smoothstep(0.80, 1.04, goldL));
 
-    float goldGlitter = microGlitter(vUv, tiltNorm, 66.0, 0.62, 1.15);
-    float goldStars = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 16.0);
-    float rimBevel = borderMask * (0.28 + 0.72 * fresnel);
+    float huePres = mix(0.14, 0.04, smoothstep(0.55, 0.95, baseL));
+    goldTone = mix(goldTone, goldTone * mix(vec3(1.0), clamp(base * 1.15 + 0.12, 0.28, 1.12), 0.55), huePres);
 
-    col = goldTone * microFoil * (0.90 + 0.18 * moltenSweep);
-    col += gPure24k * (artEdge * (0.24 + 0.48 * specGold) + anisoWave * 0.24 + rimBevel * 0.34);
-    col += gChampagne * (specGold * 0.56 + moltenSweep * 0.26 + goldGlitter * 0.74 + goldStars * 0.88);
+    float sweepCoord = vUv.x * 0.80 + vUv.y * 0.58;
+    float ptrCoord = pUv.x * 0.80 + pUv.y * 0.58 + tiltNorm.x * 0.26;
+    float satinBand = exp(-pow((sweepCoord - ptrCoord) * 4.4, 2.0));
+    float crispBand = exp(-pow((sweepCoord - ptrCoord - 0.19) * 11.5, 2.0));
+    float microBrushing = 0.91 + 0.09 * sin(vUv.y * 340.0 + brushH * 6.0 + tiltNorm.x * 4.0);
+
+    float broadSpec = pow(max(dot(halfVec, goldN), 0.0), 16.0);
+    float sharpSpec = pow(max(dot(halfVec, goldN), 0.0), 48.0);
+    float bevelCatch = artEdge * max(0.0, goldDiff) * (0.28 + 0.52 * broadSpec);
+    float rimBevel = borderMask * (0.22 + 0.68 * fresGold);
+
+    float goldDust = microGlitter(vUv, tiltNorm, 74.0, 0.68, 1.05) * 0.34;
+    float goldSpark = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 18.0) * 0.30;
+
+    col = goldTone * microBrushing * (0.86 + 0.14 * satinBand - carvedCrease * 0.18);
+    col += gSatin24k * (bevelCatch * 0.58 + crispBand * 0.20 + rimBevel * 0.26 + broadSpec * 0.18);
+    col += gCrest * (sharpSpec * 0.34 + satinBand * 0.14 + goldDust + goldSpark);
     if (uLightsOff > 0.5) {
       col *= 0.38;
     }
@@ -1244,7 +1266,7 @@ void main() {
   if (uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15) {
     float rimGlint = fresnel * (0.07 + 0.12 * max(0.0, dot(vec2(tiltNorm.x, tiltNorm.y), normalize(cardPos + 0.001))));
     vec3 rimTone = uFinishMode == 21
-      ? vec3(1.00, 0.88, 0.34)
+      ? vec3(0.78, 0.58, 0.14)
       : (uThemeMode == 8 || uThemeMode == 9)
       ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45)
       : vec3(0.95, 0.97, 1.0);

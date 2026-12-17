@@ -996,7 +996,13 @@ export function HoloShaderCanvas({
     } else {
       loadedArtSpecRef.current = '';
       releaseArt();
-      const centerCanvas = renderCardBaseCanvas(card, finishId, 0, lightsOffActive);
+      const maxVecWForGpu = Math.floor(maxTexDim * (512 / 716));
+      const vecW = Math.max(
+        512,
+        effectiveQuality === 'hd' ? Math.min(1792, maxVecWForGpu) : Math.min(640, maxVecWForGpu)
+      );
+      const vecH = Math.round(vecW * (716 / 512));
+      const centerCanvas = renderCardBaseCanvas(card, finishId, 0, lightsOffActive, vecW, vecH);
       const centerTex = new THREE.CanvasTexture(centerCanvas);
       configureTexture(centerTex);
 
@@ -1012,10 +1018,10 @@ export function HoloShaderCanvas({
 
       if (finishId === 'lenticular') {
         const leftTex = new THREE.CanvasTexture(
-          renderCardBaseCanvas(card, finishId, -1, lightsOffActive)
+          renderCardBaseCanvas(card, finishId, -1, lightsOffActive, vecW, vecH)
         );
         const rightTex = new THREE.CanvasTexture(
-          renderCardBaseCanvas(card, finishId, 1, lightsOffActive)
+          renderCardBaseCanvas(card, finishId, 1, lightsOffActive, vecW, vecH)
         );
         configureTexture(leftTex);
         configureTexture(rightTex);

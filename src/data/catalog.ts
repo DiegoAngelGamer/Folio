@@ -6,12 +6,26 @@ import {
   BALATRO_RARITY_BY_ID,
 } from './balatroCatalog';
 import { POKEMON_CARDS, POKEMON_PIKACHU_COSTUME_IDS } from './pokemonCatalog';
+import {
+  MATEMATICAS_BASE_CARDS,
+  MATEMATICAS_BOOK_SERIES,
+  MATEMATICAS_CARDS,
+  MATEMATICAS_CATEGORY_CARD_IDS,
+  MATEMATICAS_SCIENTIST_CARDS,
+  MATEMATICAS_UNIVERSAL_IDS,
+} from './matematicasCatalog';
 
 export {
   BALATRO_CARDS,
   BALATRO_CATEGORY_CARD_IDS,
   BALATRO_LEGENDARY_IDS,
   BALATRO_RARITY_BY_ID,
+  MATEMATICAS_BASE_CARDS,
+  MATEMATICAS_BOOK_SERIES,
+  MATEMATICAS_CARDS,
+  MATEMATICAS_CATEGORY_CARD_IDS,
+  MATEMATICAS_SCIENTIST_CARDS,
+  MATEMATICAS_UNIVERSAL_IDS,
   POKEMON_CARDS,
   POKEMON_PIKACHU_COSTUME_IDS,
 };
@@ -4020,30 +4034,30 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'xenoblade-2',
     code: 'SERIE 01',
     title: 'Serie Xenoblade Chronicles 2',
-    subtitle: 'Personajes clave de Alrest agrupados por linaje y compañía.',
+    subtitle: 'Personajes clave de un mundo sobre un mar de nubes, agrupados por linaje y compañía.',
     categories: [
       {
         id: 'xb2-aegis',
         title: 'La Égida',
-        subtitle: 'Pyra, Mythra, Pneuma y el vínculo con Rex.',
+        subtitle: 'Formas vinculadas a la reliquia legendaria y su lazo con el protagonista.',
         cardIds: ['xb-pyra', 'xb-mythra', 'xb-pneuma', 'xb-rex-pyra'],
       },
       {
         id: 'xb2-rex-party',
         title: 'Equipo de Rex',
-        subtitle: 'Pilotos y Blades aliados en la travesía hacia el Elíseo.',
+        subtitle: 'Pilotos y Blades aliados que comparten la travesía hacia la tierra prometida.',
         cardIds: ['xb-rex', 'xb-nia', 'xb-tora-poppi', 'xb-morag', 'xb-zeke'],
       },
       {
         id: 'xb2-torna',
         title: 'Torna',
-        subtitle: 'Líderes ocultos del frente de Torna.',
+        subtitle: 'Líderes ocultos de la organización antagonista.',
         cardIds: ['xb-malos', 'xb-jin'],
       },
       {
         id: 'xb2-poppi',
         title: 'Versiones de Poppi',
-        subtitle: 'Formas evolutivas α, β y γ de la Blade artificial.',
+        subtitle: 'Distintas fases evolutivas de una Blade artificial construida en taller.',
         cardIds: ['xb-poppi-alpha', 'xb-poppi-beta', 'xb-poppi-gamma'],
       },
     ],
@@ -4052,24 +4066,24 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'xenoblade-3',
     code: 'SERIE 02',
     title: 'Serie Xenoblade Chronicles 3',
-    subtitle: 'Cartas puramente visuales con marco Ouroboros en relieve.',
+    subtitle: 'Láminas puramente visuales con marco entrelazado en relieve.',
     categories: [
       {
         id: 'xc3-ouroboros',
         title: 'Equipo Ouroboros',
-        subtitle: 'Los seis protagonistas unidos por el vínculo de Keves y Agnus.',
+        subtitle: 'Los seis protagonistas de ambas naciones unidos por un mismo vínculo.',
         cardIds: ['xc3-noah', 'xc3-mio', 'xc3-eunie', 'xc3-taion', 'xc3-lanz', 'xc3-sena'],
       },
       {
         id: 'xc3-aionios',
         title: 'Aionios y Moebius',
-        subtitle: 'Comandantes, realeza de Keves y el Cónsul del ahora eterno.',
+        subtitle: 'Comandantes, figuras de autoridad y el emisario de un presente detenido.',
         cardIds: ['xc3-ethel', 'xc3-melia', 'xc3-n'],
       },
       {
         id: 'xc3-redeemed',
         title: 'Futuros Redimidos',
-        subtitle: 'Herederos y libertadores de Cent-Omnia.',
+        subtitle: 'Herederos y defensores vinculados a la expansión de un futuro redimido.',
         cardIds: ['xc3-a', 'xc3-glimmer', 'xc3-rex-fr'],
       },
     ],
@@ -4078,24 +4092,24 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'ddlc',
     code: 'SERIE 03',
     title: 'Serie Doki Doki Literature Club',
-    subtitle: 'Versiones clásicas con pie legible y ediciones especiales y de autor puramente visuales.',
+    subtitle: 'Retratos clásicos con pie legible junto a variantes especiales y láminas de autor puramente visuales.',
     categories: [
       {
         id: 'ddlc-club',
         title: 'Club de Literatura',
-        subtitle: 'Todo el club junto y retratos estándar de las cuatro integrantes.',
+        subtitle: 'Escena grupal del club y retratos clásicos de sus integrantes.',
         cardIds: ['ddlc-club', 'ddlc-monika', 'ddlc-yuri', 'ddlc-natsuki', 'ddlc-sayori'],
       },
       {
         id: 'ddlc-special',
         title: 'Ediciones Especiales',
-        subtitle: 'Versiones especiales puramente visuales de Monika, Yuri, Natsuki y Sayori.',
+        subtitle: 'Variantes conmemorativas puramente visuales de las integrantes del club.',
         cardIds: ['ddlc-monika-e', 'ddlc-yuri-e', 'ddlc-natsuki-e', 'ddlc-sayori-e'],
       },
       {
         id: 'ddlc-sx4cide',
         title: 'Arte de sx4cide',
-        subtitle: 'Cuatro ilustraciones exclusivas de las chicas firmadas por sx4cide.',
+        subtitle: 'Cuatro ilustraciones exclusivas de autor con acabado visual completo.',
         cardIds: ['ddlc-sx4-monika', 'ddlc-sx4-yuri', 'ddlc-sx4-natsuki', 'ddlc-sx4-sayori'],
       },
     ],
@@ -4104,24 +4118,24 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'ace-attorney',
     code: 'SERIE 04',
     title: 'Serie Ace Attorney',
-    subtitle: 'Defensores, fiscales del tribunal e investigadores entre Los Ángeles y Londres victoriano.',
+    subtitle: 'Defensores, fiscales e investigadores entre salas de juicio modernas y crónicas de otra época.',
     categories: [
       {
         id: 'aa-agency',
         title: 'Agencia Wright Anything',
-        subtitle: 'Abogados defensores, médiums de Kurain e ilusionistas del bufete.',
+        subtitle: 'Abogados defensores, asistentes espirituales e ilusionistas del bufete.',
         cardIds: ['aa-phoenix', 'aa-maya', 'aa-mia', 'aa-apollo', 'aa-trucy', 'aa-athena'],
       },
       {
         id: 'aa-prosecutors',
         title: 'Fiscalía del Tribunal',
-        subtitle: 'Fiscales legendarios puramente visuales listos para el interrogatorio.',
+        subtitle: 'Fiscales rivales en láminas puramente visuales listos para el interrogatorio.',
         cardIds: ['aa-edgeworth', 'aa-franziska', 'aa-godot', 'aa-klavier', 'aa-blackquill'],
       },
       {
         id: 'aa-chronicles',
         title: 'Detectives y Grandes Crónicas',
-        subtitle: 'Ciencia forense, la ladrona Yatagarasu y crónicas de The Great Ace Attorney.',
+        subtitle: 'Especialistas forenses, investigadores y protagonistas de las grandes crónicas históricas.',
         cardIds: [
           'aa-gumshoe',
           'aa-ema',
@@ -4138,12 +4152,12 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'honkai-star-rail',
     code: 'SERIE 05',
     title: 'Serie Honkai: Star Rail',
-    subtitle: 'Trazacaminos, Cazadores de Estelaron, Colonipenal, Amphoreus, Arte de Aven (도미회) y Arte de azuriel.',
+    subtitle: 'Viajeros estelares, facciones errantes, mundos de ensueño y colecciones de artistas invitados.',
     categories: [
       {
         id: 'hsr-astral-stellaron',
         title: 'Expreso Astral y Cazadores',
-        subtitle: 'Firefly (Bosque, Ciudad y SAM), Firefly E invernal, Kafka, Silver Wolf, Siete de Marzo, Evernight y Siete de Marzo E.',
+        subtitle: 'Tripulación del expreso cósmico y miembros de una facción buscada por la galaxia.',
         cardIds: [
           'hsr-firefly',
           'hsr-firefly-ciudad',
@@ -4159,19 +4173,19 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'hsr-penacony',
         title: 'Colonipenal y Nihilidad',
-        subtitle: 'Acheron, Acheron (Nihilidad), Aventurine, Sunday, Robin y Sparkle.',
+        subtitle: 'Habitantes, enviados y figuras enigmáticas ligadas a la tierra de los sueños y la nada.',
         cardIds: ['hsr-acheron', 'hsr-acheron-nihilidad', 'hsr-aventurine', 'hsr-sunday', 'hsr-robin', 'hsr-sparkle'],
       },
       {
         id: 'hsr-amphoreus',
         title: 'Amphoreus y Erudición',
-        subtitle: 'Phainon, Castorice, The Herta, Cyrene y Cyrene E.',
+        subtitle: 'Héroes y figuras de un mundo mítico junto a emisarias de la erudición.',
         cardIds: ['hsr-phainon', 'hsr-castorice', 'hsr-the-herta', 'hsr-cyrene', 'hsr-cyrene-e'],
       },
       {
         id: 'hsr-aven-art',
         title: 'Arte de Aven (도미회)',
-        subtitle: 'Cuatro ilustraciones puramente visuales de Sunday y Robin en gala negra y plegaria angelical.',
+        subtitle: 'Cuatro láminas puramente visuales de temática nocturna y angelical firmadas por artista invitado.',
         cardIds: [
           'hsr-aven-sunday-gala',
           'hsr-aven-robin-gala',
@@ -4182,7 +4196,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'hsr-azuriel-art',
         title: 'Arte de azuriel',
-        subtitle: 'Dos ediciones especiales puramente visuales de Acheron E y Acheron (Nihilidad) E.',
+        subtitle: 'Dos ediciones especiales puramente visuales inspiradas en el vacío y el carmesí.',
         cardIds: ['hsr-azuriel-acheron-e', 'hsr-azuriel-acheron-nihilidad-e'],
       },
     ],
@@ -4191,24 +4205,24 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'ado',
     code: 'SERIE 06',
     title: 'Serie Ado',
-    subtitle: 'Doce láminas de escenarios, rosas azules, retratos y el expediente de Ado (Patient A).',
+    subtitle: 'Doce láminas de conciertos bajo focos, rosas azules, retratos y visiones alternativas.',
     categories: [
       {
         id: 'ado-escenario',
         title: 'Escenario y Voz',
-        subtitle: 'Grito Cobalto, Voz en Escena, Arena Nocturna y Frecuencia Carmesí.',
+        subtitle: 'Láminas centradas en la puesta en escena, el micrófono y la energía del directo.',
         cardIds: ['ado-grito-cobalto', 'ado-jaula-foco', 'ado-concierto-estelar', 'ado-frecuencia-crt'],
       },
       {
         id: 'ado-retratos',
         title: 'Rosas Azules y Retratos',
-        subtitle: 'Antes del Telón, Ramo de Ovación, Gorra Real y Higanbana y Rosa.',
+        subtitle: 'Retratos simbólicos entre bastidores y composiciones florales en tonos cobalto.',
         cardIds: ['ado-camerino-rombos', 'ado-ramo-celebre', 'ado-comandante-rosa', 'ado-lirio-rosa'],
       },
       {
         id: 'ado-visiones',
         title: 'Ecos y Paciente A',
-        subtitle: 'Cuatro visiones puramente visuales incluyendo Ado (Patient A).',
+        subtitle: 'Cuatro visiones artísticas puramente visuales de estética onírica y críptica.',
         cardIds: ['ado-hilo-carmesi', 'ado-voragine-azul', 'ado-eco-neon', 'ado-patient-a'],
       },
     ],
@@ -4217,12 +4231,12 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'umamusume',
     code: 'SERIE 07',
     title: 'Serie Umamusume: Pretty Derby',
-    subtitle: 'Cartas de soporte SSR oficiales organizadas por equipos canónicos, Consejo de Tracen y eras históricas.',
+    subtitle: 'Cartas de apoyo oficiales organizadas por equipos, consejo estudiantil y distintas eras de la pista.',
     categories: [
       {
         id: 'uma-spica',
         title: 'Equipo Spica',
-        subtitle: 'Las ocho integrantes canónicas del Equipo Spica: Special Week, Silence Suzuka, Tokai Teio, Mejiro McQueen, Gold Ship, Vodka, Daiwa Scarlet y Kitasan Black.',
+        subtitle: 'Las ocho corredoras integrantes del equipo protagonista principal.',
         cardIds: [
           'uma-special-week',
           'uma-silence-suzuka',
@@ -4237,7 +4251,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'uma-leyendas',
         title: 'Diosas y Consejo de Tracen',
-        subtitle: 'Las Tres Diosas fundadoras, Tazuna Hayakawa, la presidenta Symboli Rudolf, la vicepresidenta Narita Brian y la delegada Sakura Bakushin O.',
+        subtitle: 'Figuras fundadoras, personal de la academia y miembros del consejo estudiantil.',
         cardIds: [
           'uma-progenitors-guides',
           'uma-tazuna-hayakawa',
@@ -4249,7 +4263,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'uma-estrellas',
         title: 'Era Showa y Cinderella Gray (1977–1990)',
-        subtitle: 'Maruzensky, Katsuragi Ace, Mejiro Ramonu (y Brasas de Invierno) junto al trío de Cinderella Gray: Oguri Cap, Tamamo Cross y Super Creek.',
+        subtitle: 'Competidoras veteranas de la era clásica y leyendas de carreras históricas.',
         cardIds: [
           'uma-maruzensky',
           'uma-katsuragi-ace',
@@ -4263,7 +4277,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'uma-favoritas',
         title: 'Equipo Canopus y Rivales Clásicas (1991–1993)',
-        subtitle: 'Nice Nature y Twin Turbo del Equipo Canopus junto a Mihono Bourbon y Rice Shower.',
+        subtitle: 'Miembros de un equipo muy querido por el público junto a destacadas rivales de su generación.',
         cardIds: [
           'uma-nice-nature',
           'uma-twin-turbo',
@@ -4274,7 +4288,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'uma-rivales',
         title: 'Generación Dorada y Nueva Era (1998–2003)',
-        subtitle: 'El Condor Pasa y Seiun Sky (1998), el trío de Beginning of a New Era (Agnes Tachyon, Manhattan Cafe y Jungle Pocket), Fine Motion y Symboli Kris S.',
+        subtitle: 'Corredoras de la generación dorada y protagonistas de una nueva era competitiva.',
         cardIds: [
           'uma-el-condor-pasa',
           'uma-seiun-sky',
@@ -4288,7 +4302,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'uma-corona',
         title: 'Circuito de Arena y Era Dorada Moderna (2010–2016)',
-        subtitle: 'Smart Falcon en arena, Eishin Flash (clásica y Zirkus), los campeones Orfevre y Gentildonna, Duramente y Satono Diamond.',
+        subtitle: 'Especialistas de arena y grandes campeonas de la época moderna.',
         cardIds: [
           'uma-smart-falcon',
           'uma-eishin-flash',
@@ -4305,12 +4319,12 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'bioshock',
     code: 'SERIE 08',
     title: 'Serie BioShock',
-    subtitle: 'Diez registros ilustrados de Rapture (2007): Bouncer, Little Sister, Sander Cohen, Atlas, Jack y la ciudad submarina.',
+    subtitle: 'Diez registros ilustrados de una metrópolis submarina retrofuturista y sus secretos.',
     categories: [
       {
         id: 'bs1-rapture',
         title: 'Habitantes de Rapture',
-        subtitle: 'Big Daddy Bouncer, Little Sister, Sander Cohen, Atlas y Jack.',
+        subtitle: 'Protectores acorazados, figuras emblemáticas y personajes clave de la ciudad sumergida.',
         cardIds: [
           'bs1-a1-bouncer',
           'bs1-a2-little-sister',
@@ -4322,7 +4336,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'bs1-abismo',
         title: 'Metrópolis del Abismo',
-        subtitle: 'El Faro del Atlántico, Rapture Submarina, Plásmido ¡Incineración!, Paseo del Kashmir 1959 y Ni Dioses ni Reyes.',
+        subtitle: 'Escenarios icónicos, poderes genéticos y pasajes oscuros de la caída de la urbe.',
         cardIds: [
           'bs1-b1-faro',
           'bs1-b2-rapture',
@@ -4337,12 +4351,12 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'warframe',
     code: 'SERIE 09',
     title: 'Serie Warframe',
-    subtitle: 'Veinticinco láminas del Sistema Origen con cada Warframe junto a su versión Prime, Excalibur Umbra, Uriel, Jade y Stalker.',
+    subtitle: 'Veinticinco láminas de guerreros biomecánicos acompañados de sus variantes doradas y figuras singulares.',
     categories: [
       {
         id: 'wf-fundacionales',
         title: 'Fundadores del Sistema Origen',
-        subtitle: 'Excalibur (con Prime y Umbra), Mag, Volt y Ember acompañados de sus reliquias Prime.',
+        subtitle: 'Armaduras fundadoras del sistema junto a sus reliquias doradas y variantes sombrías.',
         cardIds: [
           'wf-excalibur',
           'wf-excalibur-prime',
@@ -4358,7 +4372,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'wf-arsenal-orokin',
         title: 'Arsenal y Furia Tenno',
-        subtitle: 'Mesa, Saryn y Valkyr junto a sus configuraciones Prime doradas.',
+        subtitle: 'Combatientes de élite especializados en puntería, toxinas y furia acompañados de sus versiones doradas.',
         cardIds: [
           'wf-mesa',
           'wf-mesa-prime',
@@ -4371,7 +4385,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'wf-vanguardia-prime',
         title: 'Armonía y Vanguardia Prime',
-        subtitle: 'Nova, Octavia y Chroma junto a su contraparte Prime, además de Uriel, Jade, Stalker y Jade y Stalker.',
+        subtitle: 'Especialistas en energía, armonía y fuego junto a sus variantes doradas y entidades solitarias.',
         cardIds: [
           'wf-nova',
           'wf-nova-prime',
@@ -4387,6 +4401,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       },
     ],
   },
+  MATEMATICAS_BOOK_SERIES,
   {
     id: 'archivo-base',
     code: 'SERIE 10',
@@ -4424,7 +4439,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'ab-mythic',
         title: 'Ediciones Experimentales y Míticas',
-        subtitle: 'Tintas reactivas, troquelado de acetato, holograma 3D y lenticular.',
+        subtitle: 'Tintas reactivas, troquelado de acetato, holograma 3D y acabado lenticular.',
         cardIds: [
           'gen-termico',
           'gen-fosforo',
@@ -4455,12 +4470,12 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'pokemon',
     code: 'SERIE 12',
     title: 'Serie Pokémon TCG',
-    subtitle: 'Colección oficial de ilustraciones Pokémon TCG, clásicos cotidianos y ediciones especiales (solo disponible en Sobre Pokémon).',
+    subtitle: 'Colección oficial de ilustraciones de monstruos de bolsillo, clásicos de época y ediciones especiales.',
     categories: [
       {
         id: 'pk-costumed-pikachu',
         title: 'Pikachus Disfrazados',
-        subtitle: 'Pikachu Sombrero de Fieltro, Mario, Luigi, Ponchos y promos icónicas.',
+        subtitle: 'Ediciones especiales con disfraces temáticos, ponchos y colaboraciones artísticas icónicas.',
         cardIds: [
           'pk-pika-vangogh',
           'pk-pika-mario',
@@ -4482,7 +4497,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-featured',
         title: 'Favoritos Destacados',
-        subtitle: 'Clodsire, Charizard, Nidoqueen, Groudon, Kyogre, Tyranitar, Mareanie y Primarina.',
+        subtitle: 'Selección destacada de criaturas emblemáticas y favoritas de distintas regiones.',
         cardIds: [
           'pk-clodsire-paldea',
           'pk-clodsire-pocket',
@@ -4506,7 +4521,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-legends',
         title: 'Legendarios e Iconos',
-        subtitle: 'Rayquaza, Mew, Mewtwo, Giratina, Lugia, Perros Legendarios y Aves de Galar.',
+        subtitle: 'Criaturas legendarias, míticas y guardianes elementales de diversas generaciones.',
         cardIds: [
           'pk-rayquaza-v',
           'pk-mew-bubble',
@@ -4527,7 +4542,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-eeveelutions',
         title: 'Eevee y Evoluciones',
-        subtitle: 'Espeon, Umbreon Moonbreon, Leafeon, Glaceon, Sylveon, Flareon, Vaporeon y Jolteon.',
+        subtitle: 'Línea evolutiva conocida por sus múltiples transformaciones elementales.',
         cardIds: [
           'pk-eevee-twm',
           'pk-espeon-vmax',
@@ -4545,7 +4560,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-151-classics',
         title: 'Clásicos de Kanto 151',
-        subtitle: 'Iniciales de Kanto, Pikachu 151, Alakazam, Zapdos, Nidoking y Snorlax.',
+        subtitle: 'Primeros compañeros y criaturas representativas de la primera región.',
         cardIds: [
           'pk-pikachu-151',
           'pk-pikachu-cz',
@@ -4563,7 +4578,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-modern-aces',
         title: 'Fuerzas Modernas y Megas',
-        subtitle: 'Mega Gengar ex, Mega Lucario ex, Charizard V, Dragonite V, Latias, Latios y más.',
+        subtitle: 'Formas evolucionadas especiales, dragones y fuerzas destacadas de eras recientes.',
         cardIds: [
           'pk-mega-gengar',
           'pk-mega-lucario',
@@ -4580,7 +4595,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-kanto-everyday',
         title: 'Vida Cotidiana de Kanto',
-        subtitle: 'Ivysaur, Charmeleon, Wartortle, Caterpie, Psyduck, Poliwhirl, Machoke, Haunter, Clefairy y más.',
+        subtitle: 'Escenas cotidianas y momentos tranquilos protagonizados por especies clásicas.',
         cardIds: [
           'pk-ivysaur-151',
           'pk-charmeleon-151',
@@ -4608,7 +4623,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-retro-classics',
         title: 'Retro Base, Jungla y Fósil',
-        subtitle: 'Gyarados, Gengar, Raichu, Lapras, Ditto, Arcanine, Scyther y Machamp de la era 1999.',
+        subtitle: 'Ilustraciones originales de los primeros lanzamientos de finales de los años noventa.',
         cardIds: [
           'pk-gyarados-base',
           'pk-machamp-base',
@@ -4631,7 +4646,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-johto-hoenn',
         title: 'Clásicos de Johto a Sinnoh',
-        subtitle: 'Magikarp, Marill, Heracross, Houndour, Scizor, Ralts, Riolu, Spheal, Bidoof y Mareep.',
+        subtitle: 'Especies queridas y escenas ilustradas pertenecientes a generaciones intermedias.',
         cardIds: [
           'pk-magikarp-paldea',
           'pk-marill-paldea',
@@ -4658,7 +4673,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-trainer-gallery',
         title: 'Galería de Compañeros',
-        subtitle: 'Gengar, Snorlax, Milotic, Houndoom, Altaria, Slowpoke, Pidgey, Gastly y Chansey cotidianos.',
+        subtitle: 'Estampas ilustradas centradas en el vínculo diario entre criaturas y entrenadores.',
         cardIds: [
           'pk-gengar-tg',
           'pk-snorlax-tg',
@@ -4681,7 +4696,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
       {
         id: 'pk-modern-neighbors',
         title: 'Habitantes de Unova a Paldea',
-        subtitle: 'Iniciales de Paldea, Tinkaton, Wooper, Joltik, Deerling, Lechonk, Fidough y Wiglett.',
+        subtitle: 'Nuevos compañeros, primeros aliados y especies de regiones contemporáneas.',
         cardIds: [
           'pk-joltik-par',
           'pk-deerling-tef',
@@ -4709,42 +4724,42 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'balatro',
     code: 'BAL',
     title: 'Balatro · 150 Comodines',
-    subtitle: 'Compendio exclusivo de los 150 Jokers originales ordenados por rareza de Balatro',
+    subtitle: 'Compendio completo de comodines oficiales ordenados por su rareza dentro de la baraja.',
     categories: [
       {
         id: 'bal-common-1',
         title: 'Comodines Comunes I',
-        subtitle: 'Primer bloque de comodines comunes del conjunto base (31 cartas).',
+        subtitle: 'Primer bloque de comodines comunes del conjunto base.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-common-1'],
       },
       {
         id: 'bal-common-2',
         title: 'Comodines Comunes II',
-        subtitle: 'Segundo bloque de comodines comunes del conjunto base (30 cartas).',
+        subtitle: 'Segundo bloque de comodines comunes del conjunto base.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-common-2'],
       },
       {
         id: 'bal-uncommon-1',
         title: 'Comodines Poco Comunes I',
-        subtitle: 'Sinergias tácticas, multiplicadores y reactivaciones (32 cartas).',
+        subtitle: 'Sinergias tácticas, multiplicadores y efectos de reactivación.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-uncommon-1'],
       },
       {
         id: 'bal-uncommon-2',
         title: 'Comodines Poco Comunes II',
-        subtitle: 'Economía, sellos, palos y comodines escalables (32 cartas).',
+        subtitle: 'Efectos centrados en economía, palos y bonificaciones escalables.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-uncommon-2'],
       },
       {
         id: 'bal-rare',
         title: 'Comodines Raros',
-        subtitle: 'Piezas de alto impacto: Blueprint, Brainstorm, Baron, DNA y más (20 cartas).',
+        subtitle: 'Comodines avanzados de alto impacto para combos complejos y multiplicación.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-rare'],
       },
       {
         id: 'bal-legendary',
         title: 'Comodines Legendarios (El Alma)',
-        subtitle: 'Los 5 bufones míticos de Balatro: Canio, Triboulet, Yorick, Chicot y Perkeo.',
+        subtitle: 'Cinco comodines míticos de aparición extraordinaria en la baraja.',
         cardIds: BALATRO_CATEGORY_CARD_IDS['bal-legendary'],
       },
     ],
@@ -5053,6 +5068,92 @@ export const PRODIGIOUS_CARDS: CardDefinition[] = [
     hiddenUvRune: 'PRODIGIO · LOTUS NATAH MARGULIS · NUEVA GUERRA',
     thermalSecret: 'TRES ECOS DE UNA MISMA VOZ',
   },
+  {
+    id: 'prod-panzaleon',
+    setNumber: 'PRD-08',
+    title: 'Fernando León-Saavedra',
+    subtitle: 'Edición Prodigiosa · Alias: Panzaleón',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'solar-light',
+    imageUrl: 'https://produccioncientifica.uca.es/img/uploaded/FC940523DF160D4E871E6C5D8B5DE217.jpg',
+    imagePosition: '50% 18%',
+    imageScale: 1.04,
+    visualOnly: true,
+    isProdigious: true,
+    prodigiousSourceCardId: 'math-euler',
+    prodigiousSourceCardIds: MATEMATICAS_SCIENTIST_CARDS.map((c) => c.id),
+    prodigiousSourceLabel: 'cualquier matemático de la serie Matemáticas',
+    prodigiousRequiredCopies: 25,
+    accentHex: '#F59E0B',
+    paperHex: '#14110A',
+    inkHex: '#FFFBEB',
+    lore: 'Alias: Panzaleón. Profesor de Matemáticas en la Universidad de Cádiz. Una verdadera leyenda andante, que desafía a Euler y Cauchy a diario como el matemático más fuerte de la Era Contemporánea. Autor del Compendio Panzaleónico, que en resumidas cuentas viene a decir: o te tomas una cerveza con él, o vas a comisaría.',
+    quote: {
+      text: 'Let us recall that density of natural numbers... **is the limit when this limit exists, of the probability, of the probability...** of, to find an element in the interval one... n, so the limit of such probability when this limit exists, right?',
+      attribution: 'Panzaleón, Workshop OTHA Spring-2023',
+    },
+    artists: [
+      {
+        name: 'Universidad de Cádiz · Producción Científica',
+        role: 'Fotografía oficial (Centro)',
+        profileUrl: 'https://produccioncientifica.uca.es/',
+      },
+    ],
+    hiddenUvRune: 'PRODIGIO · PANZALEÓN · COMPENDIO PANZALEÓNICO · UCA',
+    thermalSecret: 'O TE TOMAS UNA CERVEZA CON ÉL, O VAS A COMISARÍA',
+  },
+  {
+    id: 'prod-jm2',
+    setNumber: 'PRD-09',
+    title: 'José Manuel Manuel (JM²)',
+    subtitle: 'Edición Prodigiosa · Física y Matemáticas UCA',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'void-violet',
+    imageUrl: 'https://produccioncientifica.uca.es/img/uploaded/5E9219384D6BA4C62FE1C1F225318668.png',
+    imagePosition: '50% 20%',
+    imageScale: 1.04,
+    lenticularPhaseUrls: {
+      left: 'https://upload.wikimedia.org/wikipedia/commons/b/b6/Steve%3F_2.png',
+      right: 'https://upload.wikimedia.org/wikipedia/commons/b/b6/Steve%3F_2.png',
+      leftPosition: '50% 20%',
+      rightPosition: '50% 20%',
+      leftScale: 1.04,
+      rightScale: 1.04,
+      leftLabel: 'Steve? (←)',
+      centerLabel: 'JM² · José Manuel Manuel',
+      rightLabel: 'Steve? (→)',
+    },
+    visualOnly: true,
+    isProdigious: true,
+    prodigiousSourceCardId: 'math-nabla',
+    prodigiousSourceCardIds: ['math-curl', 'math-div', 'math-nabla', 'math-laplacian'],
+    prodigiousSourceLabel: 'Rotacional, Divergencia, Gradiente (Nabla) y Laplaciano',
+    prodigiousRequiredCopies: 25,
+    accentHex: '#A855F7',
+    paperHex: '#120F1C',
+    inkHex: '#F5F3FF',
+    lore: 'Profesor de Matemáticas (Física) en la Universidad de Cádiz. Orgulloso de ostentar el título por las clases más aburridas del segundo y del cuarto cuatrimestre. Tres canciones sobre su masonería se han compuesto ya: no precisamente para cantar alabanzas, pero son éxitos rotundos. ¡ROTACIONAL! Divergencia... Gradiente, y... Laplaciano. La-la-la-la-la-la-laplaciano.',
+    quote: {
+      text: 'Aquí os reís, pero luego en revisión **lloraréis**. Todos los años pasa lo mismo [Nota del autor: luego aprueba a toda la clase aunque el examen haya salido de pena]',
+      attribution: 'JM², clase de Física II con asistencia bajo mínimos históricos',
+    },
+    artists: [
+      {
+        name: 'Universidad de Cádiz · Producción Científica',
+        role: 'Fotografía oficial (Centro)',
+        profileUrl: 'https://produccioncientifica.uca.es/',
+      },
+      {
+        name: 'Wikimedia Commons',
+        role: 'Fotografía alternativa (Flip ⇄)',
+        profileUrl: 'https://commons.wikimedia.org/wiki/File:Steve%3F_2.png',
+      },
+    ],
+    hiddenUvRune: 'PRODIGIO · JM2 · ROTACIONAL · LAPLACIANO · FÍSICA UCA',
+    thermalSecret: '¡ROTACIONAL! DIVERGENCIA... GRADIENTE Y LAPLACIANO',
+  },
 ];
 
 export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
@@ -5067,6 +5168,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
   ...WARFRAME_CARDS,
   ...POKEMON_CARDS,
   ...BALATRO_CARDS,
+  ...MATEMATICAS_CARDS,
   ...GENERIC_CARDS,
   ...SECRET_ESPECIAL_CARDS,
   ...PRODIGIOUS_CARDS,
@@ -5704,6 +5806,30 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardCoins: 240,
     target: 25,
     metric: 'warframeCount',
+  },
+  {
+    id: 'ach-math-10',
+    title: 'Primer Axioma',
+    description: 'Consigue 10 cartas distintas de la serie Matemáticas.',
+    rewardCoins: 100,
+    target: 10,
+    metric: 'matematicasCount',
+  },
+  {
+    id: 'ach-math-30',
+    title: 'Rigor de Gauss-Euler',
+    description: 'Reúne 30 cartas distintas entre símbolos vectoriales y matemáticos célebres.',
+    rewardCoins: 180,
+    target: 30,
+    metric: 'matematicasCount',
+  },
+  {
+    id: 'ach-math-all',
+    title: 'Medalla Fields del Archivo',
+    description: 'Completa las 60 cartas de la serie Matemáticas, incluyendo su Panteón Universal lenticular.',
+    rewardCoins: 240,
+    target: 60,
+    metric: 'matematicasCount',
   },
   // --- DAGlatro Achievements (hidden until DAGlatro is unlocked) ---
   {

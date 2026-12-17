@@ -24,6 +24,8 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   '64.media.tumblr.com',
   'cdna.artstation.com',
   'cdnb.artstation.com',
+  'upload.wikimedia.org',
+  'produccioncientifica.uca.es',
 ]);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -134,6 +136,14 @@ function isAllowedImageUrl(raw: string): URL | null {
       if (!/^\/p\/assets\/images\/images\/[a-zA-Z0-9/._-]+\.(png|jpe?g|webp)$/i.test(normalizedPathname)) {
         return null;
       }
+    } else if (parsed.hostname === 'upload.wikimedia.org') {
+      if (!/^\/wikipedia\/(?:commons|en)\/[a-zA-Z0-9._/%()-]+\.(?:jpe?g|png|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'produccioncientifica.uca.es') {
+      if (!/^\/img\/uploaded\/[a-zA-Z0-9._-]+\.(?:jpe?g|png|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
     }
     if (parsed.username || parsed.password) return null;
     parsed.pathname = normalizedPathname;
@@ -175,7 +185,7 @@ async function startServer() {
         pending = (async (): Promise<CachedProxyEntry | { errorStatus: number; errorBody?: string }> => {
           const upstream = await fetch(cacheKey, {
             headers: {
-              'User-Agent': 'FolioCardStudio/1.0',
+              'User-Agent': 'FolioCardStudio/1.0 (edu-card-app; contact@folio.invalid)',
               Accept: 'image/png,image/jpeg,image/webp,*/*',
             },
             redirect: 'error',

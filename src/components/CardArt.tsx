@@ -7,6 +7,11 @@ import {
   subscribeImageRetry,
 } from '../utils/cardCanvasTexture';
 import { ResilientImage } from './ResilientImage';
+import {
+  getMathSymbolVectorScene,
+  isMathVectorMotif,
+  type VectorColorToken,
+} from '../utils/mathVectorSymbols';
 
 interface CardArtProps {
   card: CardDefinition;
@@ -77,7 +82,7 @@ export function CardArt({
     const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
     const isShapeAdaptive = card.series === 'Balatro';
     const goldFilter = isSolidGold
-      ? 'sepia(1) saturate(3.2) hue-rotate(4deg) brightness(1.06) contrast(1.08)'
+      ? 'sepia(1) saturate(2.55) hue-rotate(2deg) brightness(0.84) contrast(1.24)'
       : undefined;
     return (
       <div
@@ -128,14 +133,24 @@ export function CardArt({
           />
         ) : null}
         {isSolidGold && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 mix-blend-screen opacity-55"
-            style={{
-              background:
-                'linear-gradient(135deg, rgba(255,215,0,0.45) 0%, rgba(255,248,185,0.65) 45%, rgba(245,184,0,0.42) 100%)',
-            }}
-          />
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 mix-blend-multiply opacity-75"
+              style={{
+                background:
+                  'linear-gradient(135deg, #D99B26 0%, #F2C94C 36%, #B87A14 70%, #E6B438 100%)',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 mix-blend-soft-light opacity-35"
+              style={{
+                background:
+                  'repeating-linear-gradient(90deg, rgba(255,235,165,0.22) 0px, rgba(160,104,12,0.18) 2px, rgba(255,235,165,0.22) 4px)',
+              }}
+            />
+          </>
         )}
       </div>
     );
@@ -147,19 +162,19 @@ export function CardArt({
     lightsOff && finishId === 'glow-in-dark'
       ? '#34D399'
       : isSolidGold
-      ? '#78350F'
+      ? '#451A03'
       : card.inkHex;
   const accent =
     lightsOff && finishId === 'glow-in-dark'
       ? '#6EE7B7'
       : isSolidGold
-      ? '#D97706'
+      ? '#854D0E'
       : card.accentHex;
 
   return (
     <div
       className="relative w-full h-full flex items-center justify-center overflow-hidden"
-      style={{ backgroundColor: isSolidGold ? '#FDE68A' : card.paperHex }}
+      style={{ backgroundColor: isSolidGold ? '#D4A238' : card.paperHex }}
     >
       <svg
         viewBox="0 0 240 300"
@@ -180,9 +195,134 @@ export function CardArt({
         <line x1="14" y1="42" x2="226" y2="42" stroke={strokeColor} strokeOpacity="0.14" strokeWidth="1" />
         <line x1="14" y1="258" x2="226" y2="258" stroke={strokeColor} strokeOpacity="0.14" strokeWidth="1" />
 
-        {renderMotif(card.svgMotif || 'wildcard', strokeColor, accent, phase, finishId)}
+        {renderMotif(
+          card.svgMotif || 'wildcard',
+          strokeColor,
+          accent,
+          phase,
+          finishId,
+          isSolidGold ? '#D4A238' : card.paperHex
+        )}
       </svg>
     </div>
+  );
+}
+
+function resolveVectorColor(
+  token: VectorColorToken | undefined,
+  ink: string,
+  accent: string,
+  paperHex: string
+): string {
+  if (!token || token === 'none') return 'none';
+  if (token === 'ink') return ink;
+  if (token === 'accent') return accent;
+  return paperHex;
+}
+
+function renderMathVectorSvg(
+  motif: string,
+  ink: string,
+  accent: string,
+  paperHex: string,
+  phase: number
+) {
+  const primitives = getMathSymbolVectorScene(motif, phase);
+  return (
+    <g>
+      {primitives.map((p, idx) => {
+        const fill = resolveVectorColor(p.kind === 'line' ? 'none' : p.fill, ink, accent, paperHex);
+        const stroke = resolveVectorColor(p.stroke, ink, accent, paperHex);
+        const dashArray = 'dash' in p && p.dash ? p.dash.join(' ') : undefined;
+        switch (p.kind) {
+          case 'path':
+            return (
+              <path
+                key={idx}
+                d={p.d}
+                fill={fill}
+                fillOpacity={p.fillOpacity}
+                fillRule={p.fillRule}
+                stroke={stroke}
+                strokeOpacity={p.strokeOpacity}
+                strokeWidth={p.strokeWidth}
+                strokeDasharray={dashArray}
+                strokeLinecap={p.lineCap ?? 'round'}
+                strokeLinejoin={p.lineJoin ?? 'round'}
+              />
+            );
+          case 'circle':
+            return (
+              <circle
+                key={idx}
+                cx={p.cx}
+                cy={p.cy}
+                r={p.r}
+                fill={fill}
+                fillOpacity={p.fillOpacity}
+                stroke={stroke}
+                strokeOpacity={p.strokeOpacity}
+                strokeWidth={p.strokeWidth}
+                strokeDasharray={dashArray}
+              />
+            );
+          case 'ellipse':
+            return (
+              <ellipse
+                key={idx}
+                cx={p.cx}
+                cy={p.cy}
+                rx={p.rx}
+                ry={p.ry}
+                transform={p.rotateDeg ? `rotate(${p.rotateDeg} ${p.cx} ${p.cy})` : undefined}
+                fill={fill}
+                fillOpacity={p.fillOpacity}
+                stroke={stroke}
+                strokeOpacity={p.strokeOpacity}
+                strokeWidth={p.strokeWidth}
+                strokeDasharray={dashArray}
+              />
+            );
+          case 'line':
+            return (
+              <line
+                key={idx}
+                x1={p.x1}
+                y1={p.y1}
+                x2={p.x2}
+                y2={p.y2}
+                stroke={stroke}
+                strokeOpacity={p.strokeOpacity}
+                strokeWidth={p.strokeWidth}
+                strokeDasharray={dashArray}
+                strokeLinecap={p.lineCap ?? 'round'}
+              />
+            );
+          case 'rect':
+            return (
+              <rect
+                key={idx}
+                x={p.x}
+                y={p.y}
+                width={p.width}
+                height={p.height}
+                rx={p.rx}
+                transform={
+                  p.rotateDeg
+                    ? `rotate(${p.rotateDeg} ${p.x + p.width / 2} ${p.y + p.height / 2})`
+                    : undefined
+                }
+                fill={fill}
+                fillOpacity={p.fillOpacity}
+                stroke={stroke}
+                strokeOpacity={p.strokeOpacity}
+                strokeWidth={p.strokeWidth}
+                strokeDasharray={dashArray}
+              />
+            );
+        }
+      })}
+    </g>
   );
 }
 
@@ -191,8 +331,12 @@ function renderMotif(
   ink: string,
   accent: string,
   phase: number,
-  finishId: FinishId
+  finishId: FinishId,
+  paperHex = '#14171D'
 ) {
+  if (isMathVectorMotif(motif)) {
+    return renderMathVectorSvg(motif, ink, accent, paperHex, phase);
+  }
   switch (motif) {
     case 'monolith':
       return (

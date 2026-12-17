@@ -627,7 +627,7 @@ export function AlbumAndShowcase({
                     {openingCoverKind === 'prodigious'
                       ? 'EDICIÓN LIMITADA · LENTICULAR'
                       : openingCoverKind === 'pokemon'
-                      ? 'ARCHIVO POKÉMON TCG · 6 CATEGORÍAS'
+                      ? `ARCHIVO POKÉMON TCG · ${POKEMON_BOOK_SERIES[0]?.categories.length ?? 11} CATEGORÍAS`
                       : openingCoverKind === 'balatro'
                       ? isBalatroBookUnlocked
                         ? 'ARCHIVO BALATRO · 150 COMODINES'

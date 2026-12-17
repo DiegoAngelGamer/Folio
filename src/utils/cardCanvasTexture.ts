@@ -1,5 +1,10 @@
 import type { CardDefinition, FinishId } from '../types/cards';
 import { isPerformanceModeActive } from './hardwareAcceleration';
+import {
+  getMathSymbolVectorScene,
+  isMathVectorMotif,
+  type VectorColorToken,
+} from './mathVectorSymbols';
 
 const CANVAS_W = 512;
 const CANVAS_H = 716;
@@ -187,6 +192,7 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
   const isBalatroHost =
     parsed.hostname === 'balatrowiki.org' ||
     parsed.hostname === 'static.wikia.nocookie.net';
+  const isWikimediaHost = parsed.hostname === 'upload.wikimedia.org';
 
   if (isBalatroHost) {
     if (isExpressHost) {
@@ -195,6 +201,13 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
     candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(url);
+  } else if (isWikimediaHost) {
+    if (isExpressHost) {
+      candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+    }
+    candidates.push(url);
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+    candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
   } else if (isSafebooru) {
     candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
     candidates.push(`https://i1.wp.com/${hostAndPath}?ssl=1`);
@@ -246,6 +259,7 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
     const isBalatroHost =
       parsed.hostname === 'balatrowiki.org' ||
       parsed.hostname === 'static.wikia.nocookie.net';
+    const isWikimediaHost = parsed.hostname === 'upload.wikimedia.org';
     const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
     const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
@@ -262,6 +276,13 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
       previewList.push(url);
+    } else if (isWikimediaHost) {
+      if (isExpressHost) {
+        previewList.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&output=webp&q=88`);
+      previewList.push(url);
+      previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
     } else if (isSafebooru) {
       previewList.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=680`);
       previewList.push(`https://i1.wp.com/${hostAndPath}?ssl=1&w=680`);
@@ -354,6 +375,25 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
         `https://i0.wp.com/${hostAndPath}?ssl=1&w=480`
       );
       return Array.from(new Set([...gtCandidates, ...getCardImageCandidates(url, options)]));
+    }
+    if (parsed.hostname === 'upload.wikimedia.org') {
+      const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+      const hostAndPath = `${parsed.host}${normalizedPath}`;
+      const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
+      const isExpressHost = options?.isExpressHost ?? detectExpressHost();
+      const wikiCandidates: string[] = [];
+      if (customProxy) {
+        wikiCandidates.push(formatCustomProxyUrl(customProxy, url));
+      }
+      if (isExpressHost) {
+        wikiCandidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      wikiCandidates.push(
+        `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=480&output=webp&q=80`,
+        `https://i0.wp.com/${hostAndPath}?ssl=1&w=480`,
+        url
+      );
+      return Array.from(new Set([...wikiCandidates, ...getCardImageCandidates(url, options)]));
     }
   } catch {
     // Ignore parse errors and fall back
@@ -757,40 +797,43 @@ export function renderCardBaseCanvas(
   card: CardDefinition,
   finishId: FinishId,
   phase: -1 | 0 | 1 = 0,
-  lightsOff = false
+  lightsOff = false,
+  targetW = CANVAS_W,
+  targetH = CANVAS_H
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = CANVAS_W;
-  canvas.height = CANVAS_H;
+  canvas.width = targetW;
+  canvas.height = targetH;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
   const isGlow = lightsOff && finishId === 'glow-in-dark';
   const strokeColor = isGlow ? '#34D399' : card.inkHex;
   const accent = isGlow ? '#6EE7B7' : card.accentHex;
+  const resScale = targetW / CANVAS_W;
 
   // Base cardstock background
   ctx.fillStyle = card.paperHex;
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillRect(0, 0, targetW, targetH);
 
   // Subtle architectural radial vignette for depth & normal-map richness
   const bgGrad = ctx.createRadialGradient(
-    CANVAS_W * 0.5,
-    CANVAS_H * 0.44,
-    24,
-    CANVAS_W * 0.5,
-    CANVAS_H * 0.48,
-    CANVAS_W * 0.78
+    targetW * 0.5,
+    targetH * 0.44,
+    24 * resScale,
+    targetW * 0.5,
+    targetH * 0.48,
+    targetW * 0.78
   );
   bgGrad.addColorStop(0, hexToRgba(accent, 0.1));
   bgGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillRect(0, 0, targetW, targetH);
 
-  // Scale from SVG 240x300 viewBox to 512x716 (leaving breathing room for footer)
+  // Scale from SVG 240x300 viewBox to target canvas dimensions (leaving breathing room for footer)
   ctx.save();
-  const sx = CANVAS_W / 240;
-  const sy = (CANVAS_H - 64) / 300;
+  const sx = targetW / 240;
+  const sy = (targetH - Math.round(64 * (targetH / CANVAS_H))) / 300;
   ctx.scale(sx, sy);
 
   // Hairline architectural framing
@@ -818,6 +861,125 @@ export function renderCardBaseCanvas(
   return canvas;
 }
 
+function resolveCanvasVectorColor(
+  token: VectorColorToken | undefined,
+  ink: string,
+  accent: string,
+  paperHex: string
+): string | null {
+  if (!token || token === 'none') return null;
+  if (token === 'ink') return ink;
+  if (token === 'accent') return accent;
+  return paperHex;
+}
+
+function drawMathSymbolOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  motif: string,
+  ink: string,
+  accent: string,
+  phase: -1 | 0 | 1,
+  paperHex: string
+) {
+  const primitives = getMathSymbolVectorScene(motif, phase);
+  for (const p of primitives) {
+    ctx.save();
+    ctx.lineCap = 'lineCap' in p && p.lineCap ? p.lineCap : 'round';
+    ctx.lineJoin = 'lineJoin' in p && p.lineJoin ? p.lineJoin : 'round';
+    if ('dash' in p && p.dash && p.dash.length > 0) {
+      ctx.setLineDash(p.dash);
+    }
+
+    const fillHex = p.kind === 'line' ? null : resolveCanvasVectorColor(p.fill, ink, accent, paperHex);
+    const strokeHex = resolveCanvasVectorColor(p.stroke, ink, accent, paperHex);
+    const fillAlpha = 'fillOpacity' in p && p.fillOpacity !== undefined ? p.fillOpacity : 1;
+    const strokeAlpha = 'strokeOpacity' in p && p.strokeOpacity !== undefined ? p.strokeOpacity : 1;
+    const lw = 'strokeWidth' in p && p.strokeWidth !== undefined ? p.strokeWidth : 1;
+
+    switch (p.kind) {
+      case 'path': {
+        if (typeof Path2D === 'undefined') break;
+        const path = new Path2D(p.d);
+        if (fillHex) {
+          ctx.fillStyle = fillAlpha < 1 ? hexToRgba(fillHex, fillAlpha) : fillHex;
+          ctx.fill(path, p.fillRule ?? 'nonzero');
+        }
+        if (strokeHex) {
+          ctx.strokeStyle = strokeAlpha < 1 ? hexToRgba(strokeHex, strokeAlpha) : strokeHex;
+          ctx.lineWidth = lw;
+          ctx.stroke(path);
+        }
+        break;
+      }
+      case 'circle': {
+        ctx.beginPath();
+        ctx.arc(p.cx, p.cy, p.r, 0, Math.PI * 2);
+        if (fillHex) {
+          ctx.fillStyle = fillAlpha < 1 ? hexToRgba(fillHex, fillAlpha) : fillHex;
+          ctx.fill();
+        }
+        if (strokeHex) {
+          ctx.strokeStyle = strokeAlpha < 1 ? hexToRgba(strokeHex, strokeAlpha) : strokeHex;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'ellipse': {
+        ctx.beginPath();
+        ctx.ellipse(p.cx, p.cy, p.rx, p.ry, ((p.rotateDeg ?? 0) * Math.PI) / 180, 0, Math.PI * 2);
+        if (fillHex) {
+          ctx.fillStyle = fillAlpha < 1 ? hexToRgba(fillHex, fillAlpha) : fillHex;
+          ctx.fill();
+        }
+        if (strokeHex) {
+          ctx.strokeStyle = strokeAlpha < 1 ? hexToRgba(strokeHex, strokeAlpha) : strokeHex;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'line': {
+        if (strokeHex) {
+          ctx.beginPath();
+          ctx.moveTo(p.x1, p.y1);
+          ctx.lineTo(p.x2, p.y2);
+          ctx.strokeStyle = strokeAlpha < 1 ? hexToRgba(strokeHex, strokeAlpha) : strokeHex;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'rect': {
+        const cx = p.x + p.width / 2;
+        const cy = p.y + p.height / 2;
+        if (p.rotateDeg) {
+          ctx.translate(cx, cy);
+          ctx.rotate((p.rotateDeg * Math.PI) / 180);
+          ctx.translate(-cx, -cy);
+        }
+        ctx.beginPath();
+        if (p.rx && typeof ctx.roundRect === 'function') {
+          ctx.roundRect(p.x, p.y, p.width, p.height, p.rx);
+        } else {
+          ctx.rect(p.x, p.y, p.width, p.height);
+        }
+        if (fillHex) {
+          ctx.fillStyle = fillAlpha < 1 ? hexToRgba(fillHex, fillAlpha) : fillHex;
+          ctx.fill();
+        }
+        if (strokeHex) {
+          ctx.strokeStyle = strokeAlpha < 1 ? hexToRgba(strokeHex, strokeAlpha) : strokeHex;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+}
+
 function drawMotifOnCanvas(
   ctx: CanvasRenderingContext2D,
   motif: string,
@@ -827,6 +989,10 @@ function drawMotifOnCanvas(
   finishId: FinishId,
   paperHex = '#14171D'
 ) {
+  if (isMathVectorMotif(motif)) {
+    drawMathSymbolOnCanvas(ctx, motif, ink, accent, phase, paperHex);
+    return;
+  }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 

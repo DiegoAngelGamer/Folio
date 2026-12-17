@@ -159,15 +159,42 @@ export function summarizeSavePayload(payload: FullGameSavePayload): SaveSummary 
 
 // ---------- Static Dictionaries for Compact Index Encoding ----------
 
+const NEWLY_DISAMBIGUATED_CARD_IDS = [
+  'math-laplace-person',
+  'math-fourier-person',
+  'prod-panzaleon',
+  'prod-jm2',
+];
+const DISAMBIGUATED_CARD_ID_SET = new Set(NEWLY_DISAMBIGUATED_CARD_IDS);
 const CATALOG_CARD_IDS: string[] = Array.from(
-  new Set([...ALL_COLLECTIBLE_CARDS.map((c) => c.id), WILDCARD_CARD.id])
+  new Set([
+    ...ALL_COLLECTIBLE_CARDS.filter((c) => !DISAMBIGUATED_CARD_ID_SET.has(c.id)).map((c) => c.id),
+    WILDCARD_CARD.id,
+    ...NEWLY_DISAMBIGUATED_CARD_IDS,
+  ])
 );
 const CATALOG_CARD_INDEX = new Map<string, number>(CATALOG_CARD_IDS.map((id, i) => [id, i]));
 
 const FINISH_IDS: FinishId[] = ALL_FINISHES.map((f) => f.id);
 const FINISH_INDEX = new Map<string, number>(FINISH_IDS.map((id, i) => [id, i]));
 
-const PACK_IDS: PackTypeId[] = PACKS.map((p) => p.id);
+const CANONICAL_PACK_IDS: PackTypeId[] = [
+  'standard',
+  'collector',
+  'aegis',
+  'ddlc',
+  'ace-attorney',
+  'hsr',
+  'ado',
+  'umamusume',
+  'warframe',
+  'pokemon',
+  'balatro',
+  'matematicas',
+];
+const PACK_IDS: PackTypeId[] = Array.from(
+  new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...PACKS.map((p) => p.id)])
+);
 const PACK_INDEX = new Map<string, number>(PACK_IDS.map((id, i) => [id, i]));
 
 const ACHIEVEMENT_IDS: string[] = ACHIEVEMENTS.map((a) => a.id);

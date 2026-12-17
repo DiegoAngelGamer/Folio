@@ -31,6 +31,7 @@ const SERIES_FILTERS: SeriesFilter[] = [
   'Warframe',
   'Pokémon',
   'Balatro',
+  'Matemáticas',
   'Prodigioso',
   'Especial',
   'Archivo Base',

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_COLLECTIBLE_CARDS, BALATRO_CARDS, BOOK_SERIES, CARD_MAP, POKEMON_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
+import {
+  ALL_COLLECTIBLE_CARDS,
+  BALATRO_CARDS,
+  BOOK_SERIES,
+  CARD_MAP,
+  MATEMATICAS_SCIENTIST_CARDS,
+  POKEMON_CARDS,
+  PRODIGIOUS_CARDS,
+} from '../data/catalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
@@ -636,7 +644,10 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   assert.ok(monikaSx4.artists.some((a) => a.name.includes('mi_tarou0412') && a.profileUrl === 'https://x.com/mitarou_sk2'));
 
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
-  assert.equal(illustratedCards.length, 176 + POKEMON_CARDS.length + BALATRO_CARDS.length);
+  assert.equal(
+    illustratedCards.length,
+    178 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
+  );
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
     assert.ok(

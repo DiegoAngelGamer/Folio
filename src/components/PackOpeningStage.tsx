@@ -18,6 +18,7 @@ import {
   getJimboPackSpawnChance,
   getPackUnlockStatus,
   GOLDEN_EVENT_PACK_COST,
+  isSeriesPack,
   rollPackOutcome,
 } from '../utils/gameLogic';
 import {
@@ -713,6 +714,7 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   warframe: ['wf-excalibur-prime', 'wf-excalibur-umbra', 'wf-volt-prime', 'wf-uriel', 'wf-mesa-prime', 'wf-saryn-prime'],
   pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-primarina-eevee-grove', 'pk-groudon-paradox'],
   balatro: ['bal-001-joker', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-150-perkeo', 'bal-147-triboulet', 'bal-061-cavendish'],
+  matematicas: ['math-euler', 'math-gauss', 'math-hilbert', 'math-epsilon', 'math-partial', 'math-galois-person'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -1509,7 +1511,8 @@ export function PackOpeningStage({
         selectedPack.id === 'umamusume' ||
         selectedPack.id === 'warframe' ||
         selectedPack.id === 'pokemon' ||
-        selectedPack.id === 'balatro'
+        selectedPack.id === 'balatro' ||
+        selectedPack.id === 'matematicas'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -1657,8 +1660,8 @@ export function PackOpeningStage({
 
       {/* STAGE 1: ENDFIELD HEADHUNTING BANNER PACK SELECTION */}
       {stage === 'select' && (() => {
-        const basePacks = PACKS.filter((p) => p.id === 'standard' || p.id === 'collector');
-        const seriesPacks = PACKS.filter((p) => p.id !== 'standard' && p.id !== 'collector');
+        const basePacks = PACKS.filter((p) => !isSeriesPack(p.id));
+        const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id));
         const visibleGroups = (
           packCategoryFilter === 'base'
             ? [{ id: 'base', code: '01', title: 'Colección Base', packs: basePacks }]
@@ -1762,7 +1765,8 @@ export function PackOpeningStage({
                                 pack.id === 'umamusume' ||
                                 pack.id === 'warframe' ||
                                 pack.id === 'pokemon' ||
-                                pack.id === 'balatro'
+                                pack.id === 'balatro' ||
+                                pack.id === 'matematicas'
                               ? 4
                               : pack.id === 'collector'
                               ? 3

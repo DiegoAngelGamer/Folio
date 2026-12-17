@@ -885,6 +885,7 @@ export function CardInspectorModal({
     warframe: 'Warframe',
     pokemon: 'Pokémon',
     balatro: 'Balatro',
+    matematicas: 'Matemáticas',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };
@@ -1646,6 +1647,34 @@ export function CardInspectorModal({
                 {cardDef.lore}
               </p>
 
+              {cardDef.quote && (
+                <blockquote
+                  data-testid="card-description-quote"
+                  className="border-l-2 border-[#F59E0B] bg-white/[0.03] px-3.5 py-2.5 space-y-1.5"
+                >
+                  <p className="text-xs italic text-[#CBD2D9] leading-relaxed">
+                    “
+                    {cardDef.quote.text
+                      .split(/(\*\*[^*]+\*\*)/g)
+                      .map((part, idx) =>
+                        part.startsWith('**') && part.endsWith('**') ? (
+                          <strong key={idx} className="font-semibold text-white not-italic">
+                            {part.slice(2, -2)}
+                          </strong>
+                        ) : (
+                          <React.Fragment key={idx}>{part}</React.Fragment>
+                        )
+                      )}
+                    ”
+                  </p>
+                  {cardDef.quote.attribution && (
+                    <footer className="text-[11px] font-mono-num text-[#FBBF24]">
+                      — {cardDef.quote.attribution}
+                    </footer>
+                  )}
+                </blockquote>
+              )}
+
               {cardDef.descriptionLink && (
                 <a
                   href={cardDef.descriptionLink.url}
@@ -1663,10 +1692,13 @@ export function CardInspectorModal({
                 const sourceCard = cardDef.prodigiousSourceCardId
                   ? CARD_MAP[cardDef.prodigiousSourceCardId]
                   : null;
-                const multiSetCodes = (cardDef.prodigiousSourceCardIds ?? [])
+                const sourceSetNumbers = (cardDef.prodigiousSourceCardIds ?? [])
                   .map((id) => CARD_MAP[id]?.setNumber)
-                  .filter(Boolean)
-                  .join(', ');
+                  .filter((code): code is string => Boolean(code));
+                const multiSetCodes =
+                  sourceSetNumbers.length > 10
+                    ? `${sourceSetNumbers.length} cartas · ${sourceSetNumbers[0]}..${sourceSetNumbers[sourceSetNumbers.length - 1]}`
+                    : sourceSetNumbers.join(', ');
                 const materialText =
                   cardDef.prodigiousSourceCardIds && cardDef.prodigiousSourceCardIds.length > 1
                     ? `${cardDef.prodigiousSourceLabel ?? `Cualquier ${cardDef.title}`} (${multiSetCodes})`

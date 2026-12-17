@@ -271,10 +271,203 @@ function paintBalatroFront(canvas: HTMLCanvasElement, pack: PackSpec) {
   ctx.restore();
 }
 
+function paintMatematicasFront(canvas: HTMLCanvasElement, pack: PackSpec) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w / 2;
+  const cy = h * 0.52;
+
+  // Deep Prussian mathematical slate radial gradient
+  const bg = ctx.createRadialGradient(cx, cy - 30, 36, cx, cy, h * 0.74);
+  bg.addColorStop(0, '#163D61');
+  bg.addColorStop(0.4, '#0F2942');
+  bg.addColorStop(0.75, '#091A2C');
+  bg.addColorStop(1, '#040B14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Blueprint drafting graph grid + coordinate axes
+  ctx.save();
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.12)';
+  ctx.lineWidth = 1;
+  for (let x = 48; x < w; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 96);
+    ctx.lineTo(x, h - 92);
+    ctx.stroke();
+  }
+  for (let y = 120; y < h - 92; y += 48) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.24)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx, 250);
+  ctx.lineTo(cx, h - 140);
+  ctx.moveTo(56, cy - 42);
+  ctx.lineTo(w - 56, cy - 42);
+  ctx.stroke();
+  ctx.restore();
+
+  // Concentric astrolabe compass circles & golden ratio polygon
+  ctx.save();
+  const compassY = cy - 42;
+  [184, 146, 108].forEach((r, idx) => {
+    ctx.beginPath();
+    ctx.arc(cx, compassY, r, 0, Math.PI * 2);
+    ctx.strokeStyle = idx === 1 ? 'rgba(245, 158, 11, 0.48)' : 'rgba(147, 197, 253, 0.28)';
+    ctx.lineWidth = idx === 0 ? 2.4 : 1.5;
+    if (idx === 1) ctx.setLineDash([8, 8]);
+    else ctx.setLineDash([]);
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Octagonal drafting diamond inside astrolabe
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const px = cx + Math.cos(a) * 146;
+    const py = compassY + Math.sin(a) * 146;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.25)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Outer brass double frame below tear seam
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(36, 260, w - 72, h - 376);
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(48, 272, w - 96, h - 400);
+
+  // Orbiting vector math glyphs rendered cleanly with canvas paths (no raster fonts!)
+  // 1) Central golden Sigma + Integral emblem inside circle
+  ctx.fillStyle = 'rgba(11, 28, 46, 0.88)';
+  ctx.beginPath();
+  ctx.arc(cx, compassY, 82, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Central pure vector Epsilon (ε) emblem
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#FEF3C7';
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.moveTo(cx + 34, compassY - 38);
+  ctx.bezierCurveTo(cx + 22, compassY - 54, cx - 14, compassY - 56, cx - 32, compassY - 38);
+  ctx.bezierCurveTo(cx - 50, compassY - 20, cx - 42, compassY - 2, cx - 18, compassY);
+  ctx.bezierCurveTo(cx - 44, compassY + 4, cx - 52, compassY + 30, cx - 30, compassY + 44);
+  ctx.bezierCurveTo(cx - 10, compassY + 56, cx + 26, compassY + 52, cx + 38, compassY + 34);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - 22, compassY);
+  ctx.lineTo(cx + 22, compassY);
+  ctx.stroke();
+
+  // Corner brass glyphs (∂, ∀, ∫, π) in vector ink
+  ctx.font = '700 32px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FCD34D';
+  ctx.fillText('∀', 86, 316);
+  ctx.fillText('∂', w - 86, 316);
+  ctx.fillText('∫', 86, h - 146);
+  ctx.fillText('ℵ₀', w - 90, h - 146);
+  ctx.restore();
+
+  // Top & Bottom serrated crimp foil bands
+  for (const [yStart, bandH] of [
+    [0, 96],
+    [h - 92, 92],
+  ] as const) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, yStart, w, bandH);
+    for (let x = 0; x < w; x += 10) {
+      ctx.fillStyle = 'rgba(245,158,11,0.16)';
+      ctx.fillRect(x, yStart, 4, bandH);
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.fillRect(x + 4, yStart, 3, bandH);
+    }
+    ctx.restore();
+  }
+
+  // Tear perforation zone (y = 230px -> UV y = 0.80)
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 16, 27, 0.42)';
+  ctx.fillRect(0, 96, w, 134);
+
+  ctx.fillStyle = '#F59E0B';
+  ctx.beginPath();
+  ctx.moveTo(0, 222);
+  ctx.lineTo(22, 230);
+  ctx.lineTo(0, 238);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w, 222);
+  ctx.lineTo(w - 22, 230);
+  ctx.lineTo(w, 238);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(245,158,11,0.85)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(28, 230);
+  ctx.lineTo(w - 28, 230);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#FEF3C7';
+  ctx.font = '600 21px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('«  RASGAR SOBRE MATEMÁTICO  »', cx, 174);
+  ctx.restore();
+
+  // Pack Typography
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#93C5FD';
+  ctx.font = '600 20px "IBM Plex Mono", monospace';
+  ctx.fillText('FOLIO · COLECCIÓN BASE · MATEMÁTICAS', cx, cy + 168);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 50px "Archivo", sans-serif';
+  ctx.fillText(pack.name, cx, cy + 232);
+
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = '600 23px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${pack.cardCount} cartas · Símbolos Vectoriales y Maestros`, cx, cy + 280);
+
+  ctx.fillStyle = '#F59E0B';
+  ctx.font = '600 18px "IBM Plex Mono", monospace';
+  ctx.fillText('GARANTÍA RARA+ · PANTEÓN UNIVERSAL EN LENTICULAR', cx, h - 142);
+  ctx.restore();
+}
+
 function paintPackFrontCanvas(canvas: HTMLCanvasElement, pack: PackSpec) {
   if (pack.id === 'balatro') {
     paintBalatroFront(canvas, pack);
     ensureBalatroJimboSprite(pack);
+    return;
+  }
+  if (pack.id === 'matematicas') {
+    paintMatematicasFront(canvas, pack);
     return;
   }
 
@@ -554,21 +747,47 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
   ctx.fillRect(w / 2 - 46, 92, 92, h - 184);
 
   ctx.save();
-  ctx.strokeStyle = pack.id === 'balatro' ? 'rgba(250,204,21,0.42)' : 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = pack.id === 'balatro' ? 3 : 2;
+  ctx.strokeStyle =
+    pack.id === 'balatro'
+      ? 'rgba(250,204,21,0.42)'
+      : pack.id === 'matematicas'
+      ? 'rgba(245,158,11,0.42)'
+      : 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = pack.id === 'balatro' || pack.id === 'matematicas' ? 3 : 2;
   ctx.strokeRect(52, 136, w - 104, h - 272);
 
-  ctx.fillStyle = pack.id === 'balatro' ? '#FDE047' : 'rgba(255,255,255,0.72)';
+  ctx.fillStyle =
+    pack.id === 'balatro'
+      ? '#FDE047'
+      : pack.id === 'matematicas'
+      ? '#FCD34D'
+      : 'rgba(255,255,255,0.72)';
   ctx.font = '600 20px "IBM Plex Mono", monospace';
-  ctx.fillText(pack.id === 'balatro' ? 'BLIND · JIMBO ARCHIVE' : 'REVERSO DE SOBRE', 84, 198);
+  ctx.fillText(
+    pack.id === 'balatro'
+      ? 'BLIND · JIMBO ARCHIVE'
+      : pack.id === 'matematicas'
+      ? 'ARCHIVO · Q.E.D. 60'
+      : 'REVERSO DE SOBRE',
+    84,
+    198
+  );
   ctx.textAlign = 'right';
-  ctx.fillText(pack.id === 'balatro' ? 'ANTE 8 · 150' : 'LOTE 2026', w - 84, 198);
+  ctx.fillText(
+    pack.id === 'balatro' ? 'ANTE 8 · 150' : pack.id === 'matematicas' ? 'ANÁLISIS · 2026' : 'LOTE 2026',
+    w - 84,
+    198
+  );
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 32px "Archivo", sans-serif';
   ctx.fillText(
-    pack.id === 'balatro' ? 'Baraja de 150 Comodines Balatro' : 'Distribución física de acabados',
+    pack.id === 'balatro'
+      ? 'Baraja de 150 Comodines Balatro'
+      : pack.id === 'matematicas'
+      ? 'Archivo Base Vectorial y Maestros'
+      : 'Distribución física de acabados',
     84,
     300
   );
@@ -583,6 +802,14 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
           'Incluye ediciones Foil, Holo,',
           'Polychrome y rarísimos Negative.',
           'No apto para expediciones del estudio.',
+        ]
+      : pack.id === 'matematicas'
+      ? [
+          '5 cartas exclusivas de la serie Matemáticas:',
+          '38 símbolos base vectorizados sin pérdida',
+          'de resolución al hacer zoom (ε, ∀, ∃, ∂, ∞)',
+          'y 22 figuras clave de Álgebra, Cálculo, EDO,',
+          'Topología y el Panteón Universal lenticular.',
         ]
       : [
           'Contenido sellado de 5 cartas numeradas',

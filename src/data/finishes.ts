@@ -325,6 +325,17 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 1.85,
   },
   {
+    id: 'matematicas',
+    name: 'Sobre Matemáticas',
+    subtitle: '5 cartas · Archivo simbólico (ε, ∂, ∀, ∞…) + grandes matemáticos',
+    cost: 360,
+    cardCount: 5,
+    foilColor: '#0F2942',
+    accentHex: '#F59E0B',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
     id: 'aegis',
     name: 'Sobre Égida',
     subtitle: '5 cartas · Alta probabilidad Xenoblade y 1 Ultra Rara+ segura',

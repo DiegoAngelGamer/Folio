@@ -754,16 +754,16 @@ function drawCardFooterOnCanvas(
   ctx.textAlign = 'left';
 
   ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = finishId === 'oro-macizo' ? '#FDE68A' : 'rgba(255, 255, 255, 0.82)';
+  ctx.fillStyle = finishId === 'oro-macizo' ? '#F3CE68' : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
 
   ctx.font = '700 50px "Archivo", sans-serif';
   if (finishId === 'oro-macizo') {
     const bullionGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.82, bottomY);
-    bullionGrad.addColorStop(0, '#FFFBEB');
-    bullionGrad.addColorStop(0.28, '#FFD700');
-    bullionGrad.addColorStop(0.62, '#F5B800');
-    bullionGrad.addColorStop(1, '#FFF7CC');
+    bullionGrad.addColorStop(0, '#FDE047');
+    bullionGrad.addColorStop(0.32, '#EAB308');
+    bullionGrad.addColorStop(0.68, '#B45309');
+    bullionGrad.addColorStop(1, '#F5D061');
     ctx.fillStyle = bullionGrad;
   } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
@@ -826,15 +826,15 @@ export function getCardOverlayCanvas(
     ctx.save();
     if (finishId === 'oro-macizo') {
       const goldRimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
-      goldRimGrad.addColorStop(0, '#FFFBEB');
-      goldRimGrad.addColorStop(0.3, '#FFD700');
-      goldRimGrad.addColorStop(0.68, '#F5B800');
-      goldRimGrad.addColorStop(1, '#FFF3B0');
+      goldRimGrad.addColorStop(0, '#F5D061');
+      goldRimGrad.addColorStop(0.3, '#D49B1A');
+      goldRimGrad.addColorStop(0.68, '#925B08');
+      goldRimGrad.addColorStop(1, '#EAB308');
       ctx.strokeStyle = goldRimGrad;
       ctx.lineWidth = 10;
       ctx.strokeRect(5, 5, OVERLAY_W - 10, OVERLAY_H - 10);
 
-      ctx.strokeStyle = 'rgba(255, 245, 190, 0.72)';
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
       ctx.lineWidth = 2;
       ctx.strokeRect(15, 15, OVERLAY_W - 30, OVERLAY_H - 30);
     } else if (finishId === 'lenticular') {

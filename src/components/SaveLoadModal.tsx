@@ -30,6 +30,7 @@ interface SaveLoadModalProps {
   open: boolean;
   onCaptureSaveData: () => FullGameSavePayload;
   onRestoreSaveData: (payload: FullGameSavePayload) => void;
+  onActivateGoldenEvent?: () => void;
   onResetAllData: () => void;
   onClose: () => void;
 }
@@ -40,6 +41,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   open,
   onCaptureSaveData,
   onRestoreSaveData,
+  onActivateGoldenEvent,
   onResetAllData,
   onClose,
 }) => {
@@ -60,6 +62,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [showImportPass, setShowImportPass] = useState(false);
   const [isDecoding, setIsDecoding] = useState(false);
   const [decodedPreview, setDecodedPreview] = useState<FullGameSavePayload | null>(null);
+  const [goldenCodeVerified, setGoldenCodeVerified] = useState(false);
   const [importError, setImportError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -106,6 +109,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       setImportText('');
       setImportPassphrase('');
       setDecodedPreview(null);
+      setGoldenCodeVerified(false);
       setImportError('');
       return;
     }
@@ -205,12 +209,19 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const isSecretAllUnlockCode = (raw: string) => raw.trim().toLowerCase() === 'ecatamente';
+  const isSecretGoldenEventCode = (raw: string) => raw.trim().toLowerCase() === 'token';
 
   const handleVerifyImport = async () => {
     setImportError('');
     setDecodedPreview(null);
+    setGoldenCodeVerified(false);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretGoldenEventCode(importText)) {
+      setGoldenCodeVerified(true);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     if (isSecretAllUnlockCode(importText)) {
@@ -236,6 +247,11 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const handleRestoreConfirmed = async () => {
+    if (goldenCodeVerified || isSecretGoldenEventCode(importText)) {
+      onActivateGoldenEvent?.();
+      onClose();
+      return;
+    }
     if (decodedPreview) {
       soundEngine.playTradeCompleted();
       onRestoreSaveData(decodedPreview);
@@ -277,6 +293,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       const text = typeof reader.result === 'string' ? reader.result : '';
       setImportText(text.trim());
       setDecodedPreview(null);
+      setGoldenCodeVerified(false);
       setImportError('');
       soundEngine.playUiSwitch('select');
     };
@@ -562,6 +579,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onChange={(e) => {
                     setImportText(e.target.value);
                     setDecodedPreview(null);
+                    setGoldenCodeVerified(false);
                     setImportError('');
                   }}
                   placeholder="FOLIO1:..."
@@ -635,9 +653,27 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onClick={handleRestoreConfirmed}
                   data-testid="save-restore-btn"
                 >
-                  {decodedPreview ? 'Confirmar y restaurar partida' : 'Cargar partida'}
+                  {goldenCodeVerified
+                    ? 'Activar Fiebre del Oro'
+                    : decodedPreview
+                      ? 'Confirmar y restaurar partida'
+                      : 'Cargar partida'}
                 </TacticalButton>
               </div>
+
+              {goldenCodeVerified && (
+                <div
+                  className="border border-[#CA8A04]/70 bg-[#241806] text-[#FEF3C7] p-4 space-y-1.5"
+                  data-testid="save-token-code-preview"
+                >
+                  <p className="text-xs font-mono-num font-bold text-[#F5D061] uppercase tracking-wider">
+                    CÓDIGO SECRETO RECONOCIDO · FIEBRE DEL ORO PIRATA
+                  </p>
+                  <p className="text-xs text-[#FDE68A]/90">
+                    Al pulsar &quot;Activar Fiebre del Oro&quot; se iniciarán 3 minutos dorados con sobres a 100 M. y acabado Oro Macizo garantizado sin borrar tu partida actual.
+                  </p>
+                </div>
+              )}
 
               {decodedSummary && (
                 <div

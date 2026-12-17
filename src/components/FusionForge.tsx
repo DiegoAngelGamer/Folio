@@ -1164,7 +1164,9 @@ export function FusionForge({
                           {activeRequiredCopies} copias
                         </strong>{' '}
                         de {activeProdigiousGroup.sourceLabel}
-                        {activeProdigiousGroup.sourceCards.length > 1
+                        {activeProdigiousGroup.sourceCards.length > 10
+                          ? ` (${activeProdigiousGroup.sourceCards.length} cartas)`
+                          : activeProdigiousGroup.sourceCards.length > 1
                           ? ` (${activeProdigiousGroup.sourceCards.map((c) => c.setNumber).join(', ')})`
                           : ''}{' '}
                         en cualquier acabado libre.

@@ -740,6 +740,18 @@ function FolioStudioApp() {
     }
   }, [state.tokensFound, state.goldenEventNextTokens, state.cards]);
 
+  const activateGoldenEvent = useCallback(() => {
+    const now = Date.now();
+    const endsAt = now + GOLDEN_EVENT_DURATION_MS;
+    setPendingGoldenTrigger(false);
+    setGoldenNowMs(now);
+    setGoldenEventEndsAt(endsAt);
+    saveGoldenEventEndsAt(endsAt);
+    setGoldenAnnouncementOpen(true);
+    soundEngine.playPirateTokenFanfare();
+    soundEngine.playRarityChime('Mítica');
+  }, []);
+
   // Launch Golden Rush + Giant Announcement cleanly once pack/token modal finishes
   useEffect(() => {
     if (
@@ -751,16 +763,8 @@ function FolioStudioApp() {
     ) {
       return;
     }
-    const now = Date.now();
-    const endsAt = now + GOLDEN_EVENT_DURATION_MS;
-    setPendingGoldenTrigger(false);
-    setGoldenNowMs(now);
-    setGoldenEventEndsAt(endsAt);
-    saveGoldenEventEndsAt(endsAt);
-    setGoldenAnnouncementOpen(true);
-    soundEngine.playPirateTokenFanfare();
-    soundEngine.playRarityChime('Mítica');
-  }, [pendingGoldenTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen]);
+    activateGoldenEvent();
+  }, [pendingGoldenTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen, activateGoldenEvent]);
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
@@ -2451,6 +2455,7 @@ function FolioStudioApp() {
               open={saveLoadOpen}
               onCaptureSaveData={handleCaptureSaveData}
               onRestoreSaveData={handleRestoreSaveData}
+              onActivateGoldenEvent={activateGoldenEvent}
               onResetAllData={handleResetAllData}
               onClose={() => setSaveLoadOpen(false)}
             />

@@ -461,15 +461,18 @@ class SharedCardShaderEngine {
   private getOrBuildSvgBundle(
     card: CardDefinition,
     finishId: FinishId,
-    lightsOff: boolean
+    lightsOff: boolean,
+    isHiRes = false
   ): TextureBundle {
     const isLent = finishId === 'lenticular';
     const isGlow = finishId === 'glow-in-dark' && lightsOff;
-    const key = `${card.id}|${isLent ? 'lent' : 'std'}|${isGlow ? 'glow' : 'lit'}`;
+    const key = `${card.id}|${isLent ? 'lent' : 'std'}|${isGlow ? 'glow' : 'lit'}|${isHiRes ? 'hd' : 'sd'}`;
     const existing = this.textureCache.get(key);
     if (existing) return existing;
 
-    const cCenter = renderCardBaseCanvas(card, finishId, 0, lightsOff);
+    const targetW = isHiRes ? 1024 : 512;
+    const targetH = isHiRes ? 1432 : 716;
+    const cCenter = renderCardBaseCanvas(card, finishId, 0, lightsOff, targetW, targetH);
     const tCenter = new THREE.CanvasTexture(cCenter);
     this.configureTexture(tCenter);
 
@@ -481,8 +484,8 @@ class SharedCardShaderEngine {
     };
 
     if (isLent) {
-      const cL = renderCardBaseCanvas(card, finishId, -1, lightsOff);
-      const cR = renderCardBaseCanvas(card, finishId, 1, lightsOff);
+      const cL = renderCardBaseCanvas(card, finishId, -1, lightsOff, targetW, targetH);
+      const cR = renderCardBaseCanvas(card, finishId, 1, lightsOff, targetW, targetH);
       const tL = new THREE.CanvasTexture(cL);
       const tR = new THREE.CanvasTexture(cR);
       this.configureTexture(tL);
@@ -974,10 +977,14 @@ class SharedCardShaderEngine {
       };
     }
 
+    const isHiRes =
+      !this.isSoftwareGl() &&
+      ((params.resolutionScale ?? 1) > 1.35 || params.imageQuality === 'hd');
     const bundle = this.getOrBuildSvgBundle(
       params.card,
       params.finishId,
-      Boolean(params.lightsOffActive)
+      Boolean(params.lightsOffActive),
+      isHiRes
     );
     if (isRestingSnapshot || !this.shadersWarmed) {
       const job = {

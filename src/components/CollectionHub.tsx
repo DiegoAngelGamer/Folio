@@ -22,7 +22,7 @@ interface CollectionHubProps {
 }
 
 const TIER_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Prodigioso'
+  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -35,6 +35,7 @@ const TIER_FILTERS: Array<
   'Warframe',
   'Pokémon',
   'Balatro',
+  'Matemáticas',
   'Prodigioso',
   'Estándar',
   'Especial',
@@ -53,7 +54,7 @@ export function CollectionHub({
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
   const [filter, setFilter] = useState<
-    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Prodigioso'
+    'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'Prodigioso'
   >('Todas');
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
@@ -102,6 +103,9 @@ export function CollectionHub({
     }
     if (filter === 'Balatro') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Balatro');
+    }
+    if (filter === 'Matemáticas') {
+      return sorted.filter((c) => CARD_MAP[c.cardId]?.series === 'Matemáticas');
     }
     if (filter === 'Prodigioso') {
       return sorted.filter((c) => CARD_MAP[c.cardId]?.isProdigious);

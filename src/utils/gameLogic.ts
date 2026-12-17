@@ -13,6 +13,9 @@ import {
   DDLC_CARDS,
   GENERIC_CARDS,
   HSR_CARDS,
+  MATEMATICAS_BASE_CARDS,
+  MATEMATICAS_SCIENTIST_CARDS,
+  MATEMATICAS_UNIVERSAL_IDS,
   POKEMON_CARDS,
   POKEMON_PIKACHU_COSTUME_IDS,
   PRODIGIOUS_CARDS,
@@ -468,11 +471,43 @@ function pickBalatroForFinish(
 }
 
 export function isSeriesPack(packType: PackTypeId): boolean {
-  return packType !== 'standard' && packType !== 'collector';
+  return packType !== 'standard' && packType !== 'collector' && packType !== 'matematicas';
 }
 
 export interface PickCardOptions {
   excludeBaseArchive?: boolean;
+}
+
+const MATEMATICAS_UNIVERSAL_ID_SET = new Set<string>(MATEMATICAS_UNIVERSAL_IDS);
+
+function pickMatematicasForFinish(
+  finishId: FinishId,
+  excludeBase: boolean,
+  rng: () => number
+): CardDefinition {
+  if (finishId === 'lenticular') {
+    const mathProdigious = PRODIGIOUS_CARDS.filter(
+      (c) => !c.prodigiousExcludeFromPacks && getEffectivePackSeries(c) === 'Matemáticas'
+    );
+    if (mathProdigious.length > 0 && rng() < 0.18) {
+      return mathProdigious[Math.floor(rng() * mathProdigious.length)];
+    }
+    const universalPool = MATEMATICAS_SCIENTIST_CARDS.filter((c) =>
+      MATEMATICAS_UNIVERSAL_ID_SET.has(c.id)
+    );
+    const branchScientistPool = MATEMATICAS_SCIENTIST_CARDS.filter(
+      (c) => !MATEMATICAS_UNIVERSAL_ID_SET.has(c.id)
+    );
+    if (universalPool.length > 0 && (branchScientistPool.length === 0 || rng() < 0.72)) {
+      return universalPool[Math.floor(rng() * universalPool.length)];
+    }
+    return pickFromPool(branchScientistPool, finishId, rng);
+  }
+
+  if (excludeBase || rng() >= 0.64) {
+    return pickFromPool(MATEMATICAS_SCIENTIST_CARDS, finishId, rng);
+  }
+  return pickFromPool(MATEMATICAS_BASE_CARDS, finishId, rng);
 }
 
 export function pickCardForFinish(
@@ -483,6 +518,14 @@ export function pickCardForFinish(
 ): CardDefinition {
   const publicPool = ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret);
   const excludeBase = Boolean(options.excludeBaseArchive);
+
+  // Exclusive Matemáticas pack rule:
+  // - Math Base symbol cards ONLY drop inside Sobre Matemáticas (never in any other pack).
+  // - Final guaranteed slot excludes math base symbols and always drops a mathematician.
+  // - Lenticular drops favor the Universal polymaths (Euler, Gauss, Hilbert).
+  if (packType === 'matematicas') {
+    return pickMatematicasForFinish(finishId, excludeBase, rng);
+  }
 
   // Exclusive Balatro pack rule:
   // - 100% of drops in 'balatro' pack are Balatro Jokers (no Archivo Base or other franchises).
@@ -511,7 +554,8 @@ export function pickCardForFinish(
       (c) =>
         isSpecialLenticularCandidate(c) &&
         getEffectivePackSeries(c) !== 'Pokémon' &&
-        getEffectivePackSeries(c) !== 'Balatro'
+        getEffectivePackSeries(c) !== 'Balatro' &&
+        getEffectivePackSeries(c) !== 'Matemáticas'
     );
     const specialDdlc = specialPool.filter((c) => getEffectivePackSeries(c) === 'DDLC');
     const specialXb = specialPool.filter((c) => getEffectivePackSeries(c) === 'Xenoblade');
@@ -715,7 +759,7 @@ export function rollPack(
   options: RollPackOptions = {}
 ): OwnedCardInstance[] {
   const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
-  const seriesPack = isSeriesPack(packType);
+  const excludeBaseOnFinalSlot = isSeriesPack(packType) || packType === 'matematicas';
   const forcedFinish = options.forceFinishId;
   const rolledEntries: Array<{ instance: OwnedCardInstance; isLastSlot: boolean }> = [];
 
@@ -724,7 +768,7 @@ export function rollPack(
     const minOrder = isLast ? pack.guaranteedMinOrder : 1;
     const finishId = forcedFinish ?? pickWeightedFinish(minOrder, pack.rarityBoost, rng);
     const cardDef = pickCardForFinish(finishId, packType, rng, {
-      excludeBaseArchive: seriesPack && isLast,
+      excludeBaseArchive: excludeBaseOnFinalSlot && isLast,
     });
     rolledEntries.push({
       instance: createCardInstance(cardDef.id, finishId, rng, now),
@@ -741,12 +785,13 @@ export function rollPack(
   );
   const pulled = rolledEntries.map((entry) => entry.instance);
 
-  // Guarantee the final revealed card of any Series pack never belongs to Archivo Base,
+  // Guarantee the final revealed card of any Series pack or Sobre Matemáticas never belongs to Archivo Base,
   // even if an earlier slot rolled a strictly higher finish and sorted to the end.
-  if (seriesPack && pulled.length > 0) {
+  if (excludeBaseOnFinalSlot && pulled.length > 0) {
     const lastIdx = pulled.length - 1;
     const lastCard = pulled[lastIdx];
-    if (CARD_MAP[lastCard.cardId]?.series === 'Archivo Base') {
+    const lastDef = CARD_MAP[lastCard.cardId];
+    if (lastDef?.series === 'Archivo Base' || lastDef?.isMathBaseSymbol) {
       const replacementDef = pickCardForFinish(lastCard.finishId, packType, rng, {
         excludeBaseArchive: true,
       });
@@ -795,10 +840,11 @@ export function rollPackOutcome(
       forcedFinish ?? pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
     cards[cards.length - 1] = createCardInstance(SECRET_DDLC_CARD_ID, secretFinish, rng, now);
     cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
-    if (isSeriesPack(packType) && cards.length > 0) {
+    if ((isSeriesPack(packType) || packType === 'matematicas') && cards.length > 0) {
       const lastIdx = cards.length - 1;
       const lastCard = cards[lastIdx];
-      if (CARD_MAP[lastCard.cardId]?.series === 'Archivo Base') {
+      const lastDef = CARD_MAP[lastCard.cardId];
+      if (lastDef?.series === 'Archivo Base' || lastDef?.isMathBaseSymbol) {
         const replacementDef = pickCardForFinish(lastCard.finishId, packType, rng, {
           excludeBaseArchive: true,
         });
@@ -1009,6 +1055,7 @@ export interface CollectionStats {
   umamusumeCount: number;
   bioshockCount: number;
   warframeCount: number;
+  matematicasCount: number;
   hasUmaSpeedLegend: boolean;
   hasPatientA: boolean;
   fiveFranchiseCount: number;
@@ -1040,6 +1087,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const umamusumeSet = new Set<string>();
   const bioshockSet = new Set<string>();
   const warframeSet = new Set<string>();
+  const matematicasSet = new Set<string>();
   const prodigiousSet = new Set<string>();
   const favoriteSet = new Set<string>();
   const copyCountsByCard = new Map<string, number>();
@@ -1094,6 +1142,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       bioshockSet.add(item.cardId);
     } else if (def?.series === 'Warframe') {
       warframeSet.add(item.cardId);
+    } else if (def?.series === 'Matemáticas') {
+      matematicasSet.add(item.cardId);
     }
     if (def && item.finishId === def.defaultFinishId) {
       favoriteSet.add(item.cardId);
@@ -1147,6 +1197,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     umamusumeCount: umamusumeSet.size,
     bioshockCount: bioshockSet.size,
     warframeCount: warframeSet.size,
+    matematicasCount: matematicasSet.size,
     hasUmaSpeedLegend,
     hasPatientA,
     fiveFranchiseCount,
@@ -1187,6 +1238,8 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return stats.bioshockCount;
     case 'warframeCount':
       return stats.warframeCount;
+    case 'matematicasCount':
+      return stats.matematicasCount;
     case 'pokemonCount':
       return stats.pokemonCount;
     case 'balatroCount':

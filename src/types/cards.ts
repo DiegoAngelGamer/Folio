@@ -64,6 +64,7 @@ export type BookSeriesId =
   | 'warframe'
   | 'pokemon'
   | 'balatro'
+  | 'matematicas'
   | 'archivo-base'
   | 'especial';
 
@@ -100,7 +101,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -121,6 +122,7 @@ export interface CardDefinition {
   };
   frameTheme?: XC3FrameTheme;
   visualOnly?: boolean;
+  isMathBaseSymbol?: boolean;
   isSecret?: boolean;
   isProdigious?: boolean;
   prodigiousSourceCardId?: string;
@@ -132,6 +134,10 @@ export interface CardDefinition {
   descriptionLink?: {
     label: string;
     url: string;
+  };
+  quote?: {
+    text: string;
+    attribution?: string;
   };
   svgMotif?: string;
   accentHex: string;
@@ -152,7 +158,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro' | 'matematicas';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -212,6 +218,7 @@ export interface AchievementDef {
     | 'warframeCount'
     | 'pokemonCount'
     | 'balatroCount'
+    | 'matematicasCount'
     | 'balatroLegendaryCount'
     | 'balatroUnlocked'
     | 'pokemonPikachuCount'

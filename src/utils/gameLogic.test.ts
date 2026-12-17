@@ -38,8 +38,17 @@ import {
 } from './gameLogic';
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
-import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
+import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP } from '../data/catalog';
 import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import {
+  MATEMATICAS_BASE_CARDS,
+  MATEMATICAS_BOOK_SERIES,
+  MATEMATICAS_CARDS,
+  MATEMATICAS_SCIENTIST_CARDS,
+  MATEMATICAS_UNIVERSAL_IDS,
+} from '../data/matematicasCatalog';
+import { getMathSymbolVectorScene, isMathVectorMotif } from './mathVectorSymbols';
+import { evaluateBookCompletionRewards } from './bookLogic';
 
 test('rollPack returns 5 cards sorted ascending by finish order and respects guaranteed minimum rarity', () => {
   const cards = rollPack('aegis', () => 0.5);
@@ -134,12 +143,15 @@ test('rollPack("ddlc") returns 5 cards with guaranteed minimum rarity order 9 an
   assert.ok(cards.some((c) => c.cardId.startsWith('ddlc-')));
 });
 
-test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rarity and lenticular drops isolate prodigious counterparts', () => {
+test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have lenticular as favorite rarity and lenticular drops isolate prodigious counterparts', () => {
   const lenticularFavorites = ALL_COLLECTIBLE_CARDS.filter((c) => c.defaultFinishId === 'lenticular');
   assert.deepEqual(
     lenticularFavorites.map((c) => c.id),
     [
       'ddlc-sx4-monika',
+      'math-euler',
+      'math-gauss',
+      'math-hilbert',
       'prod-hsr-firefly',
       'prod-hsr-silver-wolf',
       'prod-22-de-marzo',
@@ -147,6 +159,8 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
       'prod-gigamonolito-basado',
       'prod-wf-sirius-orion',
       'prod-wf-lotus',
+      'prod-panzaleon',
+      'prod-jm2',
     ]
   );
 
@@ -165,6 +179,8 @@ test('only ddlc-sx4-monika and prodigious cards have lenticular as favorite rari
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-gigamonolito-basado']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-sirius-orion']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-lotus']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-panzaleon']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-jm2']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
@@ -852,7 +868,7 @@ test('Sobre Pokémon exclusively drops Pokémon or Archivo Base cards, and other
   }
 
   // Other packs must NEVER drop Pokémon cards across all finishes including lenticular
-  const nonPokemonPacks = ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume'] as const;
+  const nonPokemonPacks = ['standard', 'collector', 'aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'matematicas'] as const;
   for (const packType of nonPokemonPacks) {
     for (let i = 0; i < 60; i++) {
       const rolled = rollPack(packType, detRng);
@@ -923,6 +939,14 @@ test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas an
 });
 
 test('last card of every Series pack is NEVER from Archivo Base while Base packs remain eligible', () => {
+  assert.deepEqual(
+    PACKS.slice(0, 3).map((p) => p.id),
+    ['standard', 'collector', 'matematicas']
+  );
+  assert.equal(isSeriesPack('matematicas'), false);
+  const basePacks = PACKS.filter((p) => !isSeriesPack(p.id)).map((p) => p.id);
+  assert.deepEqual(basePacks, ['standard', 'collector', 'matematicas']);
+
   const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
   assert.deepEqual(
     seriesPacks,
@@ -1248,6 +1272,292 @@ test('Pre-update saves that already met token requirements (>= 5 tokens without 
     10
   );
 });
+
+test('Matemáticas series catalog, vectorized base symbols, Wikimedia portraits, and sacred lenticulars meet spec', () => {
+  assert.equal(MATEMATICAS_BASE_CARDS.length, 38);
+  assert.equal(MATEMATICAS_SCIENTIST_CARDS.length, 22);
+  assert.equal(MATEMATICAS_CARDS.length, 60);
+
+  // Requested base symbols exist and are strictly pure vector (no raster imageUrl, pure path/shape primitives)
+  for (const reqBaseId of [
+    'math-epsilon',
+    'math-partial',
+    'math-forall',
+    'math-exists',
+    'math-infinity',
+    'math-aleph0',
+    'math-lim',
+    'math-sigma',
+  ]) {
+    const def = CARD_MAP[reqBaseId];
+    assert.ok(def, `Missing requested Matemáticas base card ${reqBaseId}`);
+    assert.equal(def.series, 'Matemáticas');
+    assert.equal(def.isMathBaseSymbol, true);
+    assert.equal(def.imageUrl, undefined);
+    assert.ok(isMathVectorMotif(def.svgMotif), `${reqBaseId} must use a math-sym-* vector motif`);
+    const scene = getMathSymbolVectorScene(def.svgMotif!, 0);
+    assert.ok(scene.length > 0, `Expected non-empty vector primitives for ${reqBaseId}`);
+  }
+
+  for (const base of MATEMATICAS_BASE_CARDS) {
+    assert.equal(base.series, 'Matemáticas');
+    assert.equal(base.isMathBaseSymbol, true);
+    assert.equal(base.imageUrl, undefined);
+    assert.ok(isMathVectorMotif(base.svgMotif));
+    assert.ok(getMathSymbolVectorScene(base.svgMotif!, 0).length >= 3);
+  }
+
+  // Scientists have verified HTTPS Wikimedia portraits + detailed contribution lore
+  for (const reqSciId of [
+    'math-galois-person',
+    'math-cauchy',
+    'math-riemann',
+    'math-abel',
+    'math-noether',
+    'math-laplace-person',
+    'math-fourier-person',
+    'math-kovalevskaya',
+    'math-euler',
+    'math-gauss',
+    'math-hilbert',
+  ]) {
+    const def = CARD_MAP[reqSciId];
+    assert.ok(def, `Missing mathematician card ${reqSciId}`);
+    assert.equal(def.series, 'Matemáticas');
+    assert.notEqual(def.isMathBaseSymbol, true);
+    assert.ok(def.imageUrl?.startsWith('https://upload.wikimedia.org/'), `${reqSciId} should use Wikimedia portrait`);
+    assert.ok(def.lore && def.lore.length >= 60, `${reqSciId} lore should describe mathematical contributions`);
+  }
+
+  assert.equal(CARD_MAP['math-laplace']?.isMathBaseSymbol, true);
+  assert.equal(CARD_MAP['math-fourier']?.isMathBaseSymbol, true);
+
+  // Sacred polymaths (Euler, Gauss, Hilbert) sit outside branch categories in Panteón Universal as standard lenticular (NEVER Prodigious)
+  assert.deepEqual(MATEMATICAS_UNIVERSAL_IDS, ['math-euler', 'math-gauss', 'math-hilbert']);
+  for (const id of MATEMATICAS_UNIVERSAL_IDS) {
+    const def = CARD_MAP[id];
+    assert.equal(def.defaultFinishId, 'lenticular');
+    assert.notEqual(def.isProdigious, true);
+  }
+  const universalCategory = MATEMATICAS_BOOK_SERIES.categories.find((c) => c.id === 'math-universales');
+  assert.ok(universalCategory);
+  assert.deepEqual(universalCategory.cardIds, MATEMATICAS_UNIVERSAL_IDS);
+  assert.equal(MATEMATICAS_BOOK_SERIES.categories.length, 5);
+
+  // Zero duplicate IDs/setNumbers across ALL_COLLECTIBLE_CARDS and zero duplicate cardIds in BOOK_SERIES
+  assert.equal(
+    new Set(ALL_COLLECTIBLE_CARDS.map((c) => c.id)).size,
+    ALL_COLLECTIBLE_CARDS.length,
+    'Every collectible card ID must be strictly unique'
+  );
+  assert.equal(
+    new Set(ALL_COLLECTIBLE_CARDS.map((c) => c.setNumber)).size,
+    ALL_COLLECTIBLE_CARDS.length,
+    'Every collectible card setNumber must be strictly unique'
+  );
+  for (const series of BOOK_SERIES) {
+    const seenInSeries = new Set<string>();
+    for (const cat of series.categories) {
+      for (const cardId of cat.cardIds) {
+        assert.equal(
+          seenInSeries.has(cardId),
+          false,
+          `Duplicate cardId "${cardId}" in book series "${series.id}" category "${cat.id}"`
+        );
+        seenInSeries.add(cardId);
+      }
+    }
+  }
+});
+
+test('Matemáticas cards and base symbols drop ONLY in Sobre Matemáticas and never leak to other packs', () => {
+  assert.ok(PACKS.some((p) => p.id === 'matematicas'));
+
+  let seed = 31415926;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  let baseSymbolsSeen = 0;
+  let scientistsSeen = 0;
+  let eulerGaussHilbertLenticulars = 0;
+  let panzaleonLenticulars = 0;
+
+  for (let i = 0; i < 160; i++) {
+    const cards = rollPack('matematicas', detRng);
+    assert.equal(cards.length, 5);
+    for (let idx = 0; idx < cards.length; idx++) {
+      const def = CARD_MAP[cards[idx].cardId];
+      assert.ok(def);
+      const isMathProdigious = def.isProdigious && def.prodigiousSourceCardIds?.some((id) => id.startsWith('math-'));
+      assert.ok(def.series === 'Matemáticas' || isMathProdigious);
+      assert.ok(def.bookSeries === 'matematicas' || isMathProdigious);
+      if (isMathProdigious) {
+        assert.equal(cards[idx].finishId, 'lenticular');
+      }
+      if (idx === cards.length - 1) {
+        assert.notEqual(def.isMathBaseSymbol, true, 'Final slot of Sobre Matemáticas must be a mathematician');
+      }
+      if (def.isMathBaseSymbol) baseSymbolsSeen += 1;
+      else scientistsSeen += 1;
+    }
+
+    const lent = pickCardForFinish('lenticular', 'matematicas', detRng);
+    const isLentMathProdigious = lent.isProdigious && lent.prodigiousSourceCardIds?.some((id) => id.startsWith('math-'));
+    assert.ok(lent.series === 'Matemáticas' || isLentMathProdigious);
+    assert.notEqual(lent.isMathBaseSymbol, true);
+    if (MATEMATICAS_UNIVERSAL_IDS.includes(lent.id)) {
+      eulerGaussHilbertLenticulars += 1;
+    }
+    if (lent.id === 'prod-panzaleon' || lent.id === 'prod-jm2') {
+      panzaleonLenticulars += 1;
+    }
+  }
+
+  assert.ok(baseSymbolsSeen > 0, 'Sobre Matemáticas must drop Archivo Base vector symbols');
+  assert.ok(scientistsSeen > 0, 'Sobre Matemáticas must drop mathematician portraits');
+  assert.ok(eulerGaussHilbertLenticulars > 0, 'Sobre Matemáticas lenticulars must include Euler/Gauss/Hilbert');
+  assert.ok(panzaleonLenticulars > 0, 'Sobre Matemáticas lenticulars must include math prodigious cards (Panzaleón / JM2)');
+
+  const panzaleonDef = CARD_MAP['prod-panzaleon'];
+  assert.ok(panzaleonDef);
+  assert.equal(panzaleonDef.setNumber, 'PRD-08');
+  assert.equal(panzaleonDef.title, 'Fernando León-Saavedra');
+  assert.equal(panzaleonDef.defaultFinishId, 'lenticular');
+  assert.equal(
+    panzaleonDef.imageUrl,
+    'https://produccioncientifica.uca.es/img/uploaded/FC940523DF160D4E871E6C5D8B5DE217.jpg'
+  );
+  assert.ok(panzaleonDef.lore.includes('Alias: Panzaleón'));
+  assert.ok(
+    panzaleonDef.quote?.text.includes(
+      '**is the limit when this limit exists, of the probability, of the probability...**'
+    )
+  );
+  assert.equal(panzaleonDef.quote?.attribution, 'Panzaleón, Workshop OTHA Spring-2023');
+
+  const otherPacks = PACKS.filter((p) => p.id !== 'matematicas').map((p) => p.id);
+  for (const packType of otherPacks) {
+    for (let i = 0; i < 45; i++) {
+      const rolled = rollPack(packType, detRng);
+      for (const c of rolled) {
+        const def = CARD_MAP[c.cardId];
+        assert.notEqual(def?.series, 'Matemáticas', `${packType} leaked Matemáticas card ${c.cardId}`);
+        assert.notEqual(def?.id, 'prod-panzaleon', `${packType} leaked prod-panzaleon`);
+        assert.notEqual(def?.isMathBaseSymbol, true, `${packType} leaked math base symbol ${c.cardId}`);
+      }
+      const lent = pickCardForFinish('lenticular', packType, detRng);
+      assert.notEqual(lent.series, 'Matemáticas', `${packType} lenticular leaked Matemáticas card ${lent.id}`);
+      assert.notEqual(lent.id, 'prod-panzaleon', `${packType} lenticular leaked prod-panzaleon`);
+    }
+  }
+});
+
+test('computeCollectionStats, Matemáticas achievements, and Matemáticas book completion rewards work accurately', () => {
+  const sample = MATEMATICAS_CARDS.slice(0, 30).map((c, i) =>
+    createCardInstance(c.id, 'holo', () => 0.1 + i * 0.01)
+  );
+  const stats = computeCollectionStats(sample);
+  assert.equal(stats.matematicasCount, 30);
+
+  const unlocked30 = evaluateNewAchievements({
+    coins: 100,
+    packsOpened: 6,
+    tradesCompleted: 0,
+    duplicatesSold: 0,
+    dailyStreak: 1,
+    lastDailyClaim: '2026-12-17',
+    cards: sample,
+    albumSlots: {},
+    showcaseSlots: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    inspectedWildcard: false,
+  });
+  assert.ok(unlocked30.includes('ach-math-10'));
+  assert.ok(unlocked30.includes('ach-math-30'));
+  assert.equal(unlocked30.includes('ach-math-all'), false);
+
+  const fullSample = MATEMATICAS_CARDS.map((c, idx) =>
+    createCardInstance(c.id, c.defaultFinishId, () => ((idx + 1) % 97) / 100)
+  );
+  const fullAlbumSlots = Object.fromEntries(
+    fullSample.map((inst) => [inst.cardId, inst.instanceId])
+  );
+  const rewards = evaluateBookCompletionRewards(
+    [MATEMATICAS_BOOK_SERIES],
+    fullSample,
+    fullAlbumSlots,
+    []
+  );
+  assert.ok(rewards.newlyClaimedKeys.includes('series:matematicas'));
+  assert.ok(rewards.newlyClaimedKeys.includes('cat:math-universales'));
+  assert.equal(
+    rewards.totalCoins,
+    380 + 380 + 360 + 380 + 600 + 1400
+  );
+});
+
+test('Collection Book series and subcategory descriptions remain general without explicit character/card spoilers', () => {
+  const forbiddenSpoilerPatterns = [
+    /\bEuler\b/i,
+    /\bGauss\b/i,
+    /\bHilbert\b/i,
+    /\bGalois\b/i,
+    /\bPyra\b/i,
+    /\bMythra\b/i,
+    /\bPneuma\b/i,
+    /\bMonika\b/i,
+    /\bSayori\b/i,
+    /\bFirefly\b/i,
+    /\bAcheron\b/i,
+    /\bBlueprint\b/i,
+    /\bBrainstorm\b/i,
+    /\bBaron\b/i,
+    /\bCanio\b/i,
+    /\bTriboulet\b/i,
+    /\bYorick\b/i,
+    /\bChicot\b/i,
+    /\bPerkeo\b/i,
+    /\bCharizard\b/i,
+    /\bUmbreon\b/i,
+    /\bClodsire\b/i,
+    /\bPikachu\b/i,
+    /\bBig Daddy\b/i,
+    /\bLittle Sister\b/i,
+    /\bSander Cohen\b/i,
+    /\bPatient A\b/i,
+    /\bExcalibur\b/i,
+    /\bSaryn\b/i,
+    /\bSpecial Week\b/i,
+    /\bKitasan\b/i,
+  ];
+
+  for (const series of BOOK_SERIES) {
+    assert.ok(series.subtitle.trim().length > 0, `Missing subtitle for series ${series.id}`);
+    for (const pat of forbiddenSpoilerPatterns) {
+      assert.equal(
+        pat.test(series.subtitle),
+        false,
+        `Series ${series.id} subtitle leaked spoiler ${pat}: ${series.subtitle}`
+      );
+    }
+    for (const cat of series.categories) {
+      assert.ok(cat.subtitle.trim().length > 0, `Missing subtitle for category ${cat.id}`);
+      for (const pat of forbiddenSpoilerPatterns) {
+        assert.equal(
+          pat.test(cat.subtitle),
+          false,
+          `Category ${cat.id} subtitle leaked spoiler ${pat}: ${cat.subtitle}`
+        );
+      }
+    }
+  }
+});
+
+
 
 
 

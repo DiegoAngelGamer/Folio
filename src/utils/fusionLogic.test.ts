@@ -420,4 +420,79 @@ test('Fusión Prodigiosa supports Warframe Lotus (any Warframe Prime) and Sirius
   assert.equal(forgedSirius.forgedCard.finishId, 'lenticular');
 });
 
+test('Fusión Prodigiosa supports Fernando León-Saavedra (prod-panzaleon) using 25 Matemáticas scientist copies', () => {
+  const allowedIds = getProdigiousSourceCardIds(CARD_MAP['prod-panzaleon']);
+  assert.ok(allowedIds.includes('math-euler'));
+  assert.ok(allowedIds.includes('math-cauchy'));
+  assert.equal(allowedIds.includes('math-forall'), false);
+
+  const mathCopies = [
+    ...Array.from({ length: 13 }, (_, i) =>
+      createCardInstance('math-euler', 'lenticular', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 12 }, (_, i) =>
+      createCardInstance('math-cauchy', 'holo', () => 0.4 + i * 0.02)
+    ),
+  ];
+
+  const candidates = getProdigiousFusionCandidates(mathCopies, new Set(), 0);
+  const panzaleonRecipe = candidates.find((c) => c.prodigiousCard.id === 'prod-panzaleon');
+  assert.ok(panzaleonRecipe);
+  assert.equal(panzaleonRecipe.mode, 'fusion');
+  assert.equal(panzaleonRecipe.requiredCopies, 25);
+  assert.equal(panzaleonRecipe.eligibleCopies.length, 25);
+  assert.equal(panzaleonRecipe.isReady, true);
+
+  const forged = executeProdigiousFusion(
+    mathCopies,
+    'prod-panzaleon',
+    mathCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.6
+  );
+  assert.equal(forged.consumedIds.length, 25);
+  assert.equal(forged.forgedCard.cardId, 'prod-panzaleon');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 1);
+});
+
+test('Fusión Prodigiosa supports José Manuel Manuel (prod-jm2) using 25 copies of Rotacional, Divergencia, Gradiente (Nabla) and Laplaciano', () => {
+  const allowedIds = getProdigiousSourceCardIds(CARD_MAP['prod-jm2']);
+  assert.deepEqual(allowedIds, ['math-curl', 'math-div', 'math-nabla', 'math-laplacian']);
+
+  const vectorCopies = [
+    ...Array.from({ length: 7 }, (_, i) =>
+      createCardInstance('math-curl', 'matte', () => 0.1 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('math-div', 'satin', () => 0.25 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('math-nabla', 'holo', () => 0.4 + i * 0.02)
+    ),
+    ...Array.from({ length: 6 }, (_, i) =>
+      createCardInstance('math-laplacian', 'starlight', () => 0.55 + i * 0.02)
+    ),
+  ];
+
+  const candidates = getProdigiousFusionCandidates(vectorCopies, new Set(), 0);
+  const jm2Recipe = candidates.find((c) => c.prodigiousCard.id === 'prod-jm2');
+  assert.ok(jm2Recipe);
+  assert.equal(jm2Recipe.mode, 'fusion');
+  assert.equal(jm2Recipe.requiredCopies, 25);
+  assert.equal(jm2Recipe.eligibleCopies.length, 25);
+  assert.equal(jm2Recipe.isReady, true);
+
+  const forged = executeProdigiousFusion(
+    vectorCopies,
+    'prod-jm2',
+    vectorCopies.map((c) => c.instanceId),
+    new Set(),
+    () => 0.77
+  );
+  assert.equal(forged.consumedIds.length, 25);
+  assert.equal(forged.forgedCard.cardId, 'prod-jm2');
+  assert.equal(forged.forgedCard.finishId, 'lenticular');
+  assert.equal(forged.remainingCards.length, 1);
+});
 
