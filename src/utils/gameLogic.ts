@@ -25,7 +25,7 @@ import {
   XENOBLADE_CARDS,
 } from '../data/catalog';
 import { getAlbumOptimalSummary } from './bookLogic';
-import { ALL_FINISHES, FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import { ALL_PACKS, FINISHES, FINISH_MAP, PACKS, SECRET_FINISHES } from '../data/finishes';
 import type {
   CardDefinition,
   CollectorState,
@@ -42,9 +42,71 @@ import { createEmptyDaglatroStats } from './daglatroEngine';
 
 export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
 export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
+export const CHRISTMAS_TOKEN_IMAGE_URL = '/assets/aistudio/image_b027d39d.png';
 export const GOLDEN_EVENT_DURATION_MS = 180_000;
+export const SANTA_EVENT_DURATION_MS = 180_000;
+export const CHRISTMAS_TOKEN_BASE_CHANCE = 0.015;
+export const CHRISTMAS_TOKEN_BOOST_MULTIPLIER = 3;
+export const PIRATE_TOKEN_BASE_CHANCE = 0.045;
+export const GOLDEN_EVENT_EXTENSION_MS = 30_000;
+export const GOLDEN_EVENT_MAX_EXTENSIONS = 3;
 export const GOLDEN_EVENT_PACK_COST = 100;
 export const GOLDEN_EVENT_TOKEN_INTERVAL = 5;
+
+export interface GoldenEventExtensionResult {
+  extended: boolean;
+  addedMs: number;
+  nextEndsAt: number;
+  nextExtensionsUsed: number;
+  capReached: boolean;
+}
+
+export function computeGoldenEventTokenExtension(params: {
+  endsAt: number | null;
+  extensionsUsed: number;
+  nowMs?: number;
+}): GoldenEventExtensionResult {
+  const nowMs =
+    typeof params.nowMs === 'number' && Number.isFinite(params.nowMs)
+      ? params.nowMs
+      : Date.now();
+  const endsAt =
+    typeof params.endsAt === 'number' && Number.isFinite(params.endsAt)
+      ? Math.floor(params.endsAt)
+      : null;
+  const used =
+    typeof params.extensionsUsed === 'number' && Number.isFinite(params.extensionsUsed)
+      ? Math.max(0, Math.min(GOLDEN_EVENT_MAX_EXTENSIONS, Math.floor(params.extensionsUsed)))
+      : 0;
+
+  if (endsAt === null || endsAt <= nowMs) {
+    return {
+      extended: false,
+      addedMs: 0,
+      nextEndsAt: endsAt ?? 0,
+      nextExtensionsUsed: used,
+      capReached: false,
+    };
+  }
+
+  if (used >= GOLDEN_EVENT_MAX_EXTENSIONS) {
+    return {
+      extended: false,
+      addedMs: 0,
+      nextEndsAt: endsAt,
+      nextExtensionsUsed: GOLDEN_EVENT_MAX_EXTENSIONS,
+      capReached: true,
+    };
+  }
+
+  return {
+    extended: true,
+    addedMs: GOLDEN_EVENT_EXTENSION_MS,
+    nextEndsAt: endsAt + GOLDEN_EVENT_EXTENSION_MS,
+    nextExtensionsUsed: used + 1,
+    capReached: false,
+  };
+}
 
 export function getNextGoldenEventTokenTarget(
   tokensFound: number,
@@ -241,6 +303,7 @@ export interface PackUnlockStatus {
   requiredOtherPacks: number;
   currentOtherPacks: number;
   remainingOtherPacks: number;
+  missingPrerequisitePacks?: ('pokemon' | 'balatro')[];
 }
 
 export function getOtherPacksOpenedCount(
@@ -303,6 +366,20 @@ export function getPackUnlockStatus(
       remainingOtherPacks: 0,
     };
   }
+  if (packId === 'navideno-poke-balatro') {
+    const pkmUnlock = getPackUnlockStatus(state, 'pokemon');
+    const balatroUnlocked = Boolean(state.balatroUnlocked);
+    const missingPrerequisitePacks: ('pokemon' | 'balatro')[] = [];
+    if (!pkmUnlock.unlocked) missingPrerequisitePacks.push('pokemon');
+    if (!balatroUnlocked) missingPrerequisitePacks.push('balatro');
+    return {
+      unlocked: pkmUnlock.unlocked && balatroUnlocked,
+      requiredOtherPacks: pkmUnlock.requiredOtherPacks,
+      currentOtherPacks: pkmUnlock.currentOtherPacks,
+      remainingOtherPacks: pkmUnlock.remainingOtherPacks,
+      missingPrerequisitePacks,
+    };
+  }
   const requiredOtherPacks = packId === 'pokemon' ? POKEMON_PACK_UNLOCK_OTHER_COUNT : 0;
   if (requiredOtherPacks <= 0) {
     return {
@@ -354,6 +431,151 @@ function getEffectivePackSeries(card: CardDefinition): CardDefinition['series'] 
     return CARD_MAP[sourceId]?.series ?? card.series;
   }
   return card.series;
+}
+
+export const CHRISTMAS_LIMITED_FINISH_IDS = new Set<FinishId>([
+  'tallado-madera',
+  'bajo-cero',
+  'nevada',
+  'navidena',
+  'fuegos-artificiales',
+]);
+
+export function isChristmasLimitedFinish(finishId: FinishId): boolean {
+  return CHRISTMAS_LIMITED_FINISH_IDS.has(finishId);
+}
+
+export const CHRISTMAS_PACK_FINISH_POOL: Array<{
+  finishId: FinishId;
+  weight: number;
+  finalSlotWeight: number;
+}> = [
+  { finishId: 'tallado-madera', weight: 36, finalSlotWeight: 26 },
+  { finishId: 'bajo-cero', weight: 26, finalSlotWeight: 26 },
+  { finishId: 'nevada', weight: 22, finalSlotWeight: 24 },
+  { finishId: 'cracked-ice', weight: 8, finalSlotWeight: 8 },
+  { finishId: 'fuegos-artificiales', weight: 5, finalSlotWeight: 9 },
+  { finishId: 'navidena', weight: 3, finalSlotWeight: 7 },
+];
+
+export function isChristmasEventActive(now: Date = new Date()): boolean {
+  const month = now.getMonth(); // 0 = Jan, 11 = Dec
+  const day = now.getDate();
+  return (month === 11 && day >= 18) || (month === 0 && day <= 6);
+}
+
+export interface ChristmasTokenBoostInfo {
+  active: boolean;
+  isBoostDay: boolean;
+  multiplier: number;
+  label: string | null;
+  shortLabel: string | null;
+  effectiveChance: number;
+}
+
+export function getChristmasTokenBoostInfo(now: Date = new Date()): ChristmasTokenBoostInfo {
+  if (!isChristmasEventActive(now)) {
+    return {
+      active: false,
+      isBoostDay: false,
+      multiplier: 0,
+      label: null,
+      shortLabel: null,
+      effectiveChance: 0,
+    };
+  }
+  const month = now.getMonth();
+  const day = now.getDate();
+  if (month === 11 && day === 25) {
+    return {
+      active: true,
+      isBoostDay: true,
+      multiplier: CHRISTMAS_TOKEN_BOOST_MULTIPLIER,
+      label: '¡Feliz Navidad!',
+      shortLabel: '25 DIC · ×3 PROBABILIDAD',
+      effectiveChance: CHRISTMAS_TOKEN_BASE_CHANCE * CHRISTMAS_TOKEN_BOOST_MULTIPLIER,
+    };
+  }
+  if (month === 0 && day === 6) {
+    return {
+      active: true,
+      isBoostDay: true,
+      multiplier: CHRISTMAS_TOKEN_BOOST_MULTIPLIER,
+      label: '¡Feliz Día de Reyes!',
+      shortLabel: '6 ENE · ×3 PROBABILIDAD',
+      effectiveChance: CHRISTMAS_TOKEN_BASE_CHANCE * CHRISTMAS_TOKEN_BOOST_MULTIPLIER,
+    };
+  }
+  return {
+    active: true,
+    isBoostDay: false,
+    multiplier: 1,
+    label: null,
+    shortLabel: null,
+    effectiveChance: CHRISTMAS_TOKEN_BASE_CHANCE,
+  };
+}
+
+export function getChristmasTokenDropChance(
+  now: Date = new Date(),
+  effectiveCost = 100
+): number {
+  if (effectiveCost <= 0) return 0;
+  return getChristmasTokenBoostInfo(now).effectiveChance;
+}
+
+export const SANTA_GIFT_FINISH_POOL: Array<{
+  finishId: FinishId;
+  weight: number;
+  finalSlotWeight: number;
+}> = [
+  { finishId: 'bajo-cero', weight: 15, finalSlotWeight: 12 },
+  { finishId: 'nevada', weight: 15, finalSlotWeight: 13 },
+  { finishId: 'fuegos-artificiales', weight: 14, finalSlotWeight: 16 },
+  { finishId: 'navidena', weight: 11, finalSlotWeight: 16 },
+  { finishId: 'oro-macizo', weight: 14, finalSlotWeight: 18 },
+  { finishId: 'cracked-ice', weight: 7, finalSlotWeight: 4 },
+  { finishId: 'etched', weight: 6, finalSlotWeight: 4 },
+  { finishId: 'starlight', weight: 6, finalSlotWeight: 5 },
+  { finishId: 'die-cut', weight: 4, finalSlotWeight: 4 },
+  { finishId: 'ghost-rare', weight: 4, finalSlotWeight: 4 },
+  { finishId: 'lenticular', weight: 4, finalSlotWeight: 4 },
+];
+
+export function pickSantaGiftFinish(
+  isFinalSlot = false,
+  rng: () => number = Math.random
+): FinishId {
+  const weights = SANTA_GIFT_FINISH_POOL.map((entry) =>
+    isFinalSlot ? entry.finalSlotWeight : entry.weight
+  );
+  const total = weights.reduce((s, w) => s + w, 0);
+  let r = rng() * total;
+  for (let i = 0; i < SANTA_GIFT_FINISH_POOL.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return SANTA_GIFT_FINISH_POOL[i].finishId;
+  }
+  return SANTA_GIFT_FINISH_POOL[SANTA_GIFT_FINISH_POOL.length - 1].finishId;
+}
+
+export function isEventPack(packType: PackTypeId): boolean {
+  return packType === 'navideno' || packType === 'navideno-poke-balatro';
+}
+
+export function pickChristmasFinish(
+  isFinalSlot = false,
+  rng: () => number = Math.random
+): FinishId {
+  const weights = CHRISTMAS_PACK_FINISH_POOL.map((entry) =>
+    isFinalSlot ? entry.finalSlotWeight : entry.weight
+  );
+  const total = weights.reduce((s, w) => s + w, 0);
+  let r = rng() * total;
+  for (let i = 0; i < CHRISTMAS_PACK_FINISH_POOL.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return CHRISTMAS_PACK_FINISH_POOL[i].finishId;
+  }
+  return CHRISTMAS_PACK_FINISH_POOL[CHRISTMAS_PACK_FINISH_POOL.length - 1].finishId;
 }
 
 function pickWeightedFinish(
@@ -488,7 +710,12 @@ function pickBalatroForFinish(
 }
 
 export function isSeriesPack(packType: PackTypeId): boolean {
-  return packType !== 'standard' && packType !== 'collector' && packType !== 'matematicas';
+  return (
+    packType !== 'standard' &&
+    packType !== 'collector' &&
+    packType !== 'matematicas' &&
+    !isEventPack(packType)
+  );
 }
 
 export interface PickCardOptions {
@@ -535,6 +762,34 @@ export function pickCardForFinish(
 ): CardDefinition {
   const publicPool = ALL_COLLECTIBLE_CARDS.filter((c) => !c.isSecret);
   const excludeBase = Boolean(options.excludeBaseArchive);
+
+  // Seasonal Christmas packs:
+  // - 'navideno': All non-wildcard, non-secret, non-prodigious collectible cards EXCEPT Pokémon and Balatro.
+  // - 'navideno-poke-balatro': Exclusively non-prodigious Pokémon TCG cards & Balatro Jokers (~50/50 balanced).
+  if (packType === 'navideno') {
+    const universalChristmasPool = publicPool.filter((c) => {
+      if (c.isWildcard || c.isProdigious || c.prodigiousExcludeFromPacks) return false;
+      const effSeries = getEffectivePackSeries(c);
+      return effSeries !== 'Pokémon' && effSeries !== 'Balatro';
+    });
+    const pool = excludeBase
+      ? universalChristmasPool.filter((c) => c.series !== 'Archivo Base' && !c.isMathBaseSymbol)
+      : universalChristmasPool;
+    const activePool = pool.length > 0 ? pool : universalChristmasPool;
+    return activePool[Math.floor(rng() * activePool.length)];
+  }
+
+  if (packType === 'navideno-poke-balatro') {
+    const pkmPool = POKEMON_CARDS.filter(
+      (c) => !c.isSecret && !c.isProdigious && !c.prodigiousExcludeFromPacks
+    );
+    const balPool = BALATRO_CARDS.filter(
+      (c) => !c.isSecret && !c.isProdigious && !c.prodigiousExcludeFromPacks
+    );
+    const useBalatro = balPool.length > 0 && (pkmPool.length === 0 || rng() < 0.5);
+    const chosenPool = useBalatro ? balPool : pkmPool;
+    return chosenPool[Math.floor(rng() * chosenPool.length)];
+  }
 
   // Exclusive Matemáticas pack rule:
   // - Math Base symbol cards ONLY drop inside Sobre Matemáticas (never in any other pack).
@@ -767,6 +1022,7 @@ export function createCardInstance(
 
 export interface RollPackOptions {
   forceFinishId?: FinishId;
+  santaGiftActive?: boolean;
 }
 
 export function rollPack(
@@ -775,15 +1031,23 @@ export function rollPack(
   now = new Date(),
   options: RollPackOptions = {}
 ): OwnedCardInstance[] {
-  const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
-  const excludeBaseOnFinalSlot = isSeriesPack(packType) || packType === 'matematicas';
+  const pack = ALL_PACKS.find((p) => p.id === packType) ?? PACKS[0];
+  const excludeBaseOnFinalSlot =
+    isSeriesPack(packType) || packType === 'matematicas' || isEventPack(packType);
   const forcedFinish = options.forceFinishId;
+  const santaGiftActive = Boolean(options.santaGiftActive);
   const rolledEntries: Array<{ instance: OwnedCardInstance; isLastSlot: boolean }> = [];
 
   for (let i = 0; i < pack.cardCount; i++) {
     const isLast = i === pack.cardCount - 1;
     const minOrder = isLast ? pack.guaranteedMinOrder : 1;
-    const finishId = forcedFinish ?? pickWeightedFinish(minOrder, pack.rarityBoost, rng);
+    const finishId =
+      forcedFinish ??
+      (santaGiftActive
+        ? pickSantaGiftFinish(isLast, rng)
+        : isEventPack(packType)
+        ? pickChristmasFinish(isLast, rng)
+        : pickWeightedFinish(minOrder, pack.rarityBoost, rng));
     const cardDef = pickCardForFinish(finishId, packType, rng, {
       excludeBaseArchive: excludeBaseOnFinalSlot && isLast,
     });
@@ -824,6 +1088,8 @@ export interface PackOutcomeOptions {
   now?: Date;
   secretRoll?: number;
   tokenRoll?: number;
+  christmasTokenRoll?: number;
+  santaGiftActive?: boolean;
   jimboChance?: number;
   jimboRoll?: number;
   forceFinishId?: FinishId;
@@ -834,6 +1100,7 @@ export interface PackOutcomeOptions {
  * Full pack roll including hidden unadvertised surprises:
  * - Secret "Tung Tung Tung Sahur Tsundere" card exclusively inside DDLC packs (~5.5%).
  * - Hidden "Pirate Shop Access [ T O K E N ]" replacing one non-guaranteed card (~4.5%) and refunding pack cost.
+ * - Hidden "Christmas Shop Access [ T O K E N ]" exclusively during Christmas Event (~1.5%, x3 on Dec 25 & Jan 6).
  * - Hidden "Jimbo" event card replacing one non-guaranteed card (unlocking Balatro without granting a Joker card).
  */
 export function rollPackOutcome(
@@ -842,19 +1109,26 @@ export function rollPackOutcome(
 ): PackRollOutcome {
   const rng = options.rng ?? Math.random;
   const now = options.now ?? new Date();
-  const pack = PACKS.find((p) => p.id === packType) ?? PACKS[0];
+  const pack = ALL_PACKS.find((p) => p.id === packType) ?? PACKS[0];
   const effectiveCost =
     typeof options.packCostOverride === 'number' && Number.isFinite(options.packCostOverride)
       ? Math.max(0, Math.round(options.packCostOverride))
       : pack.cost;
   const forcedFinish = options.forceFinishId;
-  let cards = rollPack(packType, rng, now, { forceFinishId: forcedFinish });
+  const santaGiftActive = Boolean(options.santaGiftActive);
+  let cards = rollPack(packType, rng, now, {
+    forceFinishId: forcedFinish,
+    santaGiftActive,
+  });
 
   const secretChance = packType === 'ddlc' ? 0.055 : 0;
   const sRoll = options.secretRoll ?? rng();
   if (secretChance > 0 && sRoll < secretChance && CARD_MAP[SECRET_DDLC_CARD_ID]) {
     const secretFinish =
-      forcedFinish ?? pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng);
+      forcedFinish ??
+      (santaGiftActive
+        ? pickSantaGiftFinish(true, rng)
+        : pickWeightedFinish(Math.max(pack.guaranteedMinOrder, 14), pack.rarityBoost, rng));
     cards[cards.length - 1] = createCardInstance(SECRET_DDLC_CARD_ID, secretFinish, rng, now);
     cards.sort((a, b) => FINISH_MAP[a.finishId].order - FINISH_MAP[b.finishId].order);
     if ((isSeriesPack(packType) || packType === 'matematicas') && cards.length > 0) {
@@ -872,19 +1146,55 @@ export function rollPackOutcome(
 
   let tokenDrop: PackTokenDrop | null = null;
   let tokenInsertIdx = -1;
-  const tokenChance = effectiveCost > 0 ? 0.045 : 0;
+  const christmasTokenChance =
+    effectiveCost > 0 && !santaGiftActive ? getChristmasTokenDropChance(now, effectiveCost) : 0;
+  const pirateTokenChance = effectiveCost > 0 && !santaGiftActive ? PIRATE_TOKEN_BASE_CHANCE : 0;
+  const xRoll = options.christmasTokenRoll ?? rng();
   const tRoll = options.tokenRoll ?? rng();
-  if (tokenChance > 0 && tRoll < tokenChance && cards.length >= 2) {
+  const preferChristmas =
+    options.christmasTokenRoll !== undefined && options.tokenRoll === undefined;
+  const rollChristmasFirst = preferChristmas || options.tokenRoll === undefined;
+
+  const tryChristmasToken = () => {
+    if (tokenDrop || christmasTokenChance <= 0 || xRoll >= christmasTokenChance || cards.length < 2) {
+      return;
+    }
+    tokenInsertIdx = Math.min(1, cards.length - 2);
+    cards = cards.filter((_, idx) => idx !== tokenInsertIdx);
+    tokenDrop = {
+      id: `xtok_${now.getTime().toString(36)}_${Math.floor(rng() * 1_000_000)
+        .toString(36)
+        .padStart(4, '0')}`,
+      tokenKind: 'christmas',
+      name: 'Christmas Shop Access [ T O K E N ]',
+      refundCoins: effectiveCost,
+      imageUrl: CHRISTMAS_TOKEN_IMAGE_URL,
+    };
+  };
+
+  const tryPirateToken = () => {
+    if (tokenDrop || pirateTokenChance <= 0 || tRoll >= pirateTokenChance || cards.length < 2) {
+      return;
+    }
     tokenInsertIdx = Math.min(1, cards.length - 2);
     cards = cards.filter((_, idx) => idx !== tokenInsertIdx);
     tokenDrop = {
       id: `tok_${now.getTime().toString(36)}_${Math.floor(rng() * 1_000_000)
         .toString(36)
         .padStart(4, '0')}`,
+      tokenKind: 'pirate',
       name: 'Pirate Shop Access [ T O K E N ]',
       refundCoins: effectiveCost,
       imageUrl: PIRATE_TOKEN_IMAGE_URL,
     };
+  };
+
+  if (rollChristmasFirst) {
+    tryChristmasToken();
+    tryPirateToken();
+  } else {
+    tryPirateToken();
+    tryChristmasToken();
   }
 
   let jimboDrop: PackJimboDrop | null = null;
@@ -1205,7 +1515,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     totalBalatroCatalogCards,
     balatroLegendaryCount: balatroLegendarySet.size,
     uniqueFinishes: uniqueFinishSet.size,
-    totalFinishes: uniqueFinishSet.has('oro-macizo') ? ALL_FINISHES.length : FINISHES.length,
+    totalFinishes:
+      FINISHES.length + SECRET_FINISHES.filter((f) => uniqueFinishSet.has(f.id)).length,
     xenobladeCount: xenobladeSet.size,
     ddlcCount: ddlcSet.size,
     aceAttorneyCount: aceAttorneySet.size,

@@ -737,3 +737,75 @@ test('Oro Macizo cards and DAGlatro secret hands & planets (Planet X, Ceres, Eri
   );
 });
 
+test('Christmas event editions (bajo-cero, nevada, navidena, fuegos-artificiales, tallado-madera) and event pack counts round-trip losslessly', async () => {
+  const base = buildHeavyEndgameSavePayload();
+  const winterCards: OwnedCardInstance[] = [
+    {
+      instanceId: 'xmas_1',
+      cardId: 'xb-pneuma',
+      finishId: 'bajo-cero',
+      serial: 101,
+      pulledAt: new Date(Date.UTC(2026, 11, 20, 10, 0, 0)).toISOString(),
+    },
+    {
+      instanceId: 'xmas_2',
+      cardId: 'hsr-castorice',
+      finishId: 'nevada',
+      serial: 202,
+      pulledAt: new Date(Date.UTC(2026, 11, 24, 18, 30, 0)).toISOString(),
+    },
+    {
+      instanceId: 'xmas_3',
+      cardId: 'pk-charizard-151',
+      finishId: 'navidena',
+      serial: 7,
+      pulledAt: new Date(Date.UTC(2026, 11, 25, 9, 15, 0)).toISOString(),
+    },
+    {
+      instanceId: 'xmas_4',
+      cardId: 'hsr-firefly',
+      finishId: 'fuegos-artificiales',
+      serial: 3,
+      pulledAt: new Date(Date.UTC(2026, 11, 31, 23, 50, 0)).toISOString(),
+    },
+    {
+      instanceId: 'xmas_5',
+      cardId: 'xc3-noah',
+      finishId: 'tallado-madera',
+      serial: 55,
+      pulledAt: new Date(Date.UTC(2026, 11, 22, 14, 10, 0)).toISOString(),
+    },
+  ];
+
+  const payload: FullGameSavePayload = {
+    ...base,
+    collector: {
+      ...base.collector,
+      packsOpenedByType: {
+        ...base.collector.packsOpenedByType,
+        navideno: 14,
+        'navideno-poke-balatro': 6,
+      },
+      cards: [...base.collector.cards, ...winterCards],
+    },
+  };
+
+  const encoded = await encodeEncryptedSave(payload);
+  const decoded = await decodeEncryptedSave(encoded.code);
+  const restored = normalizeCollectorState(decoded.collector);
+
+  assert.equal(restored.packsOpenedByType?.navideno, 14);
+  assert.equal(restored.packsOpenedByType?.['navideno-poke-balatro'], 6);
+  assert.equal(restored.cards.find((c) => c.instanceId === 'xmas_1')?.finishId, 'bajo-cero');
+  assert.equal(restored.cards.find((c) => c.instanceId === 'xmas_2')?.finishId, 'nevada');
+  assert.equal(restored.cards.find((c) => c.instanceId === 'xmas_3')?.finishId, 'navidena');
+  assert.equal(
+    restored.cards.find((c) => c.instanceId === 'xmas_4')?.finishId,
+    'fuegos-artificiales'
+  );
+  assert.equal(
+    restored.cards.find((c) => c.instanceId === 'xmas_5')?.finishId,
+    'tallado-madera'
+  );
+});
+

@@ -3,6 +3,8 @@ import { Clock, Coins, Crown, Sparkles, Tag, X } from 'lucide-react';
 import {
   formatGoldenCountdown,
   GOLDEN_EVENT_DURATION_MS,
+  GOLDEN_EVENT_EXTENSION_MS,
+  GOLDEN_EVENT_MAX_EXTENSIONS,
   GOLDEN_EVENT_PACK_COST,
   PIRATE_TOKEN_IMAGE_URL,
 } from '../utils/gameLogic';
@@ -77,6 +79,7 @@ export function GoldenEventBackdrop() {
 
 interface GoldenEventCountdownBannerProps {
   remainingMs: number;
+  extensionsUsed?: number;
   compact?: boolean;
   showGoToPacks?: boolean;
   onGoToPacks?: () => void;
@@ -85,13 +88,16 @@ interface GoldenEventCountdownBannerProps {
 
 export function GoldenEventCountdownBanner({
   remainingMs,
+  extensionsUsed = 0,
   compact = false,
   showGoToPacks = false,
   onGoToPacks,
   onOpenDetails,
 }: GoldenEventCountdownBannerProps) {
+  const safeExtensions = Math.max(0, Math.min(GOLDEN_EVENT_MAX_EXTENSIONS, Math.floor(extensionsUsed)));
+  const totalDurationMs = GOLDEN_EVENT_DURATION_MS + safeExtensions * GOLDEN_EVENT_EXTENSION_MS;
   const formatted = formatGoldenCountdown(remainingMs);
-  const pct = Math.max(0, Math.min(100, (remainingMs / GOLDEN_EVENT_DURATION_MS) * 100));
+  const pct = Math.max(0, Math.min(100, (remainingMs / totalDurationMs) * 100));
 
   return (
     <div
@@ -130,6 +136,15 @@ export function GoldenEventCountdownBanner({
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3 ml-auto shrink-0">
+          {safeExtensions > 0 && (
+            <span
+              data-testid="golden-event-extensions-badge"
+              className="chamfer-sm bg-[#EAB308]/20 border border-[#FDE047]/65 px-2 py-1 font-mono-num text-[10.5px] font-bold text-[#FDE047] whitespace-nowrap"
+              title={`Duración extendida +${safeExtensions * 30} s por encontrar otro token (${safeExtensions}/${GOLDEN_EVENT_MAX_EXTENSIONS})`}
+            >
+              +{safeExtensions * 30}s ({safeExtensions}/{GOLDEN_EVENT_MAX_EXTENSIONS})
+            </span>
+          )}
           <div className="flex items-center gap-2 chamfer-sm bg-[#120B02] border border-[#CA8A04]/80 px-3 py-1 shadow-inner">
             <Clock className="w-3.5 h-3.5 text-[#EAB308]" aria-hidden="true" />
             <span
@@ -177,6 +192,7 @@ interface GoldenEventAnnouncementModalProps {
   open: boolean;
   tokensFound: number;
   remainingMs: number;
+  extensionsUsed?: number;
   onGoToPacks: () => void;
   onClose: () => void;
 }
@@ -185,6 +201,7 @@ export function GoldenEventAnnouncementModal({
   open,
   tokensFound,
   remainingMs,
+  extensionsUsed = 0,
   onGoToPacks,
   onClose,
 }: GoldenEventAnnouncementModalProps) {
@@ -292,7 +309,7 @@ export function GoldenEventAnnouncementModal({
                 </span>
               </div>
               <p className="text-xs text-[#FEF3C7]/85 leading-relaxed">
-                Toda la interfaz se tiñe de oro durante <strong>180 segundos</strong>. Al llegar a <strong>00:00</strong>, todo vuelve a la normalidad.
+                Toda la interfaz se tiñe de oro durante <strong>180 segundos</strong>. Si encuentras otro token activo, suma <strong>+30 s</strong> (máx. <strong>{GOLDEN_EVENT_MAX_EXTENSIONS}</strong> veces).
               </p>
             </div>
 
@@ -331,6 +348,11 @@ export function GoldenEventAnnouncementModal({
                 </p>
                 <p className="font-mono-num text-xl font-extrabold text-[#F5D061]">
                   {formatted}
+                  {extensionsUsed > 0 && (
+                    <span className="ml-2 text-xs font-bold text-[#FDE047]">
+                      (+{extensionsUsed * 30} s · {extensionsUsed}/{GOLDEN_EVENT_MAX_EXTENSIONS})
+                    </span>
+                  )}
                 </p>
               </div>
             </div>

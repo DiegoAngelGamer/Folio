@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Award, Check, Compass, Grid, HelpCircle } from 'lucide-react';
 import { ACHIEVEMENTS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
-import { FINISHES, FINISH_MAP } from '../data/finishes';
+import { FINISHES, FINISH_MAP, LIMITED_FINISHES } from '../data/finishes';
 import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
 import {
   computeCollectionStats,
   getAchievementProgress,
   getUnclaimedAchievements,
+  isChristmasEventActive,
   isDaglatroUnlocked,
 } from '../utils/gameLogic';
 import { CollectibleCard } from './CollectibleCard';
@@ -188,7 +189,7 @@ export function CollectionHub({
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Comodín (21 rarezas)</span>
+                <span>Comodín (21 + Limitadas)</span>
               </button>
               <button
                 type="button"
@@ -359,6 +360,143 @@ export function CollectionHub({
               );
             })}
           </div>
+
+          {/* LIMITED EDITIONS SECTION */}
+          {(() => {
+            const christmasActive = isChristmasEventActive();
+            const unlockedLimitedCount = LIMITED_FINISHES.filter((f) =>
+              ownedFinishSet.has(f.id)
+            ).length;
+            return (
+              <div className="space-y-4 pt-2" data-testid="limited-editions-section">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span
+                    className={`w-2 h-2 shrink-0 ${
+                      christmasActive ? 'bg-[#10B981]' : 'bg-[#F59E0B]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <h3 className="font-display text-lg font-semibold text-[#111316] dark:text-[#F8FAFC]">
+                    Ediciones Limitadas
+                  </h3>
+                  <span className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF]">
+                    {unlockedLimitedCount}/{LIMITED_FINISHES.length} descubiertas
+                  </span>
+                  {christmasActive && (
+                    <span className="chamfer-sm px-2 py-0.5 text-[10px] font-mono-num font-semibold uppercase tracking-[0.08em] bg-[#064E3B] text-[#FDE68A] border border-[#10B981]/50">
+                      Evento Navideño · 18 dic – 6 ene
+                    </span>
+                  )}
+                  <div className="flex-1 h-1.5 tactical-hatch" aria-hidden="true" />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-6">
+                  {LIMITED_FINISHES.map((finish, idx) => {
+                    const discovered = ownedFinishSet.has(finish.id);
+                    const lockedHint =
+                      finish.limitedEvent === 'pirate'
+                        ? 'Conseguida en un evento pirata secreto.'
+                        : 'Exclusiva del Evento Navideño (18 dic – 6 ene).';
+                    const pips = discovered
+                      ? finish.id === 'navidena' ||
+                        finish.id === 'fuegos-artificiales' ||
+                        finish.id === 'oro-macizo'
+                        ? 5
+                        : finish.id === 'tallado-madera'
+                        ? 3
+                        : 4
+                      : 0;
+                    const eventBadgeLabel =
+                      finish.limitedEvent === 'pirate' ? 'EVENTO PIRATA' : 'NAVIDAD';
+
+                    return (
+                      <ChamferPanel
+                        key={finish.id}
+                        variant={discovered ? 'dark' : 'light'}
+                        cut="md"
+                        showMarks
+                        staggerIndex={Math.min(idx, 10)}
+                        innerClassName="p-5 flex gap-4 items-center"
+                      >
+                        <CollectibleCard
+                          card={WILDCARD_CARD}
+                          finishId={finish.id}
+                          serial={finish.order}
+                          size="sm"
+                          lockedMystery={!discovered}
+                          onClick={() => onInspectWildcard(finish.id)}
+                        />
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866] dark:text-[#9AA3AF]">
+                            <div className="truncate">
+                              <span
+                                className={`font-mono-num font-semibold ${
+                                  discovered
+                                    ? 'text-[#FFE600]'
+                                    : 'text-[#111316] dark:text-[#94A3B8]'
+                                }`}
+                              >
+                                {discovered ? eventBadgeLabel : 'LIM · ??'}
+                              </span>
+                              <span aria-hidden="true"> · </span>
+                              <span className={discovered ? 'text-[#E2E8F0]' : ''}>
+                                {discovered ? finish.tier : '???'}
+                              </span>
+                            </div>
+                            <DiamondPips
+                              filled={pips}
+                              total={5}
+                              tone={discovered ? 'light' : 'dark'}
+                            />
+                          </div>
+                          <h4
+                            className={`font-display text-base font-semibold truncate ${
+                              discovered
+                                ? 'text-white'
+                                : 'text-[#111316] dark:text-[#F8FAFC]'
+                            }`}
+                          >
+                            {discovered ? finish.name : '???'}
+                          </h4>
+                          <p
+                            className={`text-xs leading-relaxed line-clamp-3 ${
+                              discovered
+                                ? 'text-[#CBD2D9]'
+                                : 'text-[#525866] dark:text-[#9AA3AF]'
+                            }`}
+                          >
+                            {discovered ? finish.description : lockedHint}
+                          </p>
+                          <div className="flex items-center justify-between pt-1">
+                            <span
+                              className={`text-[10.5px] font-mono-num px-1.5 py-0.5 ${
+                                discovered
+                                  ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                                  : 'bg-[#111316] text-white/85 dark:bg-[#050608] dark:text-[#E2E8F0] border border-white/15'
+                              }`}
+                            >
+                              {discovered ? 'OBTENIDO' : 'BLOQUEADA'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onInspectWildcard(finish.id)}
+                              className={`text-xs font-medium underline underline-offset-4 cursor-pointer ${
+                                discovered
+                                  ? 'text-[#FFE600] hover:text-white'
+                                  : 'text-[#111316] dark:text-[#E2E8F0] hover:text-[#525866] dark:hover:text-[#FFE600]'
+                              }`}
+                            >
+                              Inspeccionar
+                            </button>
+                          </div>
+                        </div>
+                      </ChamferPanel>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

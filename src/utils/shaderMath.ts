@@ -23,6 +23,11 @@ export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
   'ghost-rare': 19,
   lenticular: 20,
   'oro-macizo': 21,
+  'bajo-cero': 22,
+  nevada: 23,
+  navidena: 24,
+  'fuegos-artificiales': 25,
+  'tallado-madera': 26,
 };
 
 export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Gift, HelpCircle, Info, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
-import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import { ALL_PACKS, EVENT_PACKS, FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
   CollectorState,
   FinishId,
@@ -14,10 +14,13 @@ import type {
 } from '../types/cards';
 import { loadCardImage } from '../utils/cardCanvasTexture';
 import {
+  CHRISTMAS_PACK_FINISH_POOL,
   getDailyRewardStatus,
   getJimboPackSpawnChance,
   getPackUnlockStatus,
   GOLDEN_EVENT_PACK_COST,
+  isChristmasEventActive,
+  isEventPack,
   isSeriesPack,
   rollPackOutcome,
 } from '../utils/gameLogic';
@@ -47,6 +50,7 @@ import {
 import { preloadJimboAssets } from '../utils/jimboPreload';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
+import { ChristmasTokenGrandReveal } from './ChristmasTokenEventUI';
 import {
   ChamferPanel,
   DiamondPips,
@@ -69,6 +73,7 @@ interface PackOpeningStageProps {
   balatroIntroSeen?: boolean;
   isJimboOpen?: boolean;
   isGoldenEventActive?: boolean;
+  isSantaEventActive?: boolean;
   onTriggerBalatroIntro?: () => void;
   onJimboEncountered?: () => void;
   onClaimDaily: () => void;
@@ -84,6 +89,8 @@ interface PackOpeningStageProps {
   onInspectCard: (card: OwnedCardInstance) => void;
   onPreviewCatalogCard?: (cardId: string, finishId: FinishId) => void;
   onOpenHelp?: () => void;
+  onOpenChristmasEventModal?: () => void;
+  christmasFocusNonce?: number;
 }
 
 interface ExitingCardFlight {
@@ -715,6 +722,13 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-primarina-eevee-grove', 'pk-groudon-paradox'],
   balatro: ['bal-001-joker', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-150-perkeo', 'bal-147-triboulet', 'bal-061-cavendish'],
   matematicas: ['math-euler', 'math-gauss', 'math-hilbert', 'math-epsilon', 'math-partial', 'math-galois-person'],
+  navideno: ['xb-pneuma', 'hsr-castorice', 'uma-kitasan-black', 'ddlc-monika-e', 'math-euler', 'aa-phoenix'],
+  'navideno-poke-balatro': ['pk-charizard-151', 'bal-123-blueprint', 'pk-umbreon-vmax', 'bal-138-brainstorm', 'pk-pika-mario', 'bal-150-perkeo'],
+};
+
+const CHRISTMAS_PREVIEW_FINISHES_BY_PACK: Record<'navideno' | 'navideno-poke-balatro', FinishId[]> = {
+  navideno: ['tallado-madera', 'bajo-cero', 'nevada', 'tallado-madera', 'cracked-ice', 'bajo-cero'],
+  'navideno-poke-balatro': ['tallado-madera', 'cracked-ice', 'bajo-cero', 'nevada', 'nevada', 'tallado-madera'],
 };
 
 const TIER_ORDER = ['Estándar', 'Especial', 'Rara', 'Ultra Rara', 'Mítica'] as const;
@@ -756,8 +770,12 @@ function PackMiniFoilCanvas({ pack }: { pack: PackSpec }) {
       ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
     };
 
-    draw();
-    return subscribePackTextureRefresh(draw);
+    const rafId = window.requestAnimationFrame(draw);
+    const unsub = subscribePackTextureRefresh(draw);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      unsub();
+    };
   }, [pack]);
 
   return (
@@ -788,6 +806,7 @@ export function PackOpeningStage({
   balatroIntroSeen = false,
   isJimboOpen = false,
   isGoldenEventActive = false,
+  isSantaEventActive = false,
   onTriggerBalatroIntro,
   onJimboEncountered,
   onClaimDaily,
@@ -798,11 +817,23 @@ export function PackOpeningStage({
   onInspectCard,
   onPreviewCatalogCard,
   onOpenHelp,
+  onOpenChristmasEventModal,
+  christmasFocusNonce = 0,
 }: PackOpeningStageProps) {
   const [selectedPackId, setSelectedPackId] = useState<PackTypeId>('standard');
-  const [packCategoryFilter, setPackCategoryFilter] = useState<'all' | 'base' | 'series'>('all');
+  const [packCategoryFilter, setPackCategoryFilter] = useState<'all' | 'base' | 'series' | 'event'>('all');
   const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
   const [selectPanelMode, setSelectPanelMode] = useState<'none' | 'preview' | 'details'>('none');
+
+  const lastHandledChristmasFocusRef = useRef(0);
+  useEffect(() => {
+    if (christmasFocusNonce > 0 && christmasFocusNonce !== lastHandledChristmasFocusRef.current) {
+      lastHandledChristmasFocusRef.current = christmasFocusNonce;
+      setPackCategoryFilter('event');
+      setSelectedPackId('navideno');
+      setSelectPanelMode('none');
+    }
+  }, [christmasFocusNonce]);
 
   const [stage, setStage] = useState<PackRitualStage>('select');
   const isPackOpening = isPackOpeningFocusStage(stage);
@@ -872,7 +903,7 @@ export function PackOpeningStage({
   const burstRafRef = useRef<number>(0);
   const exitTimeoutRef = useRef<number>(0);
 
-  const selectedPack = PACKS.find((p) => p.id === selectedPackId) ?? PACKS[0];
+  const selectedPack = ALL_PACKS.find((p) => p.id === selectedPackId) ?? PACKS[0];
   const selectedPackUnlock = useMemo(
     () => getPackUnlockStatus(packUnlockState, selectedPack.id),
     [packUnlockState, selectedPack.id]
@@ -975,8 +1006,13 @@ export function PackOpeningStage({
 
   const beginPackRitual = (pack: PackSpec) => {
     const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
-    const effectiveCost = isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : pack.cost;
-    if (!unlockStatus.unlocked || coins < effectiveCost) return;
+    const eventClosed = isEventPack(pack.id) && !isChristmasEventActive();
+    const effectiveCost = isSantaEventActive
+      ? 0
+      : isGoldenEventActive
+      ? GOLDEN_EVENT_PACK_COST
+      : pack.cost;
+    if (!unlockStatus.unlocked || eventClosed || coins < effectiveCost) return;
     void loadPack3DWrapper();
     setCornerJimboDismissed(false);
     setJimboRevealLockActive(false);
@@ -993,8 +1029,13 @@ export function PackOpeningStage({
     const jimboChance = getJimboPackSpawnChance(packUnlockState, pack.id);
     const outcome = rollPackOutcome(pack.id, {
       jimboChance,
-      forceFinishId: isGoldenEventActive ? 'oro-macizo' : undefined,
-      packCostOverride: isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : undefined,
+      santaGiftActive: isSantaEventActive,
+      forceFinishId: !isSantaEventActive && isGoldenEventActive ? 'oro-macizo' : undefined,
+      packCostOverride: isSantaEventActive
+        ? 0
+        : isGoldenEventActive
+        ? GOLDEN_EVENT_PACK_COST
+        : undefined,
     });
     if (outcome.jimboDrop || jimboChance > 0 || pack.id === 'balatro') {
       preloadJimboAssets();
@@ -1004,6 +1045,9 @@ export function PackOpeningStage({
       outcome.cards.some((inst) => CARD_MAP[inst.cardId]?.series === 'Umamusume')
     ) {
       soundEngine.preloadUmamusumeSounds();
+    }
+    if (isEventPack(pack.id)) {
+      soundEngine.preloadChristmasSounds();
     }
     outcome.cards.forEach((inst) => {
       const def = CARD_MAP[inst.cardId];
@@ -1087,7 +1131,16 @@ export function PackOpeningStage({
         const firstItem = pendingItems[0];
         if (firstItem) {
           soundEngine.playCardSnap();
-          if (selectedPackId === 'balatro') {
+          if (isEventPack(selectedPackId)) {
+            if (firstItem.kind === 'token') {
+              soundEngine.playRarityChime('Ultra Rara');
+            } else if (firstItem.kind === 'card') {
+              soundEngine.playChristmasCardReveal(0);
+              if (firstItem.card.finishId === 'lenticular') {
+                soundEngine.playLenticularGrandReveal();
+              }
+            }
+          } else if (selectedPackId === 'balatro') {
             if (firstItem.kind === 'token') {
               soundEngine.playRarityChime('Ultra Rara');
             } else if (firstItem.kind === 'card') {
@@ -1296,7 +1349,16 @@ export function PackOpeningStage({
         setRevealPulseKey((k) => k + 1);
         soundEngine.playCardSnap();
         if (nextItem) {
-          if (selectedPackId === 'balatro') {
+          if (isEventPack(selectedPackId)) {
+            if (nextItem.kind === 'token') {
+              soundEngine.playRarityChime('Mítica');
+            } else if (nextItem.kind === 'card') {
+              soundEngine.playChristmasCardReveal(stackIndex + 1);
+              if (nextItem.card.finishId === 'lenticular') {
+                soundEngine.playLenticularGrandReveal();
+              }
+            }
+          } else if (selectedPackId === 'balatro') {
             if (nextItem.kind === 'token') {
               soundEngine.playRarityChime('Mítica');
             } else if (nextItem.kind === 'card') {
@@ -1344,7 +1406,9 @@ export function PackOpeningStage({
         (best, c) => (!best || FINISH_MAP[c.finishId].order > FINISH_MAP[best.finishId].order ? c : best),
         null
       );
-    if (selectedPackId === 'balatro') {
+    if (isEventPack(selectedPackId)) {
+      soundEngine.playChristmasCardReveal(stackIndex + 1);
+    } else if (selectedPackId === 'balatro') {
       soundEngine.playBalatroCardReveal(topFinish.tier);
     } else if (topRemainingUma) {
       soundEngine.playUmamusumeCardReveal(FINISH_MAP[topRemainingUma.finishId].tier);
@@ -1502,7 +1566,7 @@ export function PackOpeningStage({
     stage === 'tearing' ? burstProfile.spotlightDim * (1 - burstPhase.wrapperDropT * 0.45) : 0;
 
   const selectedPackTierPips =
-    selectedPack.id === 'aegis'
+    selectedPack.id === 'aegis' || isEventPack(selectedPack.id)
       ? 5
       : selectedPack.id === 'ddlc' ||
         selectedPack.id === 'ace-attorney' ||
@@ -1526,22 +1590,44 @@ export function PackOpeningStage({
   const preloadPackFeaturedPreviews = useCallback((packId: PackTypeId) => {
     const ids = PACK_FEATURED_IDS[packId] ?? [];
     ids.forEach((id) => {
-      const url = CARD_MAP[id]?.imageUrl;
+      const def = CARD_MAP[id];
+      if (!packUnlockState.balatroUnlocked && def?.series === 'Balatro') return;
+      const url = def?.imageUrl;
       if (url) {
         loadCardImage(url, () => {}, undefined, 'preview', 'low');
       }
     });
-  }, []);
+  }, [packUnlockState.balatroUnlocked]);
 
   useEffect(() => {
-    preloadPackFeaturedPreviews(selectedPack.id);
-    if (
-      packUnlockState.balatroUnlocked ||
-      selectedPackId === 'balatro' ||
-      getJimboPackSpawnChance(packUnlockState, selectedPackId) > 0
-    ) {
-      preloadJimboAssets();
+    let cancelled = false;
+    let idleId = 0;
+    let timerId = 0;
+    const warm = () => {
+      if (cancelled) return;
+      preloadPackFeaturedPreviews(selectedPack.id);
+      if (
+        packUnlockState.balatroUnlocked ||
+        selectedPackId === 'balatro' ||
+        getJimboPackSpawnChance(packUnlockState, selectedPackId) > 0
+      ) {
+        preloadJimboAssets();
+      }
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(warm, { timeout: 600 });
+    } else if (typeof window !== 'undefined') {
+      timerId = window.setTimeout(warm, 80);
+    } else {
+      warm();
     }
+    return () => {
+      cancelled = true;
+      if (idleId && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId && typeof window !== 'undefined') window.clearTimeout(timerId);
+    };
   }, [selectedPack.id, selectedPackId, packUnlockState, preloadPackFeaturedPreviews]);
 
   // Summon Jimbo's full conversational intro in the Pack Selector the first time unlocked Balatro is selected
@@ -1595,9 +1681,36 @@ export function PackOpeningStage({
     [selectedPack.guaranteedMinOrder, selectedPack.rarityBoost]
   );
 
-  const selectedPackCost = isGoldenEventActive ? GOLDEN_EVENT_PACK_COST : selectedPack.cost;
+  const christmasEventActive = isChristmasEventActive();
+  const isSelectedEventPack = isEventPack(selectedPack.id);
+  const isSelectedEventLocked = isSelectedEventPack && !christmasEventActive;
+  const selectedPackCost = isSantaEventActive
+    ? 0
+    : isGoldenEventActive
+    ? GOLDEN_EVENT_PACK_COST
+    : selectedPack.cost;
   const selectedPackAffordable = coins >= selectedPackCost;
   const isSelectedSecretLocked = selectedPack.id === 'balatro' && !selectedPackUnlock.unlocked;
+  const isSelectedMaskedNavidenoBalatro =
+    selectedPack.id === 'navideno-poke-balatro' && !packUnlockState.balatroUnlocked;
+  const selectedPackDisplayName = isSelectedSecretLocked
+    ? '???'
+    : isSelectedMaskedNavidenoBalatro
+    ? 'Sobre Navideño: PKM & ???'
+    : selectedPack.name;
+  const selectedPackDisplaySubtitle = isSelectedSecretLocked
+    ? 'Este sobre permanece sellado bajo estática. Sigue abriendo sobres y puede que alguien inesperado se cruce en tu camino.'
+    : isSelectedMaskedNavidenoBalatro
+    ? 'Evento 18 dic – 6 ene · Exclusivo Pokémon TCG y ??? en Tallado en madera, Bajo cero, Nevada, Cracked Ice y 2 acabados secretos festivos'
+    : selectedPack.id === 'navideno-poke-balatro'
+    ? 'Evento 18 dic – 6 ene · Exclusivo Pokémon TCG y Comodines de Balatro en Tallado en madera, Bajo cero, Nevada, Cracked Ice y 2 acabados secretos festivos'
+    : selectedPack.id === 'navideno' && !packUnlockState.balatroUnlocked
+    ? 'Evento 18 dic – 6 ene · Todas las colecciones (sin PKM ni ???) en Tallado en madera, Bajo cero, Nevada, Cracked Ice y 2 acabados secretos festivos'
+    : selectedPack.id === 'navideno'
+    ? 'Evento 18 dic – 6 ene · Todas las colecciones (sin PKM ni Balatro) en Tallado en madera, Bajo cero, Nevada, Cracked Ice y 2 acabados secretos festivos'
+    : selectedPack.subtitle;
+  const canOpenSelectedPack =
+    selectedPackUnlock.unlocked && !isSelectedEventLocked && selectedPackAffordable;
 
   return (
     <section className={isPackOpening ? 'space-y-6 my-auto w-full' : 'space-y-6'}>
@@ -1662,12 +1775,16 @@ export function PackOpeningStage({
       {stage === 'select' && (() => {
         const basePacks = PACKS.filter((p) => !isSeriesPack(p.id));
         const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id));
+        const eventPacks = EVENT_PACKS;
         const visibleGroups = (
           packCategoryFilter === 'base'
             ? [{ id: 'base', code: '01', title: 'Colección Base', packs: basePacks }]
             : packCategoryFilter === 'series'
             ? [{ id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks }]
+            : packCategoryFilter === 'event'
+            ? [{ id: 'event', code: '03', title: 'Evento de Temporada', packs: eventPacks }]
             : [
+                { id: 'event', code: '03', title: 'Evento Navideño', packs: eventPacks },
                 { id: 'base', code: '01', title: 'Colección Base', packs: basePacks },
                 { id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks },
               ]
@@ -1676,6 +1793,119 @@ export function PackOpeningStage({
 
         return (
         <div className="space-y-4">
+          {christmasEventActive && (
+            <ChamferPanel
+              variant="dark"
+              cut="md"
+              showMarks
+              data-testid="christmas-event-banner"
+              role="button"
+              tabIndex={0}
+              aria-label="Abrir anuncio del Evento Navideño"
+              onClick={() => {
+                soundEngine.playUiSwitch('select');
+                onOpenChristmasEventModal?.();
+              }}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  soundEngine.playUiSwitch('select');
+                  onOpenChristmasEventModal?.();
+                }
+              }}
+              innerClassName="relative overflow-hidden bg-gradient-to-r from-[#071B16] via-[#0B2330] to-[#1D121D] border border-[#10B981]/55 hover:border-[#FACC15] transition-colors cursor-pointer px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#7DD3FC] via-[#FACC15] to-[#BE123C]"
+              />
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <span className="w-2.5 h-2.5 bg-[#10B981] border border-[#FDE68A]/70 rotate-45 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-num text-[11px] font-bold uppercase tracking-[0.1em] text-[#FDE68A]">
+                      Evento Navideño activo
+                    </span>
+                    <span className="text-[11px] font-mono-num text-[#7DD3FC]">
+                      18 DIC – 6 ENE
+                    </span>
+                    <span className="text-[10px] font-mono-num uppercase tracking-[0.08em] text-[#6EE7B7]">
+                      · Clic para ver detalles
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#CBD2D9] mt-0.5">
+                    Elige <strong className="text-white">Sobre Navideño</strong> (
+                    {packUnlockState.balatroUnlocked ? 'catálogo general sin PKM/Balatro' : 'catálogo general'}) o{' '}
+                    <strong className="text-[#FFE600]">
+                      {packUnlockState.balatroUnlocked
+                        ? 'Sobre Navideño: PKM & Balatro'
+                        : 'Sobre Navideño: PKM & ???'}
+                    </strong>{' '}
+                    en{' '}
+                    <span className="text-[#F59E0B]">Tallado en madera</span>,{' '}
+                    <span className="text-[#7DD3FC]">Bajo cero</span>,{' '}
+                    <span className="text-[#E0F2FE]">Nevada</span>,{' '}
+                    <span className="text-[#BAE6FD]">Cracked Ice</span> y{' '}
+                    <strong className="text-[#FB7185] font-semibold">2 acabados secretos festivos</strong>.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <TacticalButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    soundEngine.playUiSwitch('select');
+                    onOpenChristmasEventModal?.();
+                  }}
+                  data-testid="open-christmas-event-modal-btn"
+                  className="shrink-0 border-[#10B981]/70 text-[#6EE7B7] hover:bg-[#064E3B] hover:text-[#FDE68A]"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ver evento</span>
+                </TacticalButton>
+                {selectedPackId !== 'navideno' && (
+                  <TacticalButton
+                    type="button"
+                    variant="hazard"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      soundEngine.playUiSwitch('select');
+                      setPackCategoryFilter('event');
+                      setSelectedPackId('navideno');
+                      setSelectPanelMode('none');
+                    }}
+                    data-testid="jump-to-navideno-btn"
+                    className="shrink-0"
+                  >
+                    Ver Sobre Navideño
+                  </TacticalButton>
+                )}
+                {selectedPackId !== 'navideno-poke-balatro' && (
+                  <TacticalButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      soundEngine.playUiSwitch('select');
+                      setPackCategoryFilter('event');
+                      setSelectedPackId('navideno-poke-balatro');
+                      setSelectPanelMode('none');
+                    }}
+                    data-testid="jump-to-navideno-poke-balatro-btn"
+                    className="shrink-0 border-[#FACC15]/60 text-[#FDE68A] hover:bg-[#7F1D1D] hover:text-white"
+                  >
+                    {packUnlockState.balatroUnlocked ? 'PKM & Balatro' : 'PKM & ???'}
+                  </TacticalButton>
+                )}
+              </div>
+            </ChamferPanel>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* LEFT DOCK: BOUNDED AESTHETIC PACK SELECTOR WITH INTERNAL SCROLL */}
             <div className="lg:col-span-4 xl:col-span-3 flex flex-col">
@@ -1690,25 +1920,32 @@ export function PackOpeningStage({
                 <div className="px-3.5 pt-3.5 pb-2.5 border-b border-[#DCE1E7] dark:border-[#2E3644] bg-[#F7F8FA] dark:bg-[#11151D] shrink-0 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 bg-[#FFE600] border border-[#111316] shrink-0" aria-hidden="true" />
+                      <span
+                        className={`w-2 h-2 border border-[#111316] shrink-0 ${
+                          isSelectedEventPack ? 'bg-[#10B981]' : 'bg-[#FFE600]'
+                        }`}
+                        aria-hidden="true"
+                      />
                       <h3 className="font-display text-sm font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] truncate">
                         Catálogo de sobres
                       </h3>
                     </div>
                     <span className="font-mono-num text-[11px] font-semibold text-[#525866] dark:text-[#9AA3AF] shrink-0">
-                      {visiblePackCount}/{PACKS.length}
+                      {visiblePackCount}/{ALL_PACKS.length}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#E6EAF0] dark:bg-[#1A202B] chamfer-sm">
+                  <div className="grid grid-cols-4 gap-1 p-0.5 bg-[#E6EAF0] dark:bg-[#1A202B] chamfer-sm">
                     {(
                       [
                         { id: 'all', label: 'Todos' },
                         { id: 'base', label: 'Base' },
                         { id: 'series', label: 'Series' },
+                        { id: 'event', label: 'Evento' },
                       ] as const
                     ).map((tab) => {
                       const active = packCategoryFilter === tab.id;
+                      const isEventTab = tab.id === 'event';
                       return (
                         <button
                           key={tab.id}
@@ -1720,7 +1957,11 @@ export function PackOpeningStage({
                           data-testid={`pack-filter-${tab.id}`}
                           className={`chamfer-sm py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] font-semibold'
+                              ? isEventTab
+                                ? 'bg-[#064E3B] text-[#FDE68A] font-semibold border border-[#10B981]/50'
+                                : 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] font-semibold'
+                              : isEventTab && christmasEventActive
+                              ? 'text-[#065F46] dark:text-[#6EE7B7] hover:text-[#111316] dark:hover:text-white'
                               : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white'
                           }`}
                         >
@@ -1741,7 +1982,13 @@ export function PackOpeningStage({
                   {visibleGroups.map((group) => (
                     <div key={group.id} className="flex lg:flex-col gap-2 shrink-0 lg:shrink">
                       <div className="hidden lg:flex items-center justify-between gap-2 px-0.5">
-                        <span className="font-mono-num text-[10px] font-semibold uppercase tracking-[0.12em] text-[#64748B] dark:text-[#94A3B8]">
+                        <span
+                          className={`font-mono-num text-[10px] font-semibold uppercase tracking-[0.12em] ${
+                            group.id === 'event'
+                              ? 'text-[#059669] dark:text-[#34D399]'
+                              : 'text-[#64748B] dark:text-[#94A3B8]'
+                          }`}
+                        >
                           {group.code}. {group.title}
                         </span>
                         <span className="flex-1 h-px bg-[#DCE1E7] dark:bg-[#2A3241]" aria-hidden="true" />
@@ -1754,9 +2001,14 @@ export function PackOpeningStage({
                         {group.packs.map((pack) => {
                           const isSelected = pack.id === selectedPack.id;
                           const packUnlock = getPackUnlockStatus(packUnlockState, pack.id);
+                          const isPackEvent = isEventPack(pack.id);
+                          const isEventClosed = isPackEvent && !christmasEventActive;
+                          const isPackAvailable = packUnlock.unlocked && !isEventClosed;
                           const isSecretBalatro = pack.id === 'balatro' && !packUnlock.unlocked;
+                          const isMaskedNavidenoBalatro =
+                            pack.id === 'navideno-poke-balatro' && !packUnlockState.balatroUnlocked;
                           const tierPips =
-                            pack.id === 'aegis'
+                            pack.id === 'aegis' || isPackEvent
                               ? 5
                               : pack.id === 'ddlc' ||
                                 pack.id === 'ace-attorney' ||
@@ -1792,16 +2044,28 @@ export function PackOpeningStage({
                               }}
                               className={`group relative text-left min-w-[205px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#FFE600] shadow-[0_6px_16px_-6px_rgba(234,179,8,0.45)]'
+                                  ? isPackEvent
+                                    ? 'bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#BE123C] shadow-[0_6px_16px_-6px_rgba(16,185,129,0.5)]'
+                                    : 'bg-[#FFE600] shadow-[0_6px_16px_-6px_rgba(234,179,8,0.45)]'
+                                  : isPackEvent
+                                  ? 'bg-[#10B981]/55 hover:bg-[#FACC15]'
                                   : 'bg-[#CBD2D9] dark:bg-[#2E3643] hover:bg-[#111316] dark:hover:bg-[#FFE600]'
                               }`}
                             >
                               <div
                                 className={`chamfer-sm px-2.5 py-2 flex items-center gap-2.5 transition-colors ${
                                   isSelected
-                                    ? 'bg-[#171A21] text-white'
+                                    ? pack.id === 'navideno-poke-balatro'
+                                      ? 'bg-[#250A12] text-white'
+                                      : isPackEvent
+                                      ? 'bg-[#091D1A] text-white'
+                                      : 'bg-[#171A21] text-white'
+                                    : pack.id === 'navideno-poke-balatro'
+                                    ? 'bg-[#FFF1F2] dark:bg-[#220B12] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#2E0E18] group-hover:text-white'
+                                    : isPackEvent
+                                    ? 'bg-[#F0FDF4] dark:bg-[#0D1E1B] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#0B221D] group-hover:text-white'
                                     : 'bg-[#FFFFFF] dark:bg-[#161A22] text-[#111316] dark:text-[#F1F5F9] group-hover:bg-[#1E222B] group-hover:text-white'
-                                } ${!packUnlock.unlocked ? 'opacity-80' : ''}`}
+                                } ${!isPackAvailable ? 'opacity-80' : ''}`}
                               >
                                 <div
                                   className="relative w-8 h-11 chamfer-sm overflow-hidden border border-white/20 shrink-0"
@@ -1814,7 +2078,7 @@ export function PackOpeningStage({
                                       backgroundImage: `linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.5) 48%, transparent 76%)`,
                                     }}
                                   />
-                                  {!packUnlock.unlocked && (
+                                  {!isPackAvailable && (
                                     <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
                                       <Lock className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
                                     </div>
@@ -1843,7 +2107,7 @@ export function PackOpeningStage({
                                         isSelected ? 'text-[#FFE600]' : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#FFE600]'
                                       }`}
                                     >
-                                      {!packUnlock.unlocked && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
+                                      {!isPackAvailable && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
                                       {pack.id === 'balatro' && packUnlock.unlocked && !balatroIntroSeen && (
                                         <span
                                           data-testid="balatro-new-unlock-alert"
@@ -1854,6 +2118,11 @@ export function PackOpeningStage({
                                       )}
                                       {isSecretBalatro ? (
                                         <span>??? M.</span>
+                                      ) : isSantaEventActive ? (
+                                        <span className="inline-flex items-center gap-1" data-testid={`pack-price-santa-${pack.id}`}>
+                                          <span className="line-through opacity-55 text-[10px]">{pack.cost}</span>
+                                          <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">GRATIS</span>
+                                        </span>
                                       ) : isGoldenEventActive ? (
                                         <span className="inline-flex items-center gap-1" data-testid={`pack-price-discount-${pack.id}`}>
                                           <span className="line-through opacity-55 text-[10px]">{pack.cost}</span>
@@ -1865,12 +2134,20 @@ export function PackOpeningStage({
                                     </span>
                                   </div>
                                   <p className="font-display text-[13px] font-bold tracking-tight truncate">
-                                    {isSecretBalatro ? '???' : pack.name}
+                                    {isSecretBalatro
+                                      ? '???'
+                                      : isMaskedNavidenoBalatro
+                                      ? 'Sobre Navideño: PKM & ???'
+                                      : pack.name}
                                   </p>
                                   <p
                                     className={`text-[10.5px] font-mono-num truncate ${
-                                      !packUnlock.unlocked
+                                      !isPackAvailable
                                         ? 'text-[#F59E0B]'
+                                        : isPackEvent
+                                        ? isSelected
+                                          ? 'text-[#6EE7B7]'
+                                          : 'text-[#059669] dark:text-[#6EE7B7] group-hover:text-[#6EE7B7]'
                                         : isSelected
                                         ? 'text-[#CBD2D9]'
                                         : 'text-[#525866] dark:text-[#9AA3AF] group-hover:text-[#CBD2D9]'
@@ -1878,8 +2155,20 @@ export function PackOpeningStage({
                                   >
                                     {isSecretBalatro
                                       ? 'Bloqueado · ???'
+                                      : isEventClosed
+                                      ? 'Finalizado · 18 dic – 6 ene'
                                       : !packUnlock.unlocked
-                                      ? `Bloqueado · ${packUnlock.currentOtherPacks}/${packUnlock.requiredOtherPacks} sobres`
+                                      ? pack.id === 'navideno-poke-balatro'
+                                        ? `Bloqueado · PKM ${
+                                            packUnlock.missingPrerequisitePacks?.includes('pokemon')
+                                              ? `${packUnlock.currentOtherPacks}/${packUnlock.requiredOtherPacks}`
+                                              : '✓'
+                                          } & ${packUnlockState.balatroUnlocked ? 'Balatro ✓' : '???'}`
+                                        : `Bloqueado · ${packUnlock.currentOtherPacks}/${packUnlock.requiredOtherPacks} sobres`
+                                      : pack.id === 'navideno-poke-balatro'
+                                      ? 'Evento · Pokémon & Jokers'
+                                      : isPackEvent
+                                      ? 'Evento · 18 dic – 6 ene'
                                       : `${pack.cardCount} cartas · ×${pack.rarityBoost.toFixed(1)}`}
                                   </p>
                                 </div>
@@ -1895,11 +2184,16 @@ export function PackOpeningStage({
                 {/* Compact Dock Footer */}
                 <div className="hidden lg:flex items-center justify-between gap-2 px-3.5 py-2 border-t border-[#DCE1E7] dark:border-[#2E3644] bg-[#F7F8FA] dark:bg-[#11151D] text-[10.5px] font-mono-num text-[#64748B] dark:text-[#94A3B8] shrink-0">
                   <span className="truncate">
-                    Seleccionado: {isSelectedSecretLocked ? '???' : selectedPack.name}
+                    Seleccionado: {selectedPackDisplayName}
                   </span>
                   <span className="text-[#111316] dark:text-[#FFE600] font-semibold shrink-0">
                     {isSelectedSecretLocked ? (
                       '??? M.'
+                    ) : isSantaEventActive ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="line-through opacity-55 font-normal">{selectedPack.cost}</span>
+                        <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">GRATIS</span>
+                      </span>
                     ) : isGoldenEventActive ? (
                       <span className="inline-flex items-center gap-1.5">
                         <span className="line-through opacity-55 font-normal">{selectedPack.cost}</span>
@@ -1919,14 +2213,31 @@ export function PackOpeningStage({
                 variant="dark"
                 cut="lg"
                 showMarks
-                innerClassName="relative overflow-hidden bg-[#14171D] text-white min-h-[540px] flex flex-col justify-between"
+                innerClassName={`relative overflow-hidden text-white min-h-[540px] flex flex-col justify-between ${
+                  isSelectedEventPack
+                    ? 'bg-gradient-to-br from-[#0B191B] via-[#101824] to-[#17121E]'
+                    : 'bg-[#14171D]'
+                }`}
               >
-                {/* Signature Endfield Diagonal Hazard-Yellow Wedge + Tactical Hatch */}
+                {/* Signature Endfield Diagonal Wedge + Tactical Hatch (Holiday Emerald/Crimson/Gold when Sobre Navideño selected) */}
                 <div
                   aria-hidden="true"
-                  className="hidden md:block absolute inset-y-0 right-0 w-[44%] bg-[#FFE600] chamfer-wedge-right pointer-events-none"
+                  className={`hidden md:block absolute inset-y-0 right-0 w-[44%] chamfer-wedge-right pointer-events-none ${
+                    isSelectedEventPack
+                      ? 'bg-gradient-to-br from-[#065F46] via-[#0F4C3A] to-[#881337]'
+                      : 'bg-[#FFE600]'
+                  }`}
                 >
                   <div className="absolute inset-0 tactical-hatch opacity-45" />
+                  {isSelectedEventPack && (
+                    <div
+                      className="absolute inset-0 opacity-30"
+                      style={{
+                        backgroundImage:
+                          'radial-gradient(circle at 28% 24%, rgba(250,204,21,0.55) 0, transparent 36%), radial-gradient(circle at 75% 70%, rgba(125,211,252,0.45) 0, transparent 42%)',
+                      }}
+                    />
+                  )}
                 </div>
 
                 {/* Subtle Blueprint Grid Overlay on Dark Surface */}
@@ -1946,25 +2257,42 @@ export function PackOpeningStage({
                   <div className="xl:col-span-5 space-y-5">
                     <div className="space-y-2.5">
                       <div className="flex items-center gap-1.5" aria-hidden="true">
-                        <span className="w-8 h-1 bg-[#22D3EE]" />
-                        <span className="w-8 h-1 bg-[#EC4899]" />
-                        <span className="w-10 h-1 bg-[#FFE600]" />
+                        {isSelectedEventPack ? (
+                          <>
+                            <span className="w-8 h-1 bg-[#7DD3FC]" />
+                            <span className="w-8 h-1 bg-[#BE123C]" />
+                            <span className="w-10 h-1 bg-[#FACC15]" />
+                          </>
+                        ) : (
+                          <>
+                            <span className="w-8 h-1 bg-[#22D3EE]" />
+                            <span className="w-8 h-1 bg-[#EC4899]" />
+                            <span className="w-10 h-1 bg-[#FFE600]" />
+                          </>
+                        )}
                       </div>
+
+                      {isSelectedEventPack && (
+                        <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-mono-num uppercase tracking-[0.1em]">
+                          <span className="chamfer-sm bg-[#064E3B] border border-[#10B981]/60 text-[#FDE68A] px-2 py-0.5 font-semibold">
+                            Evento Navideño
+                          </span>
+                          <span className="text-[#7DD3FC]">18 dic – 6 ene</span>
+                        </div>
+                      )}
 
                       <div className="inline-flex items-stretch gap-2.5 max-w-full">
                         <span aria-hidden="true" className="w-2.5 border-y-2 border-l-2 border-white/60 shrink-0" />
                         <div className="py-0.5 min-w-0">
                           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white leading-none truncate">
-                            {isSelectedSecretLocked ? '???' : selectedPack.name}
+                            {selectedPackDisplayName}
                           </h2>
                         </div>
                         <span aria-hidden="true" className="w-2.5 border-y-2 border-r-2 border-white/60 shrink-0" />
                       </div>
 
                       <p className="text-sm text-[#DCE1E7] leading-relaxed">
-                        {isSelectedSecretLocked
-                          ? 'Este sobre permanece sellado bajo estática. Sigue abriendo sobres y puede que alguien inesperado se cruce en tu camino.'
-                          : selectedPack.subtitle}
+                        {selectedPackDisplaySubtitle}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1974,14 +2302,26 @@ export function PackOpeningStage({
                           tone="light"
                         />
                         <span className="text-xs text-[#CBD2D9]">
-                          Mínimo garantizado:{' '}
+                          {isSelectedEventPack ? 'Ediciones:' : 'Mínimo garantizado:'}{' '}
                           <strong className="text-[#FFE600] font-semibold">
                             {isSelectedSecretLocked
                               ? '??? (???)'
+                              : isSelectedEventPack
+                              ? 'Tallado en madera · Bajo cero · Nevada · Cracked Ice · + 2 secretos festivos'
                               : `${guaranteedMinFinish.name} (${guaranteedMinFinish.tier})`}
                           </strong>
                         </span>
                       </div>
+
+                      {isSelectedEventLocked && (
+                        <div
+                          data-testid="pack-lock-banner-navideno"
+                          className="chamfer-sm bg-[#24160A]/90 border border-[#F59E0B]/70 px-3 py-2 flex items-center gap-2 text-xs text-[#FDE68A]"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
+                          <span>Evento finalizado · Disponible únicamente del 18 de diciembre al 6 de enero.</span>
+                        </div>
+                      )}
 
                       {!selectedPackUnlock.unlocked && (
                         <div
@@ -1991,6 +2331,23 @@ export function PackOpeningStage({
                           <Lock className="w-3.5 h-3.5 text-[#FACC15] shrink-0" aria-hidden="true" />
                           {isSelectedSecretLocked ? (
                             <span>Acceso bloqueado · ???</span>
+                          ) : selectedPack.id === 'navideno-poke-balatro' ? (
+                            <span>
+                              Bloqueado · Debes desbloquear ambos sobres originales primero:{' '}
+                              <strong className="text-[#FFE600]">Pokémon</strong> (
+                              {selectedPackUnlock.missingPrerequisitePacks?.includes('pokemon') ? (
+                                <span className="font-mono-num">
+                                  {selectedPackUnlock.currentOtherPacks}/{selectedPackUnlock.requiredOtherPacks} sobres
+                                </span>
+                              ) : (
+                                'desbloqueado'
+                              )}
+                              ) y{' '}
+                              <strong className="text-[#FFE600]">
+                                {packUnlockState.balatroUnlocked ? 'Balatro' : '???'}
+                              </strong>{' '}
+                              ({packUnlockState.balatroUnlocked ? 'desbloqueado' : 'bloqueado'}).
+                            </span>
                           ) : (
                             <span>
                               Bloqueado · Abre{' '}
@@ -2079,6 +2436,11 @@ export function PackOpeningStage({
                             <div className="w-full h-full bg-gradient-to-br from-[#14171D] via-[#0B0D11] to-[#1F1016] flex flex-col items-center justify-center gap-1.5 text-[#FFE600]">
                               <span className="font-mono-num text-xl font-bold tracking-widest">?</span>
                               <Lock className="w-3.5 h-3.5 text-[#FFE600]/80" aria-hidden="true" />
+                            </div>
+                          ) : isSelectedMaskedNavidenoBalatro ? (
+                            <div className="w-full h-full bg-gradient-to-br from-[#7F1D1D] via-[#3B0D18] to-[#16192C] flex flex-col items-center justify-center gap-1.5 text-[#FACC15]">
+                              <span className="font-mono-num text-xl font-bold tracking-widest">?</span>
+                              <Lock className="w-3.5 h-3.5 text-[#FACC15]/85" aria-hidden="true" />
                             </div>
                           ) : (
                             <PackMiniFoilCanvas pack={selectedPack} />
@@ -2209,39 +2571,68 @@ export function PackOpeningStage({
                         ).map((slot) => {
                           const card = selectedFeaturedCards[slot.idx];
                           if (!card) return null;
-                          const favFinish = FINISH_MAP[card.defaultFinishId];
-                          const pips = Math.max(1, Math.ceil((favFinish.order / 21) * 5));
+                          const hideSecretBalatroCard =
+                            card.series === 'Balatro' && !packUnlockState.balatroUnlocked;
+                          const displayFinishId: FinishId = isSelectedEventPack
+                            ? CHRISTMAS_PREVIEW_FINISHES_BY_PACK[
+                                selectedPack.id === 'navideno-poke-balatro'
+                                  ? 'navideno-poke-balatro'
+                                  : 'navideno'
+                              ][slot.idx] ?? 'tallado-madera'
+                            : card.defaultFinishId;
+                          const favFinish = FINISH_MAP[displayFinishId];
+                          const pips = Math.min(5, Math.max(1, Math.ceil((favFinish.order / 21) * 5)));
                           return (
                             <div
                               key={card.id}
                               className={`group absolute ${slot.pos} ${slot.width} transition-all duration-300 ease-out hover:rotate-0 hover:scale-110 hover:z-40`}
                             >
-                              <div className="shadow-[0_16px_34px_rgba(0,0,0,0.62)] rounded-[4px]">
-                                <CollectibleCard
-                                  card={card}
-                                  finishId={card.defaultFinishId}
-                                  serial={slot.idx + 1}
-                                  fluidSize
-                                  eager={true}
-                                  enableWebGL={false}
-                                  onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
-                                className="mt-1.5 w-full chamfer-sm bg-[#111316]/95 border border-white/25 px-2 py-1 text-left cursor-pointer group-hover:border-[#FFE600] transition-colors shadow-lg"
-                              >
-                                <p className="text-[11px] font-semibold text-white truncate">
-                                  {card.title}
-                                </p>
-                                <div className="flex items-center justify-between gap-1 pt-0.5">
-                                  <DiamondPips filled={pips} total={5} tone="light" />
-                                  <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
-                                    {favFinish.tier}
-                                  </span>
-                                </div>
-                              </button>
+                              {hideSecretBalatroCard ? (
+                                <>
+                                  <div className="aspect-[63/88] rounded-[6px] border border-white/20 bg-gradient-to-br from-[#181C24] via-[#101319] to-[#1D1219] shadow-[0_16px_34px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center gap-2 relative overflow-hidden">
+                                    <div className="absolute inset-0 jimbo-vhs-scanlines opacity-35" aria-hidden="true" />
+                                    <span className="font-mono-num text-3xl font-bold text-[#FFE600]/80">?</span>
+                                    <Lock className="w-3.5 h-3.5 text-white/45" aria-hidden="true" />
+                                  </div>
+                                  <div className="mt-1.5 w-full chamfer-sm bg-[#111316]/95 border border-white/15 px-2 py-1 text-left">
+                                    <p className="text-[11px] font-mono-num font-semibold text-white/80 truncate">
+                                      ???
+                                    </p>
+                                    <p className="text-[9.5px] font-mono-num text-[#FFE600]/75 truncate">
+                                      Sobre secreto
+                                    </p>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="shadow-[0_16px_34px_rgba(0,0,0,0.62)] rounded-[4px]">
+                                    <CollectibleCard
+                                      card={card}
+                                      finishId={displayFinishId}
+                                      serial={slot.idx + 1}
+                                      fluidSize
+                                      eager={true}
+                                      enableWebGL={false}
+                                      onClick={() => onPreviewCatalogCard?.(card.id, displayFinishId)}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewCatalogCard?.(card.id, displayFinishId)}
+                                    className="mt-1.5 w-full chamfer-sm bg-[#111316]/95 border border-white/25 px-2 py-1 text-left cursor-pointer group-hover:border-[#FFE600] transition-colors shadow-lg"
+                                  >
+                                    <p className="text-[11px] font-semibold text-white truncate">
+                                      {card.title}
+                                    </p>
+                                    <div className="flex items-center justify-between gap-1 pt-0.5">
+                                      <DiamondPips filled={pips} total={5} tone="light" />
+                                      <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
+                                        {isSelectedEventPack ? favFinish.name : favFinish.tier}
+                                      </span>
+                                    </div>
+                                  </button>
+                                </>
+                              )}
                             </div>
                           );
                         })}
@@ -2250,8 +2641,17 @@ export function PackOpeningStage({
                       {/* Mobile Compact Tilted Collage Grid */}
                       <div className="grid md:hidden grid-cols-2 sm:grid-cols-3 gap-4 py-2">
                         {selectedFeaturedCards.slice(0, 5).map((card, idx) => {
-                          const favFinish = FINISH_MAP[card.defaultFinishId];
-                          const pips = Math.max(1, Math.ceil((favFinish.order / 21) * 5));
+                          const hideSecretBalatroCard =
+                            card.series === 'Balatro' && !packUnlockState.balatroUnlocked;
+                          const displayFinishId: FinishId = isSelectedEventPack
+                            ? CHRISTMAS_PREVIEW_FINISHES_BY_PACK[
+                                selectedPack.id === 'navideno-poke-balatro'
+                                  ? 'navideno-poke-balatro'
+                                  : 'navideno'
+                              ][idx] ?? 'tallado-madera'
+                            : card.defaultFinishId;
+                          const favFinish = FINISH_MAP[displayFinishId];
+                          const pips = Math.min(5, Math.max(1, Math.ceil((favFinish.order / 21) * 5)));
                           const tiltClass =
                             idx % 2 === 0 ? '-rotate-2 hover:rotate-0' : 'rotate-2 hover:rotate-0';
                           return (
@@ -2259,32 +2659,46 @@ export function PackOpeningStage({
                               key={card.id}
                               className={`flex flex-col items-center gap-1.5 transition-transform duration-200 ${tiltClass}`}
                             >
-                              <div className="w-full max-w-[126px] shadow-[0_12px_24px_rgba(0,0,0,0.5)]">
-                                <CollectibleCard
-                                  card={card}
-                                  finishId={card.defaultFinishId}
-                                  serial={idx + 1}
-                                  fluidSize
-                                  eager={true}
-                                  enableWebGL={false}
-                                  onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
-                                className="w-full max-w-[126px] chamfer-sm bg-[#111316]/95 border border-white/20 px-2 py-1 text-left cursor-pointer hover:border-[#FFE600]"
-                              >
-                                <p className="text-[11px] font-semibold text-white truncate">
-                                  {card.title}
-                                </p>
-                                <div className="flex items-center justify-between gap-1 pt-0.5">
-                                  <DiamondPips filled={pips} total={5} tone="light" />
-                                  <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
-                                    {favFinish.tier}
-                                  </span>
-                                </div>
-                              </button>
+                              {hideSecretBalatroCard ? (
+                                <>
+                                  <div className="w-full max-w-[126px] aspect-[63/88] rounded-[6px] border border-white/20 bg-gradient-to-br from-[#181C24] via-[#101319] to-[#1D1219] shadow-[0_12px_24px_rgba(0,0,0,0.5)] flex flex-col items-center justify-center gap-1.5">
+                                    <span className="font-mono-num text-2xl font-bold text-[#FFE600]/80">?</span>
+                                    <Lock className="w-3 h-3 text-white/45" aria-hidden="true" />
+                                  </div>
+                                  <div className="w-full max-w-[126px] chamfer-sm bg-[#111316]/95 border border-white/15 px-2 py-1 text-left">
+                                    <p className="text-[11px] font-mono-num font-semibold text-white/80">???</p>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="w-full max-w-[126px] shadow-[0_12px_24px_rgba(0,0,0,0.5)]">
+                                    <CollectibleCard
+                                      card={card}
+                                      finishId={displayFinishId}
+                                      serial={idx + 1}
+                                      fluidSize
+                                      eager={true}
+                                      enableWebGL={false}
+                                      onClick={() => onPreviewCatalogCard?.(card.id, displayFinishId)}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewCatalogCard?.(card.id, displayFinishId)}
+                                    className="w-full max-w-[126px] chamfer-sm bg-[#111316]/95 border border-white/20 px-2 py-1 text-left cursor-pointer hover:border-[#FFE600]"
+                                  >
+                                    <p className="text-[11px] font-semibold text-white truncate">
+                                      {card.title}
+                                    </p>
+                                    <div className="flex items-center justify-between gap-1 pt-0.5">
+                                      <DiamondPips filled={pips} total={5} tone="light" />
+                                      <span className="text-[9.5px] font-mono-num text-[#FFE600] truncate">
+                                        {isSelectedEventPack ? favFinish.name : favFinish.tier}
+                                      </span>
+                                    </div>
+                                  </button>
+                                </>
+                              )}
                             </div>
                           );
                         })}
@@ -2300,8 +2714,8 @@ export function PackOpeningStage({
                     <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-2.5">
                       <h3 className="font-display text-sm font-bold text-[#FFE600]">
                         {selectPanelMode === 'preview'
-                          ? `Cartas destacadas · ${selectedPack.name}`
-                          : `Probabilidades por rareza · ${selectedPack.name}`}
+                          ? `Cartas destacadas · ${selectedPackDisplayName}`
+                          : `Probabilidades por rareza · ${selectedPackDisplayName}`}
                       </h3>
                       <button
                         type="button"
@@ -2316,18 +2730,40 @@ export function PackOpeningStage({
                     {selectPanelMode === 'preview' ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
                         {selectedFeaturedCards.map((card, i) => {
-                          const fav = FINISH_MAP[card.defaultFinishId];
-                          return (
+                          const hideSecretBalatroCard =
+                            card.series === 'Balatro' && !packUnlockState.balatroUnlocked;
+                          const displayFinishId: FinishId = isSelectedEventPack
+                            ? CHRISTMAS_PREVIEW_FINISHES_BY_PACK[
+                                selectedPack.id === 'navideno-poke-balatro'
+                                  ? 'navideno-poke-balatro'
+                                  : 'navideno'
+                              ][i] ?? 'tallado-madera'
+                            : card.defaultFinishId;
+                          const fav = FINISH_MAP[displayFinishId];
+                          return hideSecretBalatroCard ? (
+                            <div key={card.id} className="text-left flex flex-col gap-1.5 opacity-85">
+                              <div className="w-full aspect-[63/88] rounded-[6px] border border-white/20 bg-gradient-to-br from-[#181C24] via-[#101319] to-[#1D1219] flex flex-col items-center justify-center gap-1.5">
+                                <span className="font-mono-num text-2xl font-bold text-[#FFE600]/80">?</span>
+                                <Lock className="w-3.5 h-3.5 text-white/45" aria-hidden="true" />
+                              </div>
+                              <p className="text-xs font-mono-num font-semibold text-white/80 truncate">
+                                ???
+                              </p>
+                              <p className="text-[10.5px] font-mono-num text-[#CBD2D9]/70 truncate">
+                                Bloqueado
+                              </p>
+                            </div>
+                          ) : (
                             <button
                               key={card.id}
                               type="button"
-                              onClick={() => onPreviewCatalogCard?.(card.id, card.defaultFinishId)}
+                              onClick={() => onPreviewCatalogCard?.(card.id, displayFinishId)}
                               className="text-left group flex flex-col gap-1.5 cursor-pointer"
                             >
                               <div className="w-full">
                                 <CollectibleCard
                                   card={card}
-                                  finishId={card.defaultFinishId}
+                                  finishId={displayFinishId}
                                   serial={i + 1}
                                   fluidSize
                                   eager={true}
@@ -2343,6 +2779,41 @@ export function PackOpeningStage({
                             </button>
                           );
                         })}
+                      </div>
+                    ) : isSelectedEventPack ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs" data-testid="navideno-odds-table">
+                        <div className="space-y-2">
+                          <p className="font-semibold text-white">Cartas 1–4 (Evento Navideño)</p>
+                          <div className="space-y-1.5">
+                            {(() => {
+                              const totalW = CHRISTMAS_PACK_FINISH_POOL.reduce((s, e) => s + e.weight, 0);
+                              return CHRISTMAS_PACK_FINISH_POOL.map((entry) => (
+                                <div key={entry.finishId} className="flex items-center justify-between gap-2 text-[#CBD2D9]">
+                                  <span>{FINISH_MAP[entry.finishId].name}</span>
+                                  <span className="font-mono-num font-semibold text-white">
+                                    {((entry.weight / totalW) * 100).toFixed(1)}%
+                                  </span>
+                                </div>
+                              ));
+                            })()}
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="font-semibold text-[#FFE600]">Carta 5 (Mínimo garantizado: Invierno+)</p>
+                          <div className="space-y-1.5">
+                            {(() => {
+                              const totalW = CHRISTMAS_PACK_FINISH_POOL.reduce((s, e) => s + e.finalSlotWeight, 0);
+                              return CHRISTMAS_PACK_FINISH_POOL.map((entry) => (
+                                <div key={entry.finishId} className="flex items-center justify-between gap-2 text-[#CBD2D9]">
+                                  <span>{FINISH_MAP[entry.finishId].name}</span>
+                                  <span className="font-mono-num font-semibold text-[#FFE600]">
+                                    {((entry.finalSlotWeight / totalW) * 100).toFixed(1)}%
+                                  </span>
+                                </div>
+                              ));
+                            })()}
+                          </div>
+                        </div>
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -2397,7 +2868,19 @@ export function PackOpeningStage({
                     <span>
                       Saldo actual: <strong className="text-[#FFE600] font-mono-num">{coins} monedas</strong>
                     </span>
-                    {isGoldenEventActive && !isSelectedSecretLocked && (
+                    {isSantaEventActive && !isSelectedSecretLocked && (
+                      <>
+                        <span aria-hidden="true" className="text-white/30">/</span>
+                        <span
+                          data-testid="santa-pack-offer-pill"
+                          className="chamfer-sm bg-[#064E3B] border border-[#FDE047]/80 px-2.5 py-0.5 font-mono-num text-[11px] font-bold text-[#FEF08A]"
+                        >
+                          <span className="line-through opacity-60 mr-1.5 text-[#A7F3D0]">{selectedPack.cost} M.</span>
+                          GRATIS · Navidad rara, Oro Macizo y Raros
+                        </span>
+                      </>
+                    )}
+                    {!isSantaEventActive && isGoldenEventActive && !isSelectedSecretLocked && (
                       <>
                         <span aria-hidden="true" className="text-white/30">/</span>
                         <span
@@ -2413,8 +2896,8 @@ export function PackOpeningStage({
 
                   <TacticalButton
                     type="button"
-                    variant={selectedPackUnlock.unlocked && selectedPackAffordable ? 'hazard' : 'outline'}
-                    disabled={!selectedPackUnlock.unlocked || !selectedPackAffordable}
+                    variant={canOpenSelectedPack ? 'hazard' : 'outline'}
+                    disabled={!canOpenSelectedPack}
                     onMouseEnter={() => {
                       void loadPack3DWrapper();
                     }}
@@ -2427,10 +2910,22 @@ export function PackOpeningStage({
                   >
                     {isSelectedSecretLocked
                       ? 'Bloqueado (???)'
+                      : isSelectedEventLocked
+                      ? 'Evento finalizado (18 dic – 6 ene)'
                       : !selectedPackUnlock.unlocked
-                      ? `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
+                      ? selectedPack.id === 'navideno-poke-balatro'
+                        ? 'Bloqueado (Requiere ambos sobres)'
+                        : `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
                       : selectedPackAffordable
-                      ? isGoldenEventActive
+                      ? isSantaEventActive
+                        ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>Abrir sobre</span>
+                            <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
+                            <span className="font-mono-num font-bold">GRATIS</span>
+                          </span>
+                        )
+                        : isGoldenEventActive
                         ? (
                           <span className="inline-flex items-center gap-1.5">
                             <span>Preparar sobre</span>
@@ -2682,11 +3177,14 @@ export function PackOpeningStage({
         );
       })()}
 
-      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + GRAND LENTICULAR / JIMBO SPOTLIGHT */}
+      {/* STAGE 3: LAYERED DECK STACK + KINETIC SWIPE + GRAND LENTICULAR / JIMBO / NAVIDEÑA SPOTLIGHT */}
       {stage === 'stack' && currentTopItem && (() => {
         const isLenticularReveal = currentTopCard?.finishId === 'lenticular';
+        const isNavidenaReveal = currentTopCard?.finishId === 'navidena';
+        const isFireworksReveal = currentTopCard?.finishId === 'fuegos-artificiales';
         const isJimboReveal = currentTopItem.kind === 'jimbo';
-        const isSpectacleDark = isLenticularReveal || isJimboReveal;
+        const isSpectacleDark =
+          isLenticularReveal || isJimboReveal || isNavidenaReveal || isFireworksReveal;
         const hasRarityRing =
           currentTopItem.kind === 'token' || (currentTopFinish && currentTopFinish.order >= 9);
         const topItemGlow = currentTopFinish
@@ -2712,6 +3210,28 @@ export function PackOpeningStage({
                 style={{
                   background:
                     'radial-gradient(circle at 50% 48%, rgba(103,232,249,0.16) 0%, rgba(236,72,153,0.12) 32%, rgba(9,11,16,0.96) 72%)',
+                }}
+              />
+            )}
+
+            {isNavidenaReveal && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 48%, rgba(250,204,21,0.18) 0%, rgba(16,185,129,0.16) 30%, rgba(190,18,60,0.16) 48%, rgba(7,12,16,0.96) 74%)',
+                }}
+              />
+            )}
+
+            {isFireworksReveal && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 48%, rgba(253,224,71,0.18) 0%, rgba(251,113,133,0.16) 28%, rgba(56,189,248,0.14) 48%, rgba(9,11,16,0.96) 74%)',
                 }}
               />
             )}
@@ -3193,14 +3713,14 @@ export function PackOpeningStage({
                 <div className="relative z-20 text-center space-y-1">
                   <p
                     className={`font-display text-lg font-semibold ${
-                      isLenticularReveal ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
+                      isSpectacleDark ? 'text-[#F8FAFC]' : 'text-[#111316] dark:text-[#F8FAFC]'
                     }`}
                   >
                     {CARD_MAP[currentTopCard.cardId].title}
                   </p>
                   <p
                     className={`text-xs ${
-                      isLenticularReveal ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF]'
+                      isSpectacleDark ? 'text-[#CBD2D9]' : 'text-[#525866] dark:text-[#9AA3AF]'
                     }`}
                   >
                     {currentTopFinish.name}
@@ -3209,7 +3729,7 @@ export function PackOpeningStage({
                     <span aria-hidden="true"> · </span>
                     <span
                       className={`font-mono-num ${
-                        isLenticularReveal ? 'text-[#FFE600] font-semibold' : 'text-[#111316] dark:text-[#F8FAFC]'
+                        isSpectacleDark ? 'text-[#FFE600] font-semibold' : 'text-[#111316] dark:text-[#F8FAFC]'
                       }`}
                     >
                       {currentTopFinish.sellValue} monedas
@@ -3235,6 +3755,61 @@ export function PackOpeningStage({
                         }}
                       >
                         ◆ Edición Exclusiva · Oro Macizo
+                      </p>
+                    )}
+                    {currentTopCard.finishId === 'tallado-madera' && (
+                      <p
+                        data-testid="stack-tallado-madera-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#FEF3C7] border border-[#D97706]/70 shadow-[0_0_12px_rgba(139,90,43,0.5)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #451A03 0%, #92400E 52%, #78350F 100%)',
+                        }}
+                      >
+                        ✦ Edición Invierno · Tallado en madera
+                      </p>
+                    )}
+                    {currentTopCard.finishId === 'bajo-cero' && (
+                      <p
+                        data-testid="stack-bajo-cero-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#082F49] border border-[#E0F2FE]/80 shadow-[0_0_14px_rgba(125,211,252,0.5)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #7DD3FC 0%, #E0F2FE 50%, #38BDF8 100%)',
+                        }}
+                      >
+                        ❄ Edición Invierno · Bajo cero
+                      </p>
+                    )}
+                    {currentTopCard.finishId === 'nevada' && (
+                      <p
+                        data-testid="stack-nevada-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#1E293B] border border-white/80 shadow-[0_0_14px_rgba(224,242,254,0.6)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #BAE6FD 0%, #FCE7F3 52%, #E0F2FE 100%)',
+                        }}
+                      >
+                        ❅ Edición Invierno · Nevada
+                      </p>
+                    )}
+                    {currentTopCard.finishId === 'navidena' && (
+                      <p
+                        data-testid="stack-navidena-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#FEF9C3] border border-[#FACC15]/75 shadow-[0_0_18px_rgba(250,204,21,0.55)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #065F46 0%, #B45309 50%, #9F1239 100%)',
+                        }}
+                      >
+                        ✦ Edición Mítica · Navideña
+                      </p>
+                    )}
+                    {currentTopCard.finishId === 'fuegos-artificiales' && (
+                      <p
+                        data-testid="stack-fuegos-artificiales-badge"
+                        className="inline-block chamfer-sm px-2.5 py-0.5 text-[11px] font-mono-num font-bold uppercase tracking-[0.08em] text-[#FEF9C3] border border-[#FDE047]/75 shadow-[0_0_18px_rgba(251,113,133,0.55)]"
+                        style={{
+                          background: 'linear-gradient(90deg, #1E1B4B 0%, #BE123C 52%, #B45309 100%)',
+                        }}
+                      >
+                        ✺ Edición Mítica · Fuegos artificiales
                       </p>
                     )}
                     {currentTopCard.finishId === CARD_MAP[currentTopCard.cardId]?.defaultFinishId && (
@@ -3392,6 +3967,46 @@ export function PackOpeningStage({
                         ◆ Oro Macizo
                       </p>
                     )}
+                    {card.finishId === 'tallado-madera' && (
+                      <p
+                        data-testid={`summary-tallado-madera-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#451A03] via-[#92400E] to-[#78350F] text-[#FEF3C7] border border-[#D97706]/55 text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ✦ Tallado en madera
+                      </p>
+                    )}
+                    {card.finishId === 'bajo-cero' && (
+                      <p
+                        data-testid={`summary-bajo-cero-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#7DD3FC] via-[#E0F2FE] to-[#38BDF8] text-[#082F49] text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ❄ Bajo cero
+                      </p>
+                    )}
+                    {card.finishId === 'nevada' && (
+                      <p
+                        data-testid={`summary-nevada-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#BAE6FD] via-[#FCE7F3] to-[#E0F2FE] text-[#1E293B] text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ❅ Nevada
+                      </p>
+                    )}
+                    {card.finishId === 'navidena' && (
+                      <p
+                        data-testid={`summary-navidena-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#065F46] via-[#B45309] to-[#9F1239] text-[#FEF9C3] border border-[#FACC15]/60 text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ✦ Navideña
+                      </p>
+                    )}
+                    {card.finishId === 'fuegos-artificiales' && (
+                      <p
+                        data-testid={`summary-fuegos-artificiales-${card.instanceId}`}
+                        className="chamfer-sm bg-gradient-to-r from-[#1E1B4B] via-[#BE123C] to-[#B45309] text-[#FEF9C3] border border-[#FDE047]/60 text-[10px] font-mono-num font-bold uppercase tracking-[0.08em] px-2 py-0.5"
+                      >
+                        ✺ Fuegos artificiales
+                      </p>
+                    )}
                     {isFavoriteRarity && (
                       <p
                         data-testid={`summary-favorite-rarity-${card.instanceId}`}
@@ -3424,10 +4039,17 @@ export function PackOpeningStage({
         />
       )}
       {celebratingToken && (
-        <PirateTokenGrandReveal
-          token={celebratingToken}
-          onClose={() => setCelebratingToken(null)}
-        />
+        celebratingToken.tokenKind === 'christmas' ? (
+          <ChristmasTokenGrandReveal
+            token={celebratingToken}
+            onClose={() => setCelebratingToken(null)}
+          />
+        ) : (
+          <PirateTokenGrandReveal
+            token={celebratingToken}
+            onClose={() => setCelebratingToken(null)}
+          />
+        )
       )}
     </section>
   );

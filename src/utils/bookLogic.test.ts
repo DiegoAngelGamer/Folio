@@ -742,11 +742,11 @@ test('Libro Prodigioso houses all Prodigious lenticular cards with no category/s
   assert.equal(prodSw.prodigiousSourceCardId, 'hsr-silver-wolf');
   assert.equal(
     prodSw.imageUrl,
-    'https://safebooru.org/images/336/5dc522055d68404a65f3df220ae93b53456e539d.jpg'
+    'https://safebooru.org/images/318/3902f9f4bce4a80780384d3458b5734c42e4239c.jpg'
   );
   assert.equal(
     prodSw.lenticularPhaseUrls?.left,
-    'https://safebooru.org/images/318/3902f9f4bce4a80780384d3458b5734c42e4239c.jpg'
+    'https://safebooru.org/images/336/5dc522055d68404a65f3df220ae93b53456e539d.jpg'
   );
   assert.equal(
     prodSw.lenticularPhaseUrls?.right,

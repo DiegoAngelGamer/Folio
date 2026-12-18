@@ -164,6 +164,11 @@ function drawXenoblade3FrameOnCanvas(
   const isFoilHighlight =
     finishId === 'metallic-foil' ||
     finishId === 'oro-macizo' ||
+    finishId === 'navidena' ||
+    finishId === 'fuegos-artificiales' ||
+    finishId === 'tallado-madera' ||
+    finishId === 'bajo-cero' ||
+    finishId === 'nevada' ||
     finishId === 'starlight' ||
     finishId === 'refractor' ||
     finishId === 'etched' ||
@@ -729,18 +734,21 @@ function drawCardFooterOnCanvas(
   serial: number
 ) {
   const finish = FINISH_MAP[finishId];
-  const footerH = OVERLAY_H * 0.19;
-  const footerTop = OVERLAY_H - footerH;
+  const isNavidena = finishId === 'navidena';
+  const footerInsetX = isNavidena ? Math.round(OVERLAY_W * 0.044) : 0;
+  const footerInsetBottom = isNavidena ? Math.round(OVERLAY_W * 0.044) : 0;
+  const footerH = OVERLAY_H * 0.19 - footerInsetBottom;
+  const footerTop = OVERLAY_H - footerInsetBottom - footerH;
 
-  const grad = ctx.createLinearGradient(0, footerTop, 0, OVERLAY_H);
+  const grad = ctx.createLinearGradient(0, footerTop, 0, OVERLAY_H - footerInsetBottom);
   grad.addColorStop(0, 'rgba(11, 11, 12, 0)');
-  grad.addColorStop(0.35, 'rgba(11, 11, 12, 0.62)');
-  grad.addColorStop(1, 'rgba(11, 11, 12, 0.94)');
+  grad.addColorStop(0.35, isNavidena ? 'rgba(11, 10, 14, 0.58)' : 'rgba(11, 11, 12, 0.62)');
+  grad.addColorStop(1, isNavidena ? 'rgba(11, 10, 14, 0.88)' : 'rgba(11, 11, 12, 0.94)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, footerTop, OVERLAY_W, footerH);
+  ctx.fillRect(footerInsetX, footerTop, OVERLAY_W - footerInsetX * 2, footerH);
 
-  const padX = OVERLAY_W * 0.042;
-  const bottomY = OVERLAY_H * 0.968;
+  const padX = isNavidena ? OVERLAY_W * 0.064 : OVERLAY_W * 0.042;
+  const bottomY = isNavidena ? OVERLAY_H * 0.942 : OVERLAY_H * 0.968;
 
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'right';
@@ -754,7 +762,18 @@ function drawCardFooterOnCanvas(
   ctx.textAlign = 'left';
 
   ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = finishId === 'oro-macizo' ? '#F3CE68' : 'rgba(255, 255, 255, 0.82)';
+  ctx.fillStyle =
+    finishId === 'oro-macizo'
+      ? '#F3CE68'
+      : finishId === 'bajo-cero'
+      ? '#BAE6FD'
+      : finishId === 'nevada'
+      ? '#FCE7F3'
+      : finishId === 'navidena'
+      ? '#FDE68A'
+      : finishId === 'fuegos-artificiales'
+      ? '#FCD34D'
+      : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
 
   ctx.font = '700 50px "Archivo", sans-serif';
@@ -765,6 +784,34 @@ function drawCardFooterOnCanvas(
     bullionGrad.addColorStop(0.68, '#B45309');
     bullionGrad.addColorStop(1, '#F5D061');
     ctx.fillStyle = bullionGrad;
+  } else if (finishId === 'bajo-cero') {
+    const iceGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.82, bottomY);
+    iceGrad.addColorStop(0, '#FFFFFF');
+    iceGrad.addColorStop(0.42, '#BAE6FD');
+    iceGrad.addColorStop(0.75, '#38BDF8');
+    iceGrad.addColorStop(1, '#E0F2FE');
+    ctx.fillStyle = iceGrad;
+  } else if (finishId === 'nevada') {
+    const snowGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.82, bottomY);
+    snowGrad.addColorStop(0, '#FFFFFF');
+    snowGrad.addColorStop(0.45, '#FBCFE8');
+    snowGrad.addColorStop(0.8, '#BAE6FD');
+    snowGrad.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = snowGrad;
+  } else if (finishId === 'navidena') {
+    const holidayGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    holidayGrad.addColorStop(0, '#FEF08A');
+    holidayGrad.addColorStop(0.36, '#FB7185');
+    holidayGrad.addColorStop(0.72, '#34D399');
+    holidayGrad.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = holidayGrad;
+  } else if (finishId === 'fuegos-artificiales') {
+    const fireworkGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    fireworkGrad.addColorStop(0, '#FDE047');
+    fireworkGrad.addColorStop(0.36, '#FB7185');
+    fireworkGrad.addColorStop(0.72, '#38BDF8');
+    fireworkGrad.addColorStop(1, '#FEF08A');
+    ctx.fillStyle = fireworkGrad;
   } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
     goldGrad.addColorStop(0, '#FDE68A');
@@ -837,6 +884,82 @@ export function getCardOverlayCanvas(
       ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
       ctx.lineWidth = 2;
       ctx.strokeRect(15, 15, OVERLAY_W - 30, OVERLAY_H - 30);
+    } else if (finishId === 'bajo-cero') {
+      const cryoGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+      cryoGrad.addColorStop(0, '#E0F2FE');
+      cryoGrad.addColorStop(0.38, '#7DD3FC');
+      cryoGrad.addColorStop(0.72, '#0284C7');
+      cryoGrad.addColorStop(1, '#BAE6FD');
+      ctx.strokeStyle = cryoGrad;
+      ctx.lineWidth = 12;
+      ctx.strokeRect(6, 6, OVERLAY_W - 12, OVERLAY_H - 12);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(18, 18, OVERLAY_W - 36, OVERLAY_H - 36);
+    } else if (finishId === 'nevada') {
+      const snowRimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+      snowRimGrad.addColorStop(0, '#FFFFFF');
+      snowRimGrad.addColorStop(0.45, '#FBCFE8');
+      snowRimGrad.addColorStop(1, '#BAE6FD');
+      ctx.strokeStyle = snowRimGrad;
+      ctx.lineWidth = 9;
+      ctx.strokeRect(4.5, 4.5, OVERLAY_W - 9, OVERLAY_H - 9);
+    } else if (finishId === 'navidena') {
+      // Leave the 45px outer bevel clear so the WebGL shader's raised diagonal red & pearlescent-white spot-gloss shines uninterrupted
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, OVERLAY_W - 2, OVERLAY_H - 2);
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(45, 45, OVERLAY_W - 90, OVERLAY_H - 90);
+    } else if (finishId === 'fuegos-artificiales') {
+      const fwRim = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+      fwRim.addColorStop(0, '#FEF08A');
+      fwRim.addColorStop(0.24, '#F59E0B');
+      fwRim.addColorStop(0.48, '#FB7185');
+      fwRim.addColorStop(0.74, '#38BDF8');
+      fwRim.addColorStop(1, '#34D399');
+      ctx.strokeStyle = fwRim;
+      ctx.lineWidth = 9.5;
+      ctx.strokeRect(4.75, 4.75, OVERLAY_W - 9.5, OVERLAY_H - 9.5);
+
+      // Midnight lacquer recessed chamfer
+      ctx.strokeStyle = 'rgba(10, 12, 32, 0.62)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(13.5, 13.5, OVERLAY_W - 27, OVERLAY_H - 27);
+
+      // Crisp double champagne-gold hairlines
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(18, 18, OVERLAY_W - 36, OVERLAY_H - 36);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(24, 24, OVERLAY_W - 48, OVERLAY_H - 48);
+
+      // Tiny 4-point corner starburst ticks
+      const drawStar = (sx: number, sy: number, r: number) => {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = '#FEF9C3';
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r * 0.24, -r * 0.24);
+        ctx.lineTo(r, 0);
+        ctx.lineTo(r * 0.24, r * 0.24);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-r * 0.24, r * 0.24);
+        ctx.lineTo(-r, 0);
+        ctx.lineTo(-r * 0.24, -r * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+      drawStar(21, 21, 8.5);
+      drawStar(OVERLAY_W - 21, 21, 8.5);
+      drawStar(21, OVERLAY_H - 21, 8.5);
+      drawStar(OVERLAY_W - 21, OVERLAY_H - 21, 8.5);
     } else if (finishId === 'lenticular') {
       const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
       rimGrad.addColorStop(0, '#67E8F9');
@@ -1359,3 +1482,136 @@ export function getCardBackCanvas(
   setBoundedCache(backCache, key, canvas, MAX_OVERLAY_CACHE);
   return canvas;
 }
+
+let cachedSantaHatCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * HiDPI (512x320) transparent Santa hat texture crowning the top bevel of Navideña cards.
+ */
+export function getSantaHatCanvas(): HTMLCanvasElement {
+  if (cachedSantaHatCanvas) return cachedSantaHatCanvas;
+
+  const W = 512;
+  const H = 320;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    cachedSantaHatCanvas = canvas;
+    return canvas;
+  }
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Subtle contact shadow cast onto top bezel directly beneath the fur cuff
+  ctx.save();
+  const shadowGrad = ctx.createLinearGradient(0, 232, 0, 286);
+  shadowGrad.addColorStop(0, 'rgba(10, 6, 8, 0.42)');
+  shadowGrad.addColorStop(1, 'rgba(10, 6, 8, 0)');
+  ctx.fillStyle = shadowGrad;
+  ctx.beginPath();
+  ctx.ellipse(246, 258, 172, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Drooping plush red velvet hat crown
+  ctx.save();
+  const hatGrad = ctx.createLinearGradient(110, 225, 395, 38);
+  hatGrad.addColorStop(0, '#991B1B');
+  hatGrad.addColorStop(0.38, '#DC2626');
+  hatGrad.addColorStop(0.72, '#B91C1C');
+  hatGrad.addColorStop(1, '#7F1D1D');
+
+  ctx.beginPath();
+  ctx.moveTo(92, 222);
+  ctx.bezierCurveTo(108, 118, 176, 36, 272, 32);
+  ctx.bezierCurveTo(348, 28, 398, 72, 424, 146);
+  ctx.bezierCurveTo(400, 152, 372, 134, 344, 114);
+  ctx.bezierCurveTo(324, 148, 348, 194, 392, 222);
+  ctx.closePath();
+  ctx.fillStyle = hatGrad;
+  ctx.fill();
+
+  // Velvet specular highlight ridge & fold shading
+  const highlightGrad = ctx.createRadialGradient(220, 92, 12, 235, 112, 138);
+  highlightGrad.addColorStop(0, 'rgba(254, 202, 202, 0.42)');
+  highlightGrad.addColorStop(0.55, 'rgba(239, 68, 68, 0.14)');
+  highlightGrad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+  ctx.fillStyle = highlightGrad;
+  ctx.fill();
+
+  // Crisp velvet contour shadow along bottom droop crease
+  ctx.strokeStyle = 'rgba(69, 10, 10, 0.45)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(344, 114);
+  ctx.quadraticCurveTo(312, 138, 274, 134);
+  ctx.stroke();
+
+  // Warm champagne-gold piping cord above the white fur cuff
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(92, 218);
+  ctx.quadraticCurveTo(242, 198, 392, 218);
+  ctx.stroke();
+  ctx.restore();
+
+  // Fluffy snow-white pom-pom dangling at tip
+  ctx.save();
+  const pomX = 434;
+  const pomY = 156;
+  const pomShadow = ctx.createRadialGradient(pomX - 8, pomY - 10, 6, pomX, pomY, 34);
+  pomShadow.addColorStop(0, '#FFFFFF');
+  pomShadow.addColorStop(0.68, '#F1F5F9');
+  pomShadow.addColorStop(1, '#CBD5E1');
+  ctx.fillStyle = pomShadow;
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2;
+    const px = pomX + Math.cos(ang) * 14;
+    const py = pomY + Math.sin(ang) * 14;
+    ctx.beginPath();
+    ctx.arc(px, py, 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(pomX, pomY, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Lush scalloped white fur trim cuff seated over top card bevel
+  ctx.save();
+  const cuffGrad = ctx.createLinearGradient(0, 202, 0, 266);
+  cuffGrad.addColorStop(0, '#FFFFFF');
+  cuffGrad.addColorStop(0.62, '#F8FAFC');
+  cuffGrad.addColorStop(1, '#CBD5E1');
+  ctx.fillStyle = cuffGrad;
+
+  const puffs = 12;
+  const startX = 86;
+  const endX = 400;
+  for (let i = 0; i <= puffs; i++) {
+    const t = i / puffs;
+    const px = startX + (endX - startX) * t;
+    const archY = 234 - Math.sin(t * Math.PI) * 12;
+    const r = i === 0 || i === puffs ? 22 : 24 + (i % 2) * 3;
+    ctx.beginPath();
+    ctx.arc(px, archY, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp subtle fur highlight puffs along top crest
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  for (let i = 1; i < puffs; i++) {
+    const t = i / puffs;
+    const px = startX + (endX - startX) * t;
+    const archY = 223 - Math.sin(t * Math.PI) * 12;
+    ctx.beginPath();
+    ctx.arc(px, archY, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  cachedSantaHatCanvas = canvas;
+  return canvas;
+}
+

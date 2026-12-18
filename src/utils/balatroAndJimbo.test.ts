@@ -98,6 +98,37 @@ test('Pokémon pack unlocks after 5 packs from other sources and Balatro unlocks
     getPackUnlockStatus({ ...twentyFivePacksWithoutJimbo, balatroUnlocked: true }, 'balatro').unlocked,
     true
   );
+
+  // Second Christmas pack ('navideno-poke-balatro') requires BOTH Pokémon AND Balatro unlocked
+  assert.equal(getPackUnlockStatus(fresh, 'navideno-poke-balatro').unlocked, false);
+  assert.deepEqual(
+    getPackUnlockStatus(fresh, 'navideno-poke-balatro').missingPrerequisitePacks,
+    ['pokemon', 'balatro']
+  );
+  assert.equal(
+    getPackUnlockStatus(twentyFivePacksWithoutJimbo, 'navideno-poke-balatro').unlocked,
+    false
+  );
+  assert.deepEqual(
+    getPackUnlockStatus(twentyFivePacksWithoutJimbo, 'navideno-poke-balatro').missingPrerequisitePacks,
+    ['balatro']
+  );
+  assert.equal(
+    getPackUnlockStatus({ ...fourOther, balatroUnlocked: true }, 'navideno-poke-balatro').unlocked,
+    false
+  );
+  assert.deepEqual(
+    getPackUnlockStatus({ ...fourOther, balatroUnlocked: true }, 'navideno-poke-balatro').missingPrerequisitePacks,
+    ['pokemon']
+  );
+  assert.equal(
+    getPackUnlockStatus({ ...twentyFivePacksWithoutJimbo, balatroUnlocked: true }, 'navideno-poke-balatro').unlocked,
+    true
+  );
+  assert.deepEqual(
+    getPackUnlockStatus({ ...twentyFivePacksWithoutJimbo, balatroUnlocked: true }, 'navideno-poke-balatro').missingPrerequisitePacks,
+    []
+  );
 });
 
 test('Jimbo pack spawn ramps from 15 to 20 packs (and +5 to +10 packs for veteran accounts) and drops as non-collectible event', () => {

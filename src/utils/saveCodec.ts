@@ -32,7 +32,7 @@ import {
   type TarotId,
   type VoucherId,
 } from '../data/daglatroCatalog';
-import { ALL_FINISHES, FINISHES, PACKS } from '../data/finishes';
+import { ALL_FINISHES, ALL_PACKS, FINISHES, PACKS } from '../data/finishes';
 import type { SeenAlertsState, ThemeMode } from '../services/storageService';
 import type {
   CollectorState,
@@ -191,9 +191,11 @@ const CANONICAL_PACK_IDS: PackTypeId[] = [
   'pokemon',
   'balatro',
   'matematicas',
+  'navideno',
+  'navideno-poke-balatro',
 ];
 const PACK_IDS: PackTypeId[] = Array.from(
-  new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...PACKS.map((p) => p.id)])
+  new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...ALL_PACKS.map((p) => p.id)])
 );
 const PACK_INDEX = new Map<string, number>(PACK_IDS.map((id, i) => [id, i]));
 

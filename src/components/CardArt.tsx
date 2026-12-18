@@ -76,6 +76,11 @@ export function CardArt({
   }, [card.id, card.imageUrl, retryEpoch, onReadyChange]);
 
   const isSolidGold = finishId === 'oro-macizo';
+  const isCryoBlock = finishId === 'bajo-cero';
+  const isSnowfall = finishId === 'nevada';
+  const isYuletide = finishId === 'navidena';
+  const isFireworks = finishId === 'fuegos-artificiales';
+  const isCarvedWood = finishId === 'tallado-madera';
 
   if (card.imageUrl) {
     const pos = card.imagePosition ?? '50% 50%';
@@ -83,6 +88,12 @@ export function CardArt({
     const isShapeAdaptive = card.series === 'Balatro';
     const goldFilter = isSolidGold
       ? 'sepia(1) saturate(2.55) hue-rotate(2deg) brightness(0.84) contrast(1.24)'
+      : isCarvedWood
+      ? 'sepia(0.85) saturate(1.45) brightness(0.88) contrast(1.16)'
+      : isCryoBlock
+      ? 'hue-rotate(175deg) saturate(1.18) brightness(1.06) contrast(1.04)'
+      : isSnowfall
+      ? 'saturate(0.68) brightness(1.12) contrast(0.92)'
       : undefined;
     return (
       <div
@@ -151,6 +162,60 @@ export function CardArt({
               }}
             />
           </>
+        )}
+        {isCryoBlock && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-65"
+            style={{
+              background:
+                'linear-gradient(125deg, rgba(224,242,254,0.45) 0%, rgba(125,211,252,0.18) 38%, rgba(255,255,255,0.42) 52%, rgba(56,189,248,0.24) 76%, rgba(224,242,254,0.45) 100%)',
+              boxShadow: 'inset 0 0 18px rgba(186,230,253,0.75)',
+            }}
+          />
+        )}
+        {isSnowfall && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-75"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 22% 18%, rgba(255,255,255,0.9) 0 2px, transparent 3px), radial-gradient(circle at 72% 28%, rgba(255,255,255,0.85) 0 2.5px, transparent 3.5px), radial-gradient(circle at 46% 52%, rgba(255,255,255,0.8) 0 2px, transparent 3px), radial-gradient(circle at 80% 72%, rgba(255,255,255,0.85) 0 2px, transparent 3px), linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(251,207,232,0.12) 55%, rgba(224,242,254,0.28) 100%)',
+            }}
+          />
+        )}
+        {isYuletide && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-75"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 52%, rgba(245,208,97,0.12), rgba(16,185,129,0.22) 64%, rgba(190,18,60,0.34) 100%)',
+              boxShadow: 'inset 0 0 14px rgba(245,208,97,0.55)',
+            }}
+          />
+        )}
+        {isFireworks && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-95"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 50% 28%, rgba(254,240,138,0.85) 0 2%, rgba(245,158,11,0.52) 6%, rgba(251,113,133,0.18) 14%, transparent 28%), radial-gradient(circle at 24% 38%, rgba(254,205,211,0.78) 0 2%, rgba(244,63,94,0.48) 6%, transparent 24%), radial-gradient(circle at 77% 41%, rgba(186,230,253,0.82) 0 2%, rgba(56,189,248,0.48) 6%, transparent 25%), radial-gradient(circle at 33% 66%, rgba(254,240,138,0.68) 0 2%, rgba(52,211,153,0.42) 6%, transparent 23%), radial-gradient(circle at 70% 67%, rgba(245,208,254,0.72) 0 2%, rgba(192,132,252,0.44) 6%, transparent 23%), radial-gradient(circle at 50% 50%, rgba(15,23,42,0.12) 0%, rgba(15,23,42,0.44) 100%)',
+              boxShadow: 'inset 0 0 0 2px rgba(254,240,138,0.72), inset 0 0 18px rgba(245,158,11,0.52)',
+            }}
+          />
+        )}
+        {isCarvedWood && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-75"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(94deg, rgba(139,90,43,0.22) 0px, rgba(69,39,14,0.18) 3px, rgba(217,155,78,0.16) 7px, rgba(69,39,14,0.2) 11px)',
+              boxShadow: 'inset 0 0 0 6px rgba(120,66,24,0.82), inset 0 0 16px rgba(36,16,4,0.65)',
+            }}
+          />
         )}
       </div>
     );

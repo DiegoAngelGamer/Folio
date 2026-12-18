@@ -11,9 +11,14 @@ import {
   CARD_CAMERA_Z,
   CARD_EDGE_FRAGMENT_SHADER,
   CARD_EDGE_VERTEX_SHADER,
+  CARD_SANTA_HAT_FRAGMENT_SHADER,
+  CARD_SANTA_HAT_VERTEX_SHADER,
+  CARD_WORLD_H,
+  CARD_WORLD_W,
   computeStageCameraDistance,
   getCardSlabGeometry,
   getDieCutAcetateGeometry,
+  getSantaHatGeometry,
   parseHexToSrgbTuple,
 } from '../utils/card3dGeometry';
 import {
@@ -27,6 +32,7 @@ import {
 import {
   getCardBackCanvas,
   getCardOverlayCanvas,
+  getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
 } from '../utils/cardOverlayCanvas';
@@ -95,6 +101,11 @@ function needsContinuousAnimation(
 
 function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
   if (finishId === 'oro-macizo') return '#FFD700';
+  if (finishId === 'bajo-cero') return '#7DD3FC';
+  if (finishId === 'nevada') return '#E0F2FE';
+  if (finishId === 'navidena') return '#E11D48';
+  if (finishId === 'fuegos-artificiales') return '#F59E0B';
+  if (finishId === 'tallado-madera') return '#8B5A2B';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
@@ -190,8 +201,10 @@ export function HoloShaderCanvas({
   const backMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const edgeMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const acetateMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const santaHatMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const cardMeshRef = useRef<THREE.Mesh | null>(null);
   const acetateMeshRef = useRef<THREE.Mesh | null>(null);
+  const santaHatMeshRef = useRef<THREE.Mesh | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownedArtTexturesRef = useRef<THREE.Texture[]>([]);
   const ownedChromeTexturesRef = useRef<THREE.Texture[]>([]);
@@ -335,6 +348,29 @@ export function HoloShaderCanvas({
     });
     acetateMatRef.current = acetateMat;
 
+    const santaHatTex = new THREE.CanvasTexture(getSantaHatCanvas());
+    santaHatTex.colorSpace = THREE.SRGBColorSpace;
+    santaHatTex.wrapS = THREE.ClampToEdgeWrapping;
+    santaHatTex.wrapT = THREE.ClampToEdgeWrapping;
+    santaHatTex.minFilter = THREE.LinearFilter;
+    santaHatTex.magFilter = THREE.LinearFilter;
+    santaHatTex.needsUpdate = true;
+
+    const santaHatMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: santaHatTex },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uLightsOff: { value: 0 },
+      },
+      vertexShader: CARD_SANTA_HAT_VERTEX_SHADER,
+      fragmentShader: CARD_SANTA_HAT_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    santaHatMatRef.current = santaHatMat;
+
     const initialDieCut = stateRef.current.finishId === 'die-cut' && !stateRef.current.isBalatro;
     const mesh = new THREE.Mesh(
       getCardSlabGeometry(initialDieCut),
@@ -348,6 +384,13 @@ export function HoloShaderCanvas({
     acetateMesh.visible = initialDieCut;
     acetateMeshRef.current = acetateMesh;
     mesh.add(acetateMesh);
+
+    const santaHatMesh = new THREE.Mesh(getSantaHatGeometry(), santaHatMat);
+    santaHatMesh.position.set(CARD_WORLD_W * 0.015, CARD_WORLD_H * 0.5 + 0.135, 0.021);
+    santaHatMesh.renderOrder = 3;
+    santaHatMesh.visible = stateRef.current.finishMode === 24;
+    santaHatMeshRef.current = santaHatMesh;
+    mesh.add(santaHatMesh);
 
     scene.add(mesh);
 
@@ -478,6 +521,10 @@ export function HoloShaderCanvas({
       acetateMat.uniforms.uThemeMode.value = s.themeMode;
       acetateMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
 
+      santaHatMesh.visible = s.finishMode === 24;
+      santaHatMat.uniforms.uTilt.value.set(curRotX, curRotY);
+      santaHatMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+
       return poseTransitioning;
     }
 
@@ -599,6 +646,8 @@ export function HoloShaderCanvas({
       backMat.needsUpdate = true;
       edgeMat.needsUpdate = true;
       acetateMat.needsUpdate = true;
+      santaHatTex.needsUpdate = true;
+      santaHatMat.needsUpdate = true;
       requestRender();
     };
 
@@ -643,6 +692,8 @@ export function HoloShaderCanvas({
       backMat.dispose();
       edgeMat.dispose();
       acetateMat.dispose();
+      santaHatTex.dispose();
+      santaHatMat.dispose();
       renderer.dispose();
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
@@ -655,8 +706,10 @@ export function HoloShaderCanvas({
       backMatRef.current = null;
       edgeMatRef.current = null;
       acetateMatRef.current = null;
+      santaHatMatRef.current = null;
       cardMeshRef.current = null;
       acetateMeshRef.current = null;
+      santaHatMeshRef.current = null;
     };
   }, []);
 

@@ -284,12 +284,107 @@ export const ORO_MACIZO_FINISH: FinishSpec = {
   edgeColor: '#FFD700',
   lightLeakColor: '#F5B800',
   description:
-    'Baño áureo macizo exclusivo de la Fiebre del Oro Pirata. Funde toda la lámina e ilustración en oro líquido de 24 quilates con reflejos bruñidos y destellos áureos.',
+    'Conseguida en un evento pirata secreto. Baño áureo macizo que funde toda la lámina e ilustración en oro líquido de 24 quilates con reflejos bruñidos.',
   interactiveTool: 'tilt',
   isSecret: true,
+  limitedEvent: 'pirate',
 };
 
-export const SECRET_FINISHES: FinishSpec[] = [ORO_MACIZO_FINISH];
+export const BAJO_CERO_FINISH: FinishSpec = {
+  id: 'bajo-cero',
+  order: 23,
+  name: 'Bajo cero',
+  englishName: 'Sub-Zero Cryo Block',
+  tier: 'Ultra Rara',
+  weight: 0,
+  sellValue: 440,
+  edgeColor: '#7DD3FC',
+  lightLeakColor: '#BAE6FD',
+  description:
+    'Exclusiva del Evento Navideño (18 dic – 6 ene). Encapsula la carta en un sólido bloque de hielo azulado con reflejos glaciares y escarcha cristalina que dejan entrever la silueta e ilustración en su interior.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'christmas',
+};
+
+export const NEVADA_FINISH: FinishSpec = {
+  id: 'nevada',
+  order: 24,
+  name: 'Nevada',
+  englishName: 'Pastel Snowfall',
+  tier: 'Ultra Rara',
+  weight: 0,
+  sellValue: 680,
+  edgeColor: '#E0F2FE',
+  lightLeakColor: '#FBCFE8',
+  description:
+    'Exclusiva del Evento Navideño (18 dic – 6 ene). Una nevada constante desciende suavemente sobre la ilustración teñida en delicados tonos pastel y adornada con suaves contornos de escarcha.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'christmas',
+};
+
+export const NAVIDENA_FINISH: FinishSpec = {
+  id: 'navidena',
+  order: 25,
+  name: 'Navideña',
+  englishName: 'Yuletide Starlight',
+  tier: 'Mítica',
+  weight: 0,
+  sellValue: 1150,
+  edgeColor: '#E11D48',
+  lightLeakColor: '#FACC15',
+  description:
+    'La edición más rara y codiciada del Evento Navideño (18 dic – 6 ene). Destellos cruzados en rojo carmesí, verde pino y dorado champán, foil de espumillón metálico cayendo desde arriba, biseles diagonales barnizados en rojo brillante y blanco nacarado, y coronada por un gorro de Navidad.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'christmas',
+};
+
+export const FUEGOS_ARTIFICIALES_FINISH: FinishSpec = {
+  id: 'fuegos-artificiales',
+  order: 26,
+  name: 'Fuegos artificiales',
+  englishName: 'Fireworks Display',
+  tier: 'Mítica',
+  weight: 0,
+  sellValue: 1050,
+  edgeColor: '#F59E0B',
+  lightLeakColor: '#FB7185',
+  description:
+    'Exclusiva y muy rara del Evento Navideño (18 dic – 6 ene). Estallidos pirotécnicos animados de crisantemos dorados, rubí, zafiro y esmeralda que iluminan la carta con estelas brillantes al inclinarla.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'christmas',
+};
+
+export const TALLADO_MADERA_FINISH: FinishSpec = {
+  id: 'tallado-madera',
+  order: 27,
+  name: 'Tallado en madera',
+  englishName: 'Hand-Carved Woodgrain',
+  tier: 'Rara',
+  weight: 0,
+  sellValue: 260,
+  edgeColor: '#8B5A2B',
+  lightLeakColor: '#D97706',
+  description:
+    'Exclusiva del Evento Navideño (18 dic – 6 ene). Esculpida a mano sobre nogal y roble invernal con vetas concéntricas, bajorrelieves de gubia, pirograbado oscuro en los contornos y un marco artesanal tallado con brillo satinado a la cera.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'christmas',
+};
+
+export const SECRET_FINISHES: FinishSpec[] = [
+  ORO_MACIZO_FINISH,
+  BAJO_CERO_FINISH,
+  NEVADA_FINISH,
+  NAVIDENA_FINISH,
+  FUEGOS_ARTIFICIALES_FINISH,
+  TALLADO_MADERA_FINISH,
+];
+
+export const LIMITED_FINISHES: FinishSpec[] = [...SECRET_FINISHES];
 
 export const ALL_FINISHES: FinishSpec[] = [...FINISHES, ...SECRET_FINISHES];
 
@@ -435,3 +530,34 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 2.1,
   },
 ];
+
+export const CHRISTMAS_PACK: PackSpec = {
+  id: 'navideno',
+  name: 'Sobre Navideño',
+  subtitle:
+    'Evento 18 dic – 6 ene · Todas las colecciones (sin PKM ni Balatro) en Tallado en madera, Bajo cero, Nevada, Cracked Ice, Fuegos y Navideña',
+  cost: 320,
+  cardCount: 5,
+  foilColor: '#0B3B2E',
+  accentHex: '#F59E0B',
+  guaranteedMinOrder: 13,
+  rarityBoost: 2.4,
+};
+
+export const CHRISTMAS_POKE_BALATRO_PACK: PackSpec = {
+  id: 'navideno-poke-balatro',
+  name: 'Sobre Navideño: PKM & Balatro',
+  subtitle:
+    'Evento 18 dic – 6 ene · Exclusivo Pokémon TCG y Comodines de Balatro en Tallado en madera, Bajo cero, Nevada, Cracked Ice, Fuegos y Navideña',
+  cost: 340,
+  cardCount: 5,
+  foilColor: '#7F1D1D',
+  accentHex: '#FACC15',
+  guaranteedMinOrder: 13,
+  rarityBoost: 2.4,
+};
+
+export const EVENT_PACKS: PackSpec[] = [CHRISTMAS_PACK, CHRISTMAS_POKE_BALATRO_PACK];
+
+export const ALL_PACKS: PackSpec[] = [...PACKS, ...EVENT_PACKS];
+

@@ -35,7 +35,7 @@ uniform vec4 uThermal2;
 uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
-uniform int uFinishMode;    // 0..21
+uniform int uFinishMode;    // 0..25
 uniform int uThemeMode;     // 0..11
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
@@ -234,6 +234,175 @@ float microGlitter(vec2 uv, vec2 tiltNorm, float scale, float threshold, float t
   float spec = pow(max(dot(flakeNormal, lightVec), 0.0), 14.0);
   float activeMask = step(threshold, hash12(cell + 19.3));
   return flake * spec * activeMask;
+}
+
+// Strict 3-color Yuletide palette (no rainbow): crimson red, pine green, champagne gold
+vec3 yuletideTriColor(float t) {
+  float p = fract(t);
+  vec3 cCrimson = vec3(0.80, 0.06, 0.16);
+  vec3 cPine = vec3(0.05, 0.38, 0.20);
+  vec3 cChampagne = vec3(0.96, 0.81, 0.44);
+  if (p < 0.3333) {
+    return mix(cCrimson, cPine, smoothstep(0.05, 0.29, p));
+  } else if (p < 0.6667) {
+    return mix(cPine, cChampagne, smoothstep(0.38, 0.62, p));
+  }
+  return mix(cChampagne, cCrimson, smoothstep(0.71, 0.95, p));
+}
+
+// Tousled cascading metallic tinsel strand (espumillón) descending from top edge
+vec2 evalTinselLayer(vec2 uv, vec2 tiltNorm, float count, float maxDrop, float seedOffset) {
+  float sx = uv.x * count;
+  float colId = floor(sx);
+  float colHash = hash12(vec2(colId, seedOffset));
+  float colHash2 = hash12(vec2(colId + 19.7, seedOffset + 4.3));
+
+  // Center arch keeps portrait focal area clear while sides & top curtain cascade richly
+  float centerArch = exp(-pow((uv.x - 0.5) * 2.35, 2.0));
+  float drapeLen = mix(maxDrop, maxDrop * 0.46, centerArch) * (0.64 + 0.44 * colHash);
+  float tipY = 0.965 - drapeLen;
+  if (uv.y < tipY - 0.025 || uv.y > 0.97) return vec2(0.0);
+
+  float colCenter = (colId + 0.5) / count;
+  float dropDist = max(0.0, 0.965 - uv.y);
+  float sway = sin(uv.y * 17.0 + colHash * 6.2831 + uTime * 0.45) * 0.007
+             + tiltNorm.x * dropDist * 0.032;
+  float dx = (uv.x - (colCenter + sway)) * count;
+
+  // Taper slightly near bottom tip while keeping disheveled width along body
+  float along = clamp((uv.y - tipY) / max(drapeLen, 0.05), 0.0, 1.0);
+  float widthEnv = smoothstep(0.0, 0.14, along) * (0.85 + 0.30 * sin(uv.y * 42.0 + colHash2 * 6.28));
+  float adx = abs(dx);
+
+  // Splayed diagonal foil needles sticking outward from the central cord
+  float bristlePhase = (uv.y * 108.0 - adx * 3.1 + colHash2 * 13.0) + sin(dx * 5.0 + colId) * 0.38;
+  float bristles = pow(0.5 + 0.5 * sin(bristlePhase * 3.14159265), 3.4);
+  float tousledJitter = 0.65 + 0.35 * noise2(vec2(uv.x * 95.0, uv.y * 135.0 + seedOffset));
+
+  float coreStrand = exp(-adx * adx * 16.0);
+  float fringe = smoothstep(0.62 * widthEnv, 0.08, adx) * bristles * tousledJitter;
+  float strandMask = clamp(coreStrand * 0.72 + fringe * 1.15, 0.0, 1.0) * smoothstep(0.0, 0.12, along);
+
+  // Color bucket index in [0, 1): crimson, fir green, or bright gold
+  float colorPick = floor(mod(colId + floor(colHash * 3.0), 3.0));
+  return vec2(strandMask, colorPick);
+}
+
+// Procedural double-shell chrysanthemum/peony firework with launch trail, shockwave ring, brocade crackle & atmospheric glow
+vec4 evalFireworkBurst(
+  vec2 uv,
+  vec2 center,
+  float phase,
+  float scaleRadius,
+  float rayCount,
+  vec3 cCore,
+  vec3 cTip,
+  vec3 cInner,
+  vec2 tiltNorm,
+  float depthParallax
+) {
+  float rawLife = fract(phase);
+  // Pre-burst rising comet trail window [0.0..0.11]
+  if (rawLife < 0.11) {
+    float ascendT = rawLife / 0.11;
+    float invA = 1.0 - ascendT;
+    vec2 launchStart = center - vec2(0.03 * sin(center.x * 17.0 + floor(phase) * 3.1), 0.36);
+    vec2 rocketPos = mix(launchStart, center, 1.0 - invA * invA);
+    vec2 rd = (uv - rocketPos - tiltNorm * depthParallax) * vec2(1.0, 1.38);
+    float tailLen = 0.085;
+    float inY = smoothstep(-tailLen, 0.0, rd.y) * smoothstep(0.012, -0.002, rd.y);
+    float trail = exp(-abs(rd.x) * 140.0) * inY * smoothstep(0.0, 0.25, ascendT);
+    float head = exp(-dot(rd, rd) * 1850.0);
+    vec3 rocketCol = vec3(1.0, 0.90, 0.56) * (trail * 0.72 + head * 1.45) * (1.0 - smoothstep(0.82, 1.0, ascendT) * 0.25);
+    return vec4(rocketCol, head * 0.18);
+  }
+
+  float life = (rawLife - 0.11) / 0.89;
+  float activeFade = smoothstep(0.0, 0.055, life) * (1.0 - smoothstep(0.56, 0.98, life));
+  if (activeFade <= 0.004) return vec4(0.0);
+
+  vec2 rel = uv - center - tiltNorm * depthParallax;
+  // Fast bounding-box reject before length()/atan()
+  float maxR = scaleRadius * (0.14 + 0.88 * pow(max(0.0, life), 0.52));
+  if (abs(rel.x) > maxR + 0.16 || abs(rel.y) > (maxR + 0.16) * 0.78 + 0.09 * scaleRadius) {
+    return vec4(0.0);
+  }
+
+  vec2 d = rel * vec2(1.0, 1.38);
+  float rUnbent = length(d);
+  // Subtle ballistic gravity droop that increases cleanly with radius and age
+  d.y += 0.105 * life * life * scaleRadius * (0.35 + 0.65 * clamp(rUnbent / max(scaleRadius, 0.05), 0.0, 1.2));
+
+  float r = length(d);
+  if (r > maxR + 0.12) return vec4(0.0);
+
+  float ang = atan(d.y, d.x);
+  float shellSeed = floor(phase) * 7.3 + center.x * 19.0 + center.y * 11.0;
+
+  // Outer primary chrysanthemum / willow shell
+  float sector = (ang + 3.14159265) / 6.2831853 * rayCount;
+  float rayIdx = floor(sector);
+  float rayFrac = fract(sector) - 0.5;
+  float rayRand = hash12(vec2(rayIdx, shellSeed));
+  float raySpeed = 0.74 + 0.40 * rayRand;
+  float headR = maxR * raySpeed;
+
+  float rayAngArg = rayFrac * 4.9;
+  float rayAngWave = exp(-(rayAngArg * rayAngArg));
+  float tailSpan = scaleRadius * (0.36 + 0.52 * life);
+  float rNorm = clamp(r / max(headR, 0.01), 0.0, 1.0);
+  float tailMask = smoothstep(headR + 0.012, headR - 0.002, r)
+                 * smoothstep(max(0.0, headR - tailSpan), headR, r);
+  float hdArg = (r - headR) * 82.0;
+  float hhArg = (r - headR) * 28.0;
+  float headDot = exp(-(hdArg * hdArg)) * rayAngWave;
+  float headHalo = exp(-(hhArg * hhArg)) * rayAngWave;
+  float tailStreak = tailMask * rayAngWave * (0.18 + 0.82 * rNorm * rNorm);
+
+  // Inner contrasting peony core ring (offset angularly for dense spherical majesty)
+  float innerCount = max(10.0, floor(rayCount * 0.62));
+  float innerSector = (ang + 3.14159265 + 0.21) / 6.2831853 * innerCount;
+  float innerIdx = floor(innerSector);
+  float innerFrac = fract(innerSector) - 0.5;
+  float innerSpeed = 0.46 + 0.16 * hash12(vec2(innerIdx + 17.0, shellSeed * 1.3));
+  float innerR = maxR * innerSpeed;
+  float innerAngArg = innerFrac * 5.2;
+  float innerWave = exp(-(innerAngArg * innerAngArg));
+  float ihArg = (r - innerR) * 90.0;
+  float innerHead = exp(-(ihArg * ihArg)) * innerWave;
+  float innerTail = smoothstep(innerR + 0.010, innerR - 0.002, r)
+                  * smoothstep(max(0.0, innerR - scaleRadius * 0.28), innerR, r) * innerWave;
+  float innerFade = 1.0 - smoothstep(0.42, 0.86, life);
+
+  // Twinkling gold brocade crackle tips near the outer edge
+  float crackleTick = floor(uTime * 13.0 + rayIdx * 1.7);
+  float crackleGate = step(0.42, hash12(vec2(rayIdx + 31.0, crackleTick)));
+  float crArg = (r - headR * (0.86 + 0.12 * rayRand)) * 64.0;
+  float crackle = crackleGate
+                * exp(-(crArg * crArg))
+                * rayAngWave
+                * smoothstep(0.26, 0.60, life)
+                * (1.0 - smoothstep(0.84, 1.0, life));
+
+  // Crisp luminous shockwave ring + central white-hot ignition burst
+  float flashFade = 1.0 - smoothstep(0.0, 0.24, life);
+  float centerFlash = exp(-rUnbent * rUnbent * 420.0) * flashFade * 1.55;
+  float shockR = scaleRadius * (0.08 + 0.66 * life);
+  float srArg = (rUnbent - shockR) * 44.0;
+  float shockRing = exp(-(srArg * srArg)) * (1.0 - smoothstep(0.02, 0.34, life)) * 0.48;
+
+  // Soft atmospheric bloom illuminating sky & artwork beneath burst
+  float bloomFalloff = exp(-rUnbent * rUnbent / max(0.012, scaleRadius * scaleRadius * 0.68));
+  float ambientBloom = bloomFalloff * (0.58 * flashFade + 0.42 * activeFade);
+
+  vec3 outerCol = mix(cCore, cTip, smoothstep(0.18, 0.92, rNorm));
+  vec3 total = outerCol * (tailStreak * 1.02 + headDot * 1.65 + headHalo * 0.38)
+             + cInner * (innerHead * 1.35 + innerTail * 0.62) * innerFade
+             + mix(cCore, vec3(1.0, 0.96, 0.84), 0.62) * (headDot * 0.72 + shockRing + crackle * 1.25)
+             + vec3(1.0, 0.98, 0.92) * centerFlash
+             + cCore * bloomFalloff * 0.19;
+
+  return vec4(total * activeFade, ambientBloom * activeFade);
 }
 
 // 4-point anisotropic star glint
@@ -1255,10 +1424,331 @@ void main() {
     if (uLightsOff > 0.5) {
       col *= 0.38;
     }
+  } else if (uFinishMode == 22) {
+    // 22: BAJO CERO (Stereotypical Frozen Ice Block — icy blue/white slab facets, bright light reflections, clear silhouette & interior)
+    vec2 slabOffset = tiltNorm * vec2(-0.018, 0.016) + (fbm(vUv * 7.5) - 0.5) * vec2(0.009, 0.009);
+    vec2 iceUv = clamp(vUv + slabOffset, 0.002, 0.998);
+    vec3 refractedArt = sampleBaseSrgb(uMap, artUv(iceUv));
+    if (uLightsOff > 0.5) refractedArt *= 0.40;
+
+    // Cool glacial color shift while keeping dark contours and character silhouette crystal clear
+    float artLum = luma(refractedArt);
+    vec3 iceShadow = vec3(0.09, 0.28, 0.48);
+    vec3 iceMid    = vec3(0.42, 0.78, 0.96);
+    vec3 iceWhite  = vec3(0.92, 0.98, 1.00);
+    vec3 tintedArt = mix(refractedArt, refractedArt * vec3(0.76, 0.94, 1.12) + iceShadow * 0.22, 0.46);
+    tintedArt = mix(tintedArt, iceMid * (0.35 + artLum * 0.75), 0.24);
+    // Boost edge silhouette slightly inside the translucent ice
+    tintedArt = mix(tintedArt, refractedArt * 0.75 + iceShadow * 0.15, artEdge * 0.32);
+
+    // Chunky geometric ice cube facets & diagonal refractive planes
+    vec4 vShardA = voronoiGlass(vUv + tiltNorm * 0.012, 4.6);
+    vec4 vShardB = voronoiGlass(vUv * 1.18 - vec2(0.17, 0.31), 9.2);
+    float iceCrack = exp(-vShardA.y * 26.0) * 0.78 + exp(-vShardB.y * 34.0) * 0.42;
+    vec3 facetN = normalize(vec3(
+      (vShardA.z - 0.5) * 0.45 + (vShardB.z - 0.5) * 0.25 + artGrad.x * 0.55,
+      (vShardA.w - 0.5) * 0.45 + (vShardB.w - 0.5) * 0.25 + artGrad.y * 0.55,
+      1.0
+    ));
+    float facetSpec = pow(max(dot(halfVec, facetN), 0.0), 28.0);
+    float facetBroad = pow(max(dot(halfVec, facetN), 0.0), 7.0);
+
+    // Stereotypical thick glossy ice block specular streaks (diagonal cartoon/crystal window gleams)
+    float diagCoord = vUv.x * 0.78 + vUv.y * 0.62;
+    float diagFocus = pUv.x * 0.78 + pUv.y * 0.62 + tiltNorm.x * 0.28 - tiltNorm.y * 0.12;
+    float iceGlareMain = exp(-pow((diagCoord - diagFocus) * 8.5, 2.0));
+    float iceGlareSub  = exp(-pow((diagCoord - diagFocus + 0.22) * 18.0, 2.0));
+    float iceCubeEdgeBevel = smoothstep(0.085, 0.018, minEdge);
+    float frostCrust = clamp(iceCubeEdgeBevel * (0.52 + 0.48 * fbm(vUv * 14.0)), 0.0, 1.0);
+    float innerFrostRim = smoothstep(0.055, 0.032, minEdge) * smoothstep(0.010, 0.025, minEdge);
+
+    float cryoSparkles = microGlitter(vUv, tiltNorm, 68.0, 0.64, 0.7) * 0.55
+                       + starGlint(vUv + tiltNorm * 0.014, tiltNorm, 16.0) * 0.52;
+
+    col = mix(tintedArt, mix(iceMid, iceWhite, 0.68), frostCrust * 0.46);
+    col += iceMid * (facetBroad * 0.16 + iceCubeEdgeBevel * fresnel * 0.34);
+    col += iceWhite * (iceCrack * 0.36 + facetSpec * 0.42 + iceGlareMain * 0.28 + iceGlareSub * 0.36 + innerFrostRim * 0.30 + cryoSparkles);
+  } else if (uFinishMode == 23) {
+    // 23: NEVADA (Falling Snow Inside Card + Soft Pastel Illustration Palette + Snowy Frost Details)
+    float lum = baseL;
+    // Soft dreamy pastel transformation preserving clean contrast & character clarity
+    float maxC = max(base.r, max(base.g, base.b));
+    float minC = min(base.r, min(base.g, base.b));
+    vec3 softDesat = mix(vec3(lum), base, 0.58);
+    vec3 pastelLift = softDesat * 0.74 + vec3(0.24, 0.22, 0.26);
+    // Warm-cool winter pastel harmony (rosy peach highlights, lilac-sky shadows)
+    vec3 pastelWash = mix(vec3(0.78, 0.86, 0.98), vec3(0.99, 0.84, 0.90), smoothstep(0.25, 0.85, lum));
+    vec3 pastelArt = mix(pastelLift, pastelLift * pastelWash * 1.12, 0.44);
+    // Keep soft pastel crispness in subtle edges
+    pastelArt = mix(pastelArt, base * 0.45 + vec3(0.45, 0.42, 0.48), clamp((maxC - minC) * 0.18, 0.0, 0.22));
+    if (uLightsOff > 0.5) pastelArt *= 0.46;
+
+    // Accumulated snowy powder & frost detail along upper contours and card frame borders
+    float contourFrost = clamp(artEdge * smoothstep(-0.35, 0.55, artGrad.y), 0.0, 1.0);
+    float fineFrostNoise = fbm(vUv * 22.0);
+    float topDrift = smoothstep(0.78, 0.98, vUv.y + (fineFrostNoise - 0.5) * 0.08);
+    float bottomDrift = smoothstep(0.18, 0.01, vUv.y + (fineFrostNoise - 0.5) * 0.07);
+    float borderFrost = smoothstep(0.068, 0.012, minEdge) * (0.45 + 0.55 * fineFrostNoise);
+    float snowDetails = clamp(contourFrost * 0.45 + topDrift * 0.55 + bottomDrift * 0.52 + borderFrost * 0.58, 0.0, 0.92);
+
+    // Three animated parallax layers of visibly falling snow inside the card
+    float fallingSnow = 0.0;
+    for (int layer = 0; layer < 3; layer++) {
+      float fl = float(layer);
+      float gridScale = 6.2 + fl * 5.2;
+      float fallSpeed = 0.16 - fl * 0.032;
+      float swayAmp = 0.22 - fl * 0.05;
+      vec2 layerParallax = tiltNorm * (0.022 - fl * 0.007);
+      // Increasing uv.y as uTime increases makes flakes descend smoothly from top to bottom
+      vec2 snowUv = (vUv + layerParallax) * vec2(gridScale, gridScale * 1.38)
+                  + vec2(sin(uTime * (0.9 + fl * 0.35) + vUv.y * 4.2 + fl) * swayAmp, uTime * fallSpeed * gridScale);
+      vec2 cell = floor(snowUv);
+      vec2 f = fract(snowUv) - 0.5;
+      vec2 rnd = hash22(cell + fl * 53.1);
+      if (rnd.x > 0.34) {
+        vec2 flakePos = (rnd - 0.5) * 0.58 + vec2(sin(uTime * 1.6 + rnd.y * 12.0) * 0.08, 0.0);
+        float d = length(f - flakePos);
+        float radius = (0.14 - fl * 0.024) * (0.75 + 0.5 * rnd.y);
+        float softFlake = smoothstep(radius + 0.05, max(0.01, radius * 0.25), d);
+        float halo = exp(-d * 7.5) * 0.35;
+        // Foreground crystal cross detail on largest flakes
+        float crystalArm = fl < 0.5
+          ? (exp(-abs(f.x - flakePos.x) * 26.0 - abs(f.y - flakePos.y) * 6.0) + exp(-abs(f.y - flakePos.y) * 26.0 - abs(f.x - flakePos.x) * 6.0)) * 0.45
+          : 0.0;
+        fallingSnow += (softFlake + halo + crystalArm) * (1.0 - fl * 0.18);
+      }
+    }
+
+    float frostShimmer = microGlitter(vUv, tiltNorm, 60.0, 0.72, 0.8) * 0.32;
+    vec3 snowColor = vec3(0.97, 0.99, 1.00);
+    vec3 frostTint = vec3(0.84, 0.94, 1.00);
+
+    col = mix(pastelArt, mix(frostTint, snowColor, 0.72), snowDetails * 0.56);
+    col += snowColor * clamp(fallingSnow * 0.72 + frostShimmer, 0.0, 0.95);
+    col += vec3(0.98, 0.86, 0.94) * fresnel * borderFrost * 0.25;
+  } else if (uFinishMode == 24) {
+    // 24: NAVIDEÑA — Strict 3-Tone Starlight Cross-Hatch & Glints (Crimson / Pine / Champagne, NO rainbow),
+    // Metallic Tinsel Garland Foil cascading from the top, and Diagonal Raised Spot-Gloss Crimson & Pearl-White Frame/Bevels.
+    float aspectEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+
+    // 1. Starlight / Secret Rare fine cross-lines & crossed sparkles STRICTLY in crimson, pine green, champagne gold
+    float g0 = pow(0.5 + 0.5 * sin(vUv.x * 235.0), 22.0);
+    float g90 = pow(0.5 + 0.5 * sin(vUv.y * 320.0), 22.0);
+    float g45 = pow(0.5 + 0.5 * sin((vUv.x + vUv.y * 1.38) * 165.0), 22.0);
+    float gm45 = pow(0.5 + 0.5 * sin((vUv.x - vUv.y * 1.38) * 165.0), 22.0);
+    float starGrid = clamp(g0 + g90 + g45 + gm45, 0.0, 1.0);
+
+    vec2 rotUv = vec2(vUv.x * 0.7071 - vUv.y * 0.7071, vUv.x * 0.7071 + vUv.y * 0.7071);
+    float starAxis = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 13.0);
+    float starDiag = starGlint(rotUv + tiltNorm * 0.012, tiltNorm, 13.0);
+    float sparkleDust = microGlitter(vUv, tiltNorm, 78.0, 0.54, 1.15);
+    float crossSparkles = clamp(starAxis * 0.92 + starDiag * 0.74, 0.0, 1.25);
+
+    float triPhase = vUv.x * 1.35 + vUv.y * 0.95 + dot(tiltNorm, vec2(0.82, 0.52)) + starGrid * 0.14;
+    vec3 starTone = yuletideTriColor(triPhase);
+    vec3 sparkleTone = yuletideTriColor(triPhase + 0.34);
+    float beam = exp(-pow(distance(vUv, pUv) * 2.15, 2.0));
+    float lumaProtect = 1.0 - smoothstep(0.50, 0.88, baseL) * 0.44;
+    float foilAmt = mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
+
+    vec3 starFoil = starTone * (0.24 + starGrid * (0.44 + 0.56 * beam) + beam * 0.30);
+    col = blendColorDodge(base, starFoil, foilAmt);
+    col += mix(sparkleTone, vec3(1.0, 0.97, 0.90), 0.36) * crossSparkles * (0.50 + 0.50 * lumaProtect) * 0.82;
+    col += mix(starTone, vec3(1.0, 0.94, 0.78), 0.40) * sparkleDust * 0.68;
+
+    // Glossy 3-tone glaze wave across bright highlights without introducing rainbow hues
+    float brightGlaze = smoothstep(0.32, 0.88, baseL);
+    vec3 triWaveTint = mix(vec3(1.0), clamp(mix(starTone, sparkleTone, 0.45) * 1.22 + 0.18, 0.30, 1.02), 0.46 + starGrid * 0.24 + beam * 0.18);
+    col = mix(col, col * triWaveTint, brightGlaze * (0.44 + 0.24 * beam));
+
+    // 2. Foil imitating fine, tousled metallic tinsel strands (espumillón) cascading from the top frame
+    vec2 tinselA = evalTinselLayer(vUv, tiltNorm, 20.0, 0.44, 11.0);
+    vec2 tinselB = evalTinselLayer(vUv + vec2(0.022, 0.0), tiltNorm, 27.0, 0.34, 37.0);
+    vec3 cTinselCrimson = vec3(0.86, 0.07, 0.18);
+    vec3 cTinselFir     = vec3(0.05, 0.46, 0.23);
+    vec3 cTinselGold    = vec3(1.00, 0.84, 0.22);
+
+    vec3 colA = tinselA.y < 0.5 ? cTinselCrimson : (tinselA.y < 1.5 ? cTinselFir : cTinselGold);
+    vec3 colB = tinselB.y < 0.5 ? cTinselGold : (tinselB.y < 1.5 ? cTinselCrimson : cTinselFir);
+
+    float strandSheen = pow(max(dot(halfVec, normalize(vec3(sin(vUv.x * 90.0) * 0.38, 0.25, 1.0))), 0.0), 12.0);
+    float metallicSweep = exp(-pow((vUv.x * 0.9 - vUv.y * 0.4 - tiltNorm.x * 0.48) * 3.8, 2.0));
+    float tinselMask = clamp(max(tinselA.x * 0.92, tinselB.x * 0.98), 0.0, 1.0);
+    vec3 tinselHue = mix(colA, colB, smoothstep(0.18, 0.72, tinselB.x / max(tinselA.x + tinselB.x, 0.01)));
+    vec3 tinselMetal = tinselHue * (0.72 + 0.55 * strandSheen + 0.46 * metallicSweep)
+                     + vec3(1.0, 0.97, 0.88) * (strandSheen * 0.52 + metallicSweep * 0.24 * tinselMask);
+
+    // Metallic foil blends strongly onto upper cascade while staying vibrant
+    col = mix(col, max(col * 0.42, tinselMetal), tinselMask * 0.78);
+    col += tinselHue * tinselMask * (strandSheen * 0.45 + 0.12);
+
+    // 3. Outer frame & bevels: Diagonal Raised Spot-Gloss Pattern in Shiny Red & Pearlescent White
+    float frameOuterStop = 0.044;
+    float frameRegion = 1.0 - smoothstep(frameOuterStop - 0.004, frameOuterStop + 0.005, aspectEdge);
+    float innerShadow = smoothstep(frameOuterStop + 0.016, frameOuterStop, aspectEdge) * (1.0 - frameRegion);
+
+    // Diagonal stripe wave (45 degrees in card visual aspect)
+    float diagCoord = (vUv.x + vUv.y * 1.38) * 16.0;
+    float stripeSin = sin(diagCoord * 3.14159265);
+    float stripeRedMask = smoothstep(-0.14, 0.14, stripeSin);
+
+    // Analytical raised bevel + alternating spot-gloss ridge dome for realistic varnish specular
+    float bezelSlope = smoothstep(0.0, 0.011, aspectEdge) * smoothstep(frameOuterStop + 0.002, frameOuterStop - 0.012, aspectEdge);
+    float edgeDirX = vUv.x < 0.5 ? 1.0 : -1.0;
+    float edgeDirY = vUv.y < 0.5 ? 1.0 : -1.0;
+    float edgeChoice = step(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    vec2 bevelNormalXY = mix(vec2(0.0, edgeDirY), vec2(edgeDirX, 0.0), edgeChoice)
+                       * (smoothstep(0.014, 0.0, aspectEdge) - smoothstep(frameOuterStop - 0.015, frameOuterStop, aspectEdge));
+    float stripeHeightGrad = cos(diagCoord * 3.14159265) * 0.65;
+    vec3 N_spotFrame = normalize(vec3(bevelNormalXY * 1.65 + vec2(stripeHeightGrad, stripeHeightGrad * 0.72) * 0.55, 1.0));
+
+    vec3 R_frame = reflect(-viewDir, N_spotFrame);
+    float frameSoftbox = smoothstep(0.28, 0.04, abs((R_frame.x * 0.84 + R_frame.y * 0.44) - (tiltNorm.x * 0.45 - tiltNorm.y * 0.25)));
+    float ndhFrame = max(dot(N_spotFrame, halfVec), 0.0);
+    float ndvFrame = max(dot(N_spotFrame, viewDir), 0.0);
+    float ggxFrame = clamp((0.0024 / max(3.14159 * pow(ndhFrame * ndhFrame * (0.0024 - 1.0) + 1.0, 2.0), 0.0005)) * 0.018, 0.0, 1.45);
+    float fresnelFrame = 0.04 + 0.96 * pow(1.0 - ndvFrame, 4.0);
+
+    vec3 redGloss = vec3(0.88, 0.06, 0.15) * (0.86 + 0.22 * bezelSlope);
+    float pearlPhase = vUv.x * 1.8 - vUv.y * 1.2 + dot(tiltNorm, vec2(0.9, 0.6));
+    vec3 pearlSheen = mix(vec3(0.95, 0.96, 0.98), vec3(1.00, 0.92, 0.94), 0.5 + 0.5 * sin(pearlPhase * 4.5));
+    vec3 pearlGloss = pearlSheen * (0.90 + 0.14 * bezelSlope);
+
+    vec3 baseFrameCol = mix(pearlGloss, redGloss, stripeRedMask);
+    vec3 spotFrameLit = baseFrameCol
+      + vec3(1.0, 0.99, 0.97) * (ggxFrame * 0.68 + frameSoftbox * (0.34 + fresnelFrame * 0.45))
+      + pearlSheen * (1.0 - stripeRedMask) * fresnelFrame * 0.18;
+
+    // Fine champagne-gold chamfer wire right along the inner frame edge
+    float innerGoldWire = exp(-pow((aspectEdge - (frameOuterStop - 0.001)) * 320.0, 2.0));
+    spotFrameLit = mix(spotFrameLit, vec3(0.98, 0.83, 0.42), innerGoldWire * 0.88);
+
+    // Subtle cast drop-shadow beneath the raised varnished bezel onto card body
+    col *= (1.0 - innerShadow * 0.28);
+    col = mix(col, spotFrameLit, frameRegion);
+  } else if (uFinishMode == 25) {
+    // 25: FUEGOS ARTIFICIALES — Grand Multi-Layer Pyrotechnic Festival over Midnight Velvet Foil
+    vec2 cenVec = (vUv - vec2(0.5, 0.50)) * vec2(1.0, 1.38);
+    float radial = length(cenVec);
+    float nightVignette = smoothstep(0.12, 0.76, radial);
+
+    // Subtle deep-indigo nocturnal sky gradient so colors pop like real fireworks while keeping artwork legible
+    vec3 skyTint = mix(vec3(0.07, 0.08, 0.18), vec3(0.02, 0.03, 0.09), clamp(vUv.y * 0.8 + nightVignette * 0.5, 0.0, 1.0));
+    float darkFactor = uLightsOff > 0.5 ? 0.52 : 0.76;
+    vec3 duskArt = mix(base * darkFactor, base * vec3(0.46, 0.50, 0.74) + skyTint * 0.28, nightVignette * 0.62);
+
+    // Gentle holographic foil sheen following tilt angle across the night-lacquered card
+    float skySheen = pow(max(0.0, 1.0 - abs((vUv.x - 0.5) * 1.35 + (vUv.y - 0.5) * 0.55 - tiltNorm.x * 0.42)), 4.0);
+    vec3 foilGlint = mix(vec3(0.98, 0.82, 0.42), vec3(0.56, 0.84, 1.0), clamp(vUv.x + tiltNorm.y * 0.35, 0.0, 1.0));
+    float tiltIntensity = clamp(length(tiltNorm), 0.0, 1.0);
+    duskArt += foilGlint * skySheen * (0.06 + 0.08 * tiltIntensity);
+
+    // 6 staggered foreground & background shells with parallax depth & crisp early-outs
+    vec4 b1 = evalFireworkBurst(
+      vUv, vec2(0.50, 0.70), uTime * 0.30 + 0.08, 0.35, 28.0,
+      vec3(1.00, 0.92, 0.46), vec3(1.00, 0.52, 0.14), vec3(1.00, 0.98, 0.82), tiltNorm, 0.028
+    );
+    vec4 b2 = evalFireworkBurst(
+      vUv, vec2(0.24, 0.62), uTime * 0.35 + 0.34, 0.27, 22.0,
+      vec3(1.00, 0.40, 0.58), vec3(0.96, 0.12, 0.34), vec3(1.00, 0.86, 0.44), tiltNorm, 0.016
+    );
+    vec4 b3 = evalFireworkBurst(
+      vUv, vec2(0.77, 0.59), uTime * 0.33 + 0.62, 0.28, 24.0,
+      vec3(0.52, 0.94, 1.00), vec3(0.16, 0.46, 1.00), vec3(0.94, 0.98, 1.00), tiltNorm, 0.018
+    );
+    vec4 b4 = evalFireworkBurst(
+      vUv, vec2(0.32, 0.34), uTime * 0.31 + 0.84, 0.26, 20.0,
+      vec3(0.98, 0.92, 0.38), vec3(0.12, 0.88, 0.52), vec3(0.68, 1.00, 0.78), tiltNorm, 0.014
+    );
+    vec4 b5 = evalFireworkBurst(
+      vUv, vec2(0.70, 0.33), uTime * 0.37 + 0.19, 0.26, 22.0,
+      vec3(0.98, 0.54, 1.00), vec3(0.62, 0.18, 0.96), vec3(1.00, 0.86, 0.36), tiltNorm, 0.022
+    );
+    vec4 b6 = evalFireworkBurst(
+      vUv, vec2(0.50, 0.46), uTime * 0.28 + 0.51, 0.31, 26.0,
+      vec3(1.00, 0.86, 0.34), vec3(0.98, 0.32, 0.42), vec3(0.62, 0.95, 1.00), tiltNorm, 0.032
+    );
+
+    vec3 pyrotechnics = b1.rgb + b2.rgb + b3.rgb + b4.rgb + b5.rgb + b6.rgb;
+    float burstLight = clamp((b1.a + b2.a + b3.a + b4.a + b5.a + b6.a) * 0.58, 0.0, 1.0);
+
+    // Dynamically illuminate the card artwork underneath whenever shells detonate!
+    vec3 litArt = duskArt + base * burstLight * (uLightsOff > 0.5 ? 0.58 : 0.44);
+
+    // Two-depth floating golden brocade embers & sparkling star dust
+    float sparkFar = microGlitter(vUv + vec2(tiltNorm.x * 0.012, uTime * 0.016), tiltNorm, 68.0, 0.54, 1.25);
+    float sparkNear = microGlitter(vUv + vec2(-tiltNorm.x * 0.022, -uTime * 0.024), tiltNorm, 42.0, 0.62, 1.55);
+    float glintStars = starGlint(vUv, tiltNorm, 12.0);
+    vec3 emberWarm = mix(vec3(1.0, 0.86, 0.34), vec3(1.0, 0.46, 0.68), 0.5 + 0.5 * sin(vUv.x * 8.0 + uTime * 1.1));
+    vec3 emberCool = mix(vec3(0.62, 0.92, 1.0), vec3(1.0, 0.94, 0.62), 0.5 + 0.5 * cos(vUv.y * 7.0 - uTime * 0.9));
+
+    // Jewel-toned golden-ruby-sapphire specular rim
+    float nightRim = borderMask * (0.45 + 0.55 * fresnel);
+    vec3 rimHue = mix(vec3(1.0, 0.84, 0.30), vec3(1.0, 0.38, 0.56), 0.5 + 0.5 * sin(vUv.x * 5.0 - vUv.y * 4.0 + tiltNorm.x * 2.6));
+    float fwEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float innerEdgeArg = (fwEdge - 0.020) * 160.0;
+    float innerEdgeGlow = exp(-(innerEdgeArg * innerEdgeArg)) * (0.35 + 0.55 * burstLight);
+
+    // Gentle highlight rolloff so overlapping bursts stay rich, jewel-bright, and never clip muddy
+    vec3 hdrPyro = pyrotechnics / (vec3(1.0) + pyrotechnics * 0.28);
+    col = litArt
+        + hdrPyro * 1.18
+        + emberWarm * sparkFar * 0.55
+        + emberCool * sparkNear * 0.72
+        + vec3(1.0, 0.95, 0.82) * glintStars * 0.48
+        + rimHue * (nightRim * 0.56 + innerEdgeGlow * 0.42);
+  } else if (uFinishMode == 26) {
+    // 26: TALLADO EN MADERA — Hand-Carved Walnut & Oak Relief with Pyrography & Beeswax Satin Sheen
+    vec2 carveGrad = sampleSobelGradient(vUv, 1.35);
+    float pore = noise2(vec2(vUv.x * 115.0, vUv.y * 14.0));
+    float warp = fbm(vec2(vUv.x * 3.6 + 1.4, vUv.y * 5.2));
+    float ringDist = length((vUv - vec2(0.54, 0.40)) * vec2(2.6, 0.85));
+    float grainWave = sin((vUv.x * 19.0 + warp * 4.2 + ringDist * 6.5) * 3.14159);
+    float fineRing = smoothstep(-0.65, 0.78, grainWave);
+    float earlyLate = mix(fineRing, pore, 0.22);
+
+    vec3 honeyOak = vec3(0.76, 0.54, 0.30);
+    vec3 midChestnut = vec3(0.52, 0.31, 0.14);
+    vec3 darkWalnut = vec3(0.24, 0.12, 0.05);
+    vec3 woodAlbedo = mix(darkWalnut, mix(midChestnut, honeyOak, earlyLate), clamp(baseL * 0.78 + 0.26, 0.0, 1.0));
+
+    // Subtle chisel gouge striations + tilted relief normal
+    float gouge = sin((vUv.x * 38.0 - vUv.y * 22.0 + warp * 2.5) * 6.28318) * 0.5 + 0.5;
+    vec2 grainSlope = vec2(cos((vUv.x * 19.0 + warp * 4.2) * 3.14159) * 0.22, (gouge - 0.5) * 0.12);
+    vec3 woodN = normalize(vec3(-(carveGrad.x * 1.45 + grainSlope.x), -(carveGrad.y * 1.45 + grainSlope.y), 0.74));
+    vec3 woodL = normalize(vec3(tiltNorm.x * 1.35 + 0.32, tiltNorm.y * 1.25 + 0.46, 0.82));
+    vec3 woodH = normalize(woodL + vec3(0.0, 0.0, 1.0));
+    float woodDiff = clamp(dot(woodN, woodL), 0.0, 1.0);
+    float waxSpec = pow(clamp(dot(woodN, woodH), 0.0, 1.0), 22.0) * 0.28;
+
+    // Harmonize subject art with warm burnt pyrography outlines & woodstained midtones
+    vec3 stainedArt = mix(base * woodAlbedo * 1.45, woodAlbedo, 0.34);
+    float pyroChar = smoothstep(0.18, 0.68, artEdge) * 0.72 + (1.0 - woodDiff) * 0.16;
+    stainedArt = mix(stainedArt, vec3(0.11, 0.055, 0.02), clamp(pyroChar * 0.65, 0.0, 0.75));
+    col = stainedArt * (0.74 + 0.48 * woodDiff) + vec3(1.0, 0.86, 0.64) * (waxSpec + waxSpec * fresnel);
+
+    // Carved wooden outer moulding frame with diagonal miter joints & inner bevel
+    float woodAspectEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float frameStop = 0.056;
+    float woodFrame = smoothstep(frameStop, frameStop - 0.011, woodAspectEdge);
+    float innerGroove = exp(-pow((woodAspectEdge - (frameStop + 0.002)) * 220.0, 2.0));
+    float miterDiag = min(
+      abs((vUv.x - 0.5) * 1.0 - (vUv.y - 0.5) * 1.38),
+      abs((vUv.x - 0.5) * 1.0 + (vUv.y - 0.5) * 1.38)
+    );
+    float miterLine = smoothstep(0.008, 0.001, miterDiag) * woodFrame;
+    float bevelWave = sin((woodAspectEdge / max(frameStop, 0.001)) * 3.14159);
+    vec3 frameWood = mix(darkWalnut, mix(midChestnut, honeyOak, 0.35 + 0.45 * earlyLate), 0.32 + 0.68 * bevelWave);
+    frameWood = mix(frameWood, vec3(0.10, 0.05, 0.02), miterLine * 0.62);
+    frameWood += vec3(0.98, 0.80, 0.52) * (waxSpec * 1.25 + fresnel * bevelWave * 0.22);
+
+    col = mix(col, vec3(0.12, 0.06, 0.025), innerGroove * 0.68);
+    col = mix(col, frameWood, woodFrame);
+    if (uLightsOff > 0.5) col *= 0.48;
   }
 
   // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles and Pyra fire for theme 9)
-  if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15 && uFinishMode != 21) {
+  if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2 && uFinishMode != 13 && uFinishMode != 14 && uFinishMode != 15 && uFinishMode < 21) {
     float rotEnergy = clamp(length(tiltNorm) * 0.92 + abs(lentTilt.x) * 0.38, 0.0, 1.25);
     float slashWave = vUv.x * 0.92 - vUv.y * 0.56 + lentTilt.x * 0.52 - lentTilt.y * 0.24;
     float slashDist = fract(slashWave * 0.85 + 0.5) - 0.5;
@@ -1294,6 +1784,16 @@ void main() {
     float rimGlint = fresnel * (0.07 + 0.12 * max(0.0, dot(vec2(tiltNorm.x, tiltNorm.y), normalize(cardPos + 0.001))));
     vec3 rimTone = uFinishMode == 21
       ? vec3(0.78, 0.58, 0.14)
+      : uFinishMode == 22
+      ? vec3(0.62, 0.90, 1.00)
+      : uFinishMode == 23
+      ? vec3(0.94, 0.91, 0.98)
+      : uFinishMode == 24
+      ? vec3(0.95, 0.18, 0.28)
+      : uFinishMode == 25
+      ? vec3(0.99, 0.78, 0.26)
+      : uFinishMode == 26
+      ? vec3(0.76, 0.48, 0.22)
       : (uThemeMode == 8 || uThemeMode == 9)
       ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45)
       : vec3(0.95, 0.97, 1.0);

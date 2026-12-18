@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS, WILDCARD_CARD } from '../data/catalog';
-import { FINISHES, FINISH_MAP } from '../data/finishes';
+import { FINISHES, FINISH_MAP, LIMITED_FINISHES } from '../data/finishes';
 import type { BookSeriesId, CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
@@ -44,6 +44,7 @@ import {
   computeLenticularSweep,
   computeLenticularThreePhaseWeights,
 } from '../utils/shaderMath';
+import { isChristmasLimitedFinish } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { DiamondPips, RegistrationMarks, TacticalButton } from './TacticalUI';
@@ -52,6 +53,7 @@ interface CardInspectorModalProps {
   instance: OwnedCardInstance | null;
   isWildcardMode?: boolean;
   ownedCardIds?: Set<string>;
+  ownedFinishIds?: Set<string>;
   onClose: () => void;
   onChangeWildcardFinish?: (finishId: FinishId) => void;
   onWildcardFinishTested?: (finishId: FinishId) => void;
@@ -67,6 +69,7 @@ export function CardInspectorModal({
   instance,
   isWildcardMode = false,
   ownedCardIds,
+  ownedFinishIds,
   onClose,
   onChangeWildcardFinish,
   onWildcardFinishTested,
@@ -193,6 +196,42 @@ export function CardInspectorModal({
   stagePointerRef.current = stagePointer;
   const activeFinishRef = useRef(activeFinishId);
   activeFinishRef.current = activeFinishId;
+  const christmasRotateAudioOnRef = useRef(false);
+  const christmasRotateAudioFinishRef = useRef<FinishId | null>(null);
+  const christmasRotateOwnerIdRef = useRef<string>(
+    `inspector_${Math.random().toString(36).slice(2, 10)}`
+  );
+  const christmasDragLastMoveMsRef = useRef(0);
+
+  const isLockedMysteryForAudio = Boolean(
+    isWildcardMode && FINISH_MAP[activeFinishId]?.isSecret && !(ownedFinishIds?.has(activeFinishId))
+  );
+  const isChristmasAudioEligible = Boolean(
+    (instance || isWildcardMode) && isChristmasLimitedFinish(activeFinishId) && !isLockedMysteryForAudio
+  );
+  const isChristmasAudioEligibleRef = useRef(isChristmasAudioEligible);
+  isChristmasAudioEligibleRef.current = isChristmasAudioEligible;
+
+  const setChristmasRotateAudio = useCallback((active: boolean) => {
+    const finishId = activeFinishRef.current;
+    const ownerId = christmasRotateOwnerIdRef.current;
+    const shouldPlay = active && isChristmasAudioEligibleRef.current;
+    if (shouldPlay) {
+      if (christmasRotateAudioOnRef.current && christmasRotateAudioFinishRef.current === finishId) {
+        return;
+      }
+      christmasRotateAudioOnRef.current = true;
+      christmasRotateAudioFinishRef.current = finishId;
+      soundEngine.startChristmasRotateLoop(finishId, ownerId);
+    } else {
+      if (!christmasRotateAudioOnRef.current && christmasRotateAudioFinishRef.current === null) {
+        return;
+      }
+      christmasRotateAudioOnRef.current = false;
+      christmasRotateAudioFinishRef.current = null;
+      soundEngine.stopChristmasRotateLoop(ownerId);
+    }
+  }, []);
 
   const sessionKey = isWildcardMode ? 'wildcard' : instance?.instanceId ?? '';
 
@@ -210,7 +249,8 @@ export function CardInspectorModal({
       window.cancelAnimationFrame(orbitRafRef.current);
       orbitRafRef.current = 0;
     }
-  }, []);
+    setChristmasRotateAudio(false);
+  }, [setChristmasRotateAudio]);
 
   const ensureOrbitLoop = useCallback(() => {
     if (orbitRafRef.current) return;
@@ -233,6 +273,8 @@ export function CardInspectorModal({
         gyroTarget: activeGyroTarget ? { rotX: activeGyroTarget.rotX, rotY: activeGyroTarget.rotY } : null,
       });
 
+      const prevX = orbitPhysicsRef.current.rotX;
+      const prevY = orbitPhysicsRef.current.rotY;
       orbitPhysicsRef.current = stepped.state;
       setRotX(stepped.state.rotX);
       setRotY(stepped.state.rotY);
@@ -244,10 +286,18 @@ export function CardInspectorModal({
         }));
       }
 
+      const deltaTilt = Math.hypot(stepped.state.rotY - prevY, stepped.state.rotX - prevX);
+      const speed = Math.hypot(stepped.state.velY, stepped.state.velX);
+      const rotatingNow =
+        (!draggingRef.current.active && (speed > 4.5 || deltaTilt > 0.04)) ||
+        (draggingRef.current.active && now - christmasDragLastMoveMsRef.current < 130);
+      setChristmasRotateAudio(rotatingNow);
+
       checkLenticularDetent(stepped.state.rotY, stagePointerRef.current.x);
 
       if (stepped.settled && !gyroAllowed) {
         orbitRafRef.current = 0;
+        setChristmasRotateAudio(false);
         return;
       }
 
@@ -255,7 +305,7 @@ export function CardInspectorModal({
     };
 
     orbitRafRef.current = window.requestAnimationFrame(tick);
-  }, [autoSweep, gyroStatus, checkLenticularDetent]);
+  }, [autoSweep, gyroStatus, checkLenticularDetent, setChristmasRotateAudio]);
 
   // Reset session state on open / card change
   useEffect(() => {
@@ -318,6 +368,18 @@ export function CardInspectorModal({
     }
   }, [uvLight, thermalActive, lightsOff, onForensicMode]);
 
+  // Stop rotation sound immediately if finish changes, becomes mystery, or modal unmounts
+  useEffect(() => {
+    if (!isChristmasAudioEligible) {
+      setChristmasRotateAudio(false);
+    }
+    return () => {
+      christmasRotateAudioOnRef.current = false;
+      christmasRotateAudioFinishRef.current = null;
+      soundEngine.stopChristmasRotateLoop(christmasRotateOwnerIdRef.current);
+    };
+  }, [isChristmasAudioEligible, activeFinishId, setChristmasRotateAudio]);
+
   // Smooth optical sweep for inspecting lenticular phases & foil refraction at full rAF FPS
   useEffect(() => {
     if (!autoSweep || (!instance && !isWildcardMode)) return;
@@ -333,12 +395,16 @@ export function CardInspectorModal({
       setRotY(sweepY);
       setRotX(sweepX);
       setStagePointer({ x: px, y: py });
+      setChristmasRotateAudio(true);
       checkLenticularDetent(sweepY, px);
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [autoSweep, instance, isWildcardMode, checkLenticularDetent]);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      setChristmasRotateAudio(false);
+    };
+  }, [autoSweep, instance, isWildcardMode, checkLenticularDetent, setChristmasRotateAudio]);
 
   // DeviceOrientationEvent gyroscope listener + Page Visibility pause/recalibration
   useEffect(() => {
@@ -445,6 +511,13 @@ export function CardInspectorModal({
   const finishSpec = FINISH_MAP[activeFinishId];
   const serial = instance?.serial ?? 0;
   const pulledAt = instance?.pulledAt;
+  const isFinishLockedMystery = Boolean(
+    isWildcardMode && finishSpec.isSecret && !(ownedFinishIds?.has(activeFinishId))
+  );
+  const lockedFinishHint =
+    finishSpec.limitedEvent === 'pirate'
+      ? 'Conseguida en un evento pirata secreto.'
+      : 'Exclusiva del Evento Navideño (18 dic – 6 ene).';
 
   // Responsive base height keeps 3D WebGL card unclipped on compact phones and fills fullscreen nicely
   const adaptiveBaseCardHeight =
@@ -732,6 +805,12 @@ export function CardInspectorModal({
     const dy = e.clientY - draggingRef.current.startY;
     const nextRotY = draggingRef.current.baseRotY + dx * 0.58;
     const nextRotX = applyRubberBandTiltX(draggingRef.current.baseRotX - dy * 0.36);
+
+    if (Math.abs(frameDx) > 0.25 || Math.abs(frameDy) > 0.25) {
+      christmasDragLastMoveMsRef.current = now;
+      setChristmasRotateAudio(true);
+      ensureOrbitLoop();
+    }
 
     orbitPhysicsRef.current.rotY = nextRotY;
     orbitPhysicsRef.current.rotX = nextRotX;
@@ -1251,7 +1330,7 @@ export function CardInspectorModal({
 
               return (
                 <>
-                  {cardDef.isProdigious && !isSoftwareMode && (
+                  {cardDef.isProdigious && !isSoftwareMode && !isFinishLockedMystery && (
                     <div
                       aria-hidden="true"
                       data-testid="prodigious-stage-aura"
@@ -1286,6 +1365,7 @@ export function CardInspectorModal({
                       serial={serial || 1}
                       pulledAt={pulledAt}
                       size="lg"
+                      lockedMystery={isFinishLockedMystery}
                       interactiveTilt={false}
                       externalTilt={{ x: rotX, y: rotY }}
                       externalPointer={stagePointer}
@@ -1328,6 +1408,7 @@ export function CardInspectorModal({
                           pulledAt={pulledAt}
                           size="lg"
                           fluidSize
+                          lockedMystery={isFinishLockedMystery}
                           interactiveTilt={false}
                           externalTilt={{ x: rotX, y: rotY }}
                           externalPointer={stagePointer}
@@ -1622,7 +1703,11 @@ export function CardInspectorModal({
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono-num text-[#FFE600]">#{String(serial || 1).padStart(4, '0')}</span>
                   </p>
-                  <DiamondPips filled={Math.min(5, Math.max(1, Math.ceil((finishSpec.order / 21) * 5)))} total={5} tone="light" />
+                  <DiamondPips
+                    filled={isFinishLockedMystery ? 0 : Math.min(5, Math.max(1, Math.ceil((finishSpec.order / 21) * 5)))}
+                    total={5}
+                    tone="light"
+                  />
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight text-white mt-1.5">
                   {cardDef.title}
@@ -1761,12 +1846,16 @@ export function CardInspectorModal({
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9AA3AF]">Acabado</span>
                 <span className="font-medium text-white">
-                  {finishSpec.name} ({finishSpec.englishName})
+                  {isFinishLockedMystery
+                    ? '???'
+                    : `${finishSpec.name} (${finishSpec.englishName})`}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9AA3AF]">Categoría</span>
-                <span className="text-[#FFE600] font-mono-num">{finishSpec.tier}</span>
+                <span className="text-[#FFE600] font-mono-num">
+                  {isFinishLockedMystery ? 'Edición Limitada · ???' : finishSpec.tier}
+                </span>
               </div>
               {!cardDef.isWildcard && (
                 <div
@@ -1786,7 +1875,9 @@ export function CardInspectorModal({
               )}
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#9AA3AF]">Valor de mercado</span>
-                <span className="font-mono-num text-white">{finishSpec.sellValue} monedas</span>
+                <span className="font-mono-num text-white">
+                  {isFinishLockedMystery ? '???' : finishSpec.sellValue} monedas
+                </span>
               </div>
               {pulledAt && (
                 <div className="flex items-center justify-between text-xs">
@@ -1796,7 +1887,9 @@ export function CardInspectorModal({
                   </span>
                 </div>
               )}
-              <p className="text-xs text-[#9AA3AF] pt-1 leading-relaxed">{finishSpec.description}</p>
+              <p className="text-xs text-[#9AA3AF] pt-1 leading-relaxed">
+                {isFinishLockedMystery ? lockedFinishHint : finishSpec.description}
+              </p>
               {activeFinishId === 'lenticular' && (() => {
                 const sweep = computeLenticularSweep(rotY, 0.5, stagePointer.x / 100);
                 const [wL, wC, wR] = computeLenticularThreePhaseWeights(sweep);
@@ -2026,7 +2119,9 @@ export function CardInspectorModal({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-white">Los 21 acabados disponibles</span>
-                    <span className="font-mono-num text-[#FFE600]">{finishSpec.order}/21</span>
+                    <span className="font-mono-num text-[#FFE600]">
+                      {!finishSpec.isSecret ? `${finishSpec.order}/21` : 'LIMITADA'}
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {FINISHES.map((f) => (
@@ -2044,6 +2139,41 @@ export function CardInspectorModal({
                         <span>{f.name}</span>
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-[#252A34]" data-testid="inspector-limited-editions">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-white">Ediciones Limitadas</span>
+                    <span className="font-mono-num text-[#7DD3FC]">
+                      {LIMITED_FINISHES.filter((f) => ownedFinishIds?.has(f.id)).length}/{LIMITED_FINISHES.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LIMITED_FINISHES.map((f) => {
+                      const unlocked = Boolean(ownedFinishIds?.has(f.id));
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => handleSelectFinish(f.id)}
+                          className={`chamfer-sm min-h-[38px] px-2.5 py-1.5 text-left text-xs transition-colors truncate cursor-pointer ${
+                            activeFinishId === f.id
+                              ? unlocked
+                                ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                                : 'bg-white text-[#050608] font-semibold'
+                              : unlocked
+                              ? 'bg-[#1F242E] text-[#CBD2D9] hover:bg-[#2B313F] hover:text-white'
+                              : 'bg-[#090B0E] text-white/75 border border-white/15 hover:border-white/40 hover:text-white'
+                          }`}
+                        >
+                          <span className="font-mono-num opacity-70 mr-1">
+                            {unlocked ? 'LIM' : '??'}
+                          </span>
+                          <span>{unlocked ? f.name : '???'}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

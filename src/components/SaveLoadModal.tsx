@@ -23,6 +23,7 @@ import {
   type EncodedSaveResult,
   type FullGameSavePayload,
 } from '../utils/saveCodec';
+import { CHRISTMAS_TOKEN_IMAGE_URL } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { TacticalButton } from './TacticalUI';
 
@@ -31,6 +32,7 @@ interface SaveLoadModalProps {
   onCaptureSaveData: () => FullGameSavePayload;
   onRestoreSaveData: (payload: FullGameSavePayload) => void;
   onActivateGoldenEvent?: () => void;
+  onActivateChristmasTokenEvent?: () => void;
   onResetAllData: () => void;
   onClose: () => void;
 }
@@ -42,6 +44,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   onCaptureSaveData,
   onRestoreSaveData,
   onActivateGoldenEvent,
+  onActivateChristmasTokenEvent,
   onResetAllData,
   onClose,
 }) => {
@@ -63,6 +66,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [isDecoding, setIsDecoding] = useState(false);
   const [decodedPreview, setDecodedPreview] = useState<FullGameSavePayload | null>(null);
   const [goldenCodeVerified, setGoldenCodeVerified] = useState(false);
+  const [xmasTokenCodeVerified, setXmasTokenCodeVerified] = useState(false);
   const [importError, setImportError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -210,13 +214,20 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
 
   const isSecretAllUnlockCode = (raw: string) => raw.trim().toLowerCase() === 'ecatamente';
   const isSecretGoldenEventCode = (raw: string) => raw.trim().toLowerCase() === 'token';
+  const isSecretChristmasTokenCode = (raw: string) => raw.trim().toLowerCase() === 'xmastoken';
 
   const handleVerifyImport = async () => {
     setImportError('');
     setDecodedPreview(null);
     setGoldenCodeVerified(false);
+    setXmasTokenCodeVerified(false);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretChristmasTokenCode(importText)) {
+      setXmasTokenCodeVerified(true);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     if (isSecretGoldenEventCode(importText)) {
@@ -247,6 +258,11 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const handleRestoreConfirmed = async () => {
+    if (xmasTokenCodeVerified || isSecretChristmasTokenCode(importText)) {
+      onActivateChristmasTokenEvent?.();
+      onClose();
+      return;
+    }
     if (goldenCodeVerified || isSecretGoldenEventCode(importText)) {
       onActivateGoldenEvent?.();
       onClose();
@@ -653,13 +669,36 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onClick={handleRestoreConfirmed}
                   data-testid="save-restore-btn"
                 >
-                  {goldenCodeVerified
-                    ? 'Activar Fiebre del Oro'
-                    : decodedPreview
-                      ? 'Confirmar y restaurar partida'
-                      : 'Cargar partida'}
+                  {xmasTokenCodeVerified
+                    ? 'Activar Christmas Token'
+                    : goldenCodeVerified
+                      ? 'Activar Fiebre del Oro'
+                      : decodedPreview
+                        ? 'Confirmar y restaurar partida'
+                        : 'Cargar partida'}
                 </TacticalButton>
               </div>
+
+              {xmasTokenCodeVerified && (
+                <div
+                  className="border border-[#FDE047]/75 bg-gradient-to-r from-[#3B0A12] via-[#0B3B2E] to-[#3B0A12] text-[#FFFBEB] p-4 flex items-center gap-3.5"
+                  data-testid="save-xmastoken-code-preview"
+                >
+                  <img
+                    src={CHRISTMAS_TOKEN_IMAGE_URL}
+                    alt="Christmas Shop Access Token"
+                    className="w-12 h-12 object-contain shrink-0 drop-shadow-[0_0_10px_rgba(254,240,138,0.65)]"
+                  />
+                  <div className="space-y-1">
+                    <p className="text-xs font-mono-num font-bold text-[#FEF08A] uppercase tracking-wider">
+                      CÓDIGO SECRETO RECONOCIDO · CHRISTMAS SHOP TOKEN
+                    </p>
+                    <p className="text-xs text-[#ECFDF5]/90">
+                      Al pulsar &quot;Activar Christmas Token&quot; verás la animación del token y comenzarán 3 minutos festivos con todos los sobres GRATIS y acabados navideños raros, Oro Macizo o raros del juego.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {goldenCodeVerified && (
                 <div

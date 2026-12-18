@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FINISHES } from '../data/finishes';
+import { ALL_FINISHES, FINISHES } from '../data/finishes';
 import {
   computeLenticularChromaticDispersion,
   computeLenticularPhaseWeights,
@@ -155,4 +155,22 @@ test('computeThermalSecretReveal activates monotonically from local heat thresho
   assert.ok(mid > 0.45 && mid < 0.55);
   assert.equal(computeThermalSecretReveal(0.48), 1);
   assert.equal(computeThermalSecretReveal(1.0), 1);
+});
+
+test('Limited Editions map uniquely in FINISH_SHADER_INDEX (21..26) and qualify as high-energy finishes', () => {
+  const allIndices = ALL_FINISHES.map((f) => FINISH_SHADER_INDEX[f.id]);
+  assert.equal(allIndices.length, 27);
+  assert.equal(new Set(allIndices).size, 27);
+  assert.equal(FINISH_SHADER_INDEX['oro-macizo'], 21);
+  assert.equal(FINISH_SHADER_INDEX['bajo-cero'], 22);
+  assert.equal(FINISH_SHADER_INDEX['nevada'], 23);
+  assert.equal(FINISH_SHADER_INDEX['navidena'], 24);
+  assert.equal(FINISH_SHADER_INDEX['fuegos-artificiales'], 25);
+  assert.equal(FINISH_SHADER_INDEX['tallado-madera'], 26);
+  assert.equal(isHighEnergyFinish('oro-macizo'), true);
+  assert.equal(isHighEnergyFinish('bajo-cero'), true);
+  assert.equal(isHighEnergyFinish('nevada'), true);
+  assert.equal(isHighEnergyFinish('navidena'), true);
+  assert.equal(isHighEnergyFinish('fuegos-artificiales'), true);
+  assert.equal(isHighEnergyFinish('tallado-madera'), true);
 });

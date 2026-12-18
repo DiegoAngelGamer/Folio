@@ -1,20 +1,35 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Gauge, Lock, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { Gauge, Lock, Moon, Snowflake, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
+import { ChristmasSnowOverlay } from './components/ChristmasSnowOverlay';
+import {
+  ChristmasAmbientFrostLayer,
+  ChristmasGarlandStrip,
+  ChristmasLogoSantaCap,
+  ChristmasSnowShelf,
+  ChristmasWedgeOrnament,
+  ChristmasWindowCorners,
+} from './components/ChristmasFestiveChrome';
 import { FINISH_MAP } from './data/finishes';
 import {
   captureAllGameSaveData,
   clearAllLocalData,
+  loadChristmasEventModalSeen,
   loadExpeditionState,
   loadGoldenEventEndsAt,
+  loadGoldenEventExtensions,
   loadLocalState,
+  loadSantaEventEndsAt,
   loadSeenAlerts,
   loadSeenHelpSections,
   loadThemeMode,
+  saveChristmasEventModalSeen,
   restoreAllGameSaveData,
   saveExpeditionState,
   saveGoldenEventEndsAt,
+  saveGoldenEventExtensions,
   saveLocalState,
+  saveSantaEventEndsAt,
   saveSeenAlerts,
   saveSeenHelpSections,
   saveThemeMode,
@@ -44,13 +59,16 @@ import {
   evaluateBookCompletionRewards,
 } from './utils/bookLogic';
 import {
+  CHRISTMAS_TOKEN_IMAGE_URL,
   computeCollectionStats,
+  computeGoldenEventTokenExtension,
   createCardInstance,
   createInitialCollectorState,
   DAGLATRO_UNLOCK_BALATRO_PACK_COUNT,
   evaluateMilestoneProdigiousCards,
   evaluateNewAchievements,
   getBalatroPacksOpenedCount,
+  getChristmasTokenBoostInfo,
   getDailyRewardStatus,
   getLocalDateKey,
   getNextGoldenEventTokenTarget,
@@ -61,14 +79,18 @@ import {
   getUnlockedUmamusumeCardIds,
   getUnlockedWarframeCardIds,
   GOLDEN_EVENT_DURATION_MS,
+  GOLDEN_EVENT_MAX_EXTENSIONS,
   GOLDEN_EVENT_TOKEN_INTERVAL,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
+  isChristmasEventActive,
   isDaglatroUnlocked,
   recordPirateTokenFound,
   rollPack,
+  SANTA_EVENT_DURATION_MS,
   shouldTriggerGoldenEvent,
   toggleMarketLockKey,
+  type GoldenEventExtensionResult,
 } from './utils/gameLogic';
 import {
   computeDaglatroStatsFromTransition,
@@ -98,7 +120,8 @@ import { scheduleBackgroundDeadline } from './utils/backgroundTimer';
 import { daglatroMusic } from './utils/daglatroMusicPlayer';
 import { soundEngine } from './utils/soundEngine';
 import {
-  detectHardwareAcceleration,
+  peekHardwareAcceleration,
+  scheduleHardwareAccelerationProbe,
   setManualPerformanceModeEnabled,
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
@@ -124,6 +147,13 @@ import {
   GoldenEventBackdrop,
   GoldenEventCountdownBanner,
 } from './components/GoldenEventUI';
+import {
+  ChristmasBoostDayBanner,
+  ChristmasTokenGrandReveal,
+  SantaEventAnnouncementModal,
+  SantaEventBackdrop,
+  SantaEventCountdownBanner,
+} from './components/ChristmasTokenEventUI';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 
 const loadPackOpeningStage = () =>
@@ -173,6 +203,9 @@ const SaveLoadModal = lazy(() =>
 const SectionHelpModal = lazy(() =>
   import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }))
 );
+const ChristmasEventModal = lazy(() =>
+  import('./components/ChristmasEventModal').then((m) => ({ default: m.ChristmasEventModal }))
+);
 
 type NavSection =
   | 'packs'
@@ -194,6 +227,7 @@ function FolioStudioApp() {
   const [activeNav, setActiveNav] = useState<NavSection>('packs');
   const [collectionTabKey, setCollectionTabKey] = useState<'cards' | 'wildcard' | 'stats'>('cards');
   const [muted, setMuted] = useState(false);
+  const [christmasMusicEnabled, setChristmasMusicEnabled] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(() => loadThemeMode());
 
   const [state, setState] = useState<CollectorState>(() => loadLocalState());
@@ -224,12 +258,28 @@ function FolioStudioApp() {
   const [goldenEventEndsAt, setGoldenEventEndsAt] = useState<number | null>(() =>
     loadGoldenEventEndsAt()
   );
+  const [goldenEventExtensions, setGoldenEventExtensions] = useState<number>(() =>
+    loadGoldenEventExtensions()
+  );
   const [goldenNowMs, setGoldenNowMs] = useState<number>(() => Date.now());
   const [goldenAnnouncementOpen, setGoldenAnnouncementOpen] = useState(false);
   const [pendingGoldenTrigger, setPendingGoldenTrigger] = useState(false);
+  const [santaEventEndsAt, setSantaEventEndsAt] = useState<number | null>(() =>
+    loadSantaEventEndsAt()
+  );
+  const [santaNowMs, setSantaNowMs] = useState<number>(() => Date.now());
+  const [santaAnnouncementOpen, setSantaAnnouncementOpen] = useState(false);
+  const [pendingSantaTrigger, setPendingSantaTrigger] = useState(false);
+  const [manualChristmasTokenReveal, setManualChristmasTokenReveal] =
+    useState<PackTokenDrop | null>(null);
+  const [christmasEventModalSeen, setChristmasEventModalSeen] = useState<boolean>(() =>
+    loadChristmasEventModalSeen()
+  );
+  const [christmasEventModalOpen, setChristmasEventModalOpen] = useState(false);
+  const [christmasFocusNonce, setChristmasFocusNonce] = useState(0);
   const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
   const [replayingDaglatroTutorial, setReplayingDaglatroTutorial] = useState(false);
-  const [hwAccelStatus] = useState(() => detectHardwareAcceleration());
+  const [hwAccelStatus, setHwAccelStatus] = useState(() => peekHardwareAcceleration());
   const manualPerfMode = useManualPerformanceMode();
   const effectivePerfMode = usePerformanceMode();
   const [hwNoticeDismissed, setHwNoticeDismissed] = useState(false);
@@ -258,6 +308,32 @@ function FolioStudioApp() {
     setActiveHelpSection(activeNav);
   }, [entered, isPackOpening, activeNav, seenHelpSections]);
 
+  useEffect(() => {
+    if (
+      !entered ||
+      christmasEventModalSeen ||
+      !isChristmasEventActive() ||
+      isPackOpening ||
+      isTokenCelebrating ||
+      isJimboOpen ||
+      goldenAnnouncementOpen ||
+      activeHelpSection !== null
+    ) {
+      return;
+    }
+    setChristmasEventModalSeen(true);
+    saveChristmasEventModalSeen(true);
+    setChristmasEventModalOpen(true);
+  }, [
+    entered,
+    christmasEventModalSeen,
+    isPackOpening,
+    isTokenCelebrating,
+    isJimboOpen,
+    goldenAnnouncementOpen,
+    activeHelpSection,
+  ]);
+
   const prevClaimedBookRef = useRef<string[]>(state.claimedBookRewards);
   const skipNextBookToastRef = useRef(false);
   const prevUnlockedAchRef = useRef<string[]>(state.unlockedAchievements);
@@ -272,10 +348,25 @@ function FolioStudioApp() {
   );
   const skipNextTokenEventRef = useRef(false);
   const achToastTimerRef = useRef<number>(0);
+  const goldenEventEndsAtRef = useRef<number | null>(goldenEventEndsAt);
+  const goldenEventExtensionsRef = useRef<number>(goldenEventExtensions);
+  goldenEventEndsAtRef.current = goldenEventEndsAt;
+  goldenEventExtensionsRef.current = goldenEventExtensions;
 
   const goldenRemainingMs =
     goldenEventEndsAt !== null ? Math.max(0, goldenEventEndsAt - goldenNowMs) : 0;
   const isGoldenEventActive = goldenEventEndsAt !== null && goldenRemainingMs > 0;
+  const santaRemainingMs =
+    santaEventEndsAt !== null ? Math.max(0, santaEventEndsAt - santaNowMs) : 0;
+  const isSantaEventActive = santaEventEndsAt !== null && santaRemainingMs > 0;
+  const christmasTokenBoostInfo = useMemo(
+    () => getChristmasTokenBoostInfo(new Date(santaNowMs)),
+    [santaNowMs]
+  );
+  const christmasSeasonActive = useMemo(
+    () => isChristmasEventActive(new Date(santaNowMs)),
+    [santaNowMs]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -332,8 +423,12 @@ function FolioStudioApp() {
       setIsTokenCelebrating(false);
       setPendingGoldenTrigger(false);
       setGoldenAnnouncementOpen(false);
+      goldenEventEndsAtRef.current = null;
+      goldenEventExtensionsRef.current = 0;
       setGoldenEventEndsAt(null);
+      setGoldenEventExtensions(0);
       saveGoldenEventEndsAt(null);
+      saveGoldenEventExtensions(0);
       setCollectionTabKey('cards');
 
       if (
@@ -380,7 +475,17 @@ function FolioStudioApp() {
     setIsTokenCelebrating(false);
     setPendingGoldenTrigger(false);
     setGoldenAnnouncementOpen(false);
+    setPendingSantaTrigger(false);
+    setSantaAnnouncementOpen(false);
+    setManualChristmasTokenReveal(null);
+    setChristmasEventModalOpen(false);
+    setChristmasEventModalSeen(false);
+    goldenEventEndsAtRef.current = null;
+    goldenEventExtensionsRef.current = 0;
     setGoldenEventEndsAt(null);
+    setGoldenEventExtensions(0);
+    setSantaEventEndsAt(null);
+    saveSantaEventEndsAt(null);
     setCollectionTabKey('cards');
     setTheme('light');
     setManualPerformanceModeEnabled(false);
@@ -413,6 +518,42 @@ function FolioStudioApp() {
   useEffect(() => {
     document.documentElement.classList.toggle('sw-render-mode', effectivePerfMode);
   }, [effectivePerfMode]);
+
+  // Resolve hardware-acceleration status after first paint (reuses real WebGL context if already created)
+  useEffect(() => {
+    return scheduleHardwareAccelerationProbe((status) => {
+      setHwAccelStatus(status);
+    });
+  }, []);
+
+  // Warm the lazy studio stage smoothly during idle time after the title screen paints
+  useEffect(() => {
+    if (entered || typeof window === 'undefined') return;
+    let cancelled = false;
+    let idleId = 0;
+    let timerId = 0;
+    const warm = () => {
+      if (!cancelled) void loadPackOpeningStage();
+    };
+    const raf1 = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(warm, { timeout: 1500 });
+        } else {
+          timerId = window.setTimeout(warm, 350);
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      if (idleId && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId) window.clearTimeout(timerId);
+    };
+  }, [entered]);
 
   // Persist expedition board & auto-rotate expired mission sets while idle
   useEffect(() => {
@@ -607,15 +748,28 @@ function FolioStudioApp() {
     }
   }, [state.claimedBookRewards, showToast, isPackOpening]);
 
-  // Catch-up check if user enters with already completed sections/series, expeditions, or milestone prodigious cards
+  // Catch-up check once per mount/reset or when completed expeditions increase
+  // (commitState already runs these checks on every regular state transition)
+  const lastCatchUpEpochRef = useRef(-1);
+  const lastCatchUpExpRef = useRef(-1);
   useEffect(() => {
+    const expCompleted = expeditionState.completedCount;
+    if (
+      lastCatchUpEpochRef.current === resetEpoch &&
+      lastCatchUpExpRef.current === expCompleted
+    ) {
+      return;
+    }
+    lastCatchUpEpochRef.current = resetEpoch;
+    lastCatchUpExpRef.current = expCompleted;
+
     const check = evaluateBookCompletionRewards(
       BOOK_SERIES,
       state.cards,
       state.albumSlots,
       state.claimedBookRewards
     );
-    const needsExpeditionSync = expeditionState.completedCount > (state.expeditionsCompleted ?? 0);
+    const needsExpeditionSync = expCompleted > (state.expeditionsCompleted ?? 0);
     const milestoneCheck = evaluateMilestoneProdigiousCards(state);
     if (
       check.newlyClaimedKeys.length > 0 ||
@@ -626,19 +780,12 @@ function FolioStudioApp() {
         needsExpeditionSync
           ? {
               ...prev,
-              expeditionsCompleted: Math.max(
-                prev.expeditionsCompleted ?? 0,
-                expeditionState.completedCount
-              ),
+              expeditionsCompleted: Math.max(prev.expeditionsCompleted ?? 0, expCompleted),
             }
           : prev
       );
     }
-  }, [
-    state,
-    expeditionState.completedCount,
-    commitState,
-  ]);
+  }, [resetEpoch, expeditionState.completedCount, state, commitState]);
 
   // Toast when an achievement-milestone Prodigious card (e.g. Frontier 2029) is unlocked
   useEffect(() => {
@@ -699,8 +846,12 @@ function FolioStudioApp() {
     const now = Date.now();
     setGoldenNowMs(now);
     if (now >= goldenEventEndsAt) {
+      goldenEventEndsAtRef.current = null;
+      goldenEventExtensionsRef.current = 0;
       setGoldenEventEndsAt(null);
+      setGoldenEventExtensions(0);
       saveGoldenEventEndsAt(null);
+      saveGoldenEventExtensions(0);
       setGoldenAnnouncementOpen(false);
       return;
     }
@@ -709,15 +860,19 @@ function FolioStudioApp() {
       setGoldenNowMs(current);
       if (current >= goldenEventEndsAt) {
         clearInterval(intervalId);
+        goldenEventEndsAtRef.current = null;
+        goldenEventExtensionsRef.current = 0;
         setGoldenEventEndsAt(null);
+        setGoldenEventExtensions(0);
         saveGoldenEventEndsAt(null);
+        saveGoldenEventExtensions(0);
         setGoldenAnnouncementOpen(false);
       }
     }, 250);
     return () => clearInterval(intervalId);
   }, [goldenEventEndsAt]);
 
-  // Queue secret Golden Rush whenever tokensFound reaches the scheduled threshold
+  // Queue secret Golden Rush whenever tokensFound reaches the scheduled threshold (only when not already active)
   useEffect(() => {
     const currentTokens = state.tokensFound ?? 0;
     const prevTokens = prevTokensFoundRef.current;
@@ -733,7 +888,11 @@ function FolioStudioApp() {
       return;
     }
 
+    const activeNow =
+      goldenEventEndsAtRef.current !== null && goldenEventEndsAtRef.current > Date.now();
+
     if (
+      !activeNow &&
       currentTokens > prevTokens &&
       shouldTriggerGoldenEvent(prevTokens, currentTokens - prevTokens, prevTarget)
     ) {
@@ -741,13 +900,36 @@ function FolioStudioApp() {
     }
   }, [state.tokensFound, state.goldenEventNextTokens, state.cards]);
 
+  const extendActiveGoldenEventIfPossible = useCallback((): GoldenEventExtensionResult | null => {
+    const res = computeGoldenEventTokenExtension({
+      endsAt: goldenEventEndsAtRef.current,
+      extensionsUsed: goldenEventExtensionsRef.current,
+      nowMs: Date.now(),
+    });
+    if (!res.extended && !res.capReached) return null;
+    if (res.extended) {
+      goldenEventEndsAtRef.current = res.nextEndsAt;
+      goldenEventExtensionsRef.current = res.nextExtensionsUsed;
+      setGoldenNowMs(Date.now());
+      setGoldenEventEndsAt(res.nextEndsAt);
+      setGoldenEventExtensions(res.nextExtensionsUsed);
+      saveGoldenEventEndsAt(res.nextEndsAt);
+      saveGoldenEventExtensions(res.nextExtensionsUsed);
+    }
+    return res;
+  }, []);
+
   const activateGoldenEvent = useCallback(() => {
     const now = Date.now();
     const endsAt = now + GOLDEN_EVENT_DURATION_MS;
+    goldenEventEndsAtRef.current = endsAt;
+    goldenEventExtensionsRef.current = 0;
     setPendingGoldenTrigger(false);
     setGoldenNowMs(now);
     setGoldenEventEndsAt(endsAt);
+    setGoldenEventExtensions(0);
     saveGoldenEventEndsAt(endsAt);
+    saveGoldenEventExtensions(0);
     setGoldenAnnouncementOpen(true);
     soundEngine.playPirateTokenFanfare();
     soundEngine.playRarityChime('Mítica');
@@ -766,6 +948,75 @@ function FolioStudioApp() {
     }
     activateGoldenEvent();
   }, [pendingGoldenTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen, activateGoldenEvent]);
+
+  // Countdown tick for Santa's Gift 3-minute festive event
+  useEffect(() => {
+    if (santaEventEndsAt === null) return;
+    const now = Date.now();
+    setSantaNowMs(now);
+    if (now >= santaEventEndsAt) {
+      setSantaEventEndsAt(null);
+      saveSantaEventEndsAt(null);
+      setSantaAnnouncementOpen(false);
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      const current = Date.now();
+      setSantaNowMs(current);
+      if (current >= santaEventEndsAt) {
+        clearInterval(intervalId);
+        setSantaEventEndsAt(null);
+        saveSantaEventEndsAt(null);
+        setSantaAnnouncementOpen(false);
+      }
+    }, 250);
+    return () => clearInterval(intervalId);
+  }, [santaEventEndsAt]);
+
+  const activateSantaEvent = useCallback(() => {
+    const now = Date.now();
+    const endsAt = now + SANTA_EVENT_DURATION_MS;
+    setPendingSantaTrigger(false);
+    setSantaNowMs(now);
+    setSantaEventEndsAt(endsAt);
+    saveSantaEventEndsAt(endsAt);
+    setSantaAnnouncementOpen(true);
+    soundEngine.playPirateTokenFanfare();
+    soundEngine.playRarityChime('Mítica');
+  }, []);
+
+  const triggerChristmasTokenReveal = useCallback(() => {
+    setIsTokenCelebrating(true);
+    setManualChristmasTokenReveal({
+      id: `xtok_code_${Date.now().toString(36)}`,
+      tokenKind: 'christmas',
+      name: 'Christmas Shop Access [ T O K E N ]',
+      refundCoins: 0,
+      imageUrl: CHRISTMAS_TOKEN_IMAGE_URL,
+    });
+    soundEngine.playPirateTokenFanfare();
+    soundEngine.playRarityChime('Mítica');
+  }, []);
+
+  const handleCloseManualChristmasTokenReveal = useCallback(() => {
+    setManualChristmasTokenReveal(null);
+    setIsTokenCelebrating(false);
+    activateSantaEvent();
+  }, [activateSantaEvent]);
+
+  // Launch Santa's Gift cleanly once pack/token pullout reveal closes
+  useEffect(() => {
+    if (
+      !pendingSantaTrigger ||
+      !entered ||
+      isPackOpening ||
+      isTokenCelebrating ||
+      isJimboOpen
+    ) {
+      return;
+    }
+    activateSantaEvent();
+  }, [pendingSantaTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen, activateSantaEvent]);
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
@@ -887,6 +1138,7 @@ function FolioStudioApp() {
   ]);
   const unclaimedAchievementIds = useMemo(() => getUnclaimedAchievements(state), [state]);
   const ownedCardIds = useMemo(() => new Set(state.cards.map((c) => c.cardId)), [state.cards]);
+  const ownedFinishIds = useMemo(() => new Set(state.cards.map((c) => c.finishId)), [state.cards]);
   const ownedInstanceIds = useMemo(() => new Set(state.cards.map((c) => c.instanceId)), [state.cards]);
   const deployedCardIds = useMemo(
     () => new Set(expeditionState.activeExpedition?.cardInstanceIds ?? []),
@@ -1007,7 +1259,13 @@ function FolioStudioApp() {
     if (pendingHiddenRefund <= 0) return;
     setPendingHiddenRefund(0);
     commitState((prev) => recordPirateTokenFound(prev));
-  }, [pendingHiddenRefund, commitState]);
+    const ext = extendActiveGoldenEventIfPossible();
+    if (ext?.extended) {
+      showToast(
+        `¡Fiebre del Oro extendida +30 s por otro TOKEN (${ext.nextExtensionsUsed}/${GOLDEN_EVENT_MAX_EXTENSIONS})!`
+      );
+    }
+  }, [pendingHiddenRefund, commitState, extendActiveGoldenEventIfPossible, showToast]);
 
   useEffect(() => {
     if (activeNav !== 'packs' && pendingHiddenRefund > 0) {
@@ -1019,6 +1277,17 @@ function FolioStudioApp() {
     const next = !muted;
     setMuted(next);
     soundEngine.setMuted(next);
+  };
+
+  const handleToggleChristmasMusic = () => {
+    soundEngine.playUiSwitch('toggle');
+    const next = !christmasMusicEnabled;
+    if (next && muted) {
+      setMuted(false);
+      soundEngine.setMuted(false);
+    }
+    setChristmasMusicEnabled(next);
+    soundEngine.setChristmasMusicEnabled(next);
   };
 
   const handleUnmuteMasterIfNeeded = useCallback(() => {
@@ -1119,10 +1388,28 @@ function FolioStudioApp() {
     (token: PackTokenDrop) => {
       soundEngine.playRarityChime('Mítica');
       setPendingHiddenRefund(0);
+      if (token.tokenKind === 'christmas') {
+        setPendingSantaTrigger(true);
+        showToast(
+          `Christmas Shop Access [ T O K E N ]: +${token.refundCoins} monedas devueltas · ¡Regalo de Papá Noel listo!`
+        );
+        return;
+      }
       commitState((prev) => recordPirateTokenFound(prev));
-      showToast(`Pirate Shop Access [ T O K E N ]: +${token.refundCoins} monedas devueltas`);
+      const ext = extendActiveGoldenEventIfPossible();
+      if (ext?.extended) {
+        showToast(
+          `Pirate Token: +${token.refundCoins} M. · ¡Fiebre del Oro +30 s (${ext.nextExtensionsUsed}/${GOLDEN_EVENT_MAX_EXTENSIONS})!`
+        );
+      } else if (ext?.capReached) {
+        showToast(
+          `Pirate Token: +${token.refundCoins} M. · Límite de extensiones (${GOLDEN_EVENT_MAX_EXTENSIONS}/${GOLDEN_EVENT_MAX_EXTENSIONS})`
+        );
+      } else {
+        showToast(`Pirate Shop Access [ T O K E N ]: +${token.refundCoins} monedas devueltas`);
+      }
     },
-    [commitState, showToast]
+    [commitState, extendActiveGoldenEventIfPossible, showToast]
   );
 
   const handleWildcardFinishTested = useCallback(
@@ -1479,6 +1766,7 @@ function FolioStudioApp() {
           }
           isWildcardMode={wildcardOpen}
           ownedCardIds={ownedCardIds}
+          ownedFinishIds={ownedFinishIds}
           onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
           onWildcardFinishTested={handleWildcardFinishTested}
           onDeepInspect={handleDeepInspect}
@@ -1497,28 +1785,64 @@ function FolioStudioApp() {
   if (!entered) {
     return (
       <ErrorBoundary>
-        <main className="relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col justify-between overflow-hidden safe-area-pb">
+        <main
+          className={`relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col justify-between overflow-hidden safe-area-pb ${
+            christmasSeasonActive ? 'christmas-season' : ''
+          }`}
+        >
+          {christmasSeasonActive && <ChristmasAmbientFrostLayer />}
+          {christmasSeasonActive && <ChristmasWindowCorners />}
           {/* Signature Diagonal Industrial Yellow Wedge on Desktop Right */}
           <div
             aria-hidden="true"
             className="hidden lg:block absolute inset-y-0 right-0 w-[42%] bg-[#FFE600] chamfer-wedge-right pointer-events-none"
           >
             <div className="absolute inset-0 tactical-hatch opacity-45" />
+            {christmasSeasonActive && (
+              <>
+                <div className="xmas-title-wedge-seam absolute top-0 left-0 bottom-0 w-1.5 opacity-80" />
+                <ChristmasWedgeOrnament />
+              </>
+            )}
             <span className="absolute right-8 bottom-8 font-display text-[84px] leading-none font-bold tracking-tighter text-[#111316]/12 select-none [writing-mode:vertical-rl]">
               FOLIO ARCHIVO
             </span>
           </div>
 
           {/* Crisp Top Tactical Registration Strip */}
-          <div className="relative z-10 w-full border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white/85 dark:bg-[#141820]/90 safe-area-pt">
+          <div className="relative z-20 w-full border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white/85 dark:bg-[#141820]/90 safe-area-pt">
+            {christmasSeasonActive && (
+              <div aria-hidden="true" className="xmas-title-bar-accent h-[2px] w-full" />
+            )}
             <div className="max-w-6xl mx-auto px-6 sm:px-10 h-11 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
-                <span className="w-2.5 h-2.5 bg-[#FFE600] border border-[#111316]" />
-                <span className="w-2.5 h-2.5 bg-[#111316] dark:bg-[#F1F5F9]" />
+                <span className={`w-2.5 h-2.5 border border-[#111316] ${christmasSeasonActive ? 'bg-[#BE123C]' : 'bg-[#FFE600]'}`} />
+                <span className={`w-2.5 h-2.5 ${christmasSeasonActive ? 'bg-[#059669]' : 'bg-[#111316] dark:bg-[#F1F5F9]'}`} />
                 <span className="w-6 h-[2px] bg-[#111316]/35 dark:bg-white/35" />
               </div>
               <div className="flex-1 h-2 tactical-hatch" aria-hidden="true" />
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleChristmasMusic}
+                  data-testid="title-christmas-music-btn"
+                  aria-pressed={christmasMusicEnabled}
+                  title="Reproducir o pausar música navideña con caída de nieve"
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
+                    christmasMusicEnabled
+                      ? 'border-[#10B981] bg-[#064E3B] text-[#FDE68A] font-semibold'
+                      : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#10B981] dark:hover:border-[#6EE7B7]'
+                  }`}
+                >
+                  <Snowflake
+                    className={`w-3.5 h-3.5 shrink-0 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                    style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Música Navidad</span>
+                  <span className="sm:hidden">Navidad</span>
+                  <span className="opacity-75">{christmasMusicEnabled ? 'ON' : 'OFF'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleTogglePerformanceMode}
@@ -1562,6 +1886,11 @@ function FolioStudioApp() {
                 <DiamondPips filled={5} total={5} tone="dark" />
               </div>
             </div>
+            {christmasSeasonActive && (
+              <div className="absolute -bottom-[17px] inset-x-0 z-20 pointer-events-none">
+                <ChristmasGarlandStrip />
+              </div>
+            )}
           </div>
 
           {/* Hardware Acceleration Warning Banner on Title Screen */}
@@ -1584,9 +1913,13 @@ function FolioStudioApp() {
                   className="animate-tactical-enter flex items-end gap-2.5 flex-wrap"
                   style={{ '--stagger-i': 0 } as React.CSSProperties}
                 >
-                  <svg viewBox="0 0 108 44" className="w-[100px] h-10 shrink-0" aria-label="Folio">
-                    <rect x="2" y="5" width="22" height="32" fill="#FFE600" stroke="#111316" strokeWidth="2" />
-                    <rect x="9" y="10" width="22" height="32" fill="#FFFFFF" stroke="#111316" strokeWidth="2" />
+                  <div className="relative inline-flex shrink-0">
+                    {christmasSeasonActive && (
+                      <ChristmasLogoSantaCap className="absolute -top-[13px] -left-[6px] w-[30px] h-[23px] z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)] -rotate-12" />
+                    )}
+                    <svg viewBox="0 0 108 44" className="w-[100px] h-10 shrink-0" aria-label="Folio">
+                      <rect x="2" y="5" width="22" height="32" fill="#FFE600" stroke="#111316" strokeWidth="2" />
+                      <rect x="9" y="10" width="22" height="32" fill="#FFFFFF" stroke="#111316" strokeWidth="2" />
                     <text
                       x="44"
                       y="30"
@@ -1599,6 +1932,7 @@ function FolioStudioApp() {
                       Folio
                     </text>
                   </svg>
+                  </div>
                   <span className="text-xs font-medium text-[#64748B]/70 dark:text-[#94A3B8]/65 leading-none pb-[7px] select-none">
                     hecho por DAG
                   </span>
@@ -1671,14 +2005,16 @@ function FolioStudioApp() {
 
               {/* Interactive Centerpiece Cards Framed Over Wedge */}
               <div className="lg:col-span-6 relative flex items-center justify-center py-6">
-                <ChamferPanel
-                  variant="light"
-                  cut="lg"
-                  showMarks
-                  staggerIndex={2}
-                  className="w-full max-w-[500px]"
-                  innerClassName="p-6 sm:p-8 bg-white/95 dark:bg-[#161A22]/95"
-                >
+                <div className="relative w-full max-w-[500px]">
+                  {christmasSeasonActive && <ChristmasSnowShelf />}
+                  <ChamferPanel
+                    variant="light"
+                    cut="lg"
+                    showMarks
+                    staggerIndex={2}
+                    className="w-full"
+                    innerClassName="p-6 sm:p-8 bg-white/95 dark:bg-[#161A22]/95"
+                  >
                   <div className="border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3 mb-6">
                     <TacticalOrnamentStrip tone="dark" pips={2} totalPips={4} />
                   </div>
@@ -1727,6 +2063,7 @@ function FolioStudioApp() {
                     </div>
                   </div>
                 </ChamferPanel>
+                </div>
               </div>
             </div>
           </div>
@@ -1754,17 +2091,36 @@ function FolioStudioApp() {
           activeNav === 'daglatro' && !isPackOpening && !isTutorialFullscreen
             ? 'daglatro-active-mode'
             : ''
-        } ${isGoldenEventActive ? 'golden-event' : ''}`}
+        } ${
+          isSantaEventActive
+            ? 'santa-event'
+            : isGoldenEventActive
+              ? 'golden-event'
+              : christmasSeasonActive
+                ? 'christmas-season'
+                : ''
+        }`}
         style={
           unlockDistortionActive
             ? { filter: `url(#${FEATURE_UNLOCK_WAVE_FILTER_ID})` }
             : undefined
         }
       >
-        {isGoldenEventActive && <GoldenEventBackdrop />}
+        {isSantaEventActive && <SantaEventBackdrop />}
+        {!isSantaEventActive && isGoldenEventActive && <GoldenEventBackdrop />}
+        {christmasSeasonActive &&
+          !isGoldenEventActive &&
+          !isPackOpening &&
+          !isTutorialFullscreen &&
+          activeNav !== 'daglatro' && (
+            <>
+              <ChristmasAmbientFrostLayer />
+              <ChristmasWindowCorners />
+            </>
+          )}
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
-        <header className="daglatro-app-header border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
+        <header className="relative z-20 daglatro-app-header border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
           <div className="daglatro-app-header-row max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
             {/* Zone 1: Single Wordmark */}
             <a
@@ -1776,6 +2132,9 @@ function FolioStudioApp() {
               className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0"
             >
               <span className="relative inline-flex items-center justify-center w-7 h-7 shrink-0">
+                {christmasSeasonActive && (
+                  <ChristmasLogoSantaCap className="absolute -top-[10px] -left-[8px] w-[24px] h-[19px] z-10 -rotate-[18deg] drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]" />
+                )}
                 <img
                   src={BASE_APP_ICON_URL}
                   alt=""
@@ -2023,6 +2382,11 @@ function FolioStudioApp() {
               );
             })}
           </nav>
+          {christmasSeasonActive && !isGoldenEventActive && activeNav !== 'daglatro' && (
+            <div className="absolute -bottom-[13px] inset-x-0 z-20 pointer-events-none">
+              <ChristmasGarlandStrip compact />
+            </div>
+          )}
         </header>
         )}
 
@@ -2114,6 +2478,33 @@ function FolioStudioApp() {
               </span>
               <button
                 type="button"
+                onClick={handleToggleChristmasMusic}
+                data-testid="christmas-music-toggle-btn"
+                aria-pressed={christmasMusicEnabled}
+                title="Música navideña con copos de nieve"
+                className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                  christmasMusicEnabled
+                    ? 'text-[#6EE7B7] font-semibold'
+                    : 'text-[#CBD2D9] hover:text-[#7DD3FC]'
+                }`}
+              >
+                <Snowflake
+                  className={`w-3.5 h-3.5 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                  style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                  aria-hidden="true"
+                />
+                <span>
+                  Navidad:{' '}
+                  <strong className="font-mono-num">
+                    {christmasMusicEnabled ? '♪ ON' : 'OFF'}
+                  </strong>
+                </span>
+              </button>
+              <span aria-hidden="true" className="text-[#4B5262]">
+                /
+              </span>
+              <button
+                type="button"
                 onClick={handleToggleMute}
                 aria-label={muted ? 'Activar sonido ASMR' : 'Silenciar sonido ASMR'}
                 className="flex items-center gap-1.5 text-xs text-[#CBD2D9] hover:text-[#FFE600] transition-colors whitespace-nowrap cursor-pointer"
@@ -2130,10 +2521,27 @@ function FolioStudioApp() {
         </div>
         )}
 
+        {/* Dec 25 & Jan 6 Celebratory Multiplier Banner */}
+        {christmasTokenBoostInfo.isBoostDay && !isTutorialFullscreen && !isPackOpening && (
+          <ChristmasBoostDayBanner boostInfo={christmasTokenBoostInfo} />
+        )}
+
+        {/* Persistent 3-Minute Santa's Gift Countdown & Reminder Banner */}
+        {isSantaEventActive && !isTutorialFullscreen && (
+          <SantaEventCountdownBanner
+            remainingMs={santaRemainingMs}
+            compact={isPackOpening}
+            showGoToPacks={!isPackOpening && activeNav !== 'packs'}
+            onGoToPacks={() => setActiveNav('packs')}
+            onOpenDetails={() => setSantaAnnouncementOpen(true)}
+          />
+        )}
+
         {/* Persistent 3-Minute Golden Rush Countdown & Reminder Banner */}
-        {isGoldenEventActive && !isTutorialFullscreen && (
+        {!isSantaEventActive && isGoldenEventActive && !isTutorialFullscreen && (
           <GoldenEventCountdownBanner
             remainingMs={goldenRemainingMs}
+            extensionsUsed={goldenEventExtensions}
             compact={isPackOpening}
             showGoToPacks={!isPackOpening && activeNav !== 'packs'}
             onGoToPacks={() => setActiveNav('packs')}
@@ -2175,6 +2583,7 @@ function FolioStudioApp() {
                 balatroIntroSeen={Boolean(state.jimboBalatroIntroSeen)}
                 isJimboOpen={isJimboOpen}
                 isGoldenEventActive={isGoldenEventActive}
+                isSantaEventActive={isSantaEventActive}
                 onTriggerBalatroIntro={handleTriggerBalatroIntro}
                 onJimboEncountered={handleJimboEncountered}
                 onClaimDaily={handleClaimDaily}
@@ -2183,6 +2592,8 @@ function FolioStudioApp() {
                 onTokenCelebrationChange={setIsTokenCelebrating}
                 onTokenRevealed={handleTokenRevealed}
                 onOpenHelp={() => openSectionHelp('packs')}
+                onOpenChristmasEventModal={() => setChristmasEventModalOpen(true)}
+                christmasFocusNonce={christmasFocusNonce}
                 onInspectCard={(card) => {
                   setWildcardOpen(false);
                   setInspectingCard(card);
@@ -2459,24 +2870,65 @@ function FolioStudioApp() {
               onCaptureSaveData={handleCaptureSaveData}
               onRestoreSaveData={handleRestoreSaveData}
               onActivateGoldenEvent={activateGoldenEvent}
+              onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
               onResetAllData={handleResetAllData}
               onClose={() => setSaveLoadOpen(false)}
             />
           </Suspense>
         )}
 
+        {/* Manual Christmas Token Pullout Animation (via "xmastoken" code) */}
+        {manualChristmasTokenReveal && (
+          <ChristmasTokenGrandReveal
+            token={manualChristmasTokenReveal}
+            onClose={handleCloseManualChristmasTokenReveal}
+          />
+        )}
+
+        {/* Santa's Gift 3-Minute Festive Event Announcement Modal */}
+        <SantaEventAnnouncementModal
+          open={santaAnnouncementOpen && isSantaEventActive}
+          remainingMs={santaRemainingMs}
+          onGoToPacks={() => {
+            setSantaAnnouncementOpen(false);
+            setActiveNav('packs');
+          }}
+          onClose={() => setSantaAnnouncementOpen(false)}
+        />
+
         {/* Giant Pirate Token Secret Golden Event Announcement Modal */}
         <GoldenEventAnnouncementModal
           open={goldenAnnouncementOpen && isGoldenEventActive}
           tokensFound={state.tokensFound ?? 0}
           remainingMs={goldenRemainingMs}
+          extensionsUsed={goldenEventExtensions}
           onGoToPacks={() => {
             setGoldenAnnouncementOpen(false);
             setActiveNav('packs');
           }}
           onClose={() => setGoldenAnnouncementOpen(false)}
         />
+
+        {/* Christmas Event Announcement Modal (auto-opens once on first entry; reopens via Christmas banner) */}
+        {christmasEventModalOpen && (
+          <Suspense fallback={null}>
+            <ChristmasEventModal
+              open={christmasEventModalOpen}
+              christmasMusicEnabled={christmasMusicEnabled}
+              balatroUnlocked={isBalatroRevealed}
+              onToggleChristmasMusic={handleToggleChristmasMusic}
+              onGoToChristmasPacks={() => {
+                setActiveNav('packs');
+                setChristmasFocusNonce((n) => n + 1);
+              }}
+              onClose={() => setChristmasEventModalOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
+
+      {/* Realistic Christmas Snowflake Particle Overlay (1 every 5s when music enabled) */}
+      <ChristmasSnowOverlay active={christmasMusicEnabled} />
 
       {/* First-Time Feature Unlock Sequence (triggers when player is free) */}
       <FeatureUnlockOverlay

@@ -1,10 +1,10 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react';
 
 /**
  * Chamfered double-layer architectural frame:
  * Outer 1px clipped border shell + inner clipped surface so bevel diagonals render crisp 1px edges.
  */
-interface ChamferPanelProps {
+interface ChamferPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   children: ReactNode;
   variant?: 'light' | 'slate' | 'dark' | 'hazard';
   cut?: 'sm' | 'md' | 'lg';
@@ -44,15 +44,18 @@ export function ChamferPanel({
   className = '',
   innerClassName = '',
   'data-testid': testId,
+  style,
+  ...rest
 }: ChamferPanelProps) {
   const cutCls = CUT_CLASS[cut];
   const staggerStyle: CSSProperties | undefined =
     typeof staggerIndex === 'number'
-      ? ({ '--stagger-i': staggerIndex } as CSSProperties)
-      : undefined;
+      ? ({ '--stagger-i': staggerIndex, ...style } as CSSProperties)
+      : style;
 
   return (
     <div
+      {...rest}
       data-testid={testId}
       style={staggerStyle}
       className={`chamfer-shell p-[1px] ${cutCls} ${OUTER_BG[variant]} ${

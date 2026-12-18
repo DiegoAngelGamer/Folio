@@ -2753,5 +2753,335 @@ html.sw-render-mode .golden-banner-gleam {
   animation: none !important;
 }
 
+.santa-event {
+  --tactical-yellow: #E11D48;
+  --tactical-border: #10B981;
+}
 
+.tactical-blueprint-bg.santa-event {
+  background-color: #F4EFE6;
+  background-image:
+    radial-gradient(ellipse at 12% 0%, rgba(225, 29, 72, 0.14) 0%, transparent 48%),
+    radial-gradient(ellipse at 88% 4%, rgba(16, 185, 129, 0.14) 0%, transparent 48%),
+    radial-gradient(ellipse at 50% 95%, rgba(245, 158, 11, 0.12) 0%, transparent 52%),
+    linear-gradient(to right, rgba(16, 185, 129, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(225, 29, 72, 0.07) 1px, transparent 1px),
+    linear-gradient(to right, rgba(245, 158, 11, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 158, 11, 0.11) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
 
+.dark .tactical-blueprint-bg.santa-event {
+  background-color: #0D1412;
+  background-image:
+    radial-gradient(ellipse at 14% 0%, rgba(225, 29, 72, 0.20) 0%, transparent 48%),
+    radial-gradient(ellipse at 86% 4%, rgba(16, 185, 129, 0.20) 0%, transparent 48%),
+    radial-gradient(ellipse at 50% 96%, rgba(245, 158, 11, 0.14) 0%, transparent 54%),
+    linear-gradient(to right, rgba(52, 211, 153, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(251, 113, 133, 0.05) 1px, transparent 1px),
+    linear-gradient(to right, rgba(253, 224, 71, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(253, 224, 71, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.santa-event .daglatro-app-header {
+  background: linear-gradient(90deg, #FBF2F3 0%, #EFFAF5 50%, #FEF9E7 100%) !important;
+  border-color: #B91C1C !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 6px 22px -12px rgba(185, 28, 28, 0.36);
+}
+
+.dark .santa-event .daglatro-app-header {
+  background: linear-gradient(90deg, #270C13 0%, #09261E 52%, #241908 100%) !important;
+  border-color: rgba(253, 224, 71, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.16), 0 8px 24px -12px rgba(16, 185, 129, 0.32);
+}
+
+.santa-event .daglatro-app-mobile-nav {
+  background-color: #F4EFE6 !important;
+  border-color: rgba(185, 28, 28, 0.45) !important;
+}
+
+.dark .santa-event .daglatro-app-mobile-nav {
+  background-color: #0D1916 !important;
+  border-color: rgba(253, 224, 71, 0.35) !important;
+}
+
+.santa-event .daglatro-telemetry-ribbon {
+  background: linear-gradient(90deg, #450A0A 0%, #0B3B2E 50%, #450A0A 100%) !important;
+  border-color: #FDE047 !important;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.28), 0 4px 16px -8px rgba(16, 185, 129, 0.36);
+}
+
+.santa-event .chamfer-shell {
+  background-image: linear-gradient(
+    135deg,
+    #E11D48 0%,
+    #FDE047 26%,
+    #10B981 52%,
+    #F59E0B 78%,
+    #BE123C 100%
+  ) !important;
+  filter: drop-shadow(0 4px 12px rgba(185, 28, 28, 0.2));
+}
+
+.santa-event .chamfer-shell-inner {
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.32);
+}
+
+@keyframes santa-banner-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 14px rgba(225, 29, 72, 0.28),
+      inset 0 1px 0 rgba(254, 240, 138, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 24px rgba(16, 185, 129, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+}
+
+.santa-banner-gleam {
+  animation: santa-banner-pulse 3.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-banner-gleam {
+    animation: none !important;
+  }
+}
+
+html.sw-render-mode .santa-banner-gleam {
+  animation: none !important;
+}
+
+/* ============================================================================
+   SEASONAL WINTER / SOLSTICE ENDFIELD UI SKIN (active during Dec 18 – Jan 6)
+   Refined blueprint frost, pine, holly crimson & brass woven into existing geometry.
+   ============================================================================ */
+
+.tactical-blueprint-bg.christmas-season {
+  background-color: #EDF1F6;
+  background-image:
+    radial-gradient(ellipse at 12% 0%, rgba(125, 211, 252, 0.20) 0%, transparent 46%),
+    radial-gradient(ellipse at 86% 2%, rgba(16, 185, 129, 0.10) 0%, transparent 42%),
+    radial-gradient(ellipse at 50% 100%, rgba(190, 18, 60, 0.045) 0%, transparent 50%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.042) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.042) 1px, transparent 1px),
+    linear-gradient(to right, rgba(6, 95, 70, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(190, 18, 60, 0.068) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.dark .tactical-blueprint-bg.christmas-season {
+  background-color: #0B1114;
+  background-image:
+    radial-gradient(ellipse at 14% 0%, rgba(125, 211, 252, 0.14) 0%, transparent 46%),
+    radial-gradient(ellipse at 84% 4%, rgba(16, 185, 129, 0.13) 0%, transparent 44%),
+    radial-gradient(ellipse at 50% 100%, rgba(225, 29, 72, 0.075) 0%, transparent 52%),
+    linear-gradient(to right, rgba(224, 242, 254, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(224, 242, 254, 0.032) 1px, transparent 1px),
+    linear-gradient(to right, rgba(52, 211, 153, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(253, 224, 71, 0.058) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+}
+
+.christmas-season .tactical-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(6, 95, 70, 0.12) 0px,
+    rgba(6, 95, 70, 0.12) 2px,
+    transparent 2px,
+    transparent 7px,
+    rgba(190, 18, 60, 0.10) 7px,
+    rgba(190, 18, 60, 0.10) 9px,
+    transparent 9px,
+    transparent 16px
+  );
+}
+
+.dark .christmas-season .tactical-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(52, 211, 153, 0.15) 0px,
+    rgba(52, 211, 153, 0.15) 2px,
+    transparent 2px,
+    transparent 7px,
+    rgba(251, 113, 133, 0.13) 7px,
+    rgba(251, 113, 133, 0.13) 9px,
+    transparent 9px,
+    transparent 16px
+  );
+}
+
+.christmas-season .tactical-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(6, 95, 70, 0.36) 0px,
+      rgba(6, 95, 70, 0.36) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(190, 18, 60, 0.62) 0px,
+      rgba(190, 18, 60, 0.62) 1px,
+      transparent 1px,
+      transparent 40px
+    );
+  background-size: 100% 45%, 100% 100%;
+  background-position: bottom left, bottom left;
+  background-repeat: no-repeat;
+}
+
+.dark .christmas-season .tactical-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(186, 230, 253, 0.25) 0px,
+      rgba(186, 230, 253, 0.25) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(253, 224, 71, 0.62) 0px,
+      rgba(253, 224, 71, 0.62) 1px,
+      transparent 1px,
+      transparent 40px
+    );
+  background-size: 100% 45%, 100% 100%;
+  background-position: bottom left, bottom left;
+  background-repeat: no-repeat;
+}
+
+.christmas-season .daglatro-app-header {
+  position: relative;
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(240, 249, 255, 0.94) 50%,
+    rgba(240, 253, 244, 0.94) 100%
+  );
+  border-bottom-color: rgba(6, 95, 70, 0.34);
+}
+
+.dark .christmas-season .daglatro-app-header {
+  background-image: linear-gradient(
+    90deg,
+    rgba(19, 24, 30, 0.97) 0%,
+    rgba(13, 24, 24, 0.97) 52%,
+    rgba(24, 18, 22, 0.97) 100%
+  );
+  border-bottom-color: rgba(52, 211, 153, 0.28);
+}
+
+/* Razor-thin alpine ribbon crowning the top bar */
+.christmas-season .daglatro-app-header::before {
+  content: '';
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    #BE123C 0%,
+    #FDE047 26%,
+    #059669 52%,
+    #7DD3FC 76%,
+    #BE123C 100%
+  );
+  opacity: 0.9;
+}
+
+.christmas-season .daglatro-telemetry-ribbon {
+  background: linear-gradient(90deg, #161F1E 0%, #131B22 50%, #211619 100%);
+  border-bottom-color: rgba(253, 224, 71, 0.28);
+}
+
+.dark .christmas-season .daglatro-telemetry-ribbon {
+  background: linear-gradient(90deg, #0D1615 0%, #0B1117 50%, #170E12 100%);
+  border-bottom-color: rgba(125, 211, 252, 0.2);
+}
+
+/* Title screen top frost hairline & festive diagonal wedge edge */
+.xmas-title-bar-accent {
+  background: linear-gradient(
+    90deg,
+    #BE123C 0%,
+    #FDE047 28%,
+    #059669 56%,
+    #7DD3FC 80%,
+    #BE123C 100%
+  );
+}
+
+.xmas-title-wedge-seam {
+  background: linear-gradient(
+    180deg,
+    rgba(190, 18, 60, 0.85) 0%,
+    rgba(255, 230, 0, 0.95) 40%,
+    rgba(5, 150, 105, 0.85) 75%,
+    rgba(186, 230, 253, 0.85) 100%
+  );
+}
+
+/* Gentle diamond bulb twinkle & ambient frost crystal fall (GPU compositor-only) */
+@keyframes xmas-bulb-twinkle {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(0.9);
+  }
+}
+
+.xmas-bulb-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xmas-bulb-twinkle 3.2s ease-in-out infinite;
+}
+
+@keyframes xmas-ambient-fall {
+  0% {
+    transform: translate3d(0, -24px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--xmas-drift-x, 14px), 52vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(0, 106vh, 0) rotate(360deg);
+  }
+}
+
+.xmas-ambient-mote {
+  animation-name: xmas-ambient-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-bulb-twinkle,
+  .xmas-ambient-mote {
+    animation: none !important;
+  }
+  .xmas-ambient-mote {
+    display: none;
+  }
+}
+
+html.sw-render-mode .xmas-bulb-twinkle,
+html.sw-render-mode .xmas-ambient-mote {
+  animation: none !important;
+}
+
+html.sw-render-mode .xmas-ambient-mote {
+  display: none;
+}

@@ -13,6 +13,10 @@ import jimbo1Mp3Url from '../assets/sounds/jimbo1.mp3';
 import jimbo2Mp3Url from '../assets/sounds/jimbo2.mp3';
 import magicCrumpleOggUrl from '../assets/sounds/magic_crumple3.ogg';
 import multHit1OggUrl from '../assets/sounds/multhit1.ogg';
+import navidad1WavUrl from '../assets/sounds/navidad1.wav';
+import navidad2Mp3Url from '../assets/sounds/navidad2.mp3';
+import navidadRotarWavUrl from '../assets/sounds/navidadrotar.wav';
+import christmasThemeMp3Url from '../assets/sounds/christmastheme.mp3';
 import negativeOggUrl from '../assets/sounds/negative.ogg';
 import polychrome1OggUrl from '../assets/sounds/polychrome1.ogg';
 import seguroWavUrl from '../assets/sounds/seguro.wav';
@@ -83,6 +87,16 @@ class SoundEngine {
   private activeFireIntensityUpdater: ((intensity: number) => void) | null = null;
   private isFireLoopActive = false;
   private activeFireIntensity = 1;
+  private christmasRotateTimerId: number | null = null;
+  private isChristmasRotateActive = false;
+  private christmasRotateOwnerId: string | null = null;
+  private christmasRotateMode: 'synth' | 'navidadrotar' | null = null;
+  private christmasRotateGeneration = 0;
+  private christmasRotateStep = 0;
+  private christmasRotateActiveVoices = new Set<() => void>();
+  private christmasRotateFileStopper: (() => void) | null = null;
+  private christmasBgmAudio: HTMLAudioElement | null = null;
+  private christmasMusicEnabled = false;
   private expeditionCompleteAudioBuffer: AudioBuffer | null = null;
   private expeditionCompleteAudioBufferLoading: Promise<AudioBuffer | null> | null = null;
 
@@ -93,15 +107,42 @@ class SoundEngine {
       this.stopPackExplosionBuildup();
       this.stopUnlockReverseBuildup();
       this.stopDaglatroFireLoop();
+      this.stopChristmasRotateLoop();
     }
+    this.syncChristmasMusicPlayback();
   }
 
   /**
    * Warm up and resume Web Audio on direct user gesture (e.g. entering the studio)
-   * so subsequent queued animations play audio immediately without autoplay blocking.
+   * without blocking the transition frame with synchronous noise/IR synthesis.
    */
   unlock() {
-    this.getAudioBus();
+    if (this.muted || typeof window === 'undefined') return;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      if (this.bus && this.bus.ctx === this.ctx) return;
+      const warmBus = () => {
+        if (!this.muted && this.ctx && (!this.bus || this.bus.ctx !== this.ctx)) {
+          this.getAudioBus();
+        }
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(warmBus, { timeout: 350 });
+      } else {
+        window.setTimeout(warmBus, 24);
+      }
+    } catch {
+      // Ignore audio init errors
+    }
   }
 
   private getAudioBus(): MasterAudioBus | null {
@@ -170,8 +211,8 @@ class SoundEngine {
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    // Pre-cached 2-second white and pink noise buffers (zero GC churn on rapid interactions)
-    const bufferLen = Math.max(1, Math.floor(sampleRate * 2));
+    // Pre-cached 1-second looped white and pink noise buffers (faster cold init, zero audible change)
+    const bufferLen = Math.max(1, Math.floor(sampleRate * 1));
     const whiteNoise = ctx.createBuffer(1, bufferLen, sampleRate);
     const whiteData = whiteNoise.getChannelData(0);
     for (let i = 0; i < bufferLen; i++) {
@@ -1470,6 +1511,345 @@ class SoundEngine {
     if (this.muted) return;
     const key = getUmamusumeRevealSoundKey(tier);
     this.playWavUrl(key === 'umarare' ? umaRareWavUrl : umaCardWavUrl, 0.9);
+  }
+
+  preloadChristmasSounds() {
+    this.preloadUrls([navidad1WavUrl, navidad2Mp3Url, navidadRotarWavUrl]);
+  }
+
+  private playSynthesizedNavidad3() {
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    // Festive winter celesta & sleigh-bell sparkling chord (navidad3)
+    const celestaChord = [659.25, 987.77, 1318.51, 1567.98, 1975.53];
+    celestaChord.forEach((freq, idx) => {
+      const t0 = now + idx * 0.038;
+      const pan = (idx - 2) * 0.22;
+      const out = this.createVoiceRouter(bus, 0.56, pan);
+      [1, 2.0, 3.01].forEach((ratio, hIdx) => {
+        const osc = ctx.createOscillator();
+        osc.type = hIdx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t0);
+        const gain = ctx.createGain();
+        const peak = hIdx === 0 ? 0.082 : hIdx === 1 ? 0.032 : 0.014;
+        gain.gain.setValueAtTime(0.0008, t0);
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0006, t0 + (hIdx === 0 ? 0.52 : 0.26));
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t0);
+        osc.stop(t0 + 0.56);
+      });
+    });
+
+    // Crisp frost-chime sleigh-bell sparkle dust
+    const sleigh = this.startNoiseBurst(bus, false, now + 0.02, 0.14);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(5200, now + 0.02);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.001, now + 0.02);
+    sGain.gain.linearRampToValueAtTime(0.052, now + 0.035);
+    sGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.155);
+    sleigh.connect(hp);
+    hp.connect(sGain);
+    sGain.connect(this.createVoiceRouter(bus, 0.4, 0));
+  }
+
+  playChristmasCardReveal(revealIndex = 0) {
+    if (this.muted) return;
+    const slot = ((Math.floor(revealIndex) % 3) + 3) % 3;
+    if (slot === 0) {
+      this.playWavUrl(navidad1WavUrl, 0.9);
+    } else if (slot === 1) {
+      this.playWavUrl(navidad2Mp3Url, 0.88);
+    } else {
+      this.playSynthesizedNavidad3();
+    }
+  }
+
+  private emitChristmasRotateGrain() {
+    if (this.muted || !this.isChristmasRotateActive) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const notes = [1174.66, 1567.98, 1760.0, 2093.0, 1318.51, 2349.32];
+    const freq = notes[this.christmasRotateStep % notes.length];
+    const pan = Math.sin(this.christmasRotateStep * 0.85) * 0.34;
+    this.christmasRotateStep += 1;
+
+    const out = this.createVoiceRouter(bus, 0.38, pan);
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.008, now + 0.18);
+
+    const overtone = ctx.createOscillator();
+    overtone.type = 'triangle';
+    overtone.frequency.setValueAtTime(freq * 2.0, now);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0006, now + 0.19);
+
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0005, now);
+    og.gain.linearRampToValueAtTime(0.011, now + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
+
+    // Whisper-soft frost/sleigh shimmer bed
+    const bed = this.startNoiseBurst(bus, false, now, 0.12);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(4800, now);
+    bp.Q.setValueAtTime(4.2, now);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.0005, now);
+    bg.gain.linearRampToValueAtTime(0.012, now + 0.02);
+    bg.gain.exponentialRampToValueAtTime(0.0005, now + 0.115);
+
+    osc.connect(g);
+    overtone.connect(og);
+    bed.connect(bp);
+    bp.connect(bg);
+    g.connect(out);
+    og.connect(out);
+    bg.connect(out);
+
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + 0.21);
+    overtone.stop(now + 0.14);
+
+    let stopped = false;
+    const voiceStop = () => {
+      if (stopped) return;
+      stopped = true;
+      this.christmasRotateActiveVoices.delete(voiceStop);
+      const stopAt = ctx.currentTime;
+      try {
+        g.gain.cancelScheduledValues(stopAt);
+        g.gain.setValueAtTime(Math.max(0.0005, g.gain.value), stopAt);
+        g.gain.exponentialRampToValueAtTime(0.0004, stopAt + 0.032);
+        og.gain.cancelScheduledValues(stopAt);
+        og.gain.setValueAtTime(Math.max(0.0004, og.gain.value), stopAt);
+        og.gain.exponentialRampToValueAtTime(0.0004, stopAt + 0.025);
+        bg.gain.cancelScheduledValues(stopAt);
+        bg.gain.setValueAtTime(Math.max(0.0004, bg.gain.value), stopAt);
+        bg.gain.exponentialRampToValueAtTime(0.0004, stopAt + 0.025);
+        osc.stop(stopAt + 0.045);
+        overtone.stop(stopAt + 0.04);
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    };
+    this.christmasRotateActiveVoices.add(voiceStop);
+    osc.onended = () => {
+      this.christmasRotateActiveVoices.delete(voiceStop);
+    };
+  }
+
+  private startNavidadRotarLoop(generation: number) {
+    const startHtmlFallback = () => {
+      if (
+        generation !== this.christmasRotateGeneration ||
+        !this.isChristmasRotateActive ||
+        this.muted ||
+        typeof Audio === 'undefined'
+      ) {
+        return;
+      }
+      try {
+        const audio = new Audio(navidadRotarWavUrl);
+        audio.loop = true;
+        audio.volume = 0.65;
+        let stopped = false;
+        this.christmasRotateFileStopper = () => {
+          if (stopped) return;
+          stopped = true;
+          try {
+            audio.pause();
+            audio.currentTime = 0;
+            audio.src = '';
+          } catch {
+            // Ignore audio cleanup issues
+          }
+        };
+        void audio.play().catch(() => {
+          // Ignore browser autoplay restrictions
+        });
+      } catch {
+        // Ignore audio errors
+      }
+    };
+
+    const startDecodedBuffer = (ctx: AudioContext, bus: MasterAudioBus, buffer: AudioBuffer) => {
+      if (
+        generation !== this.christmasRotateGeneration ||
+        !this.isChristmasRotateActive ||
+        this.muted
+      ) {
+        return;
+      }
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.72, now + 0.032);
+      src.connect(gain);
+      gain.connect(bus.dryInput);
+      src.start(now);
+
+      let stopped = false;
+      this.christmasRotateFileStopper = () => {
+        if (stopped) return;
+        stopped = true;
+        const stopAt = ctx.currentTime;
+        try {
+          gain.gain.cancelScheduledValues(stopAt);
+          gain.gain.setValueAtTime(Math.max(0.0008, gain.gain.value), stopAt);
+          gain.gain.exponentialRampToValueAtTime(0.0005, stopAt + 0.055);
+          src.stop(stopAt + 0.068);
+        } catch {
+          try {
+            src.stop();
+          } catch {
+            // Ignore already-stopped source
+          }
+        }
+        window.setTimeout(() => {
+          try {
+            src.disconnect();
+            gain.disconnect();
+          } catch {
+            // Ignore already-disconnected nodes
+          }
+        }, 120);
+      };
+    };
+
+    const bus = this.getAudioBus();
+    if (!bus) {
+      startHtmlFallback();
+      return;
+    }
+
+    const cached = this.wavBufferCache.get(navidadRotarWavUrl);
+    if (cached) {
+      startDecodedBuffer(bus.ctx, bus, cached);
+      return;
+    }
+
+    void this.loadWavBuffer(bus.ctx, navidadRotarWavUrl).then((decoded) => {
+      if (
+        generation !== this.christmasRotateGeneration ||
+        !this.isChristmasRotateActive ||
+        this.muted
+      ) {
+        return;
+      }
+      if (decoded && this.ctx && this.bus) {
+        startDecodedBuffer(this.ctx, this.bus, decoded);
+      } else {
+        startHtmlFallback();
+      }
+    });
+  }
+
+  startChristmasRotateLoop(finishId?: FinishId, ownerId?: string) {
+    if (this.muted || typeof window === 'undefined') return;
+    const mode: 'synth' | 'navidadrotar' =
+      finishId === 'navidena' || finishId === 'fuegos-artificiales' ? 'navidadrotar' : 'synth';
+    const owner = ownerId ?? '__default__';
+
+    if (
+      this.isChristmasRotateActive &&
+      this.christmasRotateOwnerId === owner &&
+      this.christmasRotateMode === mode
+    ) {
+      return;
+    }
+
+    // Force-stop any previous card/mode rotation sound immediately so audio always overwrites cleanly
+    this.stopChristmasRotateLoop();
+
+    const generation = this.christmasRotateGeneration;
+    this.isChristmasRotateActive = true;
+    this.christmasRotateOwnerId = owner;
+    this.christmasRotateMode = mode;
+
+    if (mode === 'navidadrotar') {
+      this.startNavidadRotarLoop(generation);
+      return;
+    }
+
+    this.emitChristmasRotateGrain();
+    this.christmasRotateTimerId = window.setInterval(() => {
+      this.emitChristmasRotateGrain();
+    }, 175);
+  }
+
+  stopChristmasRotateLoop(ownerId?: string) {
+    if (
+      ownerId !== undefined &&
+      this.christmasRotateOwnerId !== null &&
+      this.christmasRotateOwnerId !== ownerId
+    ) {
+      return;
+    }
+    this.christmasRotateGeneration += 1;
+    if (this.christmasRotateTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.christmasRotateTimerId);
+      this.christmasRotateTimerId = null;
+    }
+    this.isChristmasRotateActive = false;
+    this.christmasRotateOwnerId = null;
+    this.christmasRotateMode = null;
+    if (this.christmasRotateFileStopper) {
+      const stopFile = this.christmasRotateFileStopper;
+      this.christmasRotateFileStopper = null;
+      stopFile();
+    }
+    for (const stopVoice of Array.from(this.christmasRotateActiveVoices)) {
+      stopVoice();
+    }
+    this.christmasRotateActiveVoices.clear();
+  }
+
+  private syncChristmasMusicPlayback() {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (this.christmasMusicEnabled && !this.muted) {
+      if (!this.christmasBgmAudio) {
+        const audio = new Audio(christmasThemeMp3Url);
+        audio.loop = true;
+        audio.volume = 0.36;
+        audio.preload = 'auto';
+        this.christmasBgmAudio = audio;
+      }
+      if (this.christmasBgmAudio.paused) {
+        void this.christmasBgmAudio.play().catch(() => {
+          // Browser autoplay may require next user gesture if called programmatically
+        });
+      }
+    } else if (this.christmasBgmAudio && !this.christmasBgmAudio.paused) {
+      this.christmasBgmAudio.pause();
+    }
+  }
+
+  setChristmasMusicEnabled(enabled: boolean) {
+    this.christmasMusicEnabled = enabled;
+    this.syncChristmasMusicPlayback();
+  }
+
+  isChristmasMusicEnabled(): boolean {
+    return this.christmasMusicEnabled;
   }
 
   preloadPackExplosionSounds() {

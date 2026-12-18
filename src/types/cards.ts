@@ -20,7 +20,12 @@ export type FinishId =
   | 'die-cut'
   | 'ghost-rare'
   | 'lenticular'
-  | 'oro-macizo';
+  | 'oro-macizo'
+  | 'bajo-cero'
+  | 'nevada'
+  | 'navidena'
+  | 'fuegos-artificiales'
+  | 'tallado-madera';
 
 export type RarityTier = 'Estándar' | 'Especial' | 'Rara' | 'Ultra Rara' | 'Mítica';
 
@@ -51,6 +56,7 @@ export interface FinishSpec {
   interactiveHint?: string;
   interactiveTool?: 'uv' | 'thermal' | 'dark' | 'tilt';
   isSecret?: boolean;
+  limitedEvent?: 'pirate' | 'christmas';
 }
 
 export type BookSeriesId =
@@ -159,7 +165,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro' | 'matematicas';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro' | 'matematicas' | 'navideno' | 'navideno-poke-balatro';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -175,7 +181,8 @@ export interface PackSpec {
 
 export interface PackTokenDrop {
   id: string;
-  name: 'Pirate Shop Access [ T O K E N ]';
+  tokenKind?: 'pirate' | 'christmas';
+  name: 'Pirate Shop Access [ T O K E N ]' | 'Christmas Shop Access [ T O K E N ]';
   refundCoins: number;
   imageUrl: string;
 }

@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CHRISTMAS_TOKEN_BASE_CHANCE,
+  CHRISTMAS_TOKEN_BOOST_MULTIPLIER,
+  CHRISTMAS_TOKEN_IMAGE_URL,
   computeCollectionStats,
+  computeGoldenEventTokenExtension,
   createCardInstance,
   createInitialCollectorState,
   DAGLATRO_UNLOCK_BALATRO_PACK_COUNT,
@@ -12,9 +16,13 @@ import {
   getAchievementProgress,
   getBalatroPacksOpenedCount,
   getBaseArchiveDuplicateSummary,
+  getChristmasTokenBoostInfo,
+  getChristmasTokenDropChance,
   getDailyRewardStatus,
   getDuplicateGroups,
   GOLDEN_EVENT_DURATION_MS,
+  GOLDEN_EVENT_EXTENSION_MS,
+  GOLDEN_EVENT_MAX_EXTENSIONS,
   GOLDEN_EVENT_PACK_COST,
   GOLDEN_EVENT_TOKEN_INTERVAL,
   getMarketBulkSellSummary,
@@ -25,14 +33,18 @@ import {
   getUnlockedHonkaiCardIds,
   getUnlockedUmamusumeCardIds,
   isBalatroContentUnlocked,
+  isChristmasEventActive,
   isDaglatroUnlocked,
+  isEventPack,
   isSeriesPack,
   isSpecialLenticularCandidate,
   pickCardForFinish,
+  PIRATE_TOKEN_BASE_CHANCE,
   PIRATE_TOKEN_IMAGE_URL,
   recordPirateTokenFound,
   rollPack,
   rollPackOutcome,
+  SANTA_GIFT_FINISH_POOL,
   SECRET_DDLC_CARD_ID,
   shouldTriggerGoldenEvent,
   toggleMarketLockKey,
@@ -40,7 +52,7 @@ import {
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP } from '../data/catalog';
-import { FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
+import { ALL_PACKS, FINISHES, FINISH_MAP, LIMITED_FINISHES, PACKS } from '../data/finishes';
 import {
   MATEMATICAS_BASE_CARDS,
   MATEMATICAS_BOOK_SERIES,
@@ -1272,6 +1284,56 @@ test('Pre-update saves that already met token requirements (>= 5 tokens without 
     getNextGoldenEventTokenTarget(6, { hasGoldenFinishCard: true }),
     10
   );
+
+  // Extending Golden Rush during an active event adds +30s up to max 3 times
+  assert.equal(GOLDEN_EVENT_EXTENSION_MS, 30_000);
+  assert.equal(GOLDEN_EVENT_MAX_EXTENSIONS, 3);
+
+  const nowMs = 1_000_000;
+  const inactiveExt = computeGoldenEventTokenExtension({
+    endsAt: null,
+    extensionsUsed: 0,
+    nowMs,
+  });
+  assert.equal(inactiveExt.extended, false);
+  assert.equal(inactiveExt.capReached, false);
+
+  const expiredExt = computeGoldenEventTokenExtension({
+    endsAt: nowMs - 1,
+    extensionsUsed: 0,
+    nowMs,
+  });
+  assert.equal(expiredExt.extended, false);
+  assert.equal(expiredExt.capReached, false);
+
+  let activeEndsAt = nowMs + GOLDEN_EVENT_DURATION_MS;
+  let extUsed = 0;
+  for (let i = 1; i <= 3; i++) {
+    const step = computeGoldenEventTokenExtension({
+      endsAt: activeEndsAt,
+      extensionsUsed: extUsed,
+      nowMs,
+    });
+    assert.equal(step.extended, true);
+    assert.equal(step.addedMs, 30_000);
+    assert.equal(step.nextExtensionsUsed, i);
+    assert.equal(step.nextEndsAt, activeEndsAt + 30_000);
+    assert.equal(step.capReached, false);
+    activeEndsAt = step.nextEndsAt;
+    extUsed = step.nextExtensionsUsed;
+  }
+
+  // 4th token during the same Golden Rush does NOT extend beyond 3x cap
+  const capped = computeGoldenEventTokenExtension({
+    endsAt: activeEndsAt,
+    extensionsUsed: extUsed,
+    nowMs,
+  });
+  assert.equal(capped.extended, false);
+  assert.equal(capped.addedMs, 0);
+  assert.equal(capped.nextEndsAt, activeEndsAt);
+  assert.equal(capped.nextExtensionsUsed, 3);
+  assert.equal(capped.capReached, true);
 });
 
 test('Matemáticas series catalog, vectorized base symbols, Wikimedia portraits, and sacred lenticulars meet spec', () => {
@@ -1572,6 +1634,237 @@ test('getUnlockedHonkaiCardIds unlocks owned Honkai cards including new Silver W
     unlocked.sort(),
     ['hsr-firefly', 'hsr-silver-wolf-e', 'prod-hsr-firefly', 'prod-hsr-silver-wolf']
   );
+});
+
+test('Christmas Event window covers Dec 18 through Jan 6 across year boundary and Limited Editions metadata stays coherent', () => {
+  assert.equal(isChristmasEventActive(new Date(2026, 11, 17, 23, 59)), false);
+  assert.equal(isChristmasEventActive(new Date(2026, 11, 18, 0, 0)), true);
+  assert.equal(isChristmasEventActive(new Date(2026, 11, 25, 12, 0)), true);
+  assert.equal(isChristmasEventActive(new Date(2026, 11, 31, 23, 59)), true);
+  assert.equal(isChristmasEventActive(new Date(2027, 0, 1, 0, 0)), true);
+  assert.equal(isChristmasEventActive(new Date(2027, 0, 6, 23, 59)), true);
+  assert.equal(isChristmasEventActive(new Date(2027, 0, 7, 0, 0)), false);
+
+  assert.equal(isEventPack('navideno'), true);
+  assert.equal(isSeriesPack('navideno'), false);
+  assert.equal(isEventPack('navideno-poke-balatro'), true);
+  assert.equal(isSeriesPack('navideno-poke-balatro'), false);
+  assert.ok(ALL_PACKS.some((p) => p.id === 'navideno'));
+  assert.ok(ALL_PACKS.some((p) => p.id === 'navideno-poke-balatro'));
+  assert.deepEqual(
+    LIMITED_FINISHES.map((f) => f.id),
+    ['oro-macizo', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales', 'tallado-madera']
+  );
+  assert.ok(FINISH_MAP['oro-macizo'].description.toLowerCase().includes('evento pirata secreto'));
+  assert.equal(
+    CARD_MAP['prod-panzaleon']?.lenticularPhaseUrls?.left,
+    'https://i.imgur.com/xPYl8Jr.png'
+  );
+  assert.equal(
+    CARD_MAP['prod-panzaleon']?.lenticularPhaseUrls?.right,
+    'https://i.imgur.com/KnlGOZ3.png'
+  );
+});
+
+test('Separated Christmas packs respect series filtering, tallado-madera dominance, and rebalanced Cracked Ice odds', () => {
+  const allowedChristmasFinishes = new Set([
+    'tallado-madera',
+    'bajo-cero',
+    'nevada',
+    'cracked-ice',
+    'fuegos-artificiales',
+    'navidena',
+  ]);
+  const counts: Record<string, number> = {
+    'tallado-madera': 0,
+    'bajo-cero': 0,
+    nevada: 0,
+    'cracked-ice': 0,
+    'fuegos-artificiales': 0,
+    navidena: 0,
+  };
+  const seenMainSeries = new Set<string>();
+
+  let seed = 20261218;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let i = 0; i < 280; i++) {
+    const cards = rollPack('navideno', rng);
+    assert.equal(cards.length, 5);
+    for (const c of cards) {
+      assert.ok(
+        allowedChristmasFinishes.has(c.finishId),
+        `Unexpected finish ${c.finishId} inside Sobre Navideño`
+      );
+      counts[c.finishId] = (counts[c.finishId] ?? 0) + 1;
+      const def = CARD_MAP[c.cardId];
+      assert.ok(def && !def.isWildcard && !def.isSecret && !def.isProdigious && !def.prodigiousExcludeFromPacks);
+      assert.notEqual(def.series, 'Pokémon');
+      assert.notEqual(def.series, 'Balatro');
+      seenMainSeries.add(def.series);
+    }
+  }
+
+  assert.ok(counts['tallado-madera'] > counts['bajo-cero']);
+  assert.ok(counts['bajo-cero'] > counts['cracked-ice']);
+  assert.ok(counts['nevada'] > counts['cracked-ice']);
+  assert.ok(counts['tallado-madera'] > counts['cracked-ice']);
+  assert.ok(counts['fuegos-artificiales'] > 0, 'Expected Fuegos artificiales pulls over 280 packs');
+  assert.ok(counts['navidena'] > 0, 'Expected Navideña mythic pulls over 280 packs');
+  assert.ok(seenMainSeries.size >= 4, `Expected cards from non-PKM/Balatro series, got ${seenMainSeries.size}`);
+
+  // Dedicated Pokémon & Balatro Christmas pack drops ONLY Pokémon and Balatro
+  let pkmCount = 0;
+  let balatroCount = 0;
+  for (let i = 0; i < 160; i++) {
+    const cards = rollPack('navideno-poke-balatro', rng);
+    assert.equal(cards.length, 5);
+    for (const c of cards) {
+      assert.ok(
+        allowedChristmasFinishes.has(c.finishId),
+        `Unexpected finish ${c.finishId} inside Sobre Navideño PKM & Balatro`
+      );
+      const def = CARD_MAP[c.cardId];
+      assert.ok(def && !def.isWildcard && !def.isSecret && !def.isProdigious && !def.prodigiousExcludeFromPacks);
+      assert.ok(
+        def.series === 'Pokémon' || def.series === 'Balatro',
+        `Expected only Pokémon or Balatro, got ${def.series}`
+      );
+      if (def.series === 'Pokémon') pkmCount++;
+      if (def.series === 'Balatro') balatroCount++;
+    }
+  }
+  assert.ok(pkmCount > 250 && balatroCount > 250, `Expected balanced PKM/Balatro split, got ${pkmCount}/${balatroCount}`);
+
+  // Normal packs must NEVER drop any Limited Edition
+  for (const packId of ['standard', 'collector', 'aegis', 'balatro'] as const) {
+    for (let i = 0; i < 40; i++) {
+      const cards = rollPack(packId, rng);
+      for (const c of cards) {
+        assert.notEqual(c.finishId, 'tallado-madera');
+        assert.notEqual(c.finishId, 'bajo-cero');
+        assert.notEqual(c.finishId, 'nevada');
+        assert.notEqual(c.finishId, 'fuegos-artificiales');
+        assert.notEqual(c.finishId, 'navidena');
+        assert.notEqual(c.finishId, 'oro-macizo');
+      }
+    }
+  }
+
+  // Stats dynamically expand totalFinishes from 21 as Limited Editions are collected
+  const baseOnly = [createCardInstance('xb-pyra', 'holo', () => 0.1)];
+  assert.equal(computeCollectionStats(baseOnly).totalFinishes, 21);
+
+  const withWinter = [
+    ...baseOnly,
+    createCardInstance('xb-pyra', 'bajo-cero', () => 0.2),
+    createCardInstance('xb-mythra', 'nevada', () => 0.3),
+    createCardInstance('xb-pneuma', 'navidena', () => 0.4),
+    createCardInstance('hsr-firefly', 'fuegos-artificiales', () => 0.5),
+    createCardInstance('xc3-noah', 'tallado-madera', () => 0.6),
+  ];
+  assert.equal(computeCollectionStats(withWinter).totalFinishes, 26);
+  assert.equal(computeCollectionStats(withWinter).uniqueFinishes, 6);
+});
+
+test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gift pack finishes', () => {
+  assert.ok(CHRISTMAS_TOKEN_BASE_CHANCE < PIRATE_TOKEN_BASE_CHANCE);
+  assert.equal(CHRISTMAS_TOKEN_BOOST_MULTIPLIER, 3);
+
+  const regularXmas = new Date(2026, 11, 20, 12, 0, 0);
+  const dec25 = new Date(2026, 11, 25, 12, 0, 0);
+  const jan6 = new Date(2027, 0, 6, 12, 0, 0);
+  const offSeason = new Date(2026, 10, 15, 12, 0, 0);
+
+  const regInfo = getChristmasTokenBoostInfo(regularXmas);
+  assert.equal(regInfo.active, true);
+  assert.equal(regInfo.isBoostDay, false);
+  assert.equal(regInfo.multiplier, 1);
+  assert.equal(regInfo.effectiveChance, CHRISTMAS_TOKEN_BASE_CHANCE);
+
+  const dec25Info = getChristmasTokenBoostInfo(dec25);
+  assert.equal(dec25Info.active, true);
+  assert.equal(dec25Info.isBoostDay, true);
+  assert.equal(dec25Info.multiplier, 3);
+  assert.equal(dec25Info.effectiveChance, CHRISTMAS_TOKEN_BASE_CHANCE * 3);
+
+  const jan6Info = getChristmasTokenBoostInfo(jan6);
+  assert.equal(jan6Info.active, true);
+  assert.equal(jan6Info.isBoostDay, true);
+  assert.equal(jan6Info.multiplier, 3);
+  assert.equal(jan6Info.effectiveChance, CHRISTMAS_TOKEN_BASE_CHANCE * 3);
+
+  const offInfo = getChristmasTokenBoostInfo(offSeason);
+  assert.equal(offInfo.active, false);
+  assert.equal(offInfo.isBoostDay, false);
+  assert.equal(offInfo.multiplier, 0);
+  assert.equal(getChristmasTokenDropChance(offSeason, 100), 0);
+  assert.equal(getChristmasTokenDropChance(dec25, 0), 0);
+
+  // Exclusive to Christmas event dates
+  const droppedInEvent = rollPackOutcome('standard', {
+    now: regularXmas,
+    christmasTokenRoll: 0,
+    tokenRoll: 0.99,
+    secretRoll: 0.99,
+    jimboRoll: 0.99,
+  });
+  assert.ok(droppedInEvent.tokenDrop);
+  assert.equal(droppedInEvent.tokenDrop.tokenKind, 'christmas');
+  assert.equal(droppedInEvent.tokenDrop.imageUrl, CHRISTMAS_TOKEN_IMAGE_URL);
+  assert.equal(droppedInEvent.tokenDrop.refundCoins, 100);
+
+  const blockedOutsideEvent = rollPackOutcome('standard', {
+    now: offSeason,
+    christmasTokenRoll: 0,
+    tokenRoll: 0.99,
+    secretRoll: 0.99,
+    jimboRoll: 0.99,
+  });
+  assert.equal(blockedOutsideEvent.tokenDrop, null);
+
+  // Santa's Gift free packs: never drop nested tokens, only allowed rare festive / Oro Macizo / rare finishes
+  const allowedSantaFinishes = new Set(SANTA_GIFT_FINISH_POOL.map((f) => f.finishId));
+  let seed = 12252026;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let sawOroMacizo = false;
+  let sawChristmasRare = false;
+  for (let i = 0; i < 80; i++) {
+    const out = rollPackOutcome('standard', {
+      rng,
+      now: dec25,
+      santaGiftActive: true,
+      packCostOverride: 0,
+      tokenRoll: 0,
+      christmasTokenRoll: 0,
+      secretRoll: 0.99,
+      jimboRoll: 0.99,
+    });
+    assert.equal(out.tokenDrop, null);
+    for (const c of out.cards) {
+      assert.ok(allowedSantaFinishes.has(c.finishId), `Unexpected Santa Gift finish: ${c.finishId}`);
+      if (c.finishId === 'oro-macizo') sawOroMacizo = true;
+      if (
+        c.finishId === 'bajo-cero' ||
+        c.finishId === 'nevada' ||
+        c.finishId === 'fuegos-artificiales' ||
+        c.finishId === 'navidena'
+      ) {
+        sawChristmasRare = true;
+      }
+      if (c.finishId !== 'lenticular') {
+        assert.ok(!CARD_MAP[c.cardId]?.isProdigious);
+      }
+    }
+  }
+  assert.ok(sawOroMacizo, 'Expected Oro Macizo pulls during Santa Gift event');
+  assert.ok(sawChristmasRare, 'Expected rare Christmas finish pulls during Santa Gift event');
 });
 
 

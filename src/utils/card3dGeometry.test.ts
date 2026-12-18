@@ -100,4 +100,14 @@ describe('card3dGeometry', () => {
     assert.match(CARD_EDGE_FRAGMENT_SHADER, /uniform float uHasAlphaMask/);
     assert.match(CARD_EDGE_FRAGMENT_SHADER, /discard;/);
   });
+
+  it('keeps uFinishMode == 26 GLSL identifiers valid and scoped (noise2 & woodAspectEdge)', () => {
+    const mode26Idx = CARD_FRAGMENT_SHADER.indexOf('else if (uFinishMode == 26)');
+    assert.ok(mode26Idx >= 0);
+    const mode26Block = CARD_FRAGMENT_SHADER.slice(mode26Idx, mode26Idx + 2400);
+    assert.doesNotMatch(mode26Block, /\bvalueNoise\s*\(/);
+    assert.doesNotMatch(mode26Block, /\baspectEdge\b/);
+    assert.match(mode26Block, /\bnoise2\s*\(/);
+    assert.match(mode26Block, /float\s+woodAspectEdge\s*=/);
+  });
 });

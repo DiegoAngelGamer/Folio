@@ -311,6 +311,7 @@ export function buildDieCutAcetateGeometry(): THREE.BufferGeometry {
 
 const cachedSlabGeometries = new Map<'std' | 'die', THREE.BufferGeometry>();
 let cachedAcetateGeometry: THREE.BufferGeometry | null = null;
+let cachedSantaHatGeometry: THREE.BufferGeometry | null = null;
 
 export function getCardSlabGeometry(isDieCut: boolean): THREE.BufferGeometry {
   const key = isDieCut ? 'die' : 'std';
@@ -327,6 +328,13 @@ export function getDieCutAcetateGeometry(): THREE.BufferGeometry {
     cachedAcetateGeometry = buildDieCutAcetateGeometry();
   }
   return cachedAcetateGeometry;
+}
+
+export function getSantaHatGeometry(): THREE.BufferGeometry {
+  if (!cachedSantaHatGeometry) {
+    cachedSantaHatGeometry = new THREE.PlaneGeometry(CARD_WORLD_W * 0.72, 0.45);
+  }
+  return cachedSantaHatGeometry;
 }
 
 export const CARD_BACK_VERTEX_SHADER = `
@@ -469,3 +477,57 @@ void main() {
   #include <colorspace_fragment>
 }
 `;
+
+export const CARD_SANTA_HAT_VERTEX_SHADER = `
+varying vec2 vUv;
+varying vec3 vNormalView;
+void main() {
+  vUv = uv;
+  vNormalView = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const CARD_SANTA_HAT_FRAGMENT_SHADER = `
+precision highp float;
+
+varying vec2 vUv;
+varying vec3 vNormalView;
+
+uniform sampler2D uMap;
+uniform vec2 uTilt;
+uniform float uLightsOff;
+
+vec3 linearToSrgb(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+}
+
+vec3 srgbToLinear(vec3 c) {
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+void main() {
+  vec4 tex = texture2D(uMap, vUv, -0.4);
+  if (tex.a < 0.04) {
+    discard;
+  }
+
+  vec3 col = linearToSrgb(tex.rgb);
+  vec2 tiltNorm = clamp(vec2(uTilt.y / 24.0, -uTilt.x / 24.0), -1.4, 1.4);
+  vec3 N = normalize(vNormalView);
+  vec3 lightDir = normalize(vec3(tiltNorm.x * 0.75 + 0.25, tiltNorm.y * 0.75 + 0.45, 1.0));
+  vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
+
+  float velvetSheen = pow(max(dot(N, halfVec), 0.0), 12.0);
+  float rimSoft = pow(1.0 - clamp(abs(dot(N, vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 2.0);
+  col += vec3(1.0, 0.96, 0.90) * (velvetSheen * 0.14 + rimSoft * 0.16);
+
+  if (uLightsOff > 0.5) {
+    col *= 0.42;
+  }
+
+  gl_FragColor = vec4(srgbToLinear(clamp(col, 0.0, 1.0)), tex.a);
+  #include <colorspace_fragment>
+}
+`;
+

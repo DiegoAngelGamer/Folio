@@ -460,6 +460,260 @@ function paintMatematicasFront(canvas: HTMLCanvasElement, pack: PackSpec) {
   ctx.restore();
 }
 
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number
+) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i * Math.PI) / 4 - Math.PI / 2;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function paintNavidenoFront(canvas: HTMLCanvasElement, pack: PackSpec) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w / 2;
+  const cy = h * 0.5;
+  const isPokeBalatro = pack.id === 'navideno-poke-balatro';
+
+  // Deep alpine evergreen (standard event) vs Crimson-Ruby Velvet & Sapphire (PKM & Balatro event)
+  const bg = ctx.createRadialGradient(cx, cy - 20, 44, cx, cy, h * 0.76);
+  if (isPokeBalatro) {
+    bg.addColorStop(0, '#991B1B');
+    bg.addColorStop(0.38, '#5E0D1B');
+    bg.addColorStop(0.72, '#1E1B4B');
+    bg.addColorStop(1, '#070913');
+  } else {
+    bg.addColorStop(0, '#0F5132');
+    bg.addColorStop(0.38, '#0B3B2E');
+    bg.addColorStop(0.72, '#0A1E2F');
+    bg.addColorStop(1, '#040B13');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Architectural diagonal frost guilloche rays
+  ctx.save();
+  ctx.translate(cx, cy - 44);
+  for (let i = 0; i < 16; i++) {
+    ctx.rotate((Math.PI * 2) / 16);
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(250, 204, 21, 0.08)' : 'rgba(125, 211, 252, 0.065)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-22, -350);
+    ctx.lineTo(22, -350);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Scattered snowfall dust specks inside wrapper foil
+  ctx.save();
+  for (let i = 0; i < 84; i++) {
+    const sx = ((i * 197 + 41) % (w - 40)) + 20;
+    const sy = ((i * 263 + 118) % (h - 240)) + 110;
+    const sr = i % 5 === 0 ? 3.2 : i % 3 === 0 ? 2.1 : 1.3;
+    ctx.fillStyle =
+      i % 6 === 0
+        ? 'rgba(253, 230, 138, 0.65)'
+        : 'rgba(224, 242, 254, 0.55)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Outer champagne-gold & frosted-ice double frame below tear seam
+  ctx.save();
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(36, 260, w - 72, h - 376);
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.52)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(48, 272, w - 96, h - 400);
+
+  // Ruby crimson festive corner fillets
+  ctx.fillStyle = 'rgba(190, 18, 60, 0.85)';
+  ctx.fillRect(36, 260, 28, 6);
+  ctx.fillRect(36, 260, 6, 28);
+  ctx.fillRect(w - 64, 260, 28, 6);
+  ctx.fillRect(w - 42, 260, 6, 28);
+  ctx.fillRect(36, h - 122, 28, 6);
+  ctx.fillRect(36, h - 144, 6, 28);
+  ctx.fillRect(w - 64, h - 122, 28, 6);
+  ctx.fillRect(w - 42, h - 144, 6, 28);
+  ctx.restore();
+
+  // Central Geometric Endfield Snowflake & Star of Bethlehem Crest
+  const crestY = cy - 44;
+  ctx.save();
+  // Soft emerald-gold halo behind crest
+  const halo = ctx.createRadialGradient(cx, crestY, 16, cx, crestY, 210);
+  halo.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+  halo.addColorStop(0.55, 'rgba(125, 211, 252, 0.14)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, crestY, 210, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chamfered architectural diamond ring
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, crestY - 168);
+  ctx.lineTo(cx + 148, crestY);
+  ctx.lineTo(cx, crestY + 168);
+  ctx.lineTo(cx - 148, crestY);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Hexagonal snowflake geometry arms
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (let a = 0; a < 6; a++) {
+    const ang = (a * Math.PI) / 3;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    ctx.beginPath();
+    ctx.moveTo(cx + dx * 28, crestY + dy * 28);
+    ctx.lineTo(cx + dx * 124, crestY + dy * 124);
+    ctx.stroke();
+
+    // Crystalline V-branches
+    const px = -dy;
+    const py = dx;
+    const bx = cx + dx * 82;
+    const by = crestY + dy * 82;
+    ctx.beginPath();
+    ctx.moveTo(bx + px * 24 - dx * 14, by + py * 24 - dy * 14);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(bx - px * 24 - dx * 14, by - py * 24 - dy * 14);
+    ctx.stroke();
+  }
+
+  // Ruby & Gold central star medallion
+  ctx.fillStyle = '#881337';
+  ctx.beginPath();
+  ctx.arc(cx, crestY, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = '#FEF08A';
+  drawFourPointStar(ctx, cx, crestY, 44, 12);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(cx, crestY);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#FACC15';
+  drawFourPointStar(ctx, 0, 0, 30, 8);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  // Top & Bottom serrated crimp foil bands with crimson-gold sheen
+  for (const [yStart, bandH] of [
+    [0, 96],
+    [h - 92, 92],
+  ] as const) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.44)';
+    ctx.fillRect(0, yStart, w, bandH);
+    for (let x = 0; x < w; x += 10) {
+      ctx.fillStyle = x % 20 === 0 ? 'rgba(250,204,21,0.22)' : 'rgba(125,211,252,0.16)';
+      ctx.fillRect(x, yStart, 4, bandH);
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
+      ctx.fillRect(x + 4, yStart, 3, bandH);
+    }
+    ctx.restore();
+  }
+
+  // Tear perforation zone (y = 230px)
+  ctx.save();
+  ctx.fillStyle = 'rgba(5, 22, 18, 0.48)';
+  ctx.fillRect(0, 96, w, 134);
+
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.moveTo(0, 222);
+  ctx.lineTo(22, 230);
+  ctx.lineTo(0, 238);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w, 222);
+  ctx.lineTo(w - 22, 230);
+  ctx.lineTo(w, 238);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(28, 230);
+  ctx.lineTo(w - 28, 230);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#FEF9C3';
+  ctx.font = '600 21px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    isPokeBalatro ? '«  RASGAR · PKM & BALATRO  »' : '«  RASGAR SOBRE NAVIDEÑO  »',
+    cx,
+    174
+  );
+  ctx.restore();
+
+  // Pack Typography
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = isPokeBalatro ? '#FDE047' : '#7DD3FC';
+  ctx.font = '600 20px "IBM Plex Mono", monospace';
+  ctx.fillText(
+    isPokeBalatro ? 'EVENTO ESPECIAL · PKM & BALATRO' : 'EVENTO ESPECIAL · 18 DIC – 6 ENE',
+    cx,
+    cy + 178
+  );
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = isPokeBalatro ? '700 42px "Archivo", sans-serif' : '700 54px "Archivo", sans-serif';
+  ctx.fillText(pack.name, cx, cy + 242);
+
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = '600 23px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(
+    isPokeBalatro
+      ? `${pack.cardCount} cartas · Pokémon & Jokers Invierno`
+      : `${pack.cardCount} cartas · Ediciones de Invierno`,
+    cx,
+    cy + 290
+  );
+
+  ctx.fillStyle = '#FDE047';
+  ctx.font = '600 16px "IBM Plex Mono", monospace';
+  ctx.fillText('MADERA · BAJO CERO · NEVADA · NAVIDEÑA', cx, h - 142);
+  ctx.restore();
+}
+
 function paintPackFrontCanvas(canvas: HTMLCanvasElement, pack: PackSpec) {
   if (pack.id === 'balatro') {
     paintBalatroFront(canvas, pack);
@@ -468,6 +722,10 @@ function paintPackFrontCanvas(canvas: HTMLCanvasElement, pack: PackSpec) {
   }
   if (pack.id === 'matematicas') {
     paintMatematicasFront(canvas, pack);
+    return;
+  }
+  if (pack.id === 'navideno' || pack.id === 'navideno-poke-balatro') {
+    paintNavidenoFront(canvas, pack);
     return;
   }
 
@@ -747,13 +1005,17 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
   ctx.fillRect(w / 2 - 46, 92, 92, h - 184);
 
   ctx.save();
+  const isNavPack = pack.id === 'navideno' || pack.id === 'navideno-poke-balatro';
   ctx.strokeStyle =
     pack.id === 'balatro'
       ? 'rgba(250,204,21,0.42)'
       : pack.id === 'matematicas'
       ? 'rgba(245,158,11,0.42)'
+      : isNavPack
+      ? 'rgba(250,204,21,0.48)'
       : 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = pack.id === 'balatro' || pack.id === 'matematicas' ? 3 : 2;
+  ctx.lineWidth =
+    pack.id === 'balatro' || pack.id === 'matematicas' || isNavPack ? 3 : 2;
   ctx.strokeRect(52, 136, w - 104, h - 272);
 
   ctx.fillStyle =
@@ -761,6 +1023,8 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#FDE047'
       : pack.id === 'matematicas'
       ? '#FCD34D'
+      : isNavPack
+      ? '#FDE68A'
       : 'rgba(255,255,255,0.72)';
   ctx.font = '600 20px "IBM Plex Mono", monospace';
   ctx.fillText(
@@ -768,13 +1032,23 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'BLIND · JIMBO ARCHIVE'
       : pack.id === 'matematicas'
       ? 'ARCHIVO · Q.E.D. 60'
+      : isNavPack
+      ? 'EVENTO · 18 DIC – 6 ENE'
       : 'REVERSO DE SOBRE',
     84,
     198
   );
   ctx.textAlign = 'right';
   ctx.fillText(
-    pack.id === 'balatro' ? 'ANTE 8 · 150' : pack.id === 'matematicas' ? 'ANÁLISIS · 2026' : 'LOTE 2026',
+    pack.id === 'balatro'
+      ? 'ANTE 8 · 150'
+      : pack.id === 'matematicas'
+      ? 'ANÁLISIS · 2026'
+      : pack.id === 'navideno-poke-balatro'
+      ? 'PKM & BALATRO'
+      : pack.id === 'navideno'
+      ? 'EDICIÓN INVIERNO'
+      : 'LOTE 2026',
     w - 84,
     198
   );
@@ -787,6 +1061,10 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'Baraja de 150 Comodines Balatro'
       : pack.id === 'matematicas'
       ? 'Archivo Base Vectorial y Maestros'
+      : pack.id === 'navideno-poke-balatro'
+      ? 'Edición Navideña · PKM & Balatro'
+      : pack.id === 'navideno'
+      ? 'Edición Navideña · Archivo Sin PKM/Jokers'
       : 'Distribución física de acabados',
     84,
     300
@@ -811,6 +1089,22 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
           'y 22 figuras clave de Álgebra, Cálculo, EDO,',
           'Topología y el Panteón Universal lenticular.',
         ]
+      : pack.id === 'navideno-poke-balatro'
+      ? [
+          '5 cartas exclusivas de Pokémon TCG y',
+          'los 150 Comodines de Balatro en ediciones:',
+          'Tallado en madera, Bajo cero, Nevada,',
+          'Cracked Ice, Fuegos artificiales y Navideña.',
+          'Exclusivo del Evento de Invierno.',
+        ]
+      : pack.id === 'navideno'
+      ? [
+          '5 cartas de todas las series del catálogo',
+          '(excluyendo Pokémon y Balatro).',
+          'Acabados exclusivos del evento:',
+          'Tallado en madera, Bajo cero, Nevada,',
+          'Cracked Ice, Fuegos y Navideña.',
+        ]
       : [
           'Contenido sellado de 5 cartas numeradas',
           'sobre cartulina laminada de alta densidad.',
@@ -826,15 +1120,29 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
   const barY = h - 290;
   let bx = 84;
   const barWidths = [6, 2, 10, 4, 3, 12, 2, 6, 8, 3, 4, 10, 2, 6, 4, 8, 3, 12, 2, 6, 4, 8];
-  ctx.fillStyle = pack.id === 'balatro' ? 'rgba(250,204,21,0.82)' : 'rgba(255,255,255,0.78)';
+  ctx.fillStyle =
+    pack.id === 'balatro' || isNavPack
+      ? 'rgba(250,204,21,0.82)'
+      : 'rgba(255,255,255,0.78)';
   barWidths.forEach((bw, idx) => {
     if (idx % 2 === 0) ctx.fillRect(bx, barY, bw * 2.2, 64);
     bx += bw * 3.1;
   });
 
-  ctx.fillStyle = pack.id === 'balatro' ? '#FEF08A' : 'rgba(255,255,255,0.62)';
+  ctx.fillStyle =
+    pack.id === 'balatro'
+      ? '#FEF08A'
+      : isNavPack
+      ? '#7DD3FC'
+      : 'rgba(255,255,255,0.62)';
   ctx.font = '500 20px "IBM Plex Mono", monospace';
-  ctx.fillText(`NIVEL MÍNIMO GARANTIZADO · ${pack.guaranteedMinOrder}/21`, 84, h - 180);
+  ctx.fillText(
+    isNavPack
+      ? 'EVENTO NAVIDEÑO · MADERA / FUEGOS+'
+      : `NIVEL MÍNIMO GARANTIZADO · ${pack.guaranteedMinOrder}/21`,
+    84,
+    h - 180
+  );
   ctx.restore();
 
   BACK_CACHE.set(pack.id, canvas);

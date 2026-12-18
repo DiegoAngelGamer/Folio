@@ -9,8 +9,13 @@ import {
   CARD_CAMERA_Z,
   CARD_EDGE_FRAGMENT_SHADER,
   CARD_EDGE_VERTEX_SHADER,
+  CARD_SANTA_HAT_FRAGMENT_SHADER,
+  CARD_SANTA_HAT_VERTEX_SHADER,
+  CARD_WORLD_H,
+  CARD_WORLD_W,
   getCardSlabGeometry,
   getDieCutAcetateGeometry,
+  getSantaHatGeometry,
   parseHexToSrgbTuple,
 } from './card3dGeometry';
 import {
@@ -23,6 +28,7 @@ import {
 import {
   getCardBackCanvas,
   getCardOverlayCanvas,
+  getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
 } from './cardOverlayCanvas';
@@ -33,7 +39,12 @@ import {
   CARD_VERTEX_SHADER,
   detectSoftwareGl,
 } from './cardShaderProgram';
-import { FINISH_SHADER_INDEX, THEME_SHADER_INDEX, type ThermalNode } from './shaderMath';
+import {
+  FINISH_SHADER_INDEX,
+  THEME_SHADER_INDEX,
+  type ThermalNode,
+} from './shaderMath';
+import { seedHardwareAccelerationFromContext } from './hardwareAcceleration';
 
 export interface PreviewRenderParams {
   card: CardDefinition;
@@ -82,6 +93,11 @@ interface TextureBundle {
 
 function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
   if (finishId === 'oro-macizo') return '#FFD700';
+  if (finishId === 'bajo-cero') return '#7DD3FC';
+  if (finishId === 'nevada') return '#E0F2FE';
+  if (finishId === 'navidena') return '#E11D48';
+  if (finishId === 'fuegos-artificiales') return '#F59E0B';
+  if (finishId === 'tallado-madera') return '#8B5A2B';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
@@ -96,14 +112,20 @@ class SharedCardShaderEngine {
   private backMat: THREE.ShaderMaterial | null = null;
   private edgeMat: THREE.ShaderMaterial | null = null;
   private acetateMat: THREE.ShaderMaterial | null = null;
+  private santaHatMat: THREE.ShaderMaterial | null = null;
   private mesh: THREE.Mesh | null = null;
   private acetateMesh: THREE.Mesh | null = null;
+  private santaHatMesh: THREE.Mesh | null = null;
+  private santaHatTex: THREE.Texture | null = null;
   private placeholderTex: THREE.DataTexture | null = null;
   private transparentTex: THREE.DataTexture | null = null;
   private textureCache = new Map<string, TextureBundle>();
   private chromeTexCache = new Map<string, THREE.Texture>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
   private coldRenderQueue: Array<{ cancelled: boolean; run: () => void; onFail?: () => void }> = [];
+  private deferredInitQueue: Array<{ cancelled: boolean; run: () => void; onFail?: () => void }> = [];
+  private deferredInitScheduled = false;
+  private firstPaintIdleReady = false;
   private coldDrainScheduled = false;
   private shadersWarmed = false;
   private shaderWarmupPromise: Promise<void> | null = null;
@@ -131,6 +153,10 @@ class SharedCardShaderEngine {
       const next = this.coldRenderQueue.shift()!;
       if (!next.cancelled) next.onFail?.();
     }
+    while (this.deferredInitQueue.length > 0) {
+      const next = this.deferredInitQueue.shift()!;
+      if (!next.cancelled) next.onFail?.();
+    }
   }
 
   private handleContextRestored() {
@@ -151,7 +177,71 @@ class SharedCardShaderEngine {
     if (this.backMat) this.backMat.needsUpdate = true;
     if (this.edgeMat) this.edgeMat.needsUpdate = true;
     if (this.acetateMat) this.acetateMat.needsUpdate = true;
+    if (this.santaHatTex) this.santaHatTex.needsUpdate = true;
+    if (this.santaHatMat) this.santaHatMat.needsUpdate = true;
     this.contextRestoredListeners.forEach((listener) => listener());
+  }
+
+  private ensureAcetateResources(): THREE.Mesh | null {
+    if (this.acetateMesh && this.acetateMat) return this.acetateMesh;
+    if (!this.mesh) return null;
+    const acetateMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uTime: { value: 0 },
+        uThemeMode: { value: 0 },
+        uLightsOff: { value: 0 },
+      },
+      vertexShader: CARD_ACETATE_VERTEX_SHADER,
+      fragmentShader: CARD_ACETATE_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const acetateMesh = new THREE.Mesh(getDieCutAcetateGeometry(), acetateMat);
+    acetateMesh.renderOrder = 2;
+    acetateMesh.visible = false;
+    this.mesh.add(acetateMesh);
+    this.acetateMat = acetateMat;
+    this.acetateMesh = acetateMesh;
+    return acetateMesh;
+  }
+
+  private ensureSantaHatResources(): THREE.Mesh | null {
+    if (this.santaHatMesh && this.santaHatMat) return this.santaHatMesh;
+    if (!this.mesh) return null;
+    const santaHatTex = new THREE.CanvasTexture(getSantaHatCanvas());
+    santaHatTex.colorSpace = THREE.SRGBColorSpace;
+    santaHatTex.wrapS = THREE.ClampToEdgeWrapping;
+    santaHatTex.wrapT = THREE.ClampToEdgeWrapping;
+    santaHatTex.minFilter = THREE.LinearFilter;
+    santaHatTex.magFilter = THREE.LinearFilter;
+    santaHatTex.needsUpdate = true;
+
+    const santaHatMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: santaHatTex },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uLightsOff: { value: 0 },
+      },
+      vertexShader: CARD_SANTA_HAT_VERTEX_SHADER,
+      fragmentShader: CARD_SANTA_HAT_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const santaHatMesh = new THREE.Mesh(getSantaHatGeometry(), santaHatMat);
+    santaHatMesh.position.set(CARD_WORLD_W * 0.015, CARD_WORLD_H * 0.5 + 0.135, 0.021);
+    santaHatMesh.renderOrder = 3;
+    santaHatMesh.visible = false;
+    this.mesh.add(santaHatMesh);
+    this.santaHatTex = santaHatTex;
+    this.santaHatMat = santaHatMat;
+    this.santaHatMesh = santaHatMesh;
+    return santaHatMesh;
   }
 
   private ensureInitialized(): boolean {
@@ -163,9 +253,7 @@ class SharedCardShaderEngine {
       this.frontMat &&
       this.backMat &&
       this.edgeMat &&
-      this.acetateMat &&
-      this.mesh &&
-      this.acetateMesh
+      this.mesh
     ) {
       if (this.renderer.getContext().isContextLost()) {
         this.handleContextLost();
@@ -181,12 +269,14 @@ class SharedCardShaderEngine {
         antialias: false,
         powerPreference: isSw ? 'default' : 'high-performance',
       });
+      seedHardwareAccelerationFromContext(renderer.getContext());
+      const resolvedSw = this.isSoftwareGl();
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(1);
-      const initW = isSw ? SOFTWARE_PREVIEW_W : BASE_PREVIEW_W;
-      const initH = isSw ? SOFTWARE_PREVIEW_H : BASE_PREVIEW_H;
+      const initW = resolvedSw ? SOFTWARE_PREVIEW_W : BASE_PREVIEW_W;
+      const initH = resolvedSw ? SOFTWARE_PREVIEW_H : BASE_PREVIEW_H;
       renderer.setSize(initW, initH, false);
       this.curW = initW;
       this.curH = initH;
@@ -261,22 +351,6 @@ class SharedCardShaderEngine {
         side: THREE.DoubleSide,
       });
 
-      const acetateMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uPointer: { value: new THREE.Vector2(0.5, 0.5) },
-          uTilt: { value: new THREE.Vector2(0, 0) },
-          uTime: { value: 0 },
-          uThemeMode: { value: 0 },
-          uLightsOff: { value: 0 },
-        },
-        vertexShader: CARD_ACETATE_VERTEX_SHADER,
-        fragmentShader: CARD_ACETATE_FRAGMENT_SHADER,
-        transparent: true,
-        depthTest: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, CARD_ASPECT, 0.1, 30);
       camera.position.set(0, 0, CARD_CAMERA_Z);
@@ -284,11 +358,6 @@ class SharedCardShaderEngine {
 
       const mesh = new THREE.Mesh(getCardSlabGeometry(false), [frontMat, backMat, edgeMat]);
       mesh.rotation.order = 'XYZ';
-
-      const acetateMesh = new THREE.Mesh(getDieCutAcetateGeometry(), acetateMat);
-      acetateMesh.renderOrder = 2;
-      acetateMesh.visible = false;
-      mesh.add(acetateMesh);
 
       scene.add(mesh);
 
@@ -298,11 +367,10 @@ class SharedCardShaderEngine {
       this.frontMat = frontMat;
       this.backMat = backMat;
       this.edgeMat = edgeMat;
-      this.acetateMat = acetateMat;
       this.mesh = mesh;
-      this.acetateMesh = acetateMesh;
       this.placeholderTex = placeholderTex;
       this.transparentTex = transparentTex;
+      this.firstPaintIdleReady = true;
 
       renderer.domElement.addEventListener(
         'webglcontextlost',
@@ -326,6 +394,44 @@ class SharedCardShaderEngine {
     }
   }
 
+  private scheduleDeferredInit(job: { cancelled: boolean; run: () => void; onFail?: () => void }) {
+    this.deferredInitQueue.push(job);
+    if (this.deferredInitScheduled || typeof window === 'undefined') return;
+    this.deferredInitScheduled = true;
+
+    const flush = () => {
+      this.deferredInitScheduled = false;
+      this.firstPaintIdleReady = true;
+      const pending = this.deferredInitQueue.splice(0, this.deferredInitQueue.length);
+      if (!pending.some((item) => !item.cancelled)) return;
+      if (!this.ensureInitialized()) {
+        pending.forEach((item) => {
+          if (!item.cancelled) item.onFail?.();
+        });
+        return;
+      }
+      pending.forEach((item) => {
+        if (!item.cancelled) item.run();
+      });
+    };
+
+    const scheduleIdle = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(flush, { timeout: 650 });
+      } else {
+        window.setTimeout(flush, 80);
+      }
+    };
+
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(scheduleIdle);
+      });
+    } else {
+      window.setTimeout(flush, 60);
+    }
+  }
+
   private scheduleColdDrainNextFrame() {
     if (this.coldDrainScheduled || this.coldRenderQueue.length === 0) return;
     this.coldDrainScheduled = true;
@@ -334,8 +440,15 @@ class SharedCardShaderEngine {
         ? window.requestAnimationFrame.bind(window)
         : (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0);
     raf(() => {
-      this.coldDrainScheduled = false;
-      this.drainColdRenderQueue();
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          this.coldDrainScheduled = false;
+          this.drainColdRenderQueue();
+        }, 0);
+      } else {
+        this.coldDrainScheduled = false;
+        this.drainColdRenderQueue();
+      }
     });
   }
 
@@ -389,7 +502,7 @@ class SharedCardShaderEngine {
       next.run();
       executed++;
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
-      if (executed >= 1 && elapsed > 6) {
+      if (executed >= 1 && elapsed > 5) {
         break;
       }
     }
@@ -517,9 +630,7 @@ class SharedCardShaderEngine {
       !this.frontMat ||
       !this.backMat ||
       !this.edgeMat ||
-      !this.acetateMat ||
       !this.mesh ||
-      !this.acetateMesh ||
       this.contextLost
     ) {
       return false;
@@ -540,7 +651,11 @@ class SharedCardShaderEngine {
 
     const isDieCutSlab = params.finishId === 'die-cut' && params.card.series !== 'Balatro';
     this.mesh.geometry = getCardSlabGeometry(isDieCutSlab);
-    this.acetateMesh.visible = isDieCutSlab;
+    const acetateMesh = isDieCutSlab ? this.ensureAcetateResources() : this.acetateMesh;
+    if (acetateMesh) acetateMesh.visible = isDieCutSlab;
+    const isSantaHat = params.finishId === 'navidena';
+    const santaHatMesh = isSantaHat ? this.ensureSantaHatResources() : this.santaHatMesh;
+    if (santaHatMesh) santaHatMesh.visible = isSantaHat;
     const rotY = params.tiltY + (params.flipped ? 180 : 0);
     const activeLift = params.activeLift ?? 0;
     this.mesh.rotation.set(
@@ -673,12 +788,19 @@ class SharedCardShaderEngine {
     m.uniforms.uUvActive.value = uv ? 1.0 : 0.0;
     m.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
 
-    this.acetateMat.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
-    this.acetateMat.uniforms.uTilt.value.set(params.tiltX, rotY);
-    this.acetateMat.uniforms.uTime.value = params.timeSec ?? 0.35;
-    this.acetateMat.uniforms.uThemeMode.value =
-      THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
-    this.acetateMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+    if (isDieCutSlab && this.acetateMat) {
+      this.acetateMat.uniforms.uPointer.value.set(params.pointerX / 100, params.pointerY / 100);
+      this.acetateMat.uniforms.uTilt.value.set(params.tiltX, rotY);
+      this.acetateMat.uniforms.uTime.value = params.timeSec ?? 0.35;
+      this.acetateMat.uniforms.uThemeMode.value =
+        THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
+      this.acetateMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+    }
+
+    if (isSantaHat && this.santaHatMat) {
+      this.santaHatMat.uniforms.uTilt.value.set(params.tiltX, rotY);
+      this.santaHatMat.uniforms.uLightsOff.value = dark ? 1.0 : 0.0;
+    }
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -714,26 +836,68 @@ class SharedCardShaderEngine {
     onReady?: () => void,
     onError?: () => void
   ): () => void {
-    if (!this.ensureInitialized() || !this.renderer) {
-      onError?.();
-      return () => {};
-    }
-
-    const [renderW, renderH] = this.getTargetDimensions(params.resolutionScale);
+    // Fast-path cached resting snapshots without touching WebGL initialization
     const serial = params.serial ?? 1;
     const canCacheRest =
       isRestingSnapshot &&
       !params.flipped &&
       Math.abs(params.tiltX) < 0.01 &&
       Math.abs(params.tiltY) < 0.01;
+    const [preRenderW, preRenderH] = this.getTargetDimensions(params.resolutionScale);
+    const preSnapKey = canCacheRest
+      ? `${params.card.id}|${params.finishId}|${serial}|${Boolean(params.uvLightActive)}|${Boolean(
+          params.lightsOffActive
+        )}|${Boolean(params.thermalActive)}|${preRenderW}`
+      : '';
+    if (canCacheRest && preSnapKey) {
+      const cachedSnap = this.snapshotCache.get(preSnapKey);
+      if (cachedSnap) {
+        if (target.width !== preRenderW || target.height !== preRenderH) {
+          target.width = preRenderW;
+          target.height = preRenderH;
+        }
+        const ctx = target.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.clearRect(0, 0, preRenderW, preRenderH);
+          ctx.drawImage(cachedSnap, 0, 0, preRenderW, preRenderH);
+        }
+        onReady?.();
+        return () => {};
+      }
+    }
 
+    // Defer cold resting WebGL renderer creation until after the first paint settles
+    if (!this.renderer && !this.failed && !this.firstPaintIdleReady && isRestingSnapshot) {
+      let innerCancel: (() => void) | null = null;
+      const deferredJob = {
+        cancelled: false,
+        onFail: () => onError?.(),
+        run: () => {
+          innerCancel = this.renderToCanvas(target, params, isRestingSnapshot, onReady, onError);
+        },
+      };
+      this.scheduleDeferredInit(deferredJob);
+      return () => {
+        deferredJob.cancelled = true;
+        innerCancel?.();
+      };
+    }
+
+    if (!this.ensureInitialized() || !this.renderer) {
+      onError?.();
+      return () => {};
+    }
+
+    const [renderW, renderH] = this.getTargetDimensions(params.resolutionScale);
     const snapKey = canCacheRest
       ? `${params.card.id}|${params.finishId}|${serial}|${Boolean(params.uvLightActive)}|${Boolean(
           params.lightsOffActive
         )}|${Boolean(params.thermalActive)}|${renderW}`
       : '';
 
-    if (canCacheRest && snapKey) {
+    if (canCacheRest && snapKey && renderW !== preRenderW) {
       const cachedSnap = this.snapshotCache.get(snapKey);
       if (cachedSnap) {
         if (target.width !== renderW || target.height !== renderH) {

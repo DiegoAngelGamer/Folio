@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
@@ -16,9 +16,10 @@ import {
   injectThermalSample,
   stepThermalField,
 } from '../utils/shaderMath';
+import { isChristmasLimitedFinish } from '../utils/gameLogic';
 import { sharedShaderEngine } from '../utils/sharedShaderEngine';
 import { soundEngine } from '../utils/soundEngine';
-import { detectHardwareAcceleration } from '../utils/hardwareAcceleration';
+import { peekHardwareAcceleration } from '../utils/hardwareAcceleration';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { CardArt } from './CardArt';
@@ -47,6 +48,7 @@ interface CollectibleCardProps {
   baseCardHeight?: number;
   highResArtwork?: boolean;
   eager?: boolean;
+  lockedMystery?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -82,15 +84,16 @@ export function CollectibleCard({
   baseCardHeight = 363,
   highResArtwork = false,
   eager = false,
+  lockedMystery = false,
   onClick,
   className = '',
 }: CollectibleCardProps) {
   const isMobile = useIsMobileViewport();
-  const hwAccel = detectHardwareAcceleration();
+  const hwAccel = peekHardwareAcceleration();
   const isSoftwareMode = usePerformanceMode();
   const hasWebGl = hwAccel.reason !== 'no-webgl';
   const effectiveEnableWebGL =
-    enableWebGL && hasWebGl && (!isSoftwareMode || Boolean(inspectorStageSize));
+    !lockedMystery && enableWebGL && hasWebGl && (!isSoftwareMode || Boolean(inspectorStageSize));
   const allowHdArtwork = highResArtwork && !isSoftwareMode;
 
   const shouldLazyObserve = !inspectorStageSize && !allowHdArtwork && !eager;
@@ -158,6 +161,8 @@ export function CollectibleCard({
     resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
+    lockedMystery,
+    interactiveTilt,
   });
   propsRef.current = {
     card,
@@ -171,6 +176,8 @@ export function CollectibleCard({
     resolutionScale: effectiveResolutionScale,
     imageQuality,
     flipped,
+    lockedMystery,
+    interactiveTilt,
   };
 
   const externalRef = useRef({
@@ -284,7 +291,7 @@ export function CollectibleCard({
 
   // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport)
   useEffect(() => {
-    if (effectiveEnableWebGL || !inViewportRange) return;
+    if (lockedMystery || effectiveEnableWebGL || !inViewportRange) return;
     if (!hasWebGl) {
       setWebglFailed(true);
       setArtReady(true);
@@ -342,6 +349,7 @@ export function CollectibleCard({
       }
     );
   }, [
+    lockedMystery,
     effectiveEnableWebGL,
     hasWebGl,
     inViewportRange,
@@ -434,6 +442,37 @@ export function CollectibleCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTilt?.x, externalTilt?.y, externalPointer?.x, externalPointer?.y, flipped]);
 
+  const christmasRotateOwnerId = useId();
+  const christmasRotSoundRef = useRef(false);
+  const christmasRotFinishRef = useRef<FinishId | null>(null);
+  const syncChristmasRotSound = useCallback(
+    (active: boolean) => {
+      const p = propsRef.current;
+      const allowed =
+        active &&
+        !p.lockedMystery &&
+        Boolean(p.interactiveTilt) &&
+        !externalRef.current.tilt &&
+        isChristmasLimitedFinish(p.finishId);
+      if (allowed) {
+        if (christmasRotSoundRef.current && christmasRotFinishRef.current === p.finishId) {
+          return;
+        }
+        christmasRotSoundRef.current = true;
+        christmasRotFinishRef.current = p.finishId;
+        soundEngine.startChristmasRotateLoop(p.finishId, christmasRotateOwnerId);
+      } else {
+        if (!christmasRotSoundRef.current && christmasRotFinishRef.current === null) {
+          return;
+        }
+        christmasRotSoundRef.current = false;
+        christmasRotFinishRef.current = null;
+        soundEngine.stopChristmasRotateLoop(christmasRotateOwnerId);
+      }
+    },
+    [christmasRotateOwnerId]
+  );
+
   // Snappy 60fps spring loop driving 3D WebGL rotation, thermochromic cooling, and shared-shader blits
   const ensureSpringLoop = () => {
     const sp = springRef.current;
@@ -453,6 +492,8 @@ export function CollectibleCard({
         sp.curNy = dampValue(sp.curNy, sp.tgtNy, 24, dt);
         sp.curActive = dampValue(sp.curActive, sp.tgtActive, 18, dt);
         applyShadowAndCssVars(sp.curNx, sp.curNy, sp.curActive);
+        const springMoveDelta = Math.hypot(sp.curNx - sp.tgtNx, sp.curNy - sp.tgtNy);
+        syncChristmasRotSound(springMoveDelta > 0.012);
       }
 
       const o = extTilt
@@ -482,7 +523,9 @@ export function CollectibleCard({
       liveOpticsRef.current.tiltY = o.rotY;
       liveOpticsRef.current.active = activeLift;
 
-      if (p.enableWebGL) {
+      if (p.lockedMystery) {
+        // Locked mystery cards keep pure black face without WebGL shader blits
+      } else if (p.enableWebGL) {
         holoRequestRenderRef.current?.();
       } else if (previewCanvasRef.current && hasWebGl) {
         const isRest =
@@ -525,6 +568,7 @@ export function CollectibleCard({
           Math.abs(sp.curActive - sp.tgtActive) < 0.01;
 
       if (springSettled && !hasActiveHeat) {
+        syncChristmasRotSound(false);
         if (!extTilt && sp.tgtActive === 0) {
           applyShadowAndCssVars(0.5, 0.5, 0);
           liveOpticsRef.current.pointerX = 50;
@@ -534,6 +578,9 @@ export function CollectibleCard({
           liveOpticsRef.current.active = 0;
         }
         sp.rafId = 0;
+        if (p.lockedMystery) {
+          return;
+        }
         if (p.enableWebGL) {
           holoRequestRenderRef.current?.();
         } else if (previewCanvasRef.current) {
@@ -573,6 +620,7 @@ export function CollectibleCard({
 
   useEffect(() => {
     return () => {
+      syncChristmasRotSound(false);
       if (springRef.current.rafId) {
         window.cancelAnimationFrame(springRef.current.rafId);
         springRef.current.rafId = 0;
@@ -582,7 +630,7 @@ export function CollectibleCard({
         externalThermalIdleRef.current = null;
       }
     };
-  }, []);
+  }, [syncChristmasRotSound]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!cardRef.current) return;
@@ -662,7 +710,9 @@ export function CollectibleCard({
       data-lazy-pending={!inViewportRange ? 'true' : 'false'}
     >
       <span className="sr-only">
-        {card.title} · {finish.name} {formattedSerial}
+        {lockedMystery
+          ? 'Edición limitada por descubrir · ???'
+          : `${card.title} · ${finish.name} ${formattedSerial}`}
       </span>
 
       {/* Dynamic Soft Ambient Elevation Halo (hidden when fixed-stage camera handles zoom or shape-adaptive cutouts) */}
@@ -675,117 +725,182 @@ export function CollectibleCard({
           }`}
           style={{
             boxShadow:
-              lightsOffActive && isGlowDark
+              lightsOffActive && isGlowDark && !lockedMystery
                 ? '0 0 28px rgba(16, 185, 129, 0.55)'
                 : '0 6px 14px -6px rgba(0, 0, 0, 0.22)',
           }}
         />
       )}
 
-      {/* Lightweight Architectural Shell before entering scroll margin, or Unified 3D Surface when near viewport */}
-      {!inViewportRange ? (
+      {lockedMystery ? (
         <div
-          aria-hidden="true"
-          className={`absolute inset-0 z-10 overflow-hidden bg-[#14171D] border border-[#2A2F3A] flex flex-col justify-between p-3 pointer-events-none ${
-            isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
-          }`}
+          data-testid="locked-mystery-card"
+          className="absolute inset-0 z-20 overflow-hidden rounded-[4px] bg-[#050608] border border-white/25 flex items-center justify-center pointer-events-none select-none"
         >
-          <div className="flex items-center justify-between text-[9px] font-mono-num text-[#64748B]">
-            <span>{card.setNumber}</span>
-            <span>{formattedSerial}</span>
-          </div>
-          <div className="h-px w-full bg-white/10" />
-          <p className="text-[10px] font-display font-medium text-[#94A3B8] truncate">
-            {card.title}
-          </p>
-        </div>
-      ) : effectiveEnableWebGL ? (
-        <HoloShaderCanvas
-          card={card}
-          finishId={finishId}
-          serial={serial}
-          pulledAt={pulledAt}
-          flipped={flipped}
-          pointerX={lx}
-          pointerY={ly}
-          tiltX={tiltX}
-          tiltY={tiltY}
-          uvLightActive={uvLightActive}
-          lightsOffActive={lightsOffActive}
-          thermalActive={thermalActive}
-          zoom={zoom}
-          panOffset={panOffset}
-          inspectorStageSize={inspectorStageSize}
-          baseCardHeight={baseCardHeight}
-          imageQuality={imageQuality}
-          liveOpticsRef={liveOpticsRef}
-          onRequestRenderReady={handleRequestRenderReady}
-          onReadyStateChange={setArtReady}
-          onWebglError={() => setWebglFailed(true)}
-        />
-      ) : (
-        <canvas
-          ref={previewCanvasRef}
-          aria-hidden="true"
-          data-testid="holo-preview-canvas"
-          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-20 block transition-opacity duration-200 ${
-            artReady ? 'opacity-100' : 'opacity-0'
-          }`}
-          style={{
-            width: `${BLEED_FACTOR * 100}%`,
-            height: `${BLEED_FACTOR * 100}%`,
-          }}
-        />
-      )}
-
-      {/* Fallback only if browser lacks WebGL */}
-      {webglFailed && (
-        <div
-          className={`absolute inset-0 z-10 overflow-hidden ${
-            isShapeAdaptive
-              ? 'bg-transparent border-0'
-              : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
-          }`}
-          style={isShapeAdaptive ? undefined : { borderColor: finish.edgeColor }}
-        >
-          <CardArt
-            card={card}
-            finishId={finishId}
-            tiltY={tiltY}
-            lightsOff={lightsOffActive}
-            onReadyChange={(ready) => {
-              if (ready) setArtReady(true);
-            }}
-          />
-          {card.frameTheme && (
-            <Xenoblade3Frame
-              theme={card.frameTheme}
-              finishId={finishId}
-              accentHex={card.accentHex}
-            />
-          )}
-        </div>
-      )}
-
-      {/* Architectural Loading Veil while preview artwork loads */}
-      {inViewportRange && card.imageUrl && !artReady && (
-        <div
-          data-testid="card-hd-loading"
-          className={`absolute inset-0 z-30 bg-[#121419] flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none border border-[#2A2F3A] ${
-            isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
-          }`}
-        >
-          <div className="absolute inset-3 border border-white/12" aria-hidden="true" />
           <div
             aria-hidden="true"
-            className="w-8 h-8 chamfer-sm border border-[#FFE600]/45 bg-[#1B1F27] flex items-center justify-center mb-2.5"
+            className="absolute inset-[6%] rounded-[2px] border border-white/12"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.07) 36%, rgba(5, 6, 8, 0) 70%)',
+            }}
+          />
+          <span
+            className={`relative z-10 font-display font-bold tracking-[0.14em] text-white animate-pulse ${
+              size === 'sm' ? 'text-2xl' : size === 'md' ? 'text-3xl' : 'text-4xl'
+            }`}
+            style={{
+              textShadow:
+                '0 0 10px rgba(255, 255, 255, 0.95), 0 0 24px rgba(255, 255, 255, 0.65)',
+            }}
           >
-            <Loader2 className="w-4 h-4 text-[#FFE600] animate-spin" />
-          </div>
-          <span className="font-mono-num text-[10px] tracking-[0.14em] uppercase text-[#E2E8F0]">
-            Cargando
+            ???
           </span>
         </div>
+      ) : (
+        <>
+          {/* Lightweight Architectural Shell before entering scroll margin, or Unified 3D Surface when near viewport */}
+          {!inViewportRange ? (
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 z-10 overflow-hidden bg-[#14171D] border border-[#2A2F3A] flex flex-col justify-between p-3 pointer-events-none ${
+                isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[9px] font-mono-num text-[#64748B]">
+                <span>{card.setNumber}</span>
+                <span>{formattedSerial}</span>
+              </div>
+              <div className="h-px w-full bg-white/10" />
+              <p className="text-[10px] font-display font-medium text-[#94A3B8] truncate">
+                {card.title}
+              </p>
+            </div>
+          ) : effectiveEnableWebGL ? (
+            <HoloShaderCanvas
+              card={card}
+              finishId={finishId}
+              serial={serial}
+              pulledAt={pulledAt}
+              flipped={flipped}
+              pointerX={lx}
+              pointerY={ly}
+              tiltX={tiltX}
+              tiltY={tiltY}
+              uvLightActive={uvLightActive}
+              lightsOffActive={lightsOffActive}
+              thermalActive={thermalActive}
+              zoom={zoom}
+              panOffset={panOffset}
+              inspectorStageSize={inspectorStageSize}
+              baseCardHeight={baseCardHeight}
+              imageQuality={imageQuality}
+              liveOpticsRef={liveOpticsRef}
+              onRequestRenderReady={handleRequestRenderReady}
+              onReadyStateChange={setArtReady}
+              onWebglError={() => setWebglFailed(true)}
+            />
+          ) : (
+            <canvas
+              ref={previewCanvasRef}
+              aria-hidden="true"
+              data-testid="holo-preview-canvas"
+              className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-20 block transition-opacity duration-200 ${
+                artReady ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{
+                width: `${BLEED_FACTOR * 100}%`,
+                height: `${BLEED_FACTOR * 100}%`,
+              }}
+            />
+          )}
+
+          {/* Fallback only if browser lacks WebGL */}
+          {webglFailed && (
+            <>
+              <div
+                className={`absolute inset-0 z-10 overflow-hidden ${
+                  isShapeAdaptive
+                    ? 'bg-transparent border-0'
+                    : finishId === 'navidena'
+                    ? 'bg-[#141416] p-[4px] rounded-[4px]'
+                    : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
+                }`}
+                style={
+                  isShapeAdaptive
+                    ? undefined
+                    : finishId === 'navidena'
+                    ? {
+                        background:
+                          'repeating-linear-gradient(135deg, #DC2626 0 10px, #F8FAFC 10px 20px)',
+                      }
+                    : { borderColor: finish.edgeColor }
+                }
+              >
+                <div className="relative w-full h-full overflow-hidden rounded-[2px]">
+                  <CardArt
+                    card={card}
+                    finishId={finishId}
+                    tiltY={tiltY}
+                    lightsOff={lightsOffActive}
+                    onReadyChange={(ready) => {
+                      if (ready) setArtReady(true);
+                    }}
+                  />
+                  {card.frameTheme && (
+                    <Xenoblade3Frame
+                      theme={card.frameTheme}
+                      finishId={finishId}
+                      accentHex={card.accentHex}
+                    />
+                  )}
+                </div>
+              </div>
+              {finishId === 'navidena' && !flipped && !lockedMystery && (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 220 120"
+                  className="pointer-events-none absolute -top-[17%] left-[12%] w-[76%] z-30 drop-shadow-[0_3px_6px_rgba(0,0,0,0.45)]"
+                >
+                  <path
+                    d="M36 92 C44 44 76 14 118 12 C154 10 176 30 188 64 C176 66 164 58 152 50 C142 64 152 84 172 92 Z"
+                    fill="#DC2626"
+                    stroke="#991B1B"
+                    strokeWidth="3"
+                  />
+                  <path d="M38 90 Q104 82 172 90" stroke="#FACC15" strokeWidth="3" fill="none" />
+                  <circle cx="192" cy="68" r="13" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2" />
+                  <rect x="30" y="84" width="146" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2" />
+                </svg>
+              )}
+            </>
+          )}
+
+          {/* Architectural Loading Veil while preview artwork loads */}
+          {inViewportRange && card.imageUrl && !artReady && (
+            <div
+              data-testid="card-hd-loading"
+              className={`absolute inset-0 z-30 bg-[#121419] flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none border border-[#2A2F3A] ${
+                isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
+              }`}
+            >
+              <div className="absolute inset-3 border border-white/12" aria-hidden="true" />
+              <div
+                aria-hidden="true"
+                className="w-8 h-8 chamfer-sm border border-[#FFE600]/45 bg-[#1B1F27] flex items-center justify-center mb-2.5"
+              >
+                <Loader2 className="w-4 h-4 text-[#FFE600] animate-spin" />
+              </div>
+              <span className="font-mono-num text-[10px] tracking-[0.14em] uppercase text-[#E2E8F0]">
+                Cargando
+              </span>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

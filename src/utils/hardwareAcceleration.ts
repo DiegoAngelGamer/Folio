@@ -64,17 +64,117 @@ export function classifyHardwareAcceleration(probe: {
 }
 
 let cachedStatus: HardwareAccelerationStatus | null = null;
+let idleProbeScheduled = false;
+
+const OPTIMISTIC_DEFAULT_STATUS: HardwareAccelerationStatus = {
+  accelerated: true,
+  isSoftwareMode: false,
+  reason: 'accelerated',
+  renderer: '',
+};
+
+function notifyPerformanceModeListeners(): void {
+  performanceModeListeners.forEach((listener) => listener());
+}
+
+/**
+ * Returns the cached hardware-acceleration status without spinning up a
+ * throwaway WebGL context on the critical first-paint path.
+ */
+export function peekHardwareAcceleration(): HardwareAccelerationStatus {
+  return cachedStatus ?? OPTIMISTIC_DEFAULT_STATUS;
+}
+
+/**
+ * Seeds the cached hardware-acceleration status directly from an already
+ * created WebGL context so startup never allocates and destroys a probe context.
+ */
+export function seedHardwareAccelerationFromContext(
+  gl: WebGLRenderingContext | WebGL2RenderingContext | null
+): HardwareAccelerationStatus {
+  if (cachedStatus) return cachedStatus;
+  if (!gl) {
+    cachedStatus = classifyHardwareAcceleration({
+      hasAnyWebGl: false,
+      hasFastWebGl: false,
+    });
+    notifyPerformanceModeListeners();
+    return cachedStatus;
+  }
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const renderer = String(gl.getParameter(param) || '');
+    const attrs = typeof gl.getContextAttributes === 'function' ? gl.getContextAttributes() : null;
+    const hasCaveat = Boolean(attrs?.failIfMajorPerformanceCaveat);
+    cachedStatus = classifyHardwareAcceleration({
+      hasAnyWebGl: true,
+      hasFastWebGl: !hasCaveat || !isSoftwareRendererName(renderer),
+      renderer,
+    });
+  } catch {
+    cachedStatus = OPTIMISTIC_DEFAULT_STATUS;
+  }
+  notifyPerformanceModeListeners();
+  return cachedStatus;
+}
+
+/**
+ * Schedules a single non-blocking hardware-acceleration probe after first paint
+ * only if no WebGL context has already seeded cachedStatus.
+ */
+export function scheduleHardwareAccelerationProbe(
+  onResolved?: (status: HardwareAccelerationStatus) => void
+): () => void {
+  if (cachedStatus) {
+    onResolved?.(cachedStatus);
+    return () => {};
+  }
+  if (typeof window === 'undefined' || idleProbeScheduled) {
+    return () => {};
+  }
+  idleProbeScheduled = true;
+  let cancelled = false;
+  let raf1 = 0;
+  let raf2 = 0;
+  let idleId = 0;
+  let timeoutId = 0;
+
+  const runProbe = () => {
+    idleProbeScheduled = false;
+    if (cancelled) return;
+    const resolved = cachedStatus ?? detectHardwareAcceleration();
+    onResolved?.(resolved);
+  };
+
+  raf1 = window.requestAnimationFrame(() => {
+    raf2 = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(runProbe, { timeout: 1200 });
+      } else {
+        timeoutId = window.setTimeout(runProbe, 120);
+      }
+    });
+  });
+
+  return () => {
+    cancelled = true;
+    idleProbeScheduled = false;
+    if (raf1) window.cancelAnimationFrame(raf1);
+    if (raf2) window.cancelAnimationFrame(raf2);
+    if (idleId && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(idleId);
+    }
+    if (timeoutId) window.clearTimeout(timeoutId);
+  };
+}
 
 export function detectHardwareAcceleration(): HardwareAccelerationStatus {
   if (cachedStatus) return cachedStatus;
 
   if (typeof document === 'undefined') {
-    return {
-      accelerated: true,
-      isSoftwareMode: false,
-      reason: 'accelerated',
-      renderer: '',
-    };
+    return OPTIMISTIC_DEFAULT_STATUS;
   }
 
   try {
@@ -104,6 +204,7 @@ export function detectHardwareAcceleration(): HardwareAccelerationStatus {
         hasFastWebGl: true,
         renderer,
       });
+      notifyPerformanceModeListeners();
       return cachedStatus;
     }
 
@@ -116,6 +217,7 @@ export function detectHardwareAcceleration(): HardwareAccelerationStatus {
         hasAnyWebGl: false,
         hasFastWebGl: false,
       });
+      notifyPerformanceModeListeners();
       return cachedStatus;
     }
 
@@ -136,11 +238,12 @@ export function detectHardwareAcceleration(): HardwareAccelerationStatus {
     };
   }
 
+  notifyPerformanceModeListeners();
   return cachedStatus;
 }
 
 export function isHardwareAccelerationDisabled(): boolean {
-  return !detectHardwareAcceleration().accelerated;
+  return !peekHardwareAcceleration().accelerated;
 }
 
 export function resolveEffectivePerformanceMode(
@@ -179,13 +282,13 @@ export function setManualPerformanceModeEnabled(enabled: boolean): void {
   } catch {
     // Ignore storage quota issues
   }
-  performanceModeListeners.forEach((listener) => listener());
+  notifyPerformanceModeListeners();
 }
 
 export function isPerformanceModeActive(): boolean {
   return resolveEffectivePerformanceMode(
     isManualPerformanceModeEnabled(),
-    detectHardwareAcceleration()
+    peekHardwareAcceleration()
   );
 }
 

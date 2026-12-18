@@ -29,6 +29,7 @@ const THEME_MODE_KEY = 'folio_theme_mode_v1';
 const EXPEDITION_STATE_KEY = 'folio_expedition_state_v1';
 const SEEN_ALERTS_KEY = 'folio_seen_alerts_v1';
 const SEEN_HELP_KEY = 'folio_seen_help_v1';
+const CHRISTMAS_EVENT_MODAL_SEEN_KEY = 'folio_christmas_event_seen_v1';
 const TRADE_NAME_KEY = 'folio_trade_display_name_v1';
 const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
 
@@ -53,6 +54,26 @@ export function loadSeenHelpSections(): string[] {
 export function saveSeenHelpSections(sections: string[]): void {
   try {
     localStorage.setItem(SEEN_HELP_KEY, JSON.stringify(sections));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadChristmasEventModalSeen(): boolean {
+  try {
+    return localStorage.getItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveChristmasEventModalSeen(seen: boolean): void {
+  try {
+    if (seen) {
+      localStorage.setItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY, '1');
+    } else {
+      localStorage.removeItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY);
+    }
   } catch {
     // Ignore storage issues
   }
@@ -335,6 +356,8 @@ export function saveLocalState(state: CollectorState): void {
 const DAGLATRO_PROFILE_KEY = 'folio_daglatro_profile_v1';
 const DAGLATRO_RUN_KEY = 'folio_daglatro_run_v1';
 const GOLDEN_EVENT_ENDS_AT_KEY = 'folio_golden_event_ends_v1';
+const GOLDEN_EVENT_EXTENSIONS_KEY = 'folio_golden_event_ext_v1';
+const SANTA_EVENT_ENDS_AT_KEY = 'folio_santa_event_ends_v1';
 
 export function loadGoldenEventEndsAt(): number | null {
   try {
@@ -343,6 +366,7 @@ export function loadGoldenEventEndsAt(): number | null {
     const parsed = Number(raw);
     if (!Number.isFinite(parsed) || parsed <= Date.now()) {
       localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
+      localStorage.removeItem(GOLDEN_EVENT_EXTENSIONS_KEY);
       return null;
     }
     return Math.floor(parsed);
@@ -355,9 +379,63 @@ export function saveGoldenEventEndsAt(endsAt: number | null): void {
   try {
     if (endsAt === null || !Number.isFinite(endsAt) || endsAt <= Date.now()) {
       localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
+      localStorage.removeItem(GOLDEN_EVENT_EXTENSIONS_KEY);
       return;
     }
     localStorage.setItem(GOLDEN_EVENT_ENDS_AT_KEY, String(Math.floor(endsAt)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadGoldenEventExtensions(): number {
+  try {
+    if (loadGoldenEventEndsAt() === null) return 0;
+    const raw = localStorage.getItem(GOLDEN_EVENT_EXTENSIONS_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return Math.min(3, Math.floor(parsed));
+  } catch {
+    return 0;
+  }
+}
+
+export function saveGoldenEventExtensions(count: number): void {
+  try {
+    const normalized = Number.isFinite(count) ? Math.max(0, Math.min(3, Math.floor(count))) : 0;
+    if (normalized <= 0) {
+      localStorage.removeItem(GOLDEN_EVENT_EXTENSIONS_KEY);
+      return;
+    }
+    localStorage.setItem(GOLDEN_EVENT_EXTENSIONS_KEY, String(normalized));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadSantaEventEndsAt(): number | null {
+  try {
+    const raw = localStorage.getItem(SANTA_EVENT_ENDS_AT_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+      localStorage.removeItem(SANTA_EVENT_ENDS_AT_KEY);
+      return null;
+    }
+    return Math.floor(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function saveSantaEventEndsAt(endsAt: number | null): void {
+  try {
+    if (endsAt === null || !Number.isFinite(endsAt) || endsAt <= Date.now()) {
+      localStorage.removeItem(SANTA_EVENT_ENDS_AT_KEY);
+      return;
+    }
+    localStorage.setItem(SANTA_EVENT_ENDS_AT_KEY, String(Math.floor(endsAt)));
   } catch {
     // Ignore storage quota issues
   }
@@ -413,10 +491,13 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(EXPEDITION_STATE_KEY);
     localStorage.removeItem(SEEN_ALERTS_KEY);
     localStorage.removeItem(SEEN_HELP_KEY);
+    localStorage.removeItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY);
     localStorage.removeItem(TRADE_NAME_KEY);
     localStorage.removeItem(DAGLATRO_PROFILE_KEY);
     localStorage.removeItem(DAGLATRO_RUN_KEY);
     localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
+    localStorage.removeItem(GOLDEN_EVENT_EXTENSIONS_KEY);
+    localStorage.removeItem(SANTA_EVENT_ENDS_AT_KEY);
     localStorage.removeItem('folio_daglatro_music_v1');
     localStorage.removeItem('folio_performance_mode_v1');
   } catch {
