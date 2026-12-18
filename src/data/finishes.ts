@@ -536,7 +536,7 @@ export const CHRISTMAS_PACK: PackSpec = {
   name: 'Sobre Navideño',
   subtitle:
     'Evento 18 dic – 6 ene · Todas las colecciones (sin PKM ni Balatro) en Tallado en madera, Bajo cero, Nevada, Cracked Ice, Fuegos y Navideña',
-  cost: 320,
+  cost: 500,
   cardCount: 5,
   foilColor: '#0B3B2E',
   accentHex: '#F59E0B',
@@ -549,7 +549,7 @@ export const CHRISTMAS_POKE_BALATRO_PACK: PackSpec = {
   name: 'Sobre Navideño: PKM & Balatro',
   subtitle:
     'Evento 18 dic – 6 ene · Exclusivo Pokémon TCG y Comodines de Balatro en Tallado en madera, Bajo cero, Nevada, Cracked Ice, Fuegos y Navideña',
-  cost: 340,
+  cost: 550,
   cardCount: 5,
   foilColor: '#7F1D1D',
   accentHex: '#FACC15',
