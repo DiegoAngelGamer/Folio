@@ -1321,23 +1321,28 @@ function FolioStudioApp() {
     pack: PackSpec,
     rolledCards: OwnedCardInstance[],
     tokenDrop: PackTokenDrop | null,
-    costPaid = pack.cost
+    costPaid = pack.cost,
+    packCount = 1,
+    totalRefundOverride?: number
   ) => {
-    setIsPackOpening(true);
-    if (tokenDrop) {
-      setPendingHiddenRefund(tokenDrop.refundCoins);
-    } else {
-      setPendingHiddenRefund(0);
-    }
-    const netCoinDelta = -costPaid + (tokenDrop ? tokenDrop.refundCoins : 0);
+    const safeCount = Math.max(1, Math.floor(packCount));
+    const refundTotal =
+      typeof totalRefundOverride === 'number'
+        ? totalRefundOverride
+        : tokenDrop
+        ? tokenDrop.refundCoins
+        : 0;
+    setIsPackOpening(safeCount === 1);
+    setPendingHiddenRefund(safeCount === 1 ? refundTotal : 0);
+    const netCoinDelta = -costPaid + refundTotal;
     const pulledBalatroIds = rolledCards
       .map((c) => c.cardId)
       .filter((id) => CARD_MAP[id]?.series === 'Balatro');
     commitState((prev) => ({
       ...prev,
       coins: Math.max(0, prev.coins + netCoinDelta),
-      packsOpened: prev.packsOpened + 1,
-      packsOpenedByType: incrementPacksOpenedByType(prev.packsOpenedByType, pack.id),
+      packsOpened: prev.packsOpened + safeCount,
+      packsOpenedByType: incrementPacksOpenedByType(prev.packsOpenedByType, pack.id, safeCount),
       cards: [...prev.cards, ...rolledCards],
       unlockedBalatroJokerIds:
         pulledBalatroIds.length > 0
@@ -1544,6 +1549,19 @@ function FolioStudioApp() {
     const def = CARD_MAP[forgedCard.cardId];
     const finishName = FINISH_MAP[forgedCard.finishId]?.name ?? forgedCard.finishId;
     showToast(`Fusión completada: ${def?.title ?? forgedCard.cardId} (${finishName})`);
+  };
+
+  const handleFuseAllCards = (consumedIds: string[], forgedCards: OwnedCardInstance[]) => {
+    if (consumedIds.length === 0 || forgedCards.length === 0) return;
+    const consumedSet = new Set(consumedIds);
+    commitState((prev) => ({
+      ...prev,
+      fusionsCompleted: (prev.fusionsCompleted ?? 0) + forgedCards.length,
+      cards: [...prev.cards.filter((c) => !consumedSet.has(c.instanceId)), ...forgedCards],
+    }));
+    showToast(
+      `Fusión Total completada: ${forgedCards.length} carta(s) óptima(s) forjada(s) (${consumedIds.length} consumidas)`
+    );
   };
 
   const handleClaimMilestoneProdigious = (prodigiousCardId: string): OwnedCardInstance | null => {
@@ -2121,7 +2139,7 @@ function FolioStudioApp() {
         {/* Strict 3-Zone Top Bar (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
         <header className="relative z-20 daglatro-app-header border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white dark:bg-[#141820] safe-area-pt">
-          <div className="daglatro-app-header-row max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="daglatro-app-header-row max-w-7xl mx-auto px-3 sm:px-8 h-12 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
             {/* Zone 1: Single Wordmark */}
             <a
               href="#top"
@@ -2298,7 +2316,7 @@ function FolioStudioApp() {
           </div>
 
           {/* Mobile Single-Row Compact Nav (Under 15% Viewport Height) */}
-          <nav className="daglatro-app-mobile-nav flex md:hidden items-center gap-1.5 px-3 py-1.5 border-t border-[#DCE1E7] dark:border-[#2D3542] overflow-x-auto no-scrollbar touch-pan-x text-[11px] font-medium bg-[#F7F8FA] dark:bg-[#11151D]">
+          <nav className="daglatro-app-mobile-nav flex md:hidden items-center gap-1.5 px-2.5 py-1 border-t border-[#DCE1E7] dark:border-[#2D3542] overflow-x-auto no-scrollbar touch-pan-x text-[11.5px] font-medium bg-[#F7F8FA] dark:bg-[#11151D]">
             {(
               [
                 { id: 'packs', label: 'Sobres' },
@@ -2331,12 +2349,12 @@ function FolioStudioApp() {
                   e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
                 data-testid={`mobile-nav-${item.id}`}
-                className={`min-h-[36px] py-1 px-2.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[40px] py-1.5 px-3 chamfer-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   isLocked
                     ? 'text-[#94A3B8] dark:text-[#4B5563] opacity-65 cursor-not-allowed'
                     : activeNav === item.id
                       ? 'bg-[#FFE600] text-[#111316] font-semibold'
-                      : 'text-[#525866] dark:text-[#94A3B8]'
+                      : 'text-[#525866] dark:text-[#94A3B8] active:bg-black/5 dark:active:bg-white/10'
                 }`}
               >
                 {isLocked && (
@@ -2393,13 +2411,15 @@ function FolioStudioApp() {
         {/* Sub-Header Dark Graphite Collector Telemetry Ribbon (hidden while opening a purchased pack or during Profesor DAG full tutorial) */}
         {!isPackOpening && !isTutorialFullscreen && (
         <div className="daglatro-telemetry-ribbon border-b border-[#3B414D] dark:border-[#252B36] bg-[#1A1D23] dark:bg-[#0B0E13] text-[#CBD2D9]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4 text-xs">
-            <div className="flex flex-wrap items-center gap-4">
-              <DiamondPips
-                filled={Math.max(1, Math.round((stats.uniqueFinishes / stats.totalFinishes) * 5))}
-                total={5}
-                tone="light"
-              />
+          <div className="max-w-7xl mx-auto px-3 sm:px-8 py-1.5 sm:py-2 flex items-center justify-between gap-3 sm:gap-4 text-[11px] sm:text-xs overflow-x-auto no-scrollbar touch-pan-x whitespace-nowrap">
+            <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
+              <span className="hidden sm:inline-flex">
+                <DiamondPips
+                  filled={Math.max(1, Math.round((stats.uniqueFinishes / stats.totalFinishes) * 5))}
+                  total={5}
+                  tone="light"
+                />
+              </span>
               <span>
                 Monedas:{' '}
                 <strong className="font-mono-num text-[#FFE600]" data-testid="coin-balance">
@@ -2426,7 +2446,7 @@ function FolioStudioApp() {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
               <button
                 type="button"
                 onClick={handleTogglePerformanceMode}
@@ -2556,8 +2576,8 @@ function FolioStudioApp() {
             activeNav === 'daglatro' && !isPackOpening
               ? 'daglatro-app-main max-w-[1640px] px-2 sm:px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : isPackOpening
-              ? 'max-w-7xl px-4 sm:px-8 flex flex-col py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
-              : 'max-w-7xl px-4 sm:px-8 pt-6 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
+              ? 'max-w-[1600px] px-2.5 sm:px-6 flex flex-col py-4 sm:py-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+              : 'max-w-7xl px-3 sm:px-8 pt-4 sm:pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]'
           }`}
         >
           {!isPackOpening && !hwAccelStatus.accelerated && !hwNoticeDismissed && (
@@ -2666,6 +2686,7 @@ function FolioStudioApp() {
                 state={state}
                 deployedCardIds={deployedCardIds}
                 onFuseCards={handleFuseCards}
+                onFuseAllCards={handleFuseAllCards}
                 onClaimMilestoneCard={handleClaimMilestoneProdigious}
                 onInspectCard={(card) => {
                   setWildcardOpen(false);

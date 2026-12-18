@@ -972,3 +972,179 @@ export function getExpeditionTelemetryEvents(
   const pct = clamped * 100;
   return timeline.filter((entry) => pct >= entry.stepPercent);
 }
+
+/**
+ * Selects the highest-reward eligible squad satisfying all constraints of `missionId`.
+ * Maximizes squad size (up to `maxSquad`) and total finish order (which directly drives coin reward).
+ * Returns null if the player's available cards cannot satisfy the mission rules.
+ */
+export function autoSelectBestSquad(
+  missionId: string,
+  availableCards: OwnedCardInstance[]
+): OwnedCardInstance[] | null {
+  const mission = EXPEDITION_MISSION_MAP[missionId];
+  if (!mission) return null;
+
+  const uniqueMap = new Map<string, OwnedCardInstance>();
+  for (const card of availableCards) {
+    if (!isExpeditionEligibleDef(CARD_MAP[card.cardId])) continue;
+    if (!uniqueMap.has(card.instanceId)) uniqueMap.set(card.instanceId, card);
+  }
+  const eligible = Array.from(uniqueMap.values()).sort(
+    (a, b) =>
+      (FINISH_MAP[b.finishId]?.order ?? 0) - (FINISH_MAP[a.finishId]?.order ?? 0) ||
+      a.serial - b.serial
+  );
+
+  if (eligible.length < mission.minSquad) return null;
+
+  const ruleIds = new Set(mission.rules.map((r) => r.id));
+
+  if (mission.isFree || mission.rules.length === 0) {
+    return eligible.slice(0, Math.min(mission.maxSquad, eligible.length));
+  }
+
+  if (ruleIds.size === 1 && ruleIds.has('all-linen')) {
+    const linen = eligible.filter((c) => c.finishId === 'linen');
+    if (linen.length < mission.minSquad) return null;
+    return linen.slice(0, Math.min(mission.maxSquad, linen.length));
+  }
+
+  if (ruleIds.size === 1 && ruleIds.has('unique-finishes')) {
+    const picked: OwnedCardInstance[] = [];
+    const seen = new Set<string>();
+    for (const c of eligible) {
+      if (seen.has(c.finishId)) continue;
+      seen.add(c.finishId);
+      picked.push(c);
+      if (picked.length === mission.maxSquad) break;
+    }
+    return picked.length >= mission.minSquad ? picked : null;
+  }
+
+  const candidateMap = new Map<string, OwnedCardInstance>();
+  const addTop = (list: OwnedCardInstance[], limit: number) => {
+    for (let i = 0; i < Math.min(limit, list.length); i++) {
+      candidateMap.set(list[i].instanceId, list[i]);
+    }
+  };
+
+  addTop(eligible, 6);
+
+  const seenFinish = new Set<string>();
+  const distinctFinishTop: OwnedCardInstance[] = [];
+  for (const c of eligible) {
+    if (!seenFinish.has(c.finishId)) {
+      seenFinish.add(c.finishId);
+      distinctFinishTop.push(c);
+    }
+  }
+  addTop(distinctFinishTop, 6);
+
+  if (ruleIds.has('all-linen')) {
+    addTop(eligible.filter((c) => c.finishId === 'linen'), mission.maxSquad);
+  }
+  if (ruleIds.has('has-cosmos')) {
+    addTop(eligible.filter((c) => c.finishId === 'cosmos-holo'), 2);
+  }
+  if (ruleIds.has('has-relief')) {
+    addTop(
+      eligible.filter((c) => c.finishId === 'debossed' || c.finishId === 'embossed'),
+      2
+    );
+  }
+  if (ruleIds.has('has-favorite')) {
+    addTop(
+      eligible.filter((c) => c.finishId === CARD_MAP[c.cardId]?.defaultFinishId),
+      2
+    );
+  }
+  if (ruleIds.has('two-rare-plus')) {
+    addTop(
+      eligible.filter((c) => (FINISH_MAP[c.finishId]?.order ?? 0) >= 9),
+      4
+    );
+  }
+
+  const bySeries = new Map<string, OwnedCardInstance[]>();
+  for (const c of eligible) {
+    const key = CARD_MAP[c.cardId]?.bookSeries ?? CARD_MAP[c.cardId]?.series ?? 'other';
+    const arr = bySeries.get(key) ?? [];
+    arr.push(c);
+    bySeries.set(key, arr);
+  }
+  for (const [seriesKey, list] of bySeries.entries()) {
+    addTop(list, 2);
+    if (seriesKey === 'honkai-star-rail') {
+      addTop(
+        list.filter((c) => c.finishId === 'starlight' || c.finishId === 'etched'),
+        1
+      );
+    }
+    if (seriesKey === 'umamusume') {
+      addTop(
+        list.filter(
+          (c) =>
+            c.finishId === 'starlight' ||
+            c.finishId === 'etched' ||
+            c.finishId === 'ghost-rare'
+        ),
+        1
+      );
+    }
+  }
+
+  const candidates = Array.from(candidateMap.values()).sort(
+    (a, b) =>
+      (FINISH_MAP[b.finishId]?.order ?? 0) - (FINISH_MAP[a.finishId]?.order ?? 0) ||
+      a.serial - b.serial
+  );
+  const orders = candidates.map((c) => FINISH_MAP[c.finishId]?.order ?? 0);
+
+  const maxRemainingSum = (startIdx: number, need: number): number => {
+    let sum = 0;
+    for (let i = startIdx; i < startIdx + need && i < orders.length; i++) {
+      sum += orders[i];
+    }
+    return sum;
+  };
+
+  for (
+    let targetSize = Math.min(mission.maxSquad, candidates.length);
+    targetSize >= mission.minSquad;
+    targetSize--
+  ) {
+    let bestSquad: OwnedCardInstance[] | null = null;
+    let bestOrderSum = -1;
+    let nodesVisited = 0;
+    const NODE_BUDGET = 25000;
+    const current: OwnedCardInstance[] = [];
+
+    const search = (startIdx: number, currentSum: number) => {
+      if (nodesVisited++ > NODE_BUDGET) return;
+      const need = targetSize - current.length;
+      if (need === 0) {
+        if (currentSum <= bestOrderSum) return;
+        if (validateSquadForMission(missionId, current).valid) {
+          bestOrderSum = currentSum;
+          bestSquad = [...current];
+        }
+        return;
+      }
+      if (candidates.length - startIdx < need) return;
+      if (currentSum + maxRemainingSum(startIdx, need) <= bestOrderSum) return;
+
+      for (let i = startIdx; i <= candidates.length - need; i++) {
+        current.push(candidates[i]);
+        search(i + 1, currentSum + orders[i]);
+        current.pop();
+        if (nodesVisited > NODE_BUDGET) return;
+      }
+    };
+
+    search(0, 0);
+    if (bestSquad) return bestSquad;
+  }
+
+  return null;
+}

@@ -1,6 +1,6 @@
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
-import type { BookSeriesSpec, CardDefinition, OwnedCardInstance } from '../types/cards';
+import type { BookSeriesSpec, CardDefinition, FinishId, OwnedCardInstance } from '../types/cards';
 
 export type BookSlotStatus = 'missing' | 'ready' | 'placed';
 
@@ -26,6 +26,13 @@ export function isMaxRarityCard(card: CardDefinition): boolean {
   if (card.isSecret) return true;
   const finish = FINISH_MAP[card.defaultFinishId];
   return finish?.tier === 'Mítica';
+}
+
+export function isOptimalFinishForCard(
+  finishId: FinishId,
+  card: Pick<CardDefinition, 'defaultFinishId'>
+): boolean {
+  return finishId === card.defaultFinishId || finishId === 'lenticular';
 }
 
 /**
@@ -84,7 +91,7 @@ export function getBookSlotView(
       card,
       status: 'placed',
       isMaxRarity: maxRarity,
-      isOptimalPlaced: placedInstance.finishId === card.defaultFinishId,
+      isOptimalPlaced: isOptimalFinishForCard(placedInstance.finishId, card),
       displayLabel: card.title,
       placedInstance,
       availableCopies: copies,

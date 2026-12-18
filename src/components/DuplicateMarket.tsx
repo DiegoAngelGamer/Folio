@@ -161,14 +161,14 @@ export function DuplicateMarket({
           cut="sm"
           innerClassName="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
         >
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filtrar repetidas por serie">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x pb-0.5 sm:pb-0 sm:flex-wrap" role="tablist" aria-label="Filtrar repetidas por serie">
             <button
               type="button"
               role="tab"
               aria-selected={scope === 'all'}
               onClick={() => setScope('all')}
               data-testid="market-scope-all"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+              className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 scope === 'all'
                   ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                   : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#272F3D]'
@@ -182,7 +182,7 @@ export function DuplicateMarket({
               aria-selected={scope === 'base-archive'}
               onClick={() => setScope('base-archive')}
               data-testid="market-scope-base-archive"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+              className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 scope === 'base-archive'
                   ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                   : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#272F3D]'
@@ -196,7 +196,7 @@ export function DuplicateMarket({
               aria-selected={scope === 'external'}
               onClick={() => setScope('external')}
               data-testid="market-scope-external"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+              className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 scope === 'external'
                   ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                   : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#272F3D]'
@@ -210,7 +210,7 @@ export function DuplicateMarket({
               aria-selected={scope === 'locked'}
               onClick={() => setScope('locked')}
               data-testid="market-scope-locked"
-              className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+              className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
                 scope === 'locked'
                   ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                   : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#272F3D]'
@@ -269,17 +269,19 @@ export function DuplicateMarket({
                 cut="md"
                 showMarks
                 staggerIndex={Math.min(idx, 10)}
-                innerClassName="p-5 flex items-center gap-5"
+                innerClassName="p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-5"
                 data-testid={`market-card-${group.cardId}-${group.finishId}`}
               >
-                <CollectibleCard
-                  card={def}
-                  finishId={group.finishId}
-                  serial={firstSellable.serial}
-                  pulledAt={firstSellable.pulledAt}
-                  size="sm"
-                  onClick={() => onInspectCard(firstSellable)}
-                />
+                <div className="mx-auto sm:mx-0 shrink-0">
+                  <CollectibleCard
+                    card={def}
+                    finishId={group.finishId}
+                    serial={firstSellable.serial}
+                    pulledAt={firstSellable.pulledAt}
+                    size="sm"
+                    onClick={() => onInspectCard(firstSellable)}
+                  />
+                </div>
                 <div className="flex-1 min-w-0 space-y-3">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866] dark:text-[#9AA3AF]">
@@ -349,7 +351,7 @@ export function DuplicateMarket({
                           : `Bloquear ${def.title} (${finish.name}) contra Vender todas`
                       }
                       data-testid={`market-lock-${group.cardId}-${group.finishId}`}
-                      className={`chamfer-btn px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                      className={`chamfer-btn min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
                         isLocked
                           ? 'bg-[#FEF3C7] dark:bg-[#FFE600]/20 text-[#92400E] dark:text-[#FFE600] border-[#D97706] dark:border-[#FFE600] hover:bg-[#FDE68A] dark:hover:bg-[#FFE600]/30 font-semibold'
                           : 'bg-white dark:bg-[#1A1F29] text-[#3F4652] dark:text-[#E2E8F0] border-[#B4BDC7] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600]'

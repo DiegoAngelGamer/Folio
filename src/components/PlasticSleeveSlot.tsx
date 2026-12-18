@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FINISH_MAP } from '../data/finishes';
 import type { OwnedCardInstance } from '../types/cards';
-import type { BookSlotView } from '../utils/bookLogic';
+import { isOptimalFinishForCard, type BookSlotView } from '../utils/bookLogic';
 import {
   getCardSilhouetteCandidates,
   getLoadedCardImageSrc,
@@ -133,9 +133,10 @@ export function PlasticSleeveSlot({
 
   const signatureFinish = FINISH_MAP[card.defaultFinishId];
   const placedFinish = placedInstance ? FINISH_MAP[placedInstance.finishId] : null;
-  const optimalCopy = availableCopies.find((c) => c.finishId === card.defaultFinishId) ?? null;
+  const optimalCopy =
+    availableCopies.find((c) => isOptimalFinishForCard(c.finishId, card)) ?? null;
   const isPlacedOptimal = Boolean(
-    placedInstance && placedInstance.finishId === card.defaultFinishId
+    placedInstance && isOptimalFinishForCard(placedInstance.finishId, card)
   );
   const canSelectOptimal = Boolean(
     status === 'placed' && placedInstance && optimalCopy && !isPlacedOptimal
@@ -433,7 +434,7 @@ export function PlasticSleeveSlot({
             </div>
             <div className="space-y-1 max-h-36 overflow-y-auto">
               {availableCopies.map((copy) => {
-                const isOptimalChoice = copy.finishId === card.defaultFinishId;
+                const isOptimalChoice = isOptimalFinishForCard(copy.finishId, card);
                 return (
                   <button
                     key={copy.instanceId}

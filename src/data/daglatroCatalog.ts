@@ -1,4 +1,5 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
+import { FOLIO_PACK_ART } from './folioPackArt';
 import { HONKAI_PACK_ART } from './honkaiPackArt';
 import { UMAMUSUME_PACK_ART } from './umamusumePackArt';
 import { WARFRAME_PACK_ART } from './warframePackArt';
@@ -1388,9 +1389,12 @@ export type BoosterPackId =
   | 'warframe-mega'
   | 'honkai-normal'
   | 'honkai-jumbo'
-  | 'honkai-mega';
+  | 'honkai-mega'
+  | 'folio-normal'
+  | 'folio-jumbo'
+  | 'folio-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe' | 'honkai';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe' | 'honkai' | 'folio';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -1668,6 +1672,39 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     shopWeight: 0.22,
     descriptionEs: 'Elige hasta 2 de entre 4 personajes Honkai: Star Rail desbloqueados en Folio como Comodines.',
     imageUrl: HONKAI_PACK_ART.mega,
+  },
+  {
+    id: 'folio-normal',
+    kind: 'folio',
+    name: 'Folio Pack',
+    cost: 5,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 2.0,
+    descriptionEs: 'Elige 1 de entre 2 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    imageUrl: FOLIO_PACK_ART.normal,
+  },
+  {
+    id: 'folio-jumbo',
+    kind: 'folio',
+    name: 'Jumbo Folio Pack',
+    cost: 7,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 1.0,
+    descriptionEs: 'Elige 1 de entre 4 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    imageUrl: FOLIO_PACK_ART.jumbo,
+  },
+  {
+    id: 'folio-mega',
+    kind: 'folio',
+    name: 'Mega Folio Pack',
+    cost: 9,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.3,
+    descriptionEs: 'Elige hasta 2 de entre 4 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    imageUrl: FOLIO_PACK_ART.mega,
   },
 ];
 

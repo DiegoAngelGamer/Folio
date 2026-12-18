@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, ExternalLink, Eye, Flame, HelpCircle, Lock, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Award, ExternalLink, Eye, Flame, HelpCircle, Lock, Sparkles, Zap } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
 import {
   PRODIGIOUS_FUSION_COST,
+  executeAllPendingFusions,
   executeCardFusion,
   executeProdigiousFusion,
   getFusionCandidates,
   getProdigiousFusionCandidates,
+  getTotalPendingFusionCount,
   type FusionCandidateGroup,
+  type MassFusionSummaryItem,
   type ProdigiousFusionCandidate,
 } from '../utils/fusionLogic';
 import { getPinnedInstanceIds, getUnlockedAchievementCount } from '../utils/gameLogic';
@@ -27,6 +30,7 @@ interface FusionForgeProps {
   state: CollectorState;
   deployedCardIds?: Set<string>;
   onFuseCards: (consumedIds: string[], forgedCard: OwnedCardInstance) => void;
+  onFuseAllCards?: (consumedIds: string[], forgedCards: OwnedCardInstance[]) => void;
   onClaimMilestoneCard?: (prodigiousCardId: string) => OwnedCardInstance | null;
   onInspectCard: (card: OwnedCardInstance) => void;
   onGoToPacks: () => void;
@@ -34,12 +38,27 @@ interface FusionForgeProps {
 }
 
 type ForgeMode = 'standard' | 'prodigious';
-type ForgePhase = 'idle' | 'converging' | 'quenched';
+type ForgePhase = 'idle' | 'converging' | 'quenched' | 'mass_converging' | 'mass_quenched';
+
+const MASS_FORGE_SHARDS = Array.from({ length: 24 }, (_, idx) => {
+  const angle = (idx / 24) * Math.PI * 2;
+  const dist = 135 + (idx % 3) * 42;
+  return {
+    id: idx,
+    x: `${Math.round(Math.cos(angle) * dist)}px`,
+    y: `${Math.round(Math.sin(angle) * dist)}px`,
+    rot: `${Math.round((angle * 180) / Math.PI + 45)}deg`,
+    delay: `${(idx % 6) * 110}ms`,
+    color: idx % 3 === 0 ? '#FFE600' : idx % 3 === 1 ? '#38BDF8' : '#FFFFFF',
+    size: idx % 4 === 0 ? 11 : idx % 2 === 0 ? 8 : 6,
+  };
+});
 
 export function FusionForge({
   state,
   deployedCardIds,
   onFuseCards,
+  onFuseAllCards,
   onClaimMilestoneCard,
   onInspectCard,
   onGoToPacks,
@@ -73,11 +92,19 @@ export function FusionForge({
   const [selectedProdigiousInstanceIds, setSelectedProdigiousInstanceIds] = useState<string[]>([]);
   const [phase, setPhase] = useState<ForgePhase>('idle');
   const [forgedResult, setForgedResult] = useState<OwnedCardInstance | null>(null);
+  const [massForgedResults, setMassForgedResults] = useState<OwnedCardInstance[]>([]);
+  const [massForgedSummary, setMassForgedSummary] = useState<MassFusionSummaryItem[]>([]);
+  const [massConsumedCount, setMassConsumedCount] = useState<number>(0);
+  const [massProgressCount, setMassProgressCount] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState('');
   const timerRef = useRef<number>(0);
+  const tickerRef = useRef<number>(0);
 
   useEffect(() => {
-    return () => clearTimeout(timerRef.current);
+    return () => {
+      clearTimeout(timerRef.current);
+      clearInterval(tickerRef.current);
+    };
   }, []);
 
   const activeGroup: FusionCandidateGroup | null = useMemo(() => {
@@ -131,24 +158,34 @@ export function FusionForge({
   }, [activeProdigiousGroup, phase]);
 
   const readyCount = candidates.filter((g) => g.isReady).length;
+  const totalPendingFusions = useMemo(
+    () => getTotalPendingFusionCount(state.cards, lockedIds),
+    [state.cards, lockedIds]
+  );
   const prodigiousReadyCount = prodigiousCandidates.filter((g) =>
     g.mode === 'fusion' ? g.isReady : g.isReady && g.alreadyOwnedCount === 0
   ).length;
 
+  const isBusy = phase === 'converging' || phase === 'mass_converging';
+
   const handleSwitchMode = (nextMode: ForgeMode) => {
-    if (phase === 'converging' || nextMode === forgeMode) return;
+    if (isBusy || nextMode === forgeMode) return;
     soundEngine.playUiSwitch('tab');
     setForgeMode(nextMode);
     setErrorMessage('');
     setForgedResult(null);
+    setMassForgedResults([]);
+    setMassForgedSummary([]);
     setPhase('idle');
   };
 
   const handleSelectGroup = (cardId: string) => {
-    if (phase === 'converging') return;
+    if (isBusy) return;
     soundEngine.playUiSwitch('select');
     setErrorMessage('');
     setForgedResult(null);
+    setMassForgedResults([]);
+    setMassForgedSummary([]);
     setPhase('idle');
     setSelectedCardId(cardId);
     const group = candidates.find((g) => g.card.id === cardId);
@@ -277,8 +314,54 @@ export function FusionForge({
     }
   };
 
-  const handleResetForge = () => {
+  const handleFuseAll = () => {
+    if (phase !== 'idle' || totalPendingFusions <= 0) return;
+    const result = executeAllPendingFusions(state.cards, lockedIds);
+    if (result.totalFusions <= 0) return;
+
+    setErrorMessage('');
     setForgedResult(null);
+    setMassForgedResults(result.forgedCards);
+    setMassForgedSummary(result.summary);
+    setMassConsumedCount(result.consumedIds.length);
+    setMassProgressCount(0);
+    setForgeMode('standard');
+    setPhase('mass_converging');
+    soundEngine.playFusionCharge();
+
+    const durationMs = 1400;
+    const startedAt = Date.now();
+    clearInterval(tickerRef.current);
+    tickerRef.current = window.setInterval(() => {
+      const p = Math.min(1, (Date.now() - startedAt) / durationMs);
+      setMassProgressCount(Math.round(p * result.totalFusions));
+    }, 45);
+
+    clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      clearInterval(tickerRef.current);
+      setMassProgressCount(result.totalFusions);
+      if (onFuseAllCards) {
+        onFuseAllCards(result.consumedIds, result.forgedCards);
+      } else {
+        for (let i = 0; i < result.forgedCards.length; i++) {
+          onFuseCards(result.consumedIds.slice(i * 3, i * 3 + 3), result.forgedCards[i]);
+        }
+      }
+      setPhase('mass_quenched');
+      soundEngine.playFusionComplete();
+      soundEngine.playRarityChime(result.totalFusions >= 5 ? 'Mítica' : 'Ultra Rara');
+    }, durationMs);
+  };
+
+  const handleResetForge = () => {
+    clearTimeout(timerRef.current);
+    clearInterval(tickerRef.current);
+    setForgedResult(null);
+    setMassForgedResults([]);
+    setMassForgedSummary([]);
+    setMassConsumedCount(0);
+    setMassProgressCount(0);
     setPhase('idle');
     setErrorMessage('');
   };
@@ -341,8 +424,8 @@ export function FusionForge({
       />
 
       {/* Mode Switcher: Fusión Óptica vs Fusión Prodigiosa */}
-      <ChamferPanel variant="slate" cut="sm" innerClassName="p-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Modo de fusión">
+      <ChamferPanel variant="slate" cut="sm" innerClassName="p-1.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto" role="tablist" aria-label="Modo de fusión">
           <button
             type="button"
             role="tab"
@@ -350,17 +433,17 @@ export function FusionForge({
             disabled={phase === 'converging'}
             onClick={() => handleSwitchMode('standard')}
             data-testid="fusion-mode-standard"
-            className={`chamfer-sm px-3.5 py-2 text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+            className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
               forgeMode === 'standard'
                 ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] font-bold'
                 : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#232A36]'
             }`}
           >
-            <Flame className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Fusión Óptica (3 copias)</span>
+            <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Fusión Óptica</span>
             {readyCount > 0 && (
               <span
-                className={`px-1.5 py-0.5 text-[10px] font-mono-num ${
+                className={`px-1.5 py-0.5 text-[10px] font-mono-num shrink-0 ${
                   forgeMode === 'standard'
                     ? 'bg-[#FFE600] dark:bg-[#111316] text-[#111316] dark:text-[#FFE600]'
                     : 'bg-[#FFE600] text-[#111316] font-bold'
@@ -378,36 +461,229 @@ export function FusionForge({
             disabled={phase === 'converging'}
             onClick={() => handleSwitchMode('prodigious')}
             data-testid="fusion-mode-prodigious"
-            className={`chamfer-sm px-3.5 py-2 text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+            className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
               forgeMode === 'prodigious'
                 ? 'bg-[#111316] text-white border border-[#67E8F9]/60 font-bold'
                 : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#232A36]'
             }`}
           >
             <Sparkles
-              className={`w-3.5 h-3.5 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 forgeMode === 'prodigious' ? 'text-[#67E8F9]' : 'text-[#0284C7] dark:text-[#67E8F9]'
               }`}
               aria-hidden="true"
             />
-            <span>Fusión Prodigiosa</span>
+            <span className="truncate">Prodigiosa</span>
             {prodigiousReadyCount > 0 && (
-              <span className="px-1.5 py-0.5 text-[10px] font-mono-num bg-[#67E8F9] text-[#0B1120] font-bold">
+              <span className="px-1.5 py-0.5 text-[10px] font-mono-num bg-[#67E8F9] text-[#0B1120] font-bold shrink-0">
                 {prodigiousReadyCount}
               </span>
             )}
           </button>
         </div>
 
-        <span className="text-[11px] font-mono-num text-[#525866] dark:text-[#94A3B8] px-2">
-          {forgeMode === 'prodigious'
-            ? '22–50 copias o logros → 1 Lenticular Prodigiosa'
-            : '3 acabados inferiores → 1 acabado óptimo'}
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5 px-2">
+          {forgeMode === 'standard' && totalPendingFusions > 0 && phase === 'idle' && (
+            <TacticalButton
+              type="button"
+              variant="hazard"
+              size="sm"
+              onClick={handleFuseAll}
+              data-testid="fusion-total-btn"
+            >
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Fusión Total ({totalPendingFusions})</span>
+            </TacticalButton>
+          )}
+          <span className="text-[11px] font-mono-num text-[#525866] dark:text-[#94A3B8]">
+            {forgeMode === 'prodigious'
+              ? '22–50 copias o logros → 1 Lenticular Prodigiosa'
+              : '3 acabados inferiores → 1 acabado óptimo'}
+          </span>
+        </div>
       </ChamferPanel>
 
+      {/* MASS FUSION OVERLAY STAGE (FUSIÓN TOTAL) */}
+      {(phase === 'mass_converging' || phase === 'mass_quenched') && (
+        <ChamferPanel
+          variant="dark"
+          cut="lg"
+          showMarks
+          innerClassName="relative p-5 sm:p-8 overflow-hidden min-h-[420px] flex flex-col justify-center"
+        >
+          {/* Ambient energy grid backdrop */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-20"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,230,0,0.18) 1px, transparent 1px), linear-gradient(90deg, rgba(255,230,0,0.18) 1px, transparent 1px)',
+              backgroundSize: '36px 36px',
+            }}
+          />
+
+          {phase === 'mass_converging' ? (
+            <div
+              className="relative z-10 flex flex-col items-center justify-center py-12 text-center space-y-6"
+              data-testid="mass-fusion-converging"
+            >
+              <div className="relative w-64 h-64 flex items-center justify-center">
+                {/* Converging diamond shards pulling into core */}
+                {MASS_FORGE_SHARDS.map((shard) => (
+                  <span
+                    key={shard.id}
+                    aria-hidden="true"
+                    className="animate-mass-forge-shard absolute left-1/2 top-1/2"
+                    style={
+                      {
+                        width: `${shard.size}px`,
+                        height: `${shard.size}px`,
+                        marginLeft: `-${shard.size / 2}px`,
+                        marginTop: `-${shard.size / 2}px`,
+                        backgroundColor: shard.color,
+                        boxShadow: `0 0 10px ${shard.color}`,
+                        '--shard-x': shard.x,
+                        '--shard-y': shard.y,
+                        '--shard-rot': shard.rot,
+                        '--shard-delay': shard.delay,
+                      } as CSSProperties
+                    }
+                  />
+                ))}
+
+                {/* Outer turbine ring */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full border-2 border-dashed border-[#FFE600] animate-fusion-orbit-fast"
+                />
+                {/* Mid counter-rotating prism ring */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-7 rounded-full border-2 border-[#38BDF8]/80 animate-fusion-orbit-reverse"
+                >
+                  <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-[#FFE600] rotate-45" />
+                  <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-[#38BDF8] rotate-45" />
+                </div>
+                {/* Inner plasma core */}
+                <div
+                  aria-hidden="true"
+                  className="animate-mass-forge-core absolute inset-16 rounded-full bg-gradient-to-tr from-[#F59E0B] via-[#FFE600] to-white"
+                  style={{ boxShadow: '0 0 42px rgba(255,230,0,0.85), 0 0 80px rgba(56,189,248,0.55)' }}
+                />
+
+                <div className="relative z-10 flex flex-col items-center">
+                  <Zap className="w-8 h-8 text-[#111316]" aria-hidden="true" />
+                  <span className="font-mono-num text-2xl font-black text-[#111316] leading-none mt-1">
+                    {massProgressCount}/{massForgedResults.length}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-mono-num text-xs uppercase tracking-[0.22em] text-[#FFE600] font-bold">
+                  Fusión Total en curso · Sobrecarga del Reactor
+                </p>
+                <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                  Condensando {massConsumedCount} copias inferiores...
+                </h3>
+                <p className="text-xs text-[#CBD2D9]">
+                  Sintetizando {massForgedResults.length} pieza(s) en acabado óptimo predilecto ★
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="relative z-10 space-y-6" data-testid="mass-fusion-quenched">
+              {/* Peak burst flash & concentric shockwave rings */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full bg-radial from-white via-[#FFE600]/65 to-transparent animate-mass-forge-flash"
+              />
+              {[0, 140, 290].map((delayMs, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full border-2 animate-mass-forge-shockwave ${
+                    idx === 1 ? 'border-[#38BDF8]' : 'border-[#FFE600]'
+                  }`}
+                  style={{ '--ring-delay': `${delayMs}ms` } as CSSProperties}
+                />
+              ))}
+
+              <div className="relative text-center space-y-1.5 border-b border-white/15 pb-4">
+                <p className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-[#FFE600] font-bold">
+                  ★ Fusión Total completada
+                </p>
+                <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                  {massForgedResults.length} carta(s) óptima(s) forjada(s)
+                </h3>
+                <p className="text-xs text-[#CBD2D9]">
+                  {massConsumedCount} copias inferiores consumidas en una sola descarga del reactor.
+                </p>
+              </div>
+
+              {/* Compact summary chips */}
+              <div className="flex flex-wrap justify-center gap-2">
+                {massForgedSummary.map((item) => (
+                  <span
+                    key={item.card.id}
+                    className="px-2.5 py-1 bg-[#FFE600]/15 border border-[#FFE600]/50 font-mono-num text-[11px] text-[#FFE600]"
+                  >
+                    {item.forgedCount}× {item.card.title} · ★ {FINISH_MAP[item.optimalFinishId]?.name}
+                  </span>
+                ))}
+              </div>
+
+              {/* Staggered forged cards reveal grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center max-h-[420px] overflow-y-auto px-1 py-2">
+                {massForgedResults.slice(0, 30).map((card, idx) => {
+                  const def = CARD_MAP[card.cardId];
+                  if (!def) return null;
+                  return (
+                    <div
+                      key={card.instanceId}
+                      className="animate-mass-forge-card-in flex flex-col items-center gap-1.5"
+                      style={{ animationDelay: `${Math.min(idx * 55, 700)}ms` }}
+                    >
+                      <CollectibleCard
+                        card={def}
+                        finishId={card.finishId}
+                        serial={card.serial}
+                        pulledAt={card.pulledAt}
+                        size="sm"
+                        enableWebGL={false}
+                        onClick={() => onInspectCard(card)}
+                      />
+                      <span className="font-mono-num text-[10px] text-[#CBD2D9] truncate max-w-[136px]">
+                        ★ {FINISH_MAP[card.finishId]?.name}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {massForgedResults.length > 30 && (
+                <p className="text-center font-mono-num text-[11px] text-[#94A3B8]">
+                  Mostrando las primeras 30 de {massForgedResults.length} cartas forjadas (todas están en tu colección).
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2 border-t border-white/10">
+                <TacticalButton
+                  type="button"
+                  variant="hazard"
+                  onClick={handleResetForge}
+                  data-testid="mass-fusion-continue-btn"
+                >
+                  Volver al taller de fusión
+                </TacticalButton>
+              </div>
+            </div>
+          )}
+        </ChamferPanel>
+      )}
+
       {/* MODE 1: STANDARD FUSION (3 COPIES) */}
-      {forgeMode === 'standard' && (
+      {forgeMode === 'standard' && phase !== 'mass_converging' && phase !== 'mass_quenched' && (
         <>
           {candidates.length === 0 && phase !== 'quenched' ? (
             <ChamferPanel

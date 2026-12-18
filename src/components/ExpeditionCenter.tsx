@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Coins, Compass, HelpCircle, Radio, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
+import { Check, Coins, Compass, HelpCircle, Radio, RefreshCw, Search, ShieldAlert, Sparkles, Users, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { CollectorState, OwnedCardInstance } from '../types/cards';
 import {
+  autoSelectBestSquad,
   calculateExpeditionReward,
   EXPEDITION_MISSION_MAP,
   formatMissionDuration,
@@ -62,6 +63,7 @@ export function ExpeditionCenter({
     () => board.missionIds[0] ?? ''
   );
   const [squadIds, setSquadIds] = useState<string[]>([]);
+  const [autoSelectNotice, setAutoSelectNotice] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [seriesFilter, setSeriesFilter] = useState<string>('ALL');
 
@@ -198,6 +200,19 @@ export function ExpeditionCenter({
     });
   };
 
+  const handleAutoSelect = () => {
+    if (board.activeExpedition || !displayMission) return;
+    const picked = autoSelectBestSquad(displayMission.id, eligibleOwnedCards);
+    if (!picked) {
+      setAutoSelectNotice(
+        'No tienes suficientes cartas elegibles que cumplan todas las restricciones de esta misión.'
+      );
+      return;
+    }
+    setAutoSelectNotice('');
+    setSquadIds(picked.map((c) => c.instanceId));
+  };
+
   const handleDeploy = () => {
     if (board.activeExpedition || !displayMission || !squadValidation?.valid) return;
     const reward = calculateExpeditionReward(displayMission.id, activeSquadCards);
@@ -207,6 +222,7 @@ export function ExpeditionCenter({
       reward
     );
     setSquadIds([]);
+    setAutoSelectNotice('');
   };
 
   const boardRotationMs = Math.max(0, board.expiresAt - nowMs);
@@ -638,7 +654,10 @@ export function ExpeditionCenter({
                     key={mission.id}
                     type="button"
                     disabled={Boolean(board.activeExpedition)}
-                    onClick={() => setSelectedMissionId(mission.id)}
+                    onClick={() => {
+                      setSelectedMissionId(mission.id);
+                      setAutoSelectNotice('');
+                    }}
                     data-testid={`mission-card-${mission.id}`}
                     className={`w-full text-left p-3 border transition-colors cursor-pointer disabled:cursor-not-allowed ${
                       isSelected
@@ -801,19 +820,38 @@ export function ExpeditionCenter({
                   </div>
                 )}
 
-                <TacticalButton
-                  type="button"
-                  variant="hazard"
-                  disabled={!squadValidation?.valid}
-                  onClick={handleDeploy}
-                  className="w-full"
-                  data-testid="deploy-expedition-btn"
-                >
-                  <Compass className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    Desplegar escuadrón (+{estimatedReward} monedas)
-                  </span>
-                </TacticalButton>
+                {autoSelectNotice && (
+                  <p className="text-[11px] font-medium text-[#B91C1C] dark:text-[#FCA5A5]">
+                    {autoSelectNotice}
+                  </p>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <TacticalButton
+                    type="button"
+                    variant="outline"
+                    disabled={eligibleOwnedCards.length === 0}
+                    onClick={handleAutoSelect}
+                    className="sm:shrink-0"
+                    data-testid="auto-select-expedition-btn"
+                  >
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
+                    <span>Auto-elegir</span>
+                  </TacticalButton>
+                  <TacticalButton
+                    type="button"
+                    variant="hazard"
+                    disabled={!squadValidation?.valid}
+                    onClick={handleDeploy}
+                    className="flex-1"
+                    data-testid="deploy-expedition-btn"
+                  >
+                    <Compass className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      Desplegar escuadrón (+{estimatedReward} monedas)
+                    </span>
+                  </TacticalButton>
+                </div>
 
                 {/* Roster Picker (strictly excluding Archivo Base) */}
                 <div className="space-y-2.5 pt-2 border-t border-[#CBD2D9] dark:border-[#2E3644]">

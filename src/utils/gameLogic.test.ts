@@ -32,16 +32,21 @@ import {
   getUnlockedBalatroJokerIds,
   getUnlockedHonkaiCardIds,
   getUnlockedUmamusumeCardIds,
+  incrementPacksOpenedByType,
   isBalatroContentUnlocked,
   isChristmasEventActive,
   isDaglatroUnlocked,
   isEventPack,
+  isMultiPackUnlocked,
   isSeriesPack,
   isSpecialLenticularCandidate,
+  MULTI_PACK_COUNT,
+  MULTI_PACK_UNLOCK_THRESHOLD,
   pickCardForFinish,
   PIRATE_TOKEN_BASE_CHANCE,
   PIRATE_TOKEN_IMAGE_URL,
   recordPirateTokenFound,
+  rollMultiPackOutcomes,
   rollPack,
   rollPackOutcome,
   SANTA_GIFT_FINISH_POOL,
@@ -1865,6 +1870,54 @@ test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gi
   }
   assert.ok(sawOroMacizo, 'Expected Oro Macizo pulls during Santa Gift event');
   assert.ok(sawChristmasRare, 'Expected rare Christmas finish pulls during Santa Gift event');
+
+  const baseTotal = SANTA_GIFT_FINISH_POOL.reduce((s, e) => s + e.weight, 0);
+  const finalTotal = SANTA_GIFT_FINISH_POOL.reduce((s, e) => s + e.finalSlotWeight, 0);
+  const lentEntry = SANTA_GIFT_FINISH_POOL.find((e) => e.finishId === 'lenticular');
+  assert.ok(lentEntry);
+  assert.ok(lentEntry.weight / baseTotal < 0.01, 'Lenticular base rate during Santa Gift must remain < 1%');
+  assert.ok(lentEntry.finalSlotWeight / finalTotal < 0.01, 'Lenticular final-slot rate during Santa Gift must remain < 1%');
+});
+
+test('Multi-pack x10 opening is gated at 50 packs opened, increments counters cleanly, and rolls 10 packs accurately', () => {
+  assert.equal(MULTI_PACK_UNLOCK_THRESHOLD, 50);
+  assert.equal(MULTI_PACK_COUNT, 10);
+  assert.equal(isMultiPackUnlocked(0), false);
+  assert.equal(isMultiPackUnlocked(49), false);
+  assert.equal(isMultiPackUnlocked({ packsOpened: 49 }), false);
+  assert.equal(isMultiPackUnlocked(50), true);
+  assert.equal(isMultiPackUnlocked({ packsOpened: 85 }), true);
+
+  const updatedCounts = incrementPacksOpenedByType({ standard: 4 }, 'standard', 10);
+  assert.equal(updatedCounts.standard, 14);
+  const updatedNew = incrementPacksOpenedByType(updatedCounts, 'aegis', 10);
+  assert.equal(updatedNew.aegis, 10);
+
+  let seed = 99123;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const batch = rollMultiPackOutcomes('standard', 10, { rng, tokenRoll: 0.99, christmasTokenRoll: 0.99 });
+  assert.equal(batch.count, 10);
+  assert.equal(batch.outcomes.length, 10);
+  assert.equal(batch.allCards.length, 50);
+  assert.ok(batch.bestCard !== null);
+  assert.ok(batch.totalValue > 0);
+  assert.equal(batch.tokenDrops.length, 0);
+  assert.equal(batch.totalRefundCoins, 0);
+  assert.equal(batch.hasJimbo, false);
+
+  // Batch with guaranteed token refund across packs
+  const tokenBatch = rollMultiPackOutcomes('standard', 10, {
+    rng,
+    tokenRoll: 0.001,
+    christmasTokenRoll: 0.99,
+    packCostOverride: 100,
+  });
+  assert.equal(tokenBatch.tokenDrops.length, 10);
+  assert.equal(tokenBatch.totalRefundCoins, 1000);
+  assert.equal(tokenBatch.allCards.length, 40);
 });
 
 

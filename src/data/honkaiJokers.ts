@@ -252,7 +252,7 @@ const HONKAI_JOKER_META_LIST: HonkaiJokerMeta[] = [
     category: 'Retrigger',
     isProdigious: true,
     effectText:
-      'Si juegas exactamente 1 carta (High Card), aplica X3 Chips, X3 Mult y reactiva esa carta 3 veces adicionales (4 activaciones en total).',
+      'Si juegas exactamente 1 carta (High Card), aplica X9 Chips, X9 Mult y reactiva esa carta 9 veces adicionales (10 activaciones en total).',
     mvpNote: 'Edición Prodigiosa Honkai: sobrecarga total de una única carta.',
   },
   {

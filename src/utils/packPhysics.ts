@@ -1,10 +1,17 @@
 import { FINISH_MAP } from '../data/finishes';
 import type { FinishSpec, OwnedCardInstance, RarityTier } from '../types/cards';
 
-export type PackRitualStage = 'select' | 'ready' | 'tearing' | 'stack' | 'summary';
+export type PackRitualStage =
+  | 'select'
+  | 'ready'
+  | 'tearing'
+  | 'stack'
+  | 'summary'
+  | 'multi_opening'
+  | 'multi_summary';
 
 export function isPackOpeningFocusStage(stage: PackRitualStage): boolean {
-  return stage === 'ready' || stage === 'tearing' || stage === 'stack';
+  return stage === 'ready' || stage === 'tearing' || stage === 'stack' || stage === 'multi_opening';
 }
 
 export interface TearKinematicsInput {

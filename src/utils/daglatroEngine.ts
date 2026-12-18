@@ -1186,7 +1186,7 @@ export function createActiveJoker(
   else if (spec.id === 'bal-074-rocket') counter = 1; // $1 base payout
   else if (spec.id === 'bal-148-yorick') counter = 23; // 23 discards remaining per X1
   else if (spec.id === 'bal-137-invisible-joker') counter = 0; // rounds waited (target 2)
-  else if (resolveWarframeRuleId(spec.id) === 'wf-excalibur-umbra') xMult = 1.75;
+  else if (resolveWarframeRuleId(spec.id) === 'wf-excalibur-umbra') xMult = 1.5;
   else if (resolveWarframeRuleId(spec.id) === 'wf-stalker') xMult = 1;
   else if (spec.id === 'hsr-acheron') roundsLeft = 1;
   else if (spec.id === 'prod-hsr-firefly') {
@@ -1781,18 +1781,28 @@ export function previewSelectedHand(
   };
 }
 
+export type ScoreFireTier = 'none' | 'lethal' | 'overkill' | 'explosion' | 'inferno';
+
 export function getScoreFireMetrics(
   projectedTotalScore: number,
   targetScore: number
-): { active: boolean; intensity: number; ratio: number } {
+): { active: boolean; intensity: number; ratio: number; tier: ScoreFireTier } {
   if (targetScore <= 0 || projectedTotalScore < targetScore) {
-    return { active: false, intensity: 0, ratio: 0 };
+    return { active: false, intensity: 0, ratio: 0, tier: 'none' };
   }
   const ratio = projectedTotalScore / targetScore;
   const overkill = Math.max(0, ratio - 1);
   // 0.48 when barely beating Blind -> scales smoothly with log10 overkill up to 2.25
   const intensity = Math.min(2.25, Number((0.48 + Math.log10(1 + overkill * 2.6) * 0.88).toFixed(3)));
-  return { active: true, intensity, ratio };
+  const tier: ScoreFireTier =
+    ratio > 20
+      ? 'inferno'
+      : ratio > 10
+      ? 'explosion'
+      : intensity >= 1.25
+      ? 'overkill'
+      : 'lethal';
+  return { active: true, intensity, ratio, tier };
 }
 
 export function computeSelectionFireScore(
@@ -2072,7 +2082,7 @@ export function playHand(
       : 0;
     const silverWolf999RetriggerCount =
       playedCards.length === 1 && handName === 'High Card'
-        ? countRuleJoker(run.jokers, 'prod-hsr-silver-wolf') * 3
+        ? countRuleJoker(run.jokers, 'prod-hsr-silver-wolf') * 9
         : 0;
     const hasRobinGala = hasRuleJoker(run.jokers, 'hsr-aven-robin-gala');
     const hasSundayGala = hasRuleJoker(run.jokers, 'hsr-aven-sunday-gala');
@@ -2122,7 +2132,7 @@ export function playHand(
       if (getCardEnhancement(card) !== 'stone' && effCardRank >= 2 && effCardRank <= 5) triggers += hackCount;
       if (cardIdx === 0) triggers += chadCount * 2;
       if (cardIdx === scoringCards.length - 1) {
-        triggers += voltCount * (run.discardsUsedThisRound > 0 ? 2 : 1);
+        triggers += voltCount * (run.discardsLeft === 0 ? 2 : 1);
       }
       triggers += duskCount + seltzerCount + eishinRetriggerCount + silverWolf999RetriggerCount;
 
@@ -2980,13 +2990,13 @@ export function playHand(
               break;
             case 'wf-volt':
               if (cardIdx === scoringCards.length - 1) {
-                chips += 20;
+                chips += 10;
                 events.push({
                   id: `ev_${seq++}`,
                   targetType: 'joker',
                   targetId: j.instanceId,
                   label: specName,
-                  deltaText: '+20 Chips',
+                  deltaText: '+10 Chips',
                   tone: 'chips',
                   chipsAfter: chips,
                   multAfter: mult,
@@ -2995,13 +3005,13 @@ export function playHand(
               break;
             case 'wf-saryn':
               if (cardMatchesSuit(card, 'Clubs', run.jokers)) {
-                chips += 25;
+                chips += 20;
                 events.push({
                   id: `ev_${seq++}`,
                   targetType: 'joker',
                   targetId: j.instanceId,
                   label: specName,
-                  deltaText: '+25 Chips',
+                  deltaText: '+20 Chips',
                   tone: 'chips',
                   chipsAfter: chips,
                   multAfter: mult,
@@ -3235,14 +3245,14 @@ export function playHand(
               multAfter: mult,
             });
           } else if (resolveWarframeRuleId(eff) === 'wf-jade-stalker') {
-            chips += 20;
-            mult += 4;
+            chips += 15;
+            mult += 3;
             events.push({
               id: `ev_${seq++}`,
               targetType: 'card',
               targetId: held.id,
               label: specName,
-              deltaText: '+20C / +4M',
+              deltaText: '+15C / +3M',
               tone: 'mult',
               chipsAfter: chips,
               multAfter: mult,
@@ -3288,7 +3298,7 @@ export function playHand(
       } else if (ruleJ === 'wf-saryn') {
         j.counter += distinctScoringSuits;
       } else if (ruleJ === 'wf-ember' && anyAblazeInPlay) {
-        j.bonusMult += 4;
+        j.bonusMult += 2;
       } else if (ruleJ === 'wf-mesa' && scoringCards.length === 5 && run.discardsLeft === 0) {
         j.xMult = Number((j.xMult + 0.15).toFixed(2));
       }
@@ -3996,7 +4006,7 @@ export function playHand(
           break;
         case 'wf-excalibur-umbra': {
           if (bossActive && !sourceJoker.midasTriggeredThisRound && !conservativeEstimate && jIdx === targetIdx) {
-            sourceJoker.xMult = Number((sourceJoker.xMult + 0.35).toFixed(2));
+            sourceJoker.xMult = Number((sourceJoker.xMult + 0.25).toFixed(2));
             sourceJoker.midasTriggeredThisRound = true;
           }
           if (handName !== 'High Card') {
@@ -4028,8 +4038,8 @@ export function playHand(
           // Passive retrigger & +20 Chips on last scoring card in Step 2
           break;
         case 'wf-ember':
-          addFlatChips(j, displayName, 40);
-          addFlatMult(j, displayName, 8 + sourceJoker.bonusMult);
+          addFlatChips(j, displayName, 30);
+          addFlatMult(j, displayName, 6 + sourceJoker.bonusMult);
           break;
         case 'wf-mesa': {
           let consecutiveSameSuit = 0;
@@ -4055,11 +4065,11 @@ export function playHand(
         }
         case 'wf-saryn':
           if (sourceJoker.counter > 0) {
-            addFlatMult(j, displayName, sourceJoker.counter * 2);
+            addFlatMult(j, displayName, sourceJoker.counter);
           }
           break;
         case 'wf-valkyr': {
-          const valkyrBase = run.discardsLeft === 0 || run.handsPlayedThisRound >= 3 ? 2.35 : 1;
+          const valkyrBase = run.discardsLeft === 0 || run.handsPlayedThisRound >= 3 ? 1.75 : 1;
           const valkyrBonus = Math.max(0, sourceJoker.xMult - 1);
           applyXMult(j, displayName, Number((valkyrBase + valkyrBonus).toFixed(2)));
           break;
@@ -4136,7 +4146,7 @@ export function playHand(
         }
         case 'wf-uriel': {
           const ablazeDeckCount = run.deck.filter((c) => getPlayingCardEdition(c) === 'ablaze').length;
-          applyXMult(j, displayName, Number((2.5 + ablazeDeckCount * 0.35).toFixed(2)));
+          applyXMult(j, displayName, Number((1.75 + ablazeDeckCount * 0.2).toFixed(2)));
           break;
         }
         case 'wf-jade': {
@@ -4176,7 +4186,7 @@ export function playHand(
               (resolveWarframeRuleId(other.jokerId) === 'wf-jade' ||
                 resolveWarframeRuleId(other.jokerId) === 'wf-stalker')
           );
-          applyXMult(j, displayName, hasDuo ? 3.5 : 2);
+          applyXMult(j, displayName, hasDuo ? 3 : 1.75);
           break;
         }
         // ---- Honkai: Star Rail L->R Joker Activation ----
@@ -4301,18 +4311,18 @@ export function playHand(
           break;
         case 'prod-hsr-silver-wolf':
           if (playedCards.length === 1 && handName === 'High Card') {
-            chips = Number((chips * 3).toFixed(2));
+            chips = Number((chips * 9).toFixed(2));
             events.push({
               id: `ev_${seq++}`,
               targetType: 'joker',
               targetId: j.instanceId,
               label: displayName,
-              deltaText: 'X3 Chips',
+              deltaText: 'X9 Chips',
               tone: 'chips',
               chipsAfter: chips,
               multAfter: mult,
             });
-            applyXMult(j, displayName, 3);
+            applyXMult(j, displayName, 9);
           }
           break;
         case 'prod-22-de-marzo':
@@ -4629,7 +4639,7 @@ export function discardCards(
     }
     for (const j of run.jokers) {
       if (!j.disabledForHand && resolveWarframeRuleId(j.jokerId) === 'wf-valkyr') {
-        j.xMult = Number((j.xMult + 0.2).toFixed(2));
+        j.xMult = Number((j.xMult + 0.15).toFixed(2));
       }
     }
   }
@@ -5364,13 +5374,15 @@ function pickWeightedPackSpec(
   rng: RngFn,
   allowUmamusumePacks = false,
   allowWarframePacks = false,
-  allowHonkaiPacks = false
+  allowHonkaiPacks = false,
+  allowFolioPacks = false
 ): BoosterPackSpec {
   const pool = BOOSTER_PACK_SPECS.filter((p) => {
     if (excludeId && p.id === excludeId) return false;
     if (p.kind === 'umamusume' && !allowUmamusumePacks) return false;
     if (p.kind === 'warframe' && !allowWarframePacks) return false;
     if (p.kind === 'honkai' && !allowHonkaiPacks) return false;
+    if (p.kind === 'folio' && !allowFolioPacks) return false;
     return true;
   });
   const total = pool.reduce((sum, p) => sum + p.shopWeight, 0);
@@ -5392,8 +5404,9 @@ function generateShopPackSlots(
   const allowUma = run.mode === 'folio' && unlockedUmamusumeIds.length > 0;
   const allowWarframe = run.mode === 'folio' && unlockedWarframeIds.length > 0;
   const allowHonkai = run.mode === 'folio' && unlockedHonkaiIds.length > 0;
-  const p1 = pickWeightedPackSpec(null, rng, allowUma, allowWarframe, allowHonkai);
-  const p2 = pickWeightedPackSpec(p1.id, rng, allowUma, allowWarframe, allowHonkai);
+  const allowFolio = allowUma || allowWarframe || allowHonkai;
+  const p1 = pickWeightedPackSpec(null, rng, allowUma, allowWarframe, allowHonkai, allowFolio);
+  const p2 = pickWeightedPackSpec(p1.id, rng, allowUma, allowWarframe, allowHonkai, allowFolio);
 
   return [
     {
@@ -5714,6 +5727,8 @@ export function buyShopOffer(
     offer.sold = true;
     const jk = createActiveJoker(run, offer.jokerId, rng, edition);
     run.jokers.push(jk);
+    // Immediately apply shop price modifiers (e.g. Astronomer makes Planets & Celestial packs $0 right away)
+    recalculateShopPrices(run);
     const edSuffix = edition !== 'base' ? ` (${EDITION_SPECS[edition].name})` : '';
     return {
       run,
@@ -6113,6 +6128,19 @@ function openBoosterPackSpec(
       message: 'No tienes cartas de Honkai: Star Rail desbloqueadas. Abre Sobres de HSR en el juego base.',
     };
   }
+  const unlockedFolioSpecs = [
+    ...unlockedUmaSpecs,
+    ...unlockedWarframeSpecs,
+    ...unlockedHonkaiSpecs,
+  ];
+  if (spec.kind === 'folio' && unlockedFolioSpecs.length === 0) {
+    return {
+      run,
+      newlyDiscoveredJokerIds: [],
+      ok: false,
+      message: 'No tienes cartas de Modo Folio desbloqueadas (Umamusume, Warframe u HSR).',
+    };
+  }
 
   const options: BoosterOption[] = [];
   const seenInPack = new Set<string>();
@@ -6131,7 +6159,47 @@ function openBoosterPackSpec(
   const ownedJokerIds = new Set(run.jokers.map((j) => j.jokerId));
 
   for (let i = 0; i < spec.optionCount; i++) {
-    if (spec.kind === 'honkai') {
+    if (spec.kind === 'folio') {
+      if (
+        unlockedHonkaiSpecs.length > 0 &&
+        (showman || (!ownedJokerIds.has('prod-22-de-marzo') && !seenInPack.has('prod-22-de-marzo'))) &&
+        rng() < 0.03
+      ) {
+        seenInPack.add('prod-22-de-marzo');
+        options.push({
+          optionId: nextRunUid(run, 'opt'),
+          kind: 'joker',
+          jokerId: 'prod-22-de-marzo',
+          edition: 'lenticular',
+        });
+        continue;
+      }
+      let pool = unlockedFolioSpecs.filter(
+        (j) => showman || (!ownedJokerIds.has(j.id) && !seenInPack.has(j.id))
+      );
+      if (pool.length === 0) {
+        pool = unlockedFolioSpecs.filter((j) => showman || !seenInPack.has(j.id));
+      }
+      if (pool.length === 0) pool = unlockedFolioSpecs;
+      const nonPrimePool = pool.filter((j) => !j.isPrime);
+      const primePool = pool.filter((j) => Boolean(j.isPrime));
+      const picked =
+        nonPrimePool.length > 0 && primePool.length > 0
+          ? rng() < 0.1
+            ? pickRandom(primePool, rng)
+            : pickRandom(nonPrimePool, rng)
+          : pickRandom(pool, rng);
+      const edition = picked.isPrime
+        ? rollGuaranteedWarframePrimeEdition(rng)
+        : rollNaturalJokerEdition(rng, true, rateMult);
+      seenInPack.add(picked.id);
+      options.push({
+        optionId: nextRunUid(run, 'opt'),
+        kind: 'joker',
+        jokerId: picked.id,
+        edition,
+      });
+    } else if (spec.kind === 'honkai') {
       // Secret surprise: 22 de Marzo carrying the secret Lenticular edition
       if ((showman || (!ownedJokerIds.has('prod-22-de-marzo') && !seenInPack.has('prod-22-de-marzo'))) && rng() < 0.05) {
         seenInPack.add('prod-22-de-marzo');
@@ -7868,20 +7936,20 @@ export function getJokerLiveBadge(joker: ActiveJoker, run: DaglatroRunState): st
     case 'wf-excalibur-umbra':
       return `X${joker.xMult} Mult`;
     case 'wf-ember':
-      return `+${8 + joker.bonusMult} Mult`;
+      return `+${6 + joker.bonusMult} Mult`;
     case 'wf-mesa':
       return joker.xMult > 1 ? `X1.25/palo (+X${Number((joker.xMult - 1).toFixed(2))})` : 'X1.25/palo';
     case 'wf-saryn':
-      return `${joker.counter} Esp. (+${joker.counter * 2}M)`;
+      return `${joker.counter} Esp. (+${joker.counter}M)`;
     case 'wf-valkyr':
-      return `X${Number((2.35 + Math.max(0, joker.xMult - 1)).toFixed(2))} Hist.`;
+      return `X${Number((1.75 + Math.max(0, joker.xMult - 1)).toFixed(2))} Hist.`;
     case 'wf-octavia':
       return ['1/4 +70C', '2/4 +14M', '3/4 X1.65', '4/4 +$5/Nv'][((joker.counter % 4) + 4) % 4];
     case 'wf-chroma':
       return ['Fuego +18M', 'Hielo +130C', 'Eléc. +$5', 'Toxina X2'][((joker.counter % 4) + 4) % 4];
     case 'wf-uriel': {
       const ablazeCount = run.deck.filter((c) => getPlayingCardEdition(c) === 'ablaze').length;
-      return `X${Number((2.5 + ablazeCount * 0.35).toFixed(2))} Mult`;
+      return `X${Number((1.75 + ablazeCount * 0.2).toFixed(2))} Mult`;
     }
     case 'wf-jade':
       return `+${run.consumables.length * 25}C / +${run.consumables.length * 6}M`;
@@ -7896,7 +7964,7 @@ export function getJokerLiveBadge(joker: ActiveJoker, run: DaglatroRunState): st
           (resolveWarframeRuleId(other.jokerId) === 'wf-jade' ||
             resolveWarframeRuleId(other.jokerId) === 'wf-stalker')
       );
-      return hasDuo ? 'X3.5 DÚO' : 'X2 Mult';
+      return hasDuo ? 'X3 DÚO' : 'X1.75 Mult';
     }
     // ---- Honkai: Star Rail Live Badges ----
     case 'hsr-robin':

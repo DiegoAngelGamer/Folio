@@ -193,14 +193,14 @@ export function TacticalSectionHeader({
   rightSlot?: ReactNode;
 }) {
   return (
-    <div className="border-b border-[#CBD2D9] dark:border-[#2E3644] pb-4 space-y-2.5 animate-tactical-enter">
+    <div className="border-b border-[#CBD2D9] dark:border-[#2E3644] pb-3 sm:pb-4 space-y-2 sm:space-y-2.5 animate-tactical-enter">
       <TacticalOrnamentStrip tone="dark" pips={3} totalPips={5} />
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h2 className="font-display text-2xl md:text-3xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+        <h2 className="font-display text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC]">
           {title}
         </h2>
-        {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+        {rightSlot && <div className="shrink-0 w-full sm:w-auto">{rightSlot}</div>}
       </div>
     </div>
   );
@@ -220,7 +220,10 @@ export function TacticalButton({
   ref,
   ...rest
 }: TacticalButtonProps) {
-  const sizeCls = size === 'sm' ? 'px-3.5 py-1.5 text-xs' : 'px-5 py-2.5 text-xs sm:text-sm';
+  const sizeCls =
+    size === 'sm'
+      ? 'px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs'
+      : 'px-4 sm:px-5 py-2.5 min-h-[44px] sm:min-h-0 text-xs sm:text-sm';
 
   if (variant === 'outline') {
     return (

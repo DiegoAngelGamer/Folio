@@ -15,6 +15,8 @@ interface BalatroScoreFireProps {
   multZone?: ScoreFireZoneBounds;
   /** Vertical pixel offset from top of scoreboard container to top rim of Chips/Mult boxes */
   boxesTopPx?: number;
+  /** Activates explosive >10x scoreboard rupture visuals (jets, cracks, radial sparks, shockwaves) */
+  explosionMode?: boolean;
   className?: string;
 }
 
@@ -73,6 +75,7 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
   chipsZone = DEFAULT_CHIPS_ZONE,
   multZone = DEFAULT_MULT_ZONE,
   boxesTopPx = 40,
+  explosionMode = false,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,11 +83,13 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
   const activeRef = useRef(active);
   const chipsZoneRef = useRef(chipsZone);
   const multZoneRef = useRef(multZone);
+  const explosionRef = useRef(explosionMode);
 
   intensityRef.current = intensity;
   activeRef.current = active;
   chipsZoneRef.current = chipsZone;
   multZoneRef.current = multZone;
+  explosionRef.current = explosionMode;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -186,9 +191,12 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
       // anchoring baseLineY at height - 6 puts flame roots directly on the box rim.
       const baseLineY = height - 6;
       const norm = Math.min(1, Math.max(0, (smoothIntensity - 0.4) / 1.85));
+      const isExploding = explosionRef.current;
       // When overkill is high (intensity >= 1.18), flames bridge across center & engulf full zone
-      const infernoBlend = Math.min(1, Math.max(0, (smoothIntensity - 1.18) / 0.55));
-      const hearthH = Math.min(height - 4, 42 + smoothIntensity * 24);
+      const infernoBlend = isExploding
+        ? 1
+        : Math.min(1, Math.max(0, (smoothIntensity - 1.18) / 0.55));
+      const hearthH = Math.min(height - 4, 42 + smoothIntensity * 24 + (isExploding ? 24 : 0));
 
       ctx.globalCompositeOperation = 'lighter';
 
@@ -365,9 +373,9 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
         ctx.fill();
       }
 
-      // 3. Pooled Embers (Blue over Chips, Red over Mult, Purple over Bridge/Full Zone)
+      // 3. Pooled Embers (Blue over Chips, Red over Mult, Purple/Gold over Bridge/Full Zone)
       if (activeRef.current) {
-        const spawnRate = 12 + norm * 34;
+        const spawnRate = (12 + norm * 34) * (isExploding ? 1.85 : 1);
         const expected = spawnRate * dt;
         const whole =
           Math.floor(expected) + (Math.random() < expected - Math.floor(expected) ? 1 : 0);
@@ -378,13 +386,13 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
               infernoBlend > 0.55
                 ? 8 + Math.random() * Math.max(20, width - 16)
                 : bridgeLeft + Math.random() * Math.max(16, bridgeRight - bridgeLeft);
-            spawnEmber('bridge', x, baseLineY - Math.random() * 10, norm);
+            spawnEmber('bridge', x, baseLineY - Math.random() * 10, isExploding ? Math.min(1.8, norm + 0.65) : norm);
           } else if (roll < 0.52) {
             const x = cLeft + Math.random() * Math.max(16, cRight - cLeft);
-            spawnEmber('blue', x, baseLineY - Math.random() * 10, norm);
+            spawnEmber('blue', x, baseLineY - Math.random() * 10, isExploding ? Math.min(1.8, norm + 0.65) : norm);
           } else {
             const x = mLeft + Math.random() * Math.max(16, mRight - mLeft);
-            spawnEmber('red', x, baseLineY - Math.random() * 10, norm);
+            spawnEmber('red', x, baseLineY - Math.random() * 10, isExploding ? Math.min(1.8, norm + 0.65) : norm);
           }
         }
       }
@@ -464,7 +472,9 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
   if (!active) return null;
 
   const isInferno = intensity >= 1.25;
-  const flameRisePx = Math.round(58 + Math.min(1.5, Math.max(0, intensity - 0.45)) * 28);
+  const flameRisePx = Math.round(
+    (explosionMode ? 94 : 58) + Math.min(1.5, Math.max(0, intensity - 0.45)) * (explosionMode ? 40 : 28)
+  );
   const rootEmbedPx = 8;
   const canvasHeightPx = flameRisePx + rootEmbedPx;
   const canvasTopPx = Math.round(boxesTopPx - flameRisePx);
@@ -479,25 +489,93 @@ export const BalatroScoreFire: React.FC<BalatroScoreFireProps> = ({
         className="absolute inset-x-0.5 bottom-0 rounded-xl transition-all duration-300"
         style={{
           top: `${Math.max(-6, Math.round(boxesTopPx - 10))}px`,
-          boxShadow: isInferno
+          boxShadow: explosionMode
+            ? '0 -20px 44px rgba(250,204,21,0.62), 0 0 38px rgba(239,68,68,0.62), -24px 0 32px rgba(56,189,248,0.52), 24px 0 32px rgba(249,115,22,0.58)'
+            : isInferno
             ? '0 -12px 28px rgba(168,85,247,0.48), -16px 0 22px rgba(14,165,233,0.36), 16px 0 22px rgba(239,68,68,0.38)'
             : 'inset 20px 0 22px -18px rgba(56,189,248,0.42), inset -20px 0 22px -18px rgba(239,68,68,0.44)',
         }}
       />
+
+      {/* >10x Explosive Fracture Overlay + Shockwave Blast Rings + Radial Shards */}
+      {explosionMode && (
+        <div
+          data-testid="daglatro-scoreboard-explosion"
+          className="pointer-events-none absolute -inset-3 overflow-visible z-20"
+        >
+          {/* Expanding plasma shockwave rings bursting out of the scoreboard */}
+          <div className="animate-daglatro-explosion-ring absolute left-1/2 top-1/2 w-28 h-28 rounded-full border-2 border-[#FEF08A]" />
+          <div
+            className="animate-daglatro-explosion-ring absolute left-1/2 top-1/2 w-24 h-24 rounded-full border-2 border-[#F97316]"
+            style={{ animationDelay: '0.28s' }}
+          />
+          <div
+            className="animate-daglatro-explosion-ring absolute left-1/2 top-1/2 w-24 h-24 rounded-full border-2 border-[#38BDF8]"
+            style={{ animationDelay: '0.56s' }}
+          />
+
+          {/* Glowing molten fracture cracks tearing across scoreboard rim */}
+          <svg
+            viewBox="0 0 280 120"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full opacity-90 drop-shadow-[0_0_6px_rgba(254,240,138,0.95)]"
+          >
+            <path d="M22 4 L38 22 L28 38 L44 50" stroke="#FEF08A" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M256 6 L236 26 L248 44 L224 58" stroke="#FDE047" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M18 116 L40 94 L32 82 L54 74" stroke="#38BDF8" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M262 114 L240 92 L248 76 L228 66" stroke="#FB923C" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M138 2 L144 18 L136 28" stroke="#FFFFFF" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <path d="M142 118 L135 102 L146 92" stroke="#F472B6" strokeWidth="2" fill="none" strokeLinecap="round" />
+          </svg>
+
+          {/* Radial spark shrapnel blasting outward */}
+          {[
+            { x: -64, y: -58, c: '#7DD3FC', d: 0 },
+            { x: -34, y: -86, c: '#FEF08A', d: 0.12 },
+            { x: 18, y: -92, c: '#FFFFFF', d: 0.24 },
+            { x: 58, y: -66, c: '#FB923C', d: 0.08 },
+            { x: 86, y: -22, c: '#EF4444', d: 0.36 },
+            { x: -84, y: -12, c: '#38BDF8', d: 0.42 },
+            { x: 74, y: 42, c: '#FACC15', d: 0.2 },
+            { x: -72, y: 48, c: '#C084FC', d: 0.5 },
+            { x: 0, y: 66, c: '#F97316', d: 0.32 },
+            { x: 40, y: 64, c: '#FEF08A', d: 0.62 },
+          ].map((sp, idx) => (
+            <span
+              key={idx}
+              className="animate-daglatro-explosion-spark absolute left-1/2 top-1/2 w-2.5 h-2.5"
+              style={
+                {
+                  backgroundColor: sp.c,
+                  boxShadow: `0 0 8px ${sp.c}`,
+                  '--exp-x': `${sp.x}px`,
+                  '--exp-y': `${sp.y}px`,
+                  animationDelay: `${sp.d}s`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
       {/* Static reduced-motion / SW-mode fallback flames */}
       <div
         className="hidden [@media(prefers-reduced-motion:reduce)]:block sw-fire-fallback-show absolute inset-x-2 rounded-t-xl opacity-80"
         style={{
           top: `${Math.max(-14, Math.round(boxesTopPx - 26))}px`,
           height: '30px',
-          background: isInferno
+          background: explosionMode
+            ? 'linear-gradient(90deg, rgba(56,189,248,0.85) 0%, rgba(254,240,138,0.92) 50%, rgba(239,68,68,0.9) 100%)'
+            : isInferno
             ? 'linear-gradient(90deg, rgba(14,165,233,0.68) 0%, rgba(168,85,247,0.72) 50%, rgba(239,68,68,0.72) 100%)'
             : 'linear-gradient(90deg, rgba(14,165,233,0.6) 0%, rgba(14,165,233,0.5) 42%, transparent 48%, transparent 52%, rgba(239,68,68,0.5) 58%, rgba(239,68,68,0.65) 100%)',
         }}
       />
       <canvas
         ref={canvasRef}
-        className="absolute left-0 right-0 w-full block [@media(prefers-reduced-motion:reduce)]:hidden"
+        className={`absolute left-0 right-0 w-full block [@media(prefers-reduced-motion:reduce)]:hidden ${
+          explosionMode ? '-mx-3 w-[calc(100%+24px)]' : ''
+        }`}
         style={{ top: `${canvasTopPx}px`, height: `${canvasHeightPx}px` }}
       />
     </div>

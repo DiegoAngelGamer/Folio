@@ -1041,6 +1041,28 @@ test('Warframe series configures 3 categories (18 cards), strict Base + Prime pa
   assert.equal(CARD_MAP['prod-wf-chroma'], undefined);
 });
 
+test('Lenticular finish counts as optimal (or higher) in book slots, optimal totals, and golden sheets', () => {
+  const xb2 = BOOK_SERIES.find((s) => s.id === 'xenoblade-2');
+  assert.ok(xb2);
+  const torna = xb2.categories.find((c) => c.id === 'xb2-torna');
+  assert.ok(torna);
+
+  const malosLenticular = createCardInstance('xb-malos', 'lenticular', () => 0.11);
+  const jinOptimal = createCardInstance('xb-jin', CARD_MAP['xb-jin'].defaultFinishId, () => 0.22);
+
+  const slots = {
+    'xb-malos': malosLenticular.instanceId,
+    'xb-jin': jinOptimal.instanceId,
+  };
+  const views = torna.cardIds.map((id) =>
+    getBookSlotView(CARD_MAP[id], [malosLenticular, jinOptimal], slots)
+  );
+  assert.equal(views[0].isOptimalPlaced, true);
+  assert.equal(views[1].isOptimalPlaced, true);
+  assert.equal(isCategoryAllOptimal(views), true);
+  assert.equal(getBookSeriesSummary(xb2, [malosLenticular, jinOptimal], slots).optimal, 2);
+});
+
 
 
 

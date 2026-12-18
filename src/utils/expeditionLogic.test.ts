@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  autoSelectBestSquad,
   calculateExpeditionReward,
   EXPEDITION_MISSION_MAP,
   EXPEDITION_MISSION_POOL,
@@ -11,6 +12,7 @@ import {
   sanitizeExpeditionBoardState,
   validateSquadForMission,
 } from './expeditionLogic';
+import { CARD_MAP } from '../data/catalog';
 import { createCardInstance } from './gameLogic';
 
 test('mission pool includes varied long-duration missions and generateMissionBoard always provides 1 free + 2 distinct restricted missions', () => {
@@ -152,4 +154,41 @@ test('validateSquadForMission validates Umamusume missions req-uma and req-uma-t
 
   assert.equal(validateSquadForMission('req-uma-triple', [xb2, aa1, spe]).valid, false);
   assert.equal(validateSquadForMission('req-uma-triple', [xb2, aa1, kita]).valid, true);
+});
+
+test('autoSelectBestSquad picks the highest-reward valid squad matching mission constraints', () => {
+  const xb2Low = createCardInstance('xb-pyra', 'matte', () => 0.1);
+  const xb2Opt = createCardInstance('xb-nia', CARD_MAP['xb-nia'].defaultFinishId, () => 0.15);
+  const xb3Star = createCardInstance('xc3-mio', 'starlight', () => 0.2);
+  const hsrEtched = createCardInstance('hsr-firefly', 'etched', () => 0.25);
+  const aaLinen = createCardInstance('aa-phoenix', 'linen', () => 0.3);
+  const ddlcLinen = createCardInstance('ddlc-monika', 'linen', () => 0.35);
+  const umaGhost = createCardInstance('uma-kitasan-black', 'ghost-rare', () => 0.4);
+  const baseHigh = createCardInstance('gen-monolito', 'lenticular', () => 0.5);
+  const pool = [xb2Low, xb2Opt, xb3Star, hsrEtched, aaLinen, ddlcLinen, umaGhost, baseHigh];
+
+  // Free mission skips Archivo Base and takes top 4 highest finish order
+  const freeSquad = autoSelectBestSquad('free-perimeter', pool);
+  assert.ok(freeSquad);
+  assert.equal(freeSquad.length, 4);
+  assert.equal(validateSquadForMission('free-perimeter', freeSquad).valid, true);
+  assert.ok(!freeSquad.some((c) => c.cardId === 'gen-monolito'));
+
+  // Restricted mission: req-unique-finishes
+  const uniqueSquad = autoSelectBestSquad('req-unique-finishes', pool);
+  assert.ok(uniqueSquad);
+  assert.equal(validateSquadForMission('req-unique-finishes', uniqueSquad).valid, true);
+
+  // Restricted mission: req-xb-alliance
+  const allianceSquad = autoSelectBestSquad('req-xb-alliance', pool);
+  assert.ok(allianceSquad);
+  assert.equal(validateSquadForMission('req-xb-alliance', allianceSquad).valid, true);
+
+  // Restricted mission: req-uma-triple
+  const umaSquad = autoSelectBestSquad('req-uma-triple', pool);
+  assert.ok(umaSquad);
+  assert.equal(validateSquadForMission('req-uma-triple', umaSquad).valid, true);
+
+  // Impossible mission (only 2 linen cards available, needs >= 3)
+  assert.equal(autoSelectBestSquad('req-all-linen', pool), null);
 });

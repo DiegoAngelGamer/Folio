@@ -1402,6 +1402,7 @@ export function DaglatroJimboTutorial({
                               chipsZone={scoreFireZones.chips}
                               multZone={scoreFireZones.mult}
                               boxesTopPx={scoreFireZones.boxesTopPx}
+                              explosionMode={scoreFireMetrics.ratio > 10}
                             />
                           </div>
                         )}

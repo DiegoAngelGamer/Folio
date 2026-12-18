@@ -589,6 +589,99 @@
   animation: fusion-quench-reveal 0.58s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes mass-forge-shard-pull {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--shard-x, 120px), var(--shard-y, 0px), 0) rotate(var(--shard-rot, 45deg)) scale3d(1.15, 1.15, 1);
+  }
+  20% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(calc(var(--shard-rot, 45deg) + 180deg)) scale3d(0.15, 0.15, 1);
+  }
+}
+
+.animate-mass-forge-shard {
+  animation: mass-forge-shard-pull 1.05s cubic-bezier(0.55, 0.05, 0.65, 0.25) var(--shard-delay, 0ms) infinite both;
+}
+
+@keyframes mass-forge-core-charge {
+  0% {
+    opacity: 0.45;
+    transform: scale3d(0.72, 0.72, 1);
+  }
+  70% {
+    opacity: 1;
+    transform: scale3d(1.22, 1.22, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale3d(1.65, 1.65, 1);
+  }
+}
+
+.animate-mass-forge-core {
+  animation: mass-forge-core-charge 1.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mass-forge-flash-burst {
+  0% {
+    opacity: 0;
+    transform: scale3d(0.4, 0.4, 1);
+  }
+  18% {
+    opacity: 0.95;
+    transform: scale3d(1.15, 1.15, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale3d(2.3, 2.3, 1);
+  }
+}
+
+.animate-mass-forge-flash {
+  animation: mass-forge-flash-burst 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes mass-forge-shockwave-expand {
+  0% {
+    opacity: 0.95;
+    transform: scale3d(0.35, 0.35, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale3d(2.8, 2.8, 1);
+  }
+}
+
+.animate-mass-forge-shockwave {
+  animation: mass-forge-shockwave-expand 0.95s cubic-bezier(0.16, 1, 0.3, 1) var(--ring-delay, 0ms) both;
+}
+
+@keyframes mass-forge-card-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale3d(0.68, 0.68, 1);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -5px, 0) scale3d(1.04, 1.04, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-mass-forge-card-in {
+  animation: mass-forge-card-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @keyframes expedition-beacon-ring {
   0% {
     opacity: 0.85;
@@ -878,6 +971,11 @@
   .animate-fusion-orbit-fast,
   .animate-fusion-orbit-reverse,
   .animate-fusion-quench,
+  .animate-mass-forge-shard,
+  .animate-mass-forge-core,
+  .animate-mass-forge-flash,
+  .animate-mass-forge-shockwave,
+  .animate-mass-forge-card-in,
   .animate-expedition-beacon,
   .animate-lenticular-prism-ring,
   .animate-lenticular-ray,
@@ -3085,3 +3183,170 @@ html.sw-render-mode .xmas-ambient-mote {
 html.sw-render-mode .xmas-ambient-mote {
   display: none;
 }
+
+/* ==========================================================================
+   X10 MULTI-PACK OPENING DETONATION & 50-CARD WALL
+   ========================================================================== */
+
+@keyframes multi-pack-ring-expand {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(3.4);
+  }
+}
+
+@keyframes multi-pack-shard-burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--shard-rot, 0deg)) scale(0.4);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--shard-x, 120px)), calc(-50% + var(--shard-y, -120px)))
+      rotate(calc(var(--shard-rot, 0deg) + 180deg)) scale(1.1);
+  }
+}
+
+@keyframes multi-pack-card-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.92, 0.92, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-multi-pack-ring {
+  animation: multi-pack-ring-expand 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-multi-pack-shard {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  animation: multi-pack-shard-burst 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-multi-pack-card-in {
+  animation: multi-pack-card-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* ==========================================================================
+   DAGLATRO >10x SCOREBOARD EXPLOSION & >20x FULL-SCREEN INFERNO
+   ========================================================================== */
+
+@keyframes daglatro-explosion-ring-pulse {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.85);
+  }
+}
+
+@keyframes daglatro-explosion-spark-fly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.5) rotate(45deg);
+  }
+  70% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--exp-x, 60px)), calc(-50% + var(--exp-y, -60px)))
+      scale(0.15) rotate(225deg);
+  }
+}
+
+@keyframes daglatro-scoreboard-explode-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  12% { transform: translate3d(-2px, 1px, 0) scale(1.015); }
+  25% { transform: translate3d(2px, -1.5px, 0) scale(1.022); }
+  40% { transform: translate3d(-1.5px, -1px, 0) scale(1.012); }
+  58% { transform: translate3d(1.5px, 1.5px, 0) scale(1.02); }
+  78% { transform: translate3d(-1px, 0.5px, 0) scale(1.01); }
+}
+
+@keyframes daglatro-inferno-vignette-pulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 84px rgba(239, 68, 68, 0.42),
+      inset 36px 0 90px rgba(14, 165, 233, 0.34),
+      inset -36px 0 90px rgba(249, 115, 22, 0.36);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 116px rgba(250, 204, 21, 0.46),
+      inset 46px 0 112px rgba(56, 189, 248, 0.42),
+      inset -46px 0 112px rgba(239, 68, 68, 0.48);
+  }
+}
+
+.animate-daglatro-explosion-ring {
+  animation: daglatro-explosion-ring-pulse 0.85s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-explosion-spark {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  animation: daglatro-explosion-spark-fly 0.72s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-daglatro-scoreboard-explode {
+  animation: daglatro-scoreboard-explode-shake 0.36s linear infinite;
+  will-change: transform;
+}
+
+.animate-daglatro-inferno-vignette {
+  animation: daglatro-inferno-vignette-pulse 0.78s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-multi-pack-ring,
+  .animate-multi-pack-shard,
+  .animate-multi-pack-card-in,
+  .animate-daglatro-explosion-ring,
+  .animate-daglatro-explosion-spark,
+  .animate-daglatro-scoreboard-explode,
+  .animate-daglatro-inferno-vignette {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   MOBILE ERGONOMICS & TOUCH OPTIMIZATIONS (375px–430px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  a {
+    touch-action: manipulation;
+  }
+
+  .no-scrollbar {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+

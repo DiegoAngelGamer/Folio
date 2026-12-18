@@ -164,12 +164,12 @@ export function CollectionHub({
                 <span>Ayuda</span>
               </TacticalButton>
             )}
-            <ChamferPanel variant="slate" cut="sm" innerClassName="p-1 inline-flex flex-wrap gap-1">
+            <ChamferPanel variant="slate" cut="sm" className="w-full sm:w-auto" innerClassName="p-1 flex sm:inline-flex items-center gap-1 overflow-x-auto no-scrollbar touch-pan-x">
               <button
                 type="button"
                 onClick={() => setTab('cards')}
                 data-testid="subtab-cards"
-                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   tab === 'cards'
                     ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                     : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
@@ -182,20 +182,20 @@ export function CollectionHub({
                 type="button"
                 onClick={() => setTab('wildcard')}
                 data-testid="subtab-wildcard"
-                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   tab === 'wildcard'
                     ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                     : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Comodín (21 + Limitadas)</span>
+                <span>Comodín</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('stats')}
                 data-testid="subtab-stats"
-                className={`chamfer-sm px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   tab === 'stats'
                     ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
                     : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white hover:bg-white dark:hover:bg-[#272F3D]'
@@ -244,7 +244,7 @@ export function CollectionHub({
               No tienes cartas en esta categoría todavía. Abre más sobres para completar el archivo.
             </ChamferPanel>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-6">
               {filteredCards.map((card, idx) => {
                 const def = CARD_MAP[card.cardId];
                 if (!def) return null;

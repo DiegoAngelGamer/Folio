@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PRODIGIOUS_FUSION_COST,
+  executeAllPendingFusions,
   executeCardFusion,
   executeProdigiousFusion,
   getFusionCandidates,
   getProdigiousFusionCandidates,
   getProdigiousSourceCardIds,
+  getTotalPendingFusionCount,
   isCopyEligibleForFusion,
 } from './fusionLogic';
 import { CARD_MAP } from '../data/catalog';
@@ -494,5 +496,37 @@ test('Fusión Prodigiosa supports José Manuel Manuel (prod-jm2) using 25 copies
   assert.equal(forged.forgedCard.cardId, 'prod-jm2');
   assert.equal(forged.forgedCard.finishId, 'lenticular');
   assert.equal(forged.remainingCards.length, 1);
+});
+
+test('executeAllPendingFusions executes all ready standard fusions in one batch while preserving locked and leftover copies', () => {
+  const pyraCopies = Array.from({ length: 7 }, (_, i) =>
+    createCardInstance('xb-pyra', 'matte', () => 0.1 + i * 0.02)
+  );
+  const niaCopies = Array.from({ length: 3 }, (_, i) =>
+    createCardInstance('xb-nia', 'satin', () => 0.3 + i * 0.02)
+  );
+  const lockedPyra = pyraCopies[6];
+  const optimalBystander = createCardInstance('xb-rex', CARD_MAP['xb-rex'].defaultFinishId, () => 0.8);
+  const all = [...pyraCopies, ...niaCopies, optimalBystander];
+  const locked = new Set([lockedPyra.instanceId]);
+
+  // 6 free Pyra -> 2 fusions, 3 free Nia -> 1 fusion => 3 total fusions
+  assert.equal(getTotalPendingFusionCount(all, locked), 3);
+
+  const res = executeAllPendingFusions(all, locked, () => 0.5);
+  assert.equal(res.totalFusions, 3);
+  assert.equal(res.consumedIds.length, 9);
+  assert.equal(res.forgedCards.length, 3);
+  assert.equal(res.remainingCards.length, 5); // 1 locked Pyra + 1 optimal Rex + 3 forged
+  assert.ok(res.remainingCards.some((c) => c.instanceId === lockedPyra.instanceId));
+  assert.ok(res.remainingCards.some((c) => c.instanceId === optimalBystander.instanceId));
+  assert.equal(
+    res.forgedCards.filter((c) => c.cardId === 'xb-pyra' && c.finishId === CARD_MAP['xb-pyra'].defaultFinishId).length,
+    2
+  );
+  assert.equal(
+    res.forgedCards.filter((c) => c.cardId === 'xb-nia' && c.finishId === CARD_MAP['xb-nia'].defaultFinishId).length,
+    1
+  );
 });
 

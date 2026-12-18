@@ -44,7 +44,7 @@ const WARFRAME_BASE_META: Record<string, WarframeJokerRuleMeta> = {
     cost: 8,
     category: 'XMult',
     effectText:
-      'Aullido Dax: X1.75 Mult si la mano jugada no es High Card. En Boss Blinds gana +X0.35 Mult permanente (1 vez por Boss) y protege a Spades (♠) de debilitaciones.',
+      'Aullido Dax: X1.5 Mult si la mano jugada no es High Card. En Boss Blinds gana +X0.25 Mult permanente (1 vez por Boss) y protege a Spades (♠) de debilitaciones.',
     mvpNote: 'Único (no Prime): hereda voluntad Dax contra Jefes del Vacío.',
   },
   'wf-mag': {
@@ -56,17 +56,17 @@ const WARFRAME_BASE_META: Record<string, WarframeJokerRuleMeta> = {
   },
   'wf-volt': {
     rarity: 'Uncommon',
-    cost: 6,
+    cost: 7,
     category: 'Retrigger',
     effectText:
-      'Velocidad Voltaica: La última carta que puntúa de cada mano se reactiva 1 vez adicional (2 veces si usaste al menos 1 Descarte en la ronda) y suma +20 Chips.',
+      'Velocidad Voltaica: La última carta que puntúa de cada mano se reactiva 1 vez adicional (2 veces con 0 Descartes restantes) y suma +10 Chips.',
   },
   'wf-ember': {
     rarity: 'Rare',
     cost: 7,
     category: 'Mixto',
     effectText:
-      'Inferno Térmico: +40 Chips y +8 Mult. Escala +4 Mult permanente por cada jugada si tienes cartas o Comodines En Llamas; 1 de 2 prob. de encender En Llamas una carta sin edición.',
+      'Inferno Térmico: +30 Chips y +6 Mult. Escala +2 Mult permanente por cada jugada si tienes cartas o Comodines En Llamas; 1 de 2 prob. de encender En Llamas una carta sin edición.',
     mvpNote: 'Sinergia directa con la edición En Llamas (Ablaze).',
   },
   'wf-mesa': {
@@ -81,14 +81,14 @@ const WARFRAME_BASE_META: Record<string, WarframeJokerRuleMeta> = {
     cost: 8,
     category: 'Mixto',
     effectText:
-      'Esporas Corrosivas: Cada palo distinto que puntúa añade +1 Espora (+2 Mult por Espora acumulada). Además, cada Clubs (♣) que puntúa otorga +25 Chips.',
+      'Esporas Corrosivas: Cada palo distinto que puntúa añade +1 Espora (+1 Mult por Espora acumulada). Además, cada Clubs (♣) que puntúa otorga +20 Chips.',
   },
   'wf-valkyr': {
     rarity: 'Uncommon',
     cost: 6,
     category: 'XMult',
     effectText:
-      'Histeria: Otorga X2.35 Mult con 0 Descartes restantes o a partir de tu 3.ª mano. Si descartas exactamente 1 carta de rango 2–6, la destruye y gana +X0.2 Mult.',
+      'Histeria: Otorga X1.75 Mult con 0 Descartes restantes o a partir de tu 3.ª mano. Si descartas exactamente 1 carta de rango 2–6, la destruye y gana +X0.15 Mult.',
   },
   'wf-nova': {
     rarity: 'Rare',
@@ -116,7 +116,7 @@ const WARFRAME_BASE_META: Record<string, WarframeJokerRuleMeta> = {
     cost: 20,
     category: 'XMult',
     effectText:
-      'Nihilidad Ígnea: X2.5 Mult base y +X0.35 Mult adicional por cada carta En Llamas en tu baraja. Al superar una Blind, prende En Llamas a 1 carta sin edición.',
+      'Nihilidad Ígnea: X1.75 Mult base y +X0.2 Mult adicional por cada carta En Llamas en tu baraja. Al superar una Blind, prende En Llamas a 1 carta sin edición.',
     mvpNote: 'Reliquia Prex legendaria: escala exponencialmente con cartas En Llamas.',
   },
   'wf-jade': {
@@ -138,7 +138,7 @@ const WARFRAME_BASE_META: Record<string, WarframeJokerRuleMeta> = {
     cost: 20,
     category: 'XMult',
     effectText:
-      'Juramento de Jade: Otorga X2 Mult (X3.5 Mult si equipas también a Jade o Stalker). Además cada carta en mano sin jugar aporta +20 Chips y +4 Mult.',
+      'Juramento de Jade: Otorga X1.75 Mult (X3 Mult si equipas también a Jade o Stalker). Además cada carta en mano sin jugar aporta +15 Chips y +3 Mult.',
     mvpNote: 'Dúo legendario: forma sinergia absoluta junto a Jade o Stalker.',
   },
 };

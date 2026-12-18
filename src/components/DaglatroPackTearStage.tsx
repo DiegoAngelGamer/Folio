@@ -39,6 +39,8 @@ function getPackThemePalette(kind: BoosterPackKind): {
       return { primary: '#F59E0B', secondary: '#22D3EE' };
     case 'honkai':
       return { primary: '#9333EA', secondary: '#FACC15' };
+    case 'folio':
+      return { primary: '#FFE600', secondary: '#38BDF8' };
     case 'spectral':
       return { primary: '#8B5CF6', secondary: '#67E8F9' };
     case 'arcana':
@@ -89,10 +91,17 @@ export function DaglatroPackTearStage({
   const burstProfile = useMemo(
     () =>
       getPackBurstProfile(
-        pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai' || pack.kind === 'spectral'
+        pack.kind === 'umamusume' ||
+          pack.kind === 'warframe' ||
+          pack.kind === 'honkai' ||
+          pack.kind === 'folio' ||
+          pack.kind === 'spectral'
           ? 'Mítica'
           : 'Ultra Rara',
-        pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai'
+        pack.kind === 'umamusume' ||
+          pack.kind === 'warframe' ||
+          pack.kind === 'honkai' ||
+          pack.kind === 'folio'
       ),
     [pack.kind]
   );

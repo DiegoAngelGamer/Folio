@@ -178,6 +178,80 @@ export function executeCardFusion(
   };
 }
 
+export interface MassFusionSummaryItem {
+  card: CardDefinition;
+  forgedCount: number;
+  consumedCount: number;
+  optimalFinishId: CardDefinition['defaultFinishId'];
+}
+
+export interface MassFusionExecutionResult {
+  totalFusions: number;
+  consumedIds: string[];
+  forgedCards: OwnedCardInstance[];
+  remainingCards: OwnedCardInstance[];
+  summary: MassFusionSummaryItem[];
+}
+
+export function getTotalPendingFusionCount(
+  cards: OwnedCardInstance[],
+  lockedIds: Set<string> = new Set()
+): number {
+  const candidates = getFusionCandidates(cards, lockedIds);
+  return candidates.reduce(
+    (sum, group) => sum + Math.floor(group.eligibleCopies.length / 3),
+    0
+  );
+}
+
+/**
+ * Executes every pending regular optical fusion (3 inferior unlocked copies -> 1 optimal-finish card)
+ * in a single deterministic batch, always consuming the lowest-order eligible copies first.
+ */
+export function executeAllPendingFusions(
+  cards: OwnedCardInstance[],
+  lockedIds: Set<string> = new Set(),
+  rng: () => number = Math.random,
+  now = new Date()
+): MassFusionExecutionResult {
+  const candidates = getFusionCandidates(cards, lockedIds);
+  const consumedIds: string[] = [];
+  const forgedCards: OwnedCardInstance[] = [];
+  const summary: MassFusionSummaryItem[] = [];
+
+  for (const group of candidates) {
+    const batchCount = Math.floor(group.eligibleCopies.length / 3);
+    if (batchCount <= 0) continue;
+    const toConsume = group.eligibleCopies.slice(0, batchCount * 3);
+    for (const copy of toConsume) {
+      consumedIds.push(copy.instanceId);
+    }
+    for (let i = 0; i < batchCount; i++) {
+      forgedCards.push(createCardInstance(group.card.id, group.card.defaultFinishId, rng, now));
+    }
+    summary.push({
+      card: group.card,
+      forgedCount: batchCount,
+      consumedCount: batchCount * 3,
+      optimalFinishId: group.optimalFinishId,
+    });
+  }
+
+  const consumedSet = new Set(consumedIds);
+  const remainingCards = [
+    ...cards.filter((c) => !consumedSet.has(c.instanceId)),
+    ...forgedCards,
+  ];
+
+  return {
+    totalFusions: forgedCards.length,
+    consumedIds,
+    forgedCards,
+    remainingCards,
+    summary,
+  };
+}
+
 export function getProdigiousFusionCandidates(
   cards: OwnedCardInstance[],
   lockedIds: Set<string> = new Set(),

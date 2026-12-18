@@ -399,13 +399,26 @@ export function getPackUnlockStatus(
   };
 }
 
+export const MULTI_PACK_UNLOCK_THRESHOLD = 50;
+export const MULTI_PACK_COUNT = 10;
+
+export function isMultiPackUnlocked(
+  stateOrCount: number | Pick<CollectorState, 'packsOpened'>
+): boolean {
+  const opened =
+    typeof stateOrCount === 'number' ? stateOrCount : (stateOrCount.packsOpened ?? 0);
+  return opened >= MULTI_PACK_UNLOCK_THRESHOLD;
+}
+
 export function incrementPacksOpenedByType(
   current: Partial<Record<PackTypeId, number>> | undefined,
-  packId: PackTypeId
+  packId: PackTypeId,
+  amount = 1
 ): Partial<Record<PackTypeId, number>> {
+  const safeDelta = Math.max(0, Math.floor(amount));
   return {
     ...(current ?? {}),
-    [packId]: ((current?.[packId] ?? 0) + 1),
+    [packId]: (current?.[packId] ?? 0) + safeDelta,
   };
 }
 
@@ -529,17 +542,17 @@ export const SANTA_GIFT_FINISH_POOL: Array<{
   weight: number;
   finalSlotWeight: number;
 }> = [
-  { finishId: 'bajo-cero', weight: 15, finalSlotWeight: 12 },
-  { finishId: 'nevada', weight: 15, finalSlotWeight: 13 },
-  { finishId: 'fuegos-artificiales', weight: 14, finalSlotWeight: 16 },
-  { finishId: 'navidena', weight: 11, finalSlotWeight: 16 },
+  { finishId: 'bajo-cero', weight: 16, finalSlotWeight: 13 },
+  { finishId: 'nevada', weight: 16, finalSlotWeight: 14 },
+  { finishId: 'fuegos-artificiales', weight: 15, finalSlotWeight: 17 },
+  { finishId: 'navidena', weight: 12, finalSlotWeight: 17 },
   { finishId: 'oro-macizo', weight: 14, finalSlotWeight: 18 },
-  { finishId: 'cracked-ice', weight: 7, finalSlotWeight: 4 },
-  { finishId: 'etched', weight: 6, finalSlotWeight: 4 },
+  { finishId: 'cracked-ice', weight: 7.5, finalSlotWeight: 4 },
+  { finishId: 'etched', weight: 6.15, finalSlotWeight: 4.4 },
   { finishId: 'starlight', weight: 6, finalSlotWeight: 5 },
   { finishId: 'die-cut', weight: 4, finalSlotWeight: 4 },
   { finishId: 'ghost-rare', weight: 4, finalSlotWeight: 4 },
-  { finishId: 'lenticular', weight: 4, finalSlotWeight: 4 },
+  { finishId: 'lenticular', weight: 0.35, finalSlotWeight: 0.6 },
 ];
 
 export function pickSantaGiftFinish(
@@ -1234,6 +1247,72 @@ export function rollPackOutcome(
     tokenDrop,
     jimboDrop,
     stackItems,
+  };
+}
+
+export interface MultiPackRollOutcome {
+  count: number;
+  outcomes: PackRollOutcome[];
+  allCards: OwnedCardInstance[];
+  allStackItems: PackStackItem[];
+  tokenDrops: PackTokenDrop[];
+  hasJimbo: boolean;
+  totalRefundCoins: number;
+  bestCard: OwnedCardInstance | null;
+  totalValue: number;
+}
+
+/**
+ * Rolls multiple packs of the same type cleanly while preserving tokens,
+ * Jimbo encounters, and per-pack ordering for batch reveal displays.
+ */
+export function rollMultiPackOutcomes(
+  packType: PackTypeId,
+  count: number = MULTI_PACK_COUNT,
+  options: PackOutcomeOptions = {}
+): MultiPackRollOutcome {
+  const safeCount = Math.max(1, Math.min(20, Math.floor(count)));
+  const outcomes: PackRollOutcome[] = [];
+  const allCards: OwnedCardInstance[] = [];
+  const allStackItems: PackStackItem[] = [];
+  const tokenDrops: PackTokenDrop[] = [];
+  let hasJimbo = false;
+  let totalRefundCoins = 0;
+  let bestCard: OwnedCardInstance | null = null;
+  let totalValue = 0;
+
+  for (let i = 0; i < safeCount; i++) {
+    const out = rollPackOutcome(packType, options);
+    outcomes.push(out);
+    if (out.tokenDrop) {
+      tokenDrops.push(out.tokenDrop);
+      totalRefundCoins += out.tokenDrop.refundCoins;
+    }
+    if (out.jimboDrop) {
+      hasJimbo = true;
+    }
+    for (const c of out.cards) {
+      allCards.push(c);
+      totalValue += FINISH_MAP[c.finishId].sellValue;
+      if (!bestCard || FINISH_MAP[c.finishId].order > FINISH_MAP[bestCard.finishId].order) {
+        bestCard = c;
+      }
+    }
+    for (const item of out.stackItems) {
+      allStackItems.push(item);
+    }
+  }
+
+  return {
+    count: safeCount,
+    outcomes,
+    allCards,
+    allStackItems,
+    tokenDrops,
+    hasJimbo,
+    totalRefundCoins,
+    bestCard,
+    totalValue,
   };
 }
 

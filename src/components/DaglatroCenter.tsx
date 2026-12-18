@@ -133,6 +133,7 @@ import {
   StyledEffectText,
 } from '../utils/daglatroJokerText';
 import { BalatroScoreFire, type ScoreFireZoneBounds } from './BalatroScoreFire';
+import { DaglatroScreenInferno } from './DaglatroScreenInferno';
 import {
   CardBurnCrumpleOverlay,
   type DestroyedCardSnapshot,
@@ -2792,14 +2793,24 @@ export function DaglatroCenter({
             {/* Balatro Chips x Mult Readout with Dual-Box Blue/Red + Purple Overkill Fire */}
             {(() => {
               const isOverkillInferno = isScoreFireActive && scoreFireMetrics.intensity >= 1.25;
+              const isScoreboardExplosion =
+                isScoreFireActive &&
+                (scoreFireMetrics.tier === 'explosion' || scoreFireMetrics.tier === 'inferno');
+              const isFullScreenInferno =
+                isScoreFireActive && scoreFireMetrics.tier === 'inferno';
               return (
                 <div
                   ref={scoreboardRef}
                   data-testid="daglatro-scoreboard"
                   data-fire-active={isScoreFireActive ? 'true' : 'false'}
                   data-fire-intensity={scoreFireMetrics.intensity}
+                  data-fire-tier={scoreFireMetrics.tier}
                   className={`daglatro-landscape-scoreboard relative p-2.5 bg-[#0E1219] border space-y-1.5 transition-all duration-200 ${getAsmCls(3, 'left')} ${
-                    isOverkillInferno
+                    isFullScreenInferno
+                      ? 'animate-daglatro-scoreboard-explode border-[#FEF08A] shadow-[0_0_46px_rgba(254,240,138,0.85),0_0_38px_rgba(239,68,68,0.75),0_0_36px_rgba(56,189,248,0.65)]'
+                      : isScoreboardExplosion
+                      ? 'animate-daglatro-scoreboard-explode border-[#FACC15] shadow-[0_0_38px_rgba(249,115,22,0.72),0_0_28px_rgba(250,204,21,0.58),0_0_24px_rgba(56,189,248,0.45)]'
+                      : isOverkillInferno
                       ? 'border-[#C084FC] shadow-[0_0_30px_rgba(168,85,247,0.52),0_0_22px_rgba(14,165,233,0.34),0_0_22px_rgba(239,68,68,0.34)]'
                       : isScoreFireActive
                       ? 'border-[#60A5FA]/80 shadow-[-8px_0_20px_rgba(14,165,233,0.32),8px_0_20px_rgba(239,68,68,0.34)]'
@@ -2817,6 +2828,7 @@ export function DaglatroCenter({
                         chipsZone={scoreFireZones.chips}
                         multZone={scoreFireZones.mult}
                         boxesTopPx={scoreFireZones.boxesTopPx}
+                        explosionMode={isScoreboardExplosion}
                       />
                     </div>
                   )}
@@ -2825,7 +2837,13 @@ export function DaglatroCenter({
                       {isScoreFireActive && (
                         <Flame
                           className={`w-4 h-4 shrink-0 animate-pulse ${
-                            isOverkillInferno ? 'text-[#C084FC]' : 'text-[#38BDF8]'
+                            isFullScreenInferno
+                              ? 'text-[#FEF08A] drop-shadow-[0_0_8px_#EF4444]'
+                              : isScoreboardExplosion
+                              ? 'text-[#FB923C]'
+                              : isOverkillInferno
+                              ? 'text-[#C084FC]'
+                              : 'text-[#38BDF8]'
                           }`}
                           aria-hidden="true"
                         />
@@ -2841,10 +2859,20 @@ export function DaglatroCenter({
                         <span
                           data-testid="daglatro-score-fire-badge"
                           className={`font-mono-num text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                            isOverkillInferno ? 'text-[#E9D5FF]' : 'text-[#7DD3FC]'
+                            isFullScreenInferno
+                              ? 'text-[#FEF08A] drop-shadow-[0_0_8px_rgba(239,68,68,0.95)]'
+                              : isScoreboardExplosion
+                              ? 'text-[#FDE047]'
+                              : isOverkillInferno
+                              ? 'text-[#E9D5FF]'
+                              : 'text-[#7DD3FC]'
                           }`}
                         >
-                          {scoreFireMetrics.ratio >= 2
+                          {isFullScreenInferno
+                            ? `×${scoreFireMetrics.ratio >= 100 ? scoreFireMetrics.ratio.toFixed(0) : scoreFireMetrics.ratio.toFixed(1)} INFIERNO`
+                            : isScoreboardExplosion
+                            ? `×${scoreFireMetrics.ratio.toFixed(1)} EXPLOSIÓN`
+                            : scoreFireMetrics.ratio >= 2
                             ? `×${scoreFireMetrics.ratio >= 100 ? scoreFireMetrics.ratio.toFixed(0) : scoreFireMetrics.ratio.toFixed(1)} LLAMAS`
                             : 'SUPERABLE'}
                         </span>
@@ -5082,6 +5110,8 @@ export function DaglatroCenter({
                             ? `${unlockedWarframeIds.length}/25 WF Folio`
                             : spec.kind === 'honkai'
                             ? `${unlockedHonkaiIds.length}/${HONKAI_STANDARD_JOKER_COUNT} HSR Folio`
+                            : spec.kind === 'folio'
+                            ? `${unlockedUmamusumeIds.length + unlockedWarframeIds.length + unlockedHonkaiIds.length} Folio`
                             : spec.kind === 'celestial'
                             ? 'Celestial'
                             : spec.kind === 'arcana'
@@ -5098,6 +5128,8 @@ export function DaglatroCenter({
                             ? 'text-[#FBBF24] font-bold'
                             : spec.kind === 'honkai'
                             ? 'text-[#E879F9] font-bold'
+                            : spec.kind === 'folio'
+                            ? 'text-[#FFE600] font-bold'
                             : spec.kind === 'celestial'
                             ? 'text-[#38BDF8]'
                             : spec.kind === 'standard'
@@ -5105,12 +5137,17 @@ export function DaglatroCenter({
                             : spec.kind === 'spectral'
                             ? 'text-[#22D3EE] font-bold'
                             : 'text-[#C084FC]';
+                        const isFolioEmpty =
+                          unlockedUmamusumeIds.length === 0 &&
+                          unlockedWarframeIds.length === 0 &&
+                          unlockedHonkaiIds.length === 0;
                         const isPackDisabled =
                           slot.opened ||
                           (spec.kind === 'buffoon' && unlockedJokerIds.length === 0) ||
                           (spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0) ||
                           (spec.kind === 'warframe' && unlockedWarframeIds.length === 0) ||
-                          (spec.kind === 'honkai' && unlockedHonkaiIds.length === 0);
+                          (spec.kind === 'honkai' && unlockedHonkaiIds.length === 0) ||
+                          (spec.kind === 'folio' && isFolioEmpty);
                         const tooltipKey = `shop-pack-${slot.slotId}`;
                         const tooltipTarget: HoveredTooltipTarget = {
                           kind: 'pack',
@@ -5138,6 +5175,8 @@ export function DaglatroCenter({
                                 ? 'border-[#F59E0B]/80 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
                                 : spec.kind === 'honkai'
                                 ? 'border-[#A855F7]/80 shadow-[0_0_16px_rgba(168,85,247,0.24)]'
+                                : spec.kind === 'folio'
+                                ? 'border-[#FFE600]/85 shadow-[0_0_18px_rgba(255,230,0,0.22)]'
                                 : spec.kind === 'buffoon'
                                 ? 'border-[#FFE600]/65'
                                 : spec.kind === 'spectral'
@@ -5164,7 +5203,8 @@ export function DaglatroCenter({
                                 spec.kind === 'buffoon' ||
                                 spec.kind === 'umamusume' ||
                                 spec.kind === 'warframe' ||
-                                spec.kind === 'honkai'
+                                spec.kind === 'honkai' ||
+                                spec.kind === 'folio'
                                   ? 'hazard'
                                   : 'primary'
                               }
@@ -5200,6 +5240,8 @@ export function DaglatroCenter({
                                   ? 'Sin Warframes'
                                   : spec.kind === 'honkai' && unlockedHonkaiIds.length === 0
                                   ? 'Sin Honkai'
+                                  : spec.kind === 'folio' && isFolioEmpty
+                                  ? 'Sin Folio'
                                   : `Abrir $${cost}`}
                             </TacticalButton>
                           </div>
@@ -6244,6 +6286,7 @@ export function DaglatroCenter({
             umamusume: { label: 'Sobre Umamusume Folio', cls: 'bg-[#10B981] text-[#052E16]' },
             warframe: { label: 'Sobre Warframe Folio', cls: 'bg-gradient-to-r from-[#D97706] to-[#0891B2] text-white' },
             honkai: { label: 'Sobre Honkai Folio', cls: 'bg-gradient-to-r from-[#7E22CE] to-[#EAB308] text-white' },
+            folio: { label: 'Sobre Folio Combinado', cls: 'bg-gradient-to-r from-[#10B981] via-[#FFE600] to-[#A855F7] text-[#111316]' },
             celestial: { label: 'Sobre Celestial', cls: 'bg-[#0284C7] text-white' },
             arcana: { label: 'Sobre Arcana', cls: 'bg-[#9333EA] text-white' },
             standard: { label: 'Sobre Estándar', cls: 'bg-[#2563EB] text-white' },
@@ -6259,6 +6302,11 @@ export function DaglatroCenter({
               ? 'Sin cartas Warframe desbloqueadas en tu álbum todavía.'
               : spec.kind === 'honkai' && unlockedHonkaiIds.length === 0
               ? 'Sin cartas Honkai: Star Rail desbloqueadas en tu álbum todavía.'
+              : spec.kind === 'folio' &&
+                unlockedUmamusumeIds.length === 0 &&
+                unlockedWarframeIds.length === 0 &&
+                unlockedHonkaiIds.length === 0
+              ? 'Sin cartas de Modo Folio (Umamusume, Warframe u HSR) desbloqueadas todavía.'
               : null;
 
           return (
@@ -6546,6 +6594,11 @@ export function DaglatroCenter({
       <CardBurnCrumpleOverlay
         items={destroyedCardFX}
         onDone={() => setDestroyedCardFX([])}
+      />
+
+      <DaglatroScreenInferno
+        active={isScoreFireActive && scoreFireMetrics.tier === 'inferno'}
+        ratio={scoreFireMetrics.ratio}
       />
 
       {runInfoOpen && (

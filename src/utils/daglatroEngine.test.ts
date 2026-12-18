@@ -148,7 +148,7 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 P
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
-  assert.equal(BOOSTER_PACK_SPECS.length, 24);
+  assert.equal(BOOSTER_PACK_SPECS.length, 27);
   assert.equal(EDITION_SPECS.ablaze.extraCost, 3);
   assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
   assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
@@ -600,6 +600,30 @@ test('Shop buy offer enforces Credit Card -$20 debt floor and Astronomer $0 Plan
   const jRes = buyShopOffer(pRes.run, 'o_j', 'keep', rng);
   assert.equal(jRes.ok, true);
   assert.equal(jRes.run.money, -2);
+});
+
+test('Buying Astronomer immediately sets existing unsold Planets and unopened Celestial packs in the current shop to $0', () => {
+  const rng = makeSeededRng(4242);
+  const run = createNewRun(rng);
+  run.phase = 'shop';
+  run.money = 20;
+  run.jokers = [];
+  run.shopOffers = [
+    { offerId: 'o_astro', kind: 'joker', jokerId: 'bal-143-astronomer', edition: 'base', cost: 8, sold: false },
+    { offerId: 'o_planet', kind: 'planet', planetId: 'jupiter', cost: 3, sold: false },
+    { offerId: 'o_tarot', kind: 'tarot', tarotId: 'the-hermit', cost: 3, sold: false },
+  ];
+  run.shopPacks = [
+    { slotId: 'pk_cel', packId: 'celestial-normal', cost: 4, opened: false },
+    { slotId: 'pk_arc', packId: 'arcana-normal', cost: 4, opened: false },
+  ];
+
+  const bought = buyShopOffer(run, 'o_astro', 'keep', rng);
+  assert.equal(bought.ok, true);
+  assert.equal(bought.run.shopOffers.find((o) => o.offerId === 'o_planet')?.cost, 0);
+  assert.equal(bought.run.shopOffers.find((o) => o.offerId === 'o_tarot')?.cost, 3);
+  assert.equal(bought.run.shopPacks.find((p) => p.slotId === 'pk_cel')?.cost, 0);
+  assert.equal(bought.run.shopPacks.find((p) => p.slotId === 'pk_arc')?.cost, 4);
 });
 
 test('Editions: Wiki probabilities, extra costs, sell values, and Negative +1 Joker slot capacity', () => {
@@ -1955,8 +1979,19 @@ test('Scoreboard Fire: compares single-hand score against full Blind targetScore
   // Overkill intensity increases strictly as projected score dwarfs targetScore
   const fire1x = getScoreFireMetrics(300, 300);
   const fire3x = getScoreFireMetrics(900, 300);
+  const fire10xExact = getScoreFireMetrics(3000, 300);
+  const fire11x = getScoreFireMetrics(3300, 300);
+  const fire20xExact = getScoreFireMetrics(6000, 300);
+  const fire21x = getScoreFireMetrics(6300, 300);
   const fire50x = getScoreFireMetrics(15000, 300);
+  assert.equal(getScoreFireMetrics(299, 300).tier, 'none');
   assert.equal(fire1x.active, true);
+  assert.equal(fire1x.tier, 'lethal');
+  assert.equal(fire10xExact.tier, 'overkill');
+  assert.equal(fire11x.tier, 'explosion');
+  assert.equal(fire20xExact.tier, 'explosion');
+  assert.equal(fire21x.tier, 'inferno');
+  assert.equal(fire50x.tier, 'inferno');
   assert.ok(fire3x.intensity > fire1x.intensity);
   assert.ok(fire50x.intensity > fire3x.intensity);
   assert.ok(fire50x.intensity <= 2.25);
@@ -2146,12 +2181,12 @@ test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition &
   ];
   // Base HC A = 5+11 = 16C x 1M
   // Ablaze on card: +35C -> 51C, +6M -> 7M
-  // wf-ember (rule shared with wf-ember-prime): pre-scoring +4M permanent because ablaze Joker/card active -> +40C -> 91C, +(8+4)M -> 19M
-  // Ember own Ablaze edition: +35C -> 126C, +6M -> 25M => 126 * 25 = 3150
+  // wf-ember (rebalanced): pre-scoring +2M permanent because ablaze Joker/card active -> +30C -> 81C, +(6+2)M -> 15M
+  // Ember own Ablaze edition: +35C -> 116C, +6M -> 21M => 116 * 21 = 2436
   const ablazeRes = playHand(ablazeRun, ['a1'], fixedRng);
-  assert.equal(ablazeRes.handScore, 3150);
+  assert.equal(ablazeRes.handScore, 2436);
 
-  // Uriel scales with Ablaze cards in deck and ignites a deck card on victory
+  // Uriel scales with Ablaze cards in deck (rebalanced: X1.75 base + X0.2 per Ablaze) and ignites a deck card on victory
   const urielRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
   urielRun.targetScore = 20;
   urielRun.deck = [
@@ -2162,18 +2197,18 @@ test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition &
   urielRun.jokers = [createActiveJoker(urielRun, 'wf-uriel', fixedRng)];
   const urielRes = playHand(urielRun, ['u1'], fixedRng);
   assert.equal(urielRes.run.phase, 'cash_out');
-  // Base 5+11=16 + 35(Ablaze) = 51C; Mult = (1 + 6 Ablaze) * 2.85 (2.5 + 0.35) = 19.95 => round(51 * 19.95) = 1017
-  assert.equal(urielRes.handScore, Math.round(51 * 19.95));
+  // Base 5+11=16 + 35(Ablaze) = 51C; Mult = (1 + 6 Ablaze) * 1.95 (1.75 + 0.2) = 13.65 => round(51 * 13.65) = 696
+  assert.equal(urielRes.handScore, Math.round(51 * 13.65));
   assert.equal(urielRes.run.deck[1].edition, 'ablaze');
 
-  // Valkyr destroys single discarded 2-6 card and gains +X0.2 Mult
+  // Valkyr destroys single discarded 2-6 card and gains +X0.15 Mult (rebalanced)
   let valkRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
   valkRun.jokers = [createActiveJoker(valkRun, 'wf-valkyr', fixedRng)];
   valkRun.hand = [card('v1', 'Clubs', 4), card('v2', 'Spades', 14)];
   valkRun.deck = structuredClone(valkRun.hand);
   valkRun = discardCards(valkRun, ['v1'], fixedRng);
   assert.equal(valkRun.deck.length, 1);
-  assert.equal(valkRun.jokers[0].xMult, 1.2);
+  assert.equal(valkRun.jokers[0].xMult, 1.15);
 
   // Octavia cycles 4/4 beats across hands (1:+70C, 2:+14M, 3:X1.65M, 4:+$5 & +1 Hand Level)
   let octRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
@@ -3092,12 +3127,12 @@ test('Honkai: Star Rail Modo Folio packs, 29 HSR Jokers, Firefly E shop flow, an
     // Two Pair: (20 + 11+11+10+10 = 62C) * (2 + 4*14 Mult from Angel Duo) = 62 * 58 = 3596
     assert.equal(resAng.handScore, 3596);
 
-    // Silver Wolf 999 (1 card -> X3C, X3M, 4 total activations)
+    // Silver Wolf 999 (1 card -> X9C, X9M, 10 total activations)
     const rSw9 = makeHsrRun(['prod-hsr-silver-wolf']);
     rSw9.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
     const resSw9 = playHand(rSw9, ['c1'], fixedRng);
-    // High Card: (5 + 4*10 = 45) * 3 = 135C; Mult = 1 * 3 = 3 -> 405
-    assert.equal(resSw9.handScore, 405);
+    // High Card: (5 + 10*10 = 105) * 9 = 945C; Mult = 1 * 9 = 9 -> 8505
+    assert.equal(resSw9.handScore, 8505);
 
     // Phainon x3 applies single X2.5 Mult total & The Herta levels up all hands
     const rPh = makeHsrRun(['hsr-phainon', 'hsr-phainon', 'hsr-phainon']);
@@ -3135,6 +3170,57 @@ test('Honkai: Star Rail Modo Folio packs, 29 HSR Jokers, Firefly E shop flow, an
     assert.equal(res22.run.jokers[0].bonusMult, 22);
     // Pair of 10s: (10 + 10+10 + 22 Chips) = 52C; Mult = (2 + 22) * 22(deck=22) = 528 -> 52 * 528 = 27456
     assert.equal(res22.handScore, 52 * 528);
+  }
+});
+
+test('Combined Folio Pack includes specs and draws only from unlocked Umamusume, Warframe, and Honkai Jokers', () => {
+  const rng = makeSeededRng(20261218);
+  const folioSpecs = BOOSTER_PACK_SPECS.filter((p) => p.kind === 'folio');
+  assert.deepEqual(
+    folioSpecs.map((p) => p.id),
+    ['folio-normal', 'folio-jumbo', 'folio-mega']
+  );
+
+  const unlockedUma = UMAMUSUME_JOKER_SPECS.slice(0, 3).map((j) => j.id);
+  const unlockedWf = WARFRAME_JOKER_SPECS.slice(0, 3).map((j) => j.id);
+  const unlockedHsr = HONKAI_JOKER_SPECS.slice(0, 3).map((j) => j.id);
+  const unlockedAll = [...unlockedUma, ...unlockedWf, ...unlockedHsr];
+  const allowedIds = new Set([...unlockedAll, 'prod-22-de-marzo']);
+
+  const run = createNewRun(rng, 'folio');
+  run.phase = 'shop';
+  run.money = 50;
+  run.shopPacks = [{ slotId: 'pk_folio_mega', packId: 'folio-mega', cost: 9, opened: false }];
+
+  const openRes = openShopBoosterPack(
+    run,
+    'pk_folio_mega',
+    [],
+    rng,
+    unlockedUma,
+    unlockedWf,
+    unlockedHsr
+  );
+  assert.equal(openRes.ok, true);
+  assert.deepEqual(openRes.newlyDiscoveredJokerIds, []);
+  assert.equal(openRes.run.openedBooster?.options.length, 4);
+  assert.equal(openRes.run.openedBooster?.picksRemaining, 2);
+  for (const opt of openRes.run.openedBooster!.options) {
+    assert.equal(opt.kind, 'joker');
+    if (opt.kind === 'joker') {
+      assert.ok(allowedIds.has(opt.jokerId), `Unexpected joker in Folio Pack: ${opt.jokerId}`);
+    }
+  }
+
+  // Normal mode shop should never spawn Folio packs
+  for (let i = 0; i < 20; i++) {
+    const normalRun = createNewRun(rng, 'normal');
+    normalRun.phase = 'cash_out';
+    const shopRun = enterShopFromCashOut(normalRun, [], rng, unlockedUma, unlockedWf, unlockedHsr);
+    for (const pack of shopRun.shopPacks) {
+      const spec = BOOSTER_PACK_SPECS.find((s) => s.id === pack.packId);
+      assert.notEqual(spec?.kind, 'folio', 'Normal mode must not spawn Folio packs');
+    }
   }
 });
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Gift, HelpCircle, Info, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
+import { Eye, Gift, HelpCircle, Info, Layers, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { ALL_PACKS, EVENT_PACKS, FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
@@ -21,8 +21,12 @@ import {
   GOLDEN_EVENT_PACK_COST,
   isChristmasEventActive,
   isEventPack,
+  isMultiPackUnlocked,
   isSeriesPack,
+  MULTI_PACK_COUNT,
+  rollMultiPackOutcomes,
   rollPackOutcome,
+  type MultiPackRollOutcome,
 } from '../utils/gameLogic';
 import {
   clamp01,
@@ -51,6 +55,7 @@ import { preloadJimboAssets } from '../utils/jimboPreload';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { ChristmasTokenGrandReveal } from './ChristmasTokenEventUI';
+import { MultiPackBurstStage, MultiPackSummaryGrid } from './MultiPackOpeningOverlay';
 import {
   ChamferPanel,
   DiamondPips,
@@ -81,7 +86,9 @@ interface PackOpeningStageProps {
     pack: PackSpec,
     cards: OwnedCardInstance[],
     tokenDrop: PackTokenDrop | null,
-    costPaid?: number
+    costPaid?: number,
+    packCount?: number,
+    totalRefundOverride?: number
   ) => void;
   onOpeningChange?: (isOpening: boolean) => void;
   onTokenCelebrationChange?: (celebrating: boolean) => void;
@@ -846,6 +853,7 @@ export function PackOpeningStage({
   const [burstPhase, setBurstPhase] = useState<PackBurstPhase>(INITIAL_BURST_PHASE);
 
   const [pendingItems, setPendingItems] = useState<PackStackItem[]>([]);
+  const [multiOutcome, setMultiOutcome] = useState<MultiPackRollOutcome | null>(null);
   const [stackIndex, setStackIndex] = useState(0);
   const [cardDragX, setCardDragX] = useState(0);
   const [exitingFlight, setExitingFlight] = useState<ExitingCardFlight | null>(null);
@@ -1087,6 +1095,94 @@ export function PackOpeningStage({
     setStage('ready');
     onPackOpened(pack, outcome.cards, outcome.tokenDrop, effectiveCost);
   };
+
+  const multiPackUnlocked = isMultiPackUnlocked(packUnlockState);
+
+  const beginMultiPackRitual = useCallback(
+    (pack: PackSpec) => {
+      if (!multiPackUnlocked) return;
+      const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
+      const eventClosed = isEventPack(pack.id) && !isChristmasEventActive();
+      const unitCost = isSantaEventActive
+        ? 0
+        : isGoldenEventActive
+        ? GOLDEN_EVENT_PACK_COST
+        : pack.cost;
+      const totalCost = unitCost * MULTI_PACK_COUNT;
+      if (!unlockStatus.unlocked || eventClosed || coins < totalCost) return;
+
+      cancelAnimationFrame(tearSpringRafRef.current);
+      cancelAnimationFrame(burstRafRef.current);
+      clearTimeout(exitTimeoutRef.current);
+      clearTimeout(vhsFlashTimerRef.current);
+      clearTimeout(jimboRevealLockTimerRef.current);
+      soundEngine.stopPackExplosionBuildup();
+
+      const jimboChance = getJimboPackSpawnChance(packUnlockState, pack.id);
+      const outcome = rollMultiPackOutcomes(pack.id, MULTI_PACK_COUNT, {
+        jimboChance,
+        santaGiftActive: isSantaEventActive,
+        forceFinishId: !isSantaEventActive && isGoldenEventActive ? 'oro-macizo' : undefined,
+        packCostOverride: isSantaEventActive
+          ? 0
+          : isGoldenEventActive
+          ? GOLDEN_EVENT_PACK_COST
+          : undefined,
+      });
+
+      if (outcome.hasJimbo || jimboChance > 0 || pack.id === 'balatro') {
+        preloadJimboAssets();
+      }
+      if (isEventPack(pack.id)) {
+        soundEngine.preloadChristmasSounds();
+      }
+      outcome.allCards.forEach((inst) => {
+        const def = CARD_MAP[inst.cardId];
+        if (def?.imageUrl) {
+          loadCardImage(def.imageUrl, () => {}, undefined, 'preview');
+        }
+      });
+
+      setSelectedPackId(pack.id);
+      setMultiOutcome(outcome);
+      setCelebratingToken(null);
+      setVhsFlashActive(false);
+      onOpeningChange?.(true);
+      setStage('multi_opening');
+      onPackOpened(
+        pack,
+        outcome.allCards,
+        outcome.tokenDrops[0] ?? null,
+        totalCost,
+        outcome.count,
+        outcome.totalRefundCoins
+      );
+
+      // Register any Pirate / Christmas tokens pulled inside the 10-pack blast
+      if (outcome.tokenDrops.length > 0 && onTokenRevealed) {
+        outcome.tokenDrops.forEach((tok) => onTokenRevealed(tok));
+      }
+      if (outcome.hasJimbo) {
+        triggerJimboReveal();
+      }
+    },
+    [
+      multiPackUnlocked,
+      packUnlockState,
+      isSantaEventActive,
+      isGoldenEventActive,
+      coins,
+      onOpeningChange,
+      onPackOpened,
+      onTokenRevealed,
+      triggerJimboReveal,
+    ]
+  );
+
+  const handleMultiBurstComplete = useCallback(() => {
+    onOpeningChange?.(false);
+    setStage('multi_summary');
+  }, [onOpeningChange]);
 
   const completeTear = useCallback(() => {
     if (stage !== 'ready') return;
@@ -1711,9 +1807,47 @@ export function PackOpeningStage({
     : selectedPack.subtitle;
   const canOpenSelectedPack =
     selectedPackUnlock.unlocked && !isSelectedEventLocked && selectedPackAffordable;
+  const selectedTenPackCost = selectedPackCost * MULTI_PACK_COUNT;
+  const canOpenSelectedTenPack =
+    multiPackUnlocked &&
+    selectedPackUnlock.unlocked &&
+    !isSelectedEventLocked &&
+    coins >= selectedTenPackCost;
+
+  // Global 'P' shortcut to roll/open the currently selected pack
+  useEffect(() => {
+    const onKeyPressP = (e: KeyboardEvent) => {
+      if (e.key !== 'p' && e.key !== 'P') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (celebratingToken || isJimboInputBlocked) return;
+      if (stage !== 'select' && stage !== 'summary' && stage !== 'multi_summary') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) return;
+      if (!canOpenSelectedPack) return;
+      e.preventDefault();
+      beginPackRitual(selectedPack);
+    };
+    window.addEventListener('keydown', onKeyPressP);
+    return () => window.removeEventListener('keydown', onKeyPressP);
+  }, [stage, celebratingToken, isJimboInputBlocked, canOpenSelectedPack, selectedPack]);
 
   return (
-    <section className={isPackOpening ? 'space-y-6 my-auto w-full' : 'space-y-6'}>
+    <section
+      className={
+        isPackOpening
+          ? 'space-y-4 sm:space-y-6 my-auto w-full'
+          : 'space-y-4 sm:space-y-6 w-full'
+      }
+    >
       {/* Daily Streak & Reward Bar (hidden while pack opening ritual is active) */}
       {!isPackOpening && (
         <ChamferPanel
@@ -1955,7 +2089,7 @@ export function PackOpeningStage({
                             setPackCategoryFilter(tab.id);
                           }}
                           data-testid={`pack-filter-${tab.id}`}
-                          className={`chamfer-sm py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`chamfer-sm min-h-[38px] sm:min-h-0 py-1.5 sm:py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                             active
                               ? isEventTab
                                 ? 'bg-[#064E3B] text-[#FDE68A] font-semibold border border-[#10B981]/50'
@@ -2042,7 +2176,7 @@ export function PackOpeningStage({
                                 setSelectedPackId(pack.id);
                                 setSelectPanelMode('none');
                               }}
-                              className={`group relative text-left min-w-[205px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-all cursor-pointer ${
+                              className={`group relative text-left min-w-[178px] sm:min-w-[205px] lg:min-w-0 w-full p-[1px] chamfer-sm transition-all cursor-pointer ${
                                 isSelected
                                   ? isPackEvent
                                     ? 'bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#BE123C] shadow-[0_6px_16px_-6px_rgba(16,185,129,0.5)]'
@@ -2894,48 +3028,77 @@ export function PackOpeningStage({
                     )}
                   </div>
 
-                  <TacticalButton
-                    type="button"
-                    variant={canOpenSelectedPack ? 'hazard' : 'outline'}
-                    disabled={!canOpenSelectedPack}
-                    onMouseEnter={() => {
-                      void loadPack3DWrapper();
-                    }}
-                    onFocus={() => {
-                      void loadPack3DWrapper();
-                    }}
-                    onClick={() => beginPackRitual(selectedPack)}
-                    data-testid={`buy-pack-${selectedPack.id}`}
-                    className="sm:min-w-[230px]"
-                  >
-                    {isSelectedSecretLocked
-                      ? 'Bloqueado (???)'
-                      : isSelectedEventLocked
-                      ? 'Evento finalizado (18 dic – 6 ene)'
-                      : !selectedPackUnlock.unlocked
-                      ? selectedPack.id === 'navideno-poke-balatro'
-                        ? 'Bloqueado (Requiere ambos sobres)'
-                        : `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
-                      : selectedPackAffordable
-                      ? isSantaEventActive
-                        ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>Abrir sobre</span>
-                            <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
-                            <span className="font-mono-num font-bold">GRATIS</span>
-                          </span>
-                        )
-                        : isGoldenEventActive
-                        ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>Preparar sobre</span>
-                            <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
-                            <span className="font-mono-num font-bold">{selectedPackCost}</span>
-                          </span>
-                        )
-                        : `Preparar sobre (${selectedPack.cost})`
-                      : `Saldo insuficiente (${selectedPackCost})`}
-                  </TacticalButton>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+                    {multiPackUnlocked && !isSelectedSecretLocked && !isSelectedEventLocked && selectedPackUnlock.unlocked && (
+                      <TacticalButton
+                        type="button"
+                        variant={canOpenSelectedTenPack ? 'primary' : 'outline'}
+                        disabled={!canOpenSelectedTenPack}
+                        onClick={() => beginMultiPackRitual(selectedPack)}
+                        data-testid={`buy-pack-10x-${selectedPack.id}`}
+                        className="sm:min-w-[170px] border border-[#FFE600]/60"
+                      >
+                        <Layers className="w-4 h-4 text-[#FFE600] shrink-0" aria-hidden="true" />
+                        <span>
+                          {isSantaEventActive
+                            ? 'Abrir ×10 GRATIS'
+                            : canOpenSelectedTenPack
+                            ? `Abrir ×10 (${selectedTenPackCost})`
+                            : `×10 (${selectedTenPackCost})`}
+                        </span>
+                      </TacticalButton>
+                    )}
+
+                    <TacticalButton
+                      type="button"
+                      variant={canOpenSelectedPack ? 'hazard' : 'outline'}
+                      disabled={!canOpenSelectedPack}
+                      onMouseEnter={() => {
+                        void loadPack3DWrapper();
+                      }}
+                      onFocus={() => {
+                        void loadPack3DWrapper();
+                      }}
+                      onClick={() => beginPackRitual(selectedPack)}
+                      data-testid={`buy-pack-${selectedPack.id}`}
+                      className="sm:min-w-[230px]"
+                    >
+                      {isSelectedSecretLocked
+                        ? 'Bloqueado (???)'
+                        : isSelectedEventLocked
+                        ? 'Evento finalizado (18 dic – 6 ene)'
+                        : !selectedPackUnlock.unlocked
+                        ? selectedPack.id === 'navideno-poke-balatro'
+                          ? 'Bloqueado (Requiere ambos sobres)'
+                          : `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
+                        : selectedPackAffordable
+                        ? isSantaEventActive
+                          ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>Abrir sobre</span>
+                              <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
+                              <span className="font-mono-num font-bold">GRATIS</span>
+                              <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/45 opacity-80 leading-tight">P</span>
+                            </span>
+                          )
+                          : isGoldenEventActive
+                          ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>Preparar sobre</span>
+                              <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
+                              <span className="font-mono-num font-bold">{selectedPackCost}</span>
+                              <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/45 opacity-80 leading-tight">P</span>
+                            </span>
+                          )
+                          : (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>Preparar sobre ({selectedPack.cost})</span>
+                              <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/45 opacity-80 leading-tight">P</span>
+                            </span>
+                          )
+                        : `Saldo insuficiente (${selectedPackCost})`}
+                    </TacticalButton>
+                  </div>
                 </div>
               </ChamferPanel>
             </div>
@@ -4021,6 +4184,30 @@ export function PackOpeningStage({
             })}
           </div>
         </ChamferPanel>
+      )}
+      {stage === 'multi_opening' && multiOutcome && (
+        <MultiPackBurstStage
+          pack={selectedPack}
+          outcome={multiOutcome}
+          onComplete={handleMultiBurstComplete}
+        />
+      )}
+      {stage === 'multi_summary' && multiOutcome && (
+        <MultiPackSummaryGrid
+          pack={selectedPack}
+          outcome={multiOutcome}
+          coins={coins}
+          effectiveUnitCost={selectedPackCost}
+          canAffordTenMore={canOpenSelectedTenPack}
+          canAffordOneMore={canOpenSelectedPack}
+          isSantaEventActive={isSantaEventActive}
+          isGoldenEventActive={isGoldenEventActive}
+          onOpenTenMore={() => beginMultiPackRitual(selectedPack)}
+          onOpenOneMore={() => beginPackRitual(selectedPack)}
+          onBackToSelect={() => setStage('select')}
+          onInspectCard={onInspectCard}
+          onClaimTokenPreview={(tok) => setCelebratingToken(tok)}
+        />
       )}
       {vhsFlashActive && (
         <div
