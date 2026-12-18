@@ -57,6 +57,7 @@ import {
   getPinnedInstanceIds,
   getUnclaimedAchievements,
   getUnlockedBalatroJokerIds,
+  getUnlockedHonkaiCardIds,
   getUnlockedUmamusumeCardIds,
   getUnlockedWarframeCardIds,
   GOLDEN_EVENT_DURATION_MS,
@@ -775,6 +776,7 @@ function FolioStudioApp() {
   const unlockedBalatroJokerIds = useMemo(() => getUnlockedBalatroJokerIds(state), [state]);
   const unlockedUmamusumeCardIds = useMemo(() => getUnlockedUmamusumeCardIds(state), [state]);
   const unlockedWarframeCardIds = useMemo(() => getUnlockedWarframeCardIds(state), [state]);
+  const unlockedHonkaiCardIds = useMemo(() => getUnlockedHonkaiCardIds(state), [state]);
   const isArenaTutorialFullscreen =
     entered &&
     !isPackOpening &&
@@ -2329,6 +2331,7 @@ function FolioStudioApp() {
                   unlockedJokerIds={unlockedBalatroJokerIds}
                   unlockedUmamusumeIds={unlockedUmamusumeCardIds}
                   unlockedWarframeIds={unlockedWarframeCardIds}
+                  unlockedHonkaiIds={unlockedHonkaiCardIds}
                   onAwardBaseCoins={(amount: number) => {
                     if (amount <= 0) return;
                     commitState((prev) => ({

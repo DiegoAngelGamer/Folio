@@ -219,6 +219,23 @@ export function getUnlockedWarframeCardIds(
   return Array.from(unlocked).sort();
 }
 
+export function getUnlockedHonkaiCardIds(
+  state: Pick<CollectorState, 'cards'>
+): string[] {
+  const unlocked = new Set<string>();
+  for (const owned of state.cards ?? []) {
+    const def = CARD_MAP[owned.cardId];
+    if (
+      def?.series === 'Honkai: Star Rail' ||
+      owned.cardId === 'prod-hsr-firefly' ||
+      owned.cardId === 'prod-hsr-silver-wolf'
+    ) {
+      unlocked.add(owned.cardId);
+    }
+  }
+  return Array.from(unlocked).sort();
+}
+
 export interface PackUnlockStatus {
   unlocked: boolean;
   requiredOtherPacks: number;

@@ -249,7 +249,7 @@ const DAGLATRO_PHASES: DaglatroPhase[] = [
   'victory',
   'game_over',
 ];
-const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze'];
+const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze', 'lenticular'];
 const CARD_ENHANCEMENTS: CardEnhancement[] = [
   'none',
   'bonus',
@@ -1080,6 +1080,9 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
   w.writeNumber(run.blindsSkippedCount);
   w.writeNumber(run.totalDiscardsUnused);
   w.writeNumber(run.planetsUsedCount ?? run.uniquePlanetsUsed.length);
+  w.writeNumber(run.destroyedJokersCount ?? 0);
+  w.writeBool(Boolean(run.pendingFireflyEPick));
+  w.writeBool(Boolean(run.playedFaceCardThisRound));
 }
 
 function readDaglatroRun(r: BinaryReader): DaglatroRunState {
@@ -1377,6 +1380,9 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   const blindsSkippedCount = r.readNumber();
   const totalDiscardsUnused = r.readNumber();
   const planetsUsedCount = r.readNumber();
+  const destroyedJokersCount = r.remaining > 0 ? r.readNumber() : 0;
+  const pendingFireflyEPick = r.remaining > 0 ? r.readBool() : false;
+  const playedFaceCardThisRound = r.remaining > 0 ? r.readBool() : false;
 
   return {
     runId,
@@ -1438,6 +1444,9 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
     cardsDestroyedCount,
     bossesDefeatedCount,
     grosMichelExtinct,
+    destroyedJokersCount,
+    pendingFireflyEPick,
+    playedFaceCardThisRound,
     totalHandsPlayed,
     bestHandScore,
     statusBanner,

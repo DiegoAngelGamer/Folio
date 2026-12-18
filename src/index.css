@@ -1698,10 +1698,10 @@ html.sw-render-mode .blur-2xl {
 
 @keyframes daglatro-holo-glow-pulse {
   0%, 100% {
-    filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.7)) drop-shadow(0 0 14px rgba(56, 189, 248, 0.45));
+    filter: drop-shadow(0 0 5px rgba(196, 181, 253, 0.50)) drop-shadow(0 0 11px rgba(165, 243, 252, 0.36));
   }
   50% {
-    filter: drop-shadow(0 0 10px rgba(236, 72, 153, 0.8)) drop-shadow(0 0 18px rgba(168, 85, 247, 0.55));
+    filter: drop-shadow(0 0 6px rgba(245, 194, 231, 0.52)) drop-shadow(0 0 12px rgba(167, 243, 208, 0.35));
   }
 }
 
@@ -1744,33 +1744,48 @@ html.sw-render-mode .blur-2xl {
 .daglatro-holo-sweep {
   background-image:
     repeating-linear-gradient(
-      118deg,
-      rgba(236, 72, 153, 0.22) 0px,
-      rgba(168, 85, 247, 0.24) 4px,
-      rgba(34, 211, 238, 0.24) 8px,
-      rgba(250, 204, 21, 0.18) 12px
+      180deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(30, 41, 59, 0.08) 1px,
+      rgba(30, 41, 59, 0.08) 3px
     ),
-    linear-gradient(135deg, rgba(236, 72, 153, 0.34), rgba(139, 92, 246, 0.36), rgba(6, 182, 212, 0.34));
-  background-size: 200% 200%;
-  animation: daglatro-prism-shift 4.2s ease-in-out infinite;
+    repeating-linear-gradient(
+      128deg,
+      rgba(148, 163, 184, 0.09) 0px,
+      rgba(148, 163, 184, 0.09) 1.5px,
+      rgba(255, 255, 255, 0.07) 1.5px,
+      rgba(255, 255, 255, 0.07) 3.5px
+    ),
+    conic-gradient(
+      from 210deg at 50% 50%,
+      rgba(253, 164, 175, 0.14) 0deg,
+      rgba(253, 224, 138, 0.13) 60deg,
+      rgba(167, 243, 208, 0.14) 120deg,
+      rgba(165, 243, 252, 0.14) 180deg,
+      rgba(196, 181, 253, 0.14) 240deg,
+      rgba(245, 194, 231, 0.14) 300deg,
+      rgba(253, 164, 175, 0.14) 360deg
+    );
+  background-size: 100% 100%, 100% 100%, 100% 100%;
 }
 
 .daglatro-holo-sweep::after {
   content: '';
   position: absolute;
-  inset: -14% auto -14% 0;
-  width: 56%;
+  inset: -12% auto -12% 0;
+  width: 50%;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(236, 72, 153, 0.44) 24%,
-    rgba(255, 255, 255, 0.48) 50%,
-    rgba(34, 211, 238, 0.44) 76%,
+    rgba(253, 164, 175, 0.09) 24%,
+    rgba(255, 255, 255, 0.19) 50%,
+    rgba(165, 243, 252, 0.11) 76%,
     transparent 100%
   );
-  mix-blend-mode: soft-light;
-  animation: daglatro-foil-sweep 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  mix-blend-mode: screen;
+  animation: daglatro-foil-sweep 4.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 .daglatro-polychrome-sweep {
@@ -1836,6 +1851,51 @@ html.sw-render-mode .blur-2xl {
   );
   mix-blend-mode: screen;
   animation: daglatro-foil-sweep 2.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes daglatro-lenticular-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.86)) drop-shadow(0 0 18px rgba(168, 85, 247, 0.56));
+  }
+  50% {
+    filter: drop-shadow(0 0 11px rgba(251, 113, 133, 0.94)) drop-shadow(0 0 22px rgba(250, 204, 21, 0.6));
+  }
+}
+
+.daglatro-joker-lenticular-glow {
+  animation: daglatro-lenticular-glow-pulse 2.6s ease-in-out infinite;
+}
+
+.daglatro-lenticular-sweep {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.16) 0px,
+      rgba(255, 255, 255, 0.02) 2px,
+      rgba(244, 63, 94, 0.16) 3px,
+      rgba(56, 189, 248, 0.16) 5px
+    ),
+    linear-gradient(125deg, rgba(244, 63, 94, 0.28), rgba(168, 85, 247, 0.28), rgba(250, 204, 21, 0.24));
+  background-size: 100% 100%, 220% 220%;
+  animation: daglatro-prism-shift 3.4s ease-in-out infinite;
+}
+
+.daglatro-lenticular-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -14% auto -14% 0;
+  width: 58%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 63, 94, 0.42) 24%,
+    rgba(255, 255, 255, 0.56) 50%,
+    rgba(56, 189, 248, 0.42) 76%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: daglatro-foil-sweep 2.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 /* --- Amber Acorn center mist over flipped non-Balatro Folio Jokers --- */
@@ -2331,6 +2391,7 @@ html.sw-render-mode .blur-2xl {
   .daglatro-joker-polychrome-glow,
   .daglatro-joker-negative-glow,
   .daglatro-joker-ablaze-glow,
+  .daglatro-joker-lenticular-glow,
   .daglatro-ablaze-sweep::after,
   .daglatro-foil-sweep::after,
   .daglatro-holo-sweep,
@@ -2338,6 +2399,8 @@ html.sw-render-mode .blur-2xl {
   .daglatro-polychrome-sweep,
   .daglatro-polychrome-sweep::after,
   .daglatro-negative-sweep::after,
+  .daglatro-lenticular-sweep,
+  .daglatro-lenticular-sweep::after,
   .daglatro-acorn-mist-a,
   .daglatro-acorn-mist-b,
   .animate-daglatro-suit-flip,
@@ -2364,6 +2427,9 @@ html.sw-render-mode .blur-2xl {
   }
   .daglatro-joker-ablaze-glow {
     filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.88)) drop-shadow(0 0 20px rgba(220, 38, 38, 0.6));
+  }
+  .daglatro-joker-lenticular-glow {
+    filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.86)) drop-shadow(0 0 18px rgba(168, 85, 247, 0.56));
   }
 }
 

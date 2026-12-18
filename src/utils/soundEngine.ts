@@ -2018,7 +2018,7 @@ class SoundEngine {
     this.playWavUrl(cardDiscardOggUrl, 0.92);
   }
 
-  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze') {
+  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular') {
     if (this.muted || edition === 'base') return;
     if (edition === 'foil') {
       const url = this.balatroFoilRoundRobin ? foil2OggUrl : foil1OggUrl;
@@ -2030,7 +2030,7 @@ class SoundEngine {
       this.playWavUrl(holo1OggUrl, 0.92);
       return;
     }
-    if (edition === 'polychrome') {
+    if (edition === 'polychrome' || edition === 'lenticular') {
       this.playWavUrl(polychrome1OggUrl, 0.94);
       return;
     }

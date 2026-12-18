@@ -30,7 +30,7 @@ export interface EffectTextSegment {
 }
 
 const TOKEN_PATTERN =
-  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Flush Five|Flush House|Five of a Kind|Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Planet X|Ceres|Eris|Stone Card|Steel Card|Glass Card|Gold Card|Lucky Card|Bonus Card|Mult Card|Wild Card|Red Seal|Gold Seal|Blue Seal|Purple Seal|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
+  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Flush Five|Flush House|Five of a Kind|Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Planet X|Ceres|Eris|Stone Card|Steel Card|Glass Card|Gold Card|Lucky Card|Bonus Card|Mult Card|Wild Card|Red Seal|Gold Seal|Blue Seal|Purple Seal|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Lenticular|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
 
 export function decodeBasicHtmlEntities(raw: string = ''): string {
   return raw
@@ -569,6 +569,79 @@ export function getLiveJokerDescription(
       const val = hasDuo ? 'X3.5 Mult' : 'X2 Mult';
       liveHighlights.push(val);
       text = `${text} (Ahora: ${val})`;
+      break;
+    }
+    case 'hsr-robin': {
+      const bonus = joker?.bonusMult ?? 0;
+      const roundGain = Math.min(5, joker?.counter ?? 0);
+      const val = `+${bonus} Mult`;
+      liveHighlights.push(val);
+      text = `${text} (Ahora: ${val} · Ronda ${roundGain}/5)`;
+      break;
+    }
+    case 'hsr-aventurine': {
+      const avGain = Math.min(20, Math.floor(Math.max(0, run?.money ?? 0) / 10) * 5);
+      const val = `+$${avGain}`;
+      liveHighlights.push(val);
+      text = `${text} (Ahora: ${val} al terminar la ronda)`;
+      break;
+    }
+    case 'hsr-firefly-sam': {
+      const xVal = `X${Number((1 + (run?.destroyedJokersCount ?? 0) * 0.5).toFixed(2))} Mult`;
+      liveHighlights.push(xVal);
+      text = `${text} (Ahora: ${xVal})`;
+      break;
+    }
+    case 'hsr-acheron': {
+      const left = Math.max(0, joker?.roundsLeft ?? 1);
+      text = `${text} (Retiro automático en ${left} ronda)`;
+      break;
+    }
+    case 'prod-hsr-firefly': {
+      const c = joker?.bonusChips ?? 26.7;
+      const m = joker?.bonusMult ?? 10;
+      const x = joker?.xMult ?? 1;
+      const val = `+${c} Chips / +${m} Mult / X${x} Mult`;
+      liveHighlights.push(`+${c} Chips`, `+${m} Mult`, `X${x} Mult`);
+      text = `${text} (Ahora: ${val})`;
+      break;
+    }
+    case 'hsr-aven-sunday-gala':
+    case 'hsr-aven-robin-gala': {
+      const hasDuo =
+        (run?.jokers.some((o) => !o.disabledForHand && o.jokerId === 'hsr-aven-sunday-gala') ?? false) &&
+        (run?.jokers.some((o) => !o.disabledForHand && o.jokerId === 'hsr-aven-robin-gala') ?? false);
+      const val = hasDuo ? '+25 Chips' : '+15 Chips';
+      liveHighlights.push(val);
+      text = `${text} (Ahora: ${val}${hasDuo ? ' · Sinergia activa' : ''})`;
+      break;
+    }
+    case 'hsr-aven-sunday-angel':
+    case 'hsr-aven-robin-angel': {
+      const hasDuo =
+        (run?.jokers.some((o) => !o.disabledForHand && o.jokerId === 'hsr-aven-sunday-angel') ?? false) &&
+        (run?.jokers.some((o) => !o.disabledForHand && o.jokerId === 'hsr-aven-robin-angel') ?? false);
+      const val = hasDuo ? '+7 Mult' : '+4 Mult';
+      liveHighlights.push(val);
+      text = `${text} (Ahora: ${val}${hasDuo ? ' · Sinergia activa' : ''})`;
+      break;
+    }
+    case 'hsr-phainon': {
+      const c = joker?.bonusChips ?? 3;
+      const m = joker?.bonusMult ?? 3;
+      const copies = run?.jokers.filter((o) => o.jokerId === 'hsr-phainon').length ?? 1;
+      const val = `+${c} Chips / +${m} Mult`;
+      liveHighlights.push(`+${c} Chips`, `+${m} Mult`);
+      text = `${text} (Ahora: ${val} · ${copies}/3 copias${copies >= 3 ? ' · X2.5 Mult activo' : ''})`;
+      break;
+    }
+    case 'prod-22-de-marzo': {
+      const m = joker?.bonusMult ?? 0;
+      const deckLen = run?.deck.length ?? 0;
+      const val = `+${m} Mult`;
+      liveHighlights.push(val);
+      if (deckLen === 22) liveHighlights.push('X22 Mult');
+      text = `${text} (Ahora: ${val} · Mazo ${deckLen}/22${deckLen === 22 ? ' · X22 Mult ACTIVO' : ''})`;
       break;
     }
     default:

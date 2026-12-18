@@ -20,6 +20,11 @@ import {
   type Rank,
   type Suit,
 } from '../data/daglatroCatalog';
+import {
+  HONKAI_JOKER_MAP,
+  HONKAI_JOKER_SPECS,
+  HONKAI_STANDARD_JOKER_COUNT,
+} from '../data/honkaiJokers';
 import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
 import {
   isPrimeWarframeId,
@@ -51,7 +56,11 @@ import {
   getEffectiveConsumableSlots,
   getEffectiveInterestCap,
   getEffectiveShopSlots,
+  getDiscoverableBuffoonPool,
+  getEffectiveDiscardsPerRound,
+  getEffectiveHandsPerRound,
   getEligiblePlanetsForRun,
+  getFireflyECandidateJokers,
   getJokerEffectiveSellValue,
   getJokerLiveBadge,
   getJokerSlotLimit,
@@ -67,8 +76,10 @@ import {
   pickBoosterOption,
   playHand,
   previewSelectedHand,
+  reorderPackHandCards,
   rerollBossBlindWithVoucher,
   rerollShop,
+  resolveFireflyESacrifice,
   rollGuaranteedWarframePrimeEdition,
   rollNaturalJokerEdition,
   rollNextAnteVoucher,
@@ -78,6 +89,7 @@ import {
   skipBoosterPack,
   skipCurrentBlind,
   skipUpcomingBigBlindFromShop,
+  sortPackHand,
   startBlind,
   useConsumableFromSlot,
   type PlayingCard,
@@ -106,6 +118,8 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 P
   assert.equal(Object.keys(JOKER_MAP).length, 150);
   assert.equal(UMAMUSUME_JOKER_SPECS.length, 38);
   assert.equal(WARFRAME_JOKER_SPECS.length, 25);
+  assert.equal(HONKAI_JOKER_SPECS.length, HONKAI_STANDARD_JOKER_COUNT + 1);
+  assert.equal(Object.keys(HONKAI_JOKER_MAP).length, HONKAI_JOKER_SPECS.length);
   assert.equal(SKIP_TAG_SPECS.length, 24);
   for (const j of JOKER_SPECS) {
     assert.ok(j.cost >= 1, `${j.name} should have valid cost`);
@@ -122,6 +136,11 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 P
     assert.ok(resolved, `${w.id} must resolve via getAnyJokerSpec`);
     assert.equal(resolved.isWarframe, true);
   }
+  for (const h of HONKAI_JOKER_SPECS) {
+    const resolved = getAnyJokerSpec(h.id);
+    assert.ok(resolved, `${h.id} must resolve via getAnyJokerSpec`);
+    assert.equal(resolved.isHonkai, true);
+  }
   assert.equal(POKER_HAND_ORDER.length, 13);
   assert.equal(ANTE_BASE_CHIPS.length, 8);
   assert.equal(BOSS_BLINDS.length, 28);
@@ -129,7 +148,7 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 P
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
-  assert.equal(BOOSTER_PACK_SPECS.length, 21);
+  assert.equal(BOOSTER_PACK_SPECS.length, 24);
   assert.equal(EDITION_SPECS.ablaze.extraCost, 3);
   assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
   assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
@@ -2710,6 +2729,415 @@ test('Secret poker hands (Five of a Kind, Flush House, Flush Five) detect accura
   assert.equal(useEris.ok, true);
   assert.equal(useEris.run.handLevels['Flush Five'].level, 2);
 });
+
+test('Pack hand supports drag-reorder/sort, held Consumables work during booster_open, and pickBoosterOption emits closingBoosterSnapshot', () => {
+  const rng = makeSeededRng(4242);
+  const c1: PlayingCard = { id: 'ph1', suit: 'Spades', rank: 2, extraChips: 0 };
+  const c2: PlayingCard = { id: 'ph2', suit: 'Hearts', rank: 13, extraChips: 0, enhancement: 'steel' };
+  const c3: PlayingCard = { id: 'ph3', suit: 'Diamonds', rank: 7, extraChips: 0 };
+
+  let run = createNewRun(rng);
+  run.phase = 'booster_open';
+  run.boosterReturnPhase = 'shop';
+  run.money = 10;
+  run.deck = [structuredClone(c1), structuredClone(c2), structuredClone(c3)];
+  run.hand = [];
+  run.consumables = [
+    createConsumable(run, 'tarot', 'death'),
+    createConsumable(run, 'spectral', 'deja-vu'),
+    createConsumable(run, 'tarot', 'the-hermit'),
+  ];
+  run.openedBooster = {
+    packId: 'arcana-normal',
+    picksRemaining: 1,
+    options: [{ optionId: 'opt_hanged', kind: 'tarot', tarotId: 'the-hanged-man' }],
+    packHand: [structuredClone(c1), structuredClone(c2), structuredClone(c3)],
+  };
+
+  // 1. Reorder packHand (drag c2 before c1 -> [ph2, ph1, ph3]) and sort packHand
+  run = reorderPackHandCards(run, ['ph2', 'ph1', 'ph3']);
+  assert.deepEqual(
+    run.openedBooster?.packHand?.map((c) => c.id),
+    ['ph2', 'ph1', 'ph3']
+  );
+  const sortedByRank = sortPackHand(run, 'rank');
+  assert.deepEqual(
+    sortedByRank.openedBooster?.packHand?.map((c) => c.id),
+    ['ph2', 'ph3', 'ph1']
+  );
+
+  // 2. Use held Deja Vu on ph2 while booster pack is open
+  const dejaRes = useConsumableFromSlot(run, run.consumables[1].instanceId, ['ph2'], rng);
+  assert.equal(dejaRes.ok, true);
+  assert.equal(dejaRes.run.phase, 'booster_open');
+  assert.equal(dejaRes.run.openedBooster?.picksRemaining, 1);
+  assert.equal(dejaRes.run.openedBooster?.packHand?.[0]?.seal, 'red');
+  assert.deepEqual(dejaRes.effect?.sealedCardIds, ['ph2']);
+
+  // 3. Reorder [ph1, ph2, ph3] and use held Death (left ph1 becomes copy of right ph2)
+  const reorderedForDeath = reorderPackHandCards(dejaRes.run, ['ph1', 'ph2', 'ph3']);
+  const deathRes = useConsumableFromSlot(
+    reorderedForDeath,
+    reorderedForDeath.consumables[0].instanceId,
+    ['ph1', 'ph2'],
+    rng
+  );
+  assert.equal(deathRes.ok, true);
+  assert.equal(deathRes.run.openedBooster?.picksRemaining, 1);
+  assert.equal(deathRes.run.openedBooster?.packHand?.[0]?.rank, 13);
+  assert.equal(deathRes.run.openedBooster?.packHand?.[0]?.enhancement, 'steel');
+  assert.equal(deathRes.run.openedBooster?.packHand?.[0]?.seal, 'red');
+  assert.equal(deathRes.effect?.copiedToCardId, 'ph1');
+
+  // 4. Use non-targeted held Tarot (The Hermit) during booster_open
+  const hermitRes = useConsumableFromSlot(
+    deathRes.run,
+    deathRes.run.consumables[0].instanceId,
+    [],
+    rng
+  );
+  assert.equal(hermitRes.ok, true);
+  assert.equal(hermitRes.run.money, 20);
+  assert.equal(hermitRes.run.openedBooster?.picksRemaining, 1);
+
+  // 5. Final booster pick emits closingBoosterSnapshot with post-effect packHand while advancing run to shop
+  const finalPick = pickBoosterOption(hermitRes.run, 'opt_hanged', ['ph3'], rng);
+  assert.equal(finalPick.ok, true);
+  assert.equal(finalPick.run.phase, 'shop');
+  assert.equal(finalPick.effect?.destroyedCards.length, 1);
+  assert.equal(finalPick.effect?.destroyedCards[0]?.id, 'ph3');
+  assert.ok(finalPick.closingBoosterSnapshot);
+  assert.equal(finalPick.closingBoosterSnapshot.picksRemaining, 0);
+  assert.equal(finalPick.closingBoosterSnapshot.options.length, 0);
+  assert.deepEqual(
+    finalPick.closingBoosterSnapshot.packHand?.map((c) => c.id),
+    ['ph1', 'ph2']
+  );
+});
+
+test('Legendary Jokers are strictly exclusive to The Soul and never appear in Shop, Buffoon Packs, Tags, Judgement, or Wraith', () => {
+  const rng = makeSeededRng(8888);
+  const allJokerIds = JOKER_SPECS.map((j) => j.id);
+  const legendaryIds = new Set(
+    JOKER_SPECS.filter((j) => j.rarity === 'Legendary').map((j) => j.id)
+  );
+  assert.equal(legendaryIds.size, 5);
+  const onlyLegendaryIds = Array.from(legendaryIds);
+
+  // 1. Shop offers & rerolls with ALL 150 Jokers discovered never produce Legendary Jokers
+  let shopRun = createNewRun(rng);
+  shopRun.phase = 'shop';
+  shopRun.money = 9999;
+  for (let i = 0; i < 60; i++) {
+    const offers = generateShopOffers(shopRun, allJokerIds, rng);
+    for (const offer of offers) {
+      if (offer.kind === 'joker') {
+        assert.equal(
+          legendaryIds.has(offer.jokerId),
+          false,
+          `Legendary Joker ${offer.jokerId} leaked into shop offers`
+        );
+      }
+    }
+    shopRun = rerollShop(shopRun, allJokerIds, rng);
+    for (const offer of shopRun.shopOffers) {
+      if (offer.kind === 'joker') {
+        assert.equal(
+          legendaryIds.has(offer.jokerId),
+          false,
+          `Legendary Joker ${offer.jokerId} leaked into shop reroll`
+        );
+      }
+    }
+  }
+
+  // 2. If ONLY Legendary Jokers are discovered, Shop offers never spawn them, nor do Buffoon, Judgement, Wraith, or Tags
+  const legendaryOnlyShop = generateShopOffers(shopRun, onlyLegendaryIds, rng);
+  for (const offer of legendaryOnlyShop) {
+    assert.notEqual(offer.kind, 'joker');
+  }
+  assert.equal(getDiscoverableBuffoonPool(shopRun, onlyLegendaryIds, rng).length, 0);
+
+  let tagRun = createNewRun(rng);
+  tagRun.phase = 'cash_out';
+  tagRun.cashOut = {
+    blindName: 'Small Blind',
+    blindReward: 3,
+    remainingHands: 2,
+    handsBonus: 2,
+    interestEarned: 0,
+    interestCap: 5,
+    jokerPayouts: [],
+    totalEarned: 5,
+    baseCoinsEarned: 0,
+    baseCoinsCredited: true,
+  };
+  tagRun.pendingTags = [
+    { uid: 't1', tagId: 'foil' },
+    { uid: 't2', tagId: 'holographic' },
+    { uid: 't3', tagId: 'polychrome' },
+    { uid: 't4', tagId: 'negative' },
+    { uid: 't5', tagId: 'uncommon' },
+    { uid: 't6', tagId: 'rare' },
+  ];
+  const shopWithTags = enterShopFromCashOut(tagRun, onlyLegendaryIds, rng);
+  for (const offer of shopWithTags.shopOffers) {
+    assert.notEqual(offer.kind, 'joker');
+  }
+
+  // 3. Judgement and Wraith never spawn a Legendary even when only Legendaries are discovered (or mixed)
+  const summonRun = createNewRun(rng);
+  summonRun.consumables = [
+    createConsumable(summonRun, 'tarot', 'judgement'),
+    createConsumable(summonRun, 'spectral', 'wraith'),
+    createConsumable(summonRun, 'spectral', 'the-soul'),
+  ];
+  const jOnlyLeg = useConsumableFromSlot(
+    summonRun,
+    summonRun.consumables[0].instanceId,
+    [],
+    rng,
+    onlyLegendaryIds
+  );
+  assert.equal(jOnlyLeg.run.jokers.length, 0);
+
+  const wOnlyLeg = useConsumableFromSlot(
+    summonRun,
+    summonRun.consumables[1].instanceId,
+    [],
+    rng,
+    onlyLegendaryIds
+  );
+  assert.equal(wOnlyLeg.ok, false);
+  assert.equal(wOnlyLeg.run.jokers.length, 0);
+
+  // Even with all 150 Jokers discovered, Judgement & Wraith never roll a Legendary
+  for (let i = 0; i < 40; i++) {
+    const jMix = useConsumableFromSlot(
+      summonRun,
+      summonRun.consumables[0].instanceId,
+      [],
+      rng,
+      allJokerIds
+    );
+    if (jMix.run.jokers[0]) {
+      assert.equal(legendaryIds.has(jMix.run.jokers[0].jokerId), false);
+    }
+    const wMix = useConsumableFromSlot(
+      summonRun,
+      summonRun.consumables[1].instanceId,
+      [],
+      rng,
+      allJokerIds
+    );
+    if (wMix.run.jokers[0]) {
+      assert.equal(legendaryIds.has(wMix.run.jokers[0].jokerId), false);
+    }
+  }
+
+  // 4. The Soul DOES summon a Legendary Joker
+  const soulRes = useConsumableFromSlot(
+    summonRun,
+    summonRun.consumables[2].instanceId,
+    [],
+    rng,
+    allJokerIds
+  );
+  assert.equal(soulRes.ok, true);
+  assert.equal(soulRes.run.jokers.length, 1);
+  assert.equal(legendaryIds.has(soulRes.run.jokers[0].jokerId), true);
+});
+
+test('Honkai: Star Rail Modo Folio packs, 29 HSR Jokers, Firefly E shop flow, and secret 22 de Marzo Lenticular work cleanly', () => {
+  const fixedRng = () => 0.5;
+  const makeHsrRun = (jokerIds: string[]) => {
+    const r = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+    r.targetScore = 999_999_999;
+    r.jokers = jokerIds.map((id) => createActiveJoker(r, id, fixedRng));
+    return r;
+  };
+
+  // 1. Honkai packs appear only in Folio mode when unlockedHonkaiIds exist, and secret 22 de Marzo spawns on rare roll
+  const rng = makeSeededRng(777);
+  const unlockedHsr = HONKAI_JOKER_SPECS.filter((j) => !j.isSecretSurprise).map((j) => j.id);
+  const normalShop = enterShopFromCashOut(
+    { ...createNewRun(rng, 'normal'), phase: 'cash_out' },
+    [],
+    rng,
+    [],
+    [],
+    unlockedHsr
+  );
+  assert.equal(normalShop.shopPacks.some((p) => p.packId.startsWith('honkai-')), false);
+
+  const folioHonkaiShop = { ...createNewRun(rng, 'folio'), phase: 'shop' as const, money: 50 };
+  folioHonkaiShop.shopPacks = [{ slotId: 'hsr_1', packId: 'honkai-mega', cost: 9, opened: false }];
+  let secretFound = false;
+  for (let i = 0; i < 60 && !secretFound; i++) {
+    const opened = openShopBoosterPack(folioHonkaiShop, 'hsr_1', [], () => (i === 0 ? 0.01 : rng()), [], [], unlockedHsr);
+    assert.equal(opened.ok, true);
+    const secretOpt = opened.run.openedBooster?.options.find(
+      (o) => o.kind === 'joker' && o.jokerId === 'prod-22-de-marzo'
+    );
+    if (secretOpt && secretOpt.kind === 'joker') {
+      secretFound = true;
+      assert.equal(secretOpt.edition, 'lenticular');
+    }
+  }
+  assert.equal(secretFound, true);
+
+  // 2. Firefly: all scoring cards 2..10 (no Ace) -> +30C +5M; Sunday adds face card on round win
+  {
+    const r = makeHsrRun(['hsr-firefly', 'hsr-sunday']);
+    r.targetScore = 10;
+    const deckBefore = r.deck.length;
+    r.hand = [card('c1', 'Spades', 8), card('c2', 'Hearts', 8), card('c3', 'Clubs', 13)];
+    const res = playHand(r, ['c1', 'c2'], fixedRng);
+    // Pair of 8s: (10 + 16 + 30) * (2 + 5) = 56 * 7 = 392
+    assert.equal(res.handScore, 392);
+
+    // Trigger Sunday with a played face card and beat blind
+    const rSun = makeHsrRun(['hsr-sunday']);
+    rSun.targetScore = 10;
+    const beforeLen = rSun.deck.length;
+    rSun.hand = [card('c1', 'Spades', 13), card('c2', 'Hearts', 4)];
+    const resSun = playHand(rSun, ['c1'], fixedRng);
+    assert.equal(resSun.run.phase, 'cash_out');
+    assert.equal(resSun.run.deck.length, beforeLen + 1);
+  }
+
+  // 3. Firefly - Colonipenal retriggers Steel in hand (X1.5 -> X2.25)
+  {
+    const r = makeHsrRun(['hsr-firefly-ciudad']);
+    r.hand = [card('c1', 'Spades', 10), { ...card('c2', 'Hearts', 4), enhancement: 'steel' }];
+    const res = playHand(r, ['c1'], fixedRng);
+    assert.equal(res.handScore, Math.round(15 * 2.25));
+  }
+
+  // 4. Robin (+1M per scoring face on 1st hand, max +5) & Firefly E + Firefly/SAM + Aventurine + Acheron + Firefly Lenticular
+  {
+    const r = makeHsrRun(['hsr-robin', 'hsr-firefly-sam', 'hsr-aventurine', 'hsr-acheron', 'hsr-silver-wolf', 'prod-hsr-firefly']);
+    r.targetScore = 10;
+    r.money = 35; // Aventurine -> +$15
+    r.hand = [card('c1', 'Spades', 13), card('c2', 'Hearts', 13), card('c3', 'Clubs', 13)];
+    const res = playHand(r, ['c1', 'c2', 'c3'], fixedRng);
+    // Blind cleared: Acheron retires (+$8 + Hermit if space), Firefly Lenticular eats Acheron (left neighbor), Aventurine pays +$15
+    const sam = res.run.jokers.find((j) => j.jokerId === 'hsr-firefly-sam');
+    const fireflyLent = res.run.jokers.find((j) => j.jokerId === 'prod-hsr-firefly');
+    assert.ok(sam);
+    assert.ok(fireflyLent);
+    assert.ok((fireflyLent?.bonusChips ?? 0) > 26.7);
+    assert.equal(res.run.destroyedJokersCount >= 1, true);
+  }
+
+  // 5. Firefly E Shop flow: blocks leaveShopAndStartNextBlind until 2 Jokers sacrificed, 1 revives with Edition
+  {
+    const r = makeHsrRun(['hsr-firefly-e', 'hsr-silver-wolf', 'hsr-march-7th']);
+    r.phase = 'cash_out';
+    const shop = enterShopFromCashOut(r, [], fixedRng, [], [], unlockedHsr);
+    assert.equal(shop.pendingFireflyEPick, true);
+    assert.equal(getFireflyECandidateJokers(shop).length, 2);
+    // Blocked while pending
+    assert.equal(leaveShopAndStartNextBlind(shop).phase, 'shop');
+
+    const cands = getFireflyECandidateJokers(shop).map((j) => j.instanceId);
+    const resolved = resolveFireflyESacrifice(shop, cands, fixedRng);
+    assert.equal(resolved.ok, true);
+    assert.equal(resolved.run.pendingFireflyEPick, false);
+    assert.equal(resolved.run.destroyedJokersCount, 2);
+    assert.equal(resolved.run.jokers.length, 2); // firefly-e + 1 revived
+    assert.notEqual(resolved.run.jokers[1].edition, 'base');
+    assert.equal(leaveShopAndStartNextBlind(resolved.run).phase, 'blind_select');
+  }
+
+  // 6. Kafka: 5 and 6 count as 7 (so 5+6+7 scores as Three of a Kind of 7s!) & boosts Siete de Marzo
+  {
+    const r = makeHsrRun(['hsr-kafka', 'hsr-march-7th']);
+    r.hand = [card('c1', 'Spades', 5), card('c2', 'Hearts', 6), card('c3', 'Clubs', 7), card('c4', 'Diamonds', 2)];
+    const evalRes = evaluatePokerHand([r.hand[0], r.hand[1], r.hand[2]], r.jokers);
+    assert.equal(evalRes.handName, 'Three of a Kind');
+    const playRes = playHand(r, ['c1', 'c2', 'c3'], fixedRng);
+    // Three of a Kind L1: 30 + (5+6+7) + 3*7(March) = 69; Mult = 3 + 3*7(March) = 24 -> 1656
+    assert.equal(playRes.handScore, 69 * 24);
+  }
+
+  // 7. Sparkle sell replaces other Jokers + changes hand cards
+  {
+    const r = makeHsrRun(['hsr-sparkle', 'hsr-silver-wolf']);
+    r.hand = [card('c1', 'Spades', 2), card('c2', 'Hearts', 3)];
+    const sold = sellJoker(r, r.jokers[0].instanceId, fixedRng, unlockedHsr);
+    assert.equal(sold.ok, true);
+    assert.equal(sold.run.jokers.length, 1);
+    assert.notEqual(sold.run.jokers[0].jokerId, 'hsr-sparkle');
+  }
+
+  // 8. Gala Duo, Angel Duo, Evernight (sum 22), Silver Wolf E, Siete de Marzo E, Castorice, Phainon x3, Cyrene/Cirene E, Silver Wolf 999
+  {
+    // Siete de Marzo E (+1 Hand / +1 Discard non-stacking)
+    const rM = makeHsrRun(['hsr-march-7th-e', 'hsr-march-7th-e']);
+    assert.equal(getEffectiveHandsPerRound(rM), 5);
+    assert.equal(getEffectiveDiscardsPerRound(rM), 4);
+
+    // Gala & Angel Duos + Evernight (sum 22: 10 + 10 + 2 = 22)
+    const rSyn = makeHsrRun(['hsr-aven-sunday-gala', 'hsr-aven-robin-gala', 'hsr-march-evernight']);
+    rSyn.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 10), card('c3', 'Clubs', 2)];
+    const resSyn = playHand(rSyn, ['c1', 'c2', 'c3'], fixedRng);
+    // Pair of 10s: Pair 10C + 10+25+25 + 10+25+25 = 130C * 2 (Evernight X2C) = 260C; Mult = 2 * 2 = 4 -> 1040
+    assert.equal(resSyn.handScore, 1040);
+
+    // Angel duo: scoring Ace & King give +7 Mult each
+    const rAng = makeHsrRun(['hsr-aven-sunday-angel', 'hsr-aven-robin-angel']);
+    rAng.hand = [card('c1', 'Spades', 14), card('c2', 'Hearts', 14), card('c3', 'Clubs', 13), card('c4', 'Diamonds', 13)];
+    const resAng = playHand(rAng, ['c1', 'c2', 'c3', 'c4'], fixedRng);
+    // Two Pair: (20 + 11+11+10+10 = 62C) * (2 + 4*14 Mult from Angel Duo) = 62 * 58 = 3596
+    assert.equal(resAng.handScore, 3596);
+
+    // Silver Wolf 999 (1 card -> X3C, X3M, 4 total activations)
+    const rSw9 = makeHsrRun(['prod-hsr-silver-wolf']);
+    rSw9.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const resSw9 = playHand(rSw9, ['c1'], fixedRng);
+    // High Card: (5 + 4*10 = 45) * 3 = 135C; Mult = 1 * 3 = 3 -> 405
+    assert.equal(resSw9.handScore, 405);
+
+    // Phainon x3 applies single X2.5 Mult total & The Herta levels up all hands
+    const rPh = makeHsrRun(['hsr-phainon', 'hsr-phainon', 'hsr-phainon']);
+    rPh.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 2)];
+    const resPh = playHand(rPh, ['c1'], fixedRng);
+    // High Card: (5 + 10 + 3*3) = 24C; Mult = (1 + 3*3) * 2.5 = 25 -> 600
+    assert.equal(resPh.handScore, 600);
+
+    // Castorice saves on Small Blind when hands run out, then destroys self
+    const rCas = makeHsrRun(['hsr-castorice']);
+    rCas.blindType = 'small';
+    rCas.targetScore = 999_999;
+    rCas.handsLeft = 1;
+    rCas.hand = [card('c1', 'Spades', 2), card('c2', 'Hearts', 3)];
+    const resCas = playHand(rCas, ['c1'], fixedRng);
+    assert.equal(resCas.run.phase, 'cash_out');
+    assert.equal(resCas.run.jokers.length, 0);
+
+    // The Herta levels all hands +1 on sell
+    const rHerta = makeHsrRun(['hsr-the-herta']);
+    const soldHerta = sellJoker(rHerta, rHerta.jokers[0].instanceId, fixedRng, unlockedHsr);
+    assert.equal(soldHerta.run.handLevels['High Card'].level, 2);
+    assert.equal(soldHerta.run.jokers.length, 0);
+  }
+
+  // 9. Secret 22 de Marzo (Lenticular): +22 Chips per 2 played, sum 22 -> +22 Mult & +$22, deck length 22 -> X22 Mult
+  {
+    const r22 = makeHsrRun(['prod-22-de-marzo']);
+    assert.equal(r22.jokers[0].edition, 'lenticular');
+    r22.deck = Array.from({ length: 22 }, (_, i) => card(`d${i}`, 'Spades', 2));
+    r22.money = 0;
+    r22.hand = [card('c1', 'Spades', 10), card('c2', 'Hearts', 10), card('c3', 'Clubs', 2)]; // nominal sum = 22, one 2 played
+    const res22 = playHand(r22, ['c1', 'c2', 'c3'], fixedRng);
+    assert.equal(res22.run.money, 22);
+    assert.equal(res22.run.jokers[0].bonusMult, 22);
+    // Pair of 10s: (10 + 10+10 + 22 Chips) = 52C; Mult = (2 + 22) * 22(deck=22) = 528 -> 52 * 528 = 27456
+    assert.equal(res22.handScore, 52 * 528);
+  }
+});
+
 
 
 

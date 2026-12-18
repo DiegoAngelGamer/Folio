@@ -36,7 +36,7 @@ uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
 uniform int uFinishMode;    // 0..21
-uniform int uThemeMode;     // 0..10
+uniform int uThemeMode;     // 0..11
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
@@ -181,6 +181,11 @@ vec3 cosineIridescence(float t, int theme) {
     b = vec3(0.34, 0.32, 0.22);
     c = vec3(1.0, 1.0, 0.9);
     d = vec3(0.48, 0.14, 0.05);
+  } else if (theme == 11) {
+    a = vec3(0.76, 0.76, 0.76);
+    b = vec3(0.20, 0.20, 0.20);
+    c = vec3(1.0, 1.0, 1.0);
+    d = vec3(0.00, 0.33, 0.67);
   }
   return clamp(a + b * cos(6.2831853 * (c * t + d)), 0.0, 1.0);
 }
@@ -728,6 +733,28 @@ void main() {
       float embers = microGlitter(vUv - vec2(0.0, uTime * 0.022), tiltNorm, 58.0, 0.52, 1.2);
       vec3 fireFoil = mix(nihilitySpec, rubySpectrum, 0.52) * (0.56 + beam * 0.62 + slashPeak * 0.55 + emberGlow * 0.34);
       col = blendColorDodge(base, fireFoil, 0.72) + vec3(1.0, 0.52, 0.16) * embers * 1.05;
+    } else if (uThemeMode == 11) {
+      // Balatro Holographic: Texturizado etched relief + fine CRT scanlines + radial pastel-rainbow color wheel
+      float groove = sin(baseL * 38.0 + dot(vUv, vec2(46.0, -38.0)));
+      float grooveLine = 0.5 + 0.5 * groove;
+      float scanWave = sin(vUv.y * 240.0 + tiltNorm.y * 2.0);
+      float scanline = 0.91 + 0.09 * scanWave;
+      vec3 N_holo = normalize(vec3(artGrad * 2.3 + vec2(groove * 0.24, scanWave * 0.12), 1.0));
+      float spec = pow(max(dot(halfVec, N_holo), 0.0), 22.0);
+
+      vec2 centered = vUv - vec2(0.5);
+      float wheelAngle = atan(centered.y, centered.x) / 6.2831853 + 0.5;
+      float wheelPhase = fract(wheelAngle + tiltNorm.x * 0.12 - tiltNorm.y * 0.08 + uTime * 0.03 + groove * 0.03);
+      float sheenBand = exp(-pow((fract(vUv.x * 0.78 - vUv.y * 0.42 + tiltNorm.x * 0.50 + tiltNorm.y * 0.20 + 0.32) - 0.5) * 4.2, 2.0));
+
+      vec3 pastelWheel = cosineIridescence(wheelPhase, 11);
+      vec3 tintedBase = mix(base, base * mix(vec3(0.95), pastelWheel, 0.48), 0.24);
+      float brightPaper = smoothstep(0.55, 0.95, baseL);
+      tintedBase *= (0.94 + 0.06 * grooveLine) * mix(1.0, scanline, 0.55 + 0.30 * brightPaper);
+
+      vec3 etchedChroma = pastelWheel * (0.12 + grooveLine * 0.16 + spec * 0.46 + sheenBand * 0.20) * scanline;
+      col = blendColorDodge(tintedBase, etchedChroma, 0.40);
+      col += mix(pastelWheel, vec3(0.96), 0.30) * (spec * 0.11 + borderMask * 0.07 * fresnel);
     } else {
       vec3 rainbow = cosineIridescence(grating + moire * 0.16, 0);
       float sparkle = microGlitter(vUv, tiltNorm, 58.0, 0.64, 0.95);

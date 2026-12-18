@@ -1,12 +1,13 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
+import { HONKAI_PACK_ART } from './honkaiPackArt';
 import { UMAMUSUME_PACK_ART } from './umamusumePackArt';
 import { WARFRAME_PACK_ART } from './warframePackArt';
 import type { CardDefinition, FinishId } from '../types/cards';
 
 export type DaglatroMode = 'normal' | 'folio';
 
-export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze';
-export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'ablaze';
+export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular';
+export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'ablaze' | 'lenticular';
 
 export interface EditionSpec {
   id: CardEdition;
@@ -71,6 +72,15 @@ export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
     effectEs: '+35 Chips y +6 Mult al activarse',
     extraCost: 3,
     finishId: 'thermochromic',
+    jokerOnly: false,
+  },
+  lenticular: {
+    id: 'lenticular',
+    name: 'Lenticular (Secreta)',
+    shortLabel: 'LENT',
+    effectEs: '+22 Chips por cada 2 jugado · Suma 22: +22 Mult perm. y +$22 · Mazo de 22: X22 Mult',
+    extraCost: 6,
+    finishId: 'lenticular',
     jokerOnly: false,
   },
 };
@@ -1375,9 +1385,12 @@ export type BoosterPackId =
   | 'umamusume-mega'
   | 'warframe-normal'
   | 'warframe-jumbo'
-  | 'warframe-mega';
+  | 'warframe-mega'
+  | 'honkai-normal'
+  | 'honkai-jumbo'
+  | 'honkai-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe' | 'honkai';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -1622,6 +1635,39 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     shopWeight: 0.22,
     descriptionEs: 'Elige hasta 2 de entre 4 cartas Warframe desbloqueadas en Folio como Comodines.',
     imageUrl: WARFRAME_PACK_ART.mega,
+  },
+  {
+    id: 'honkai-normal',
+    kind: 'honkai',
+    name: 'Star Rail Pack',
+    cost: 5,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 1.5,
+    descriptionEs: 'Elige 1 de entre 2 personajes Honkai: Star Rail desbloqueados en Folio como Comodín (sorpresa Lenticular rara).',
+    imageUrl: HONKAI_PACK_ART.normal,
+  },
+  {
+    id: 'honkai-jumbo',
+    kind: 'honkai',
+    name: 'Jumbo Star Rail Pack',
+    cost: 7,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.75,
+    descriptionEs: 'Elige 1 de entre 4 personajes Honkai: Star Rail desbloqueados en Folio como Comodín.',
+    imageUrl: HONKAI_PACK_ART.jumbo,
+  },
+  {
+    id: 'honkai-mega',
+    kind: 'honkai',
+    name: 'Mega Star Rail Pack',
+    cost: 9,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.22,
+    descriptionEs: 'Elige hasta 2 de entre 4 personajes Honkai: Star Rail desbloqueados en Folio como Comodines.',
+    imageUrl: HONKAI_PACK_ART.mega,
   },
 ];
 
@@ -2012,6 +2058,8 @@ export interface JokerSpec {
   mvpNote?: string;
   isUmamusume?: boolean;
   isWarframe?: boolean;
+  isHonkai?: boolean;
+  isSecretSurprise?: boolean;
   isPrime?: boolean;
   baseWarframeId?: string;
 }
@@ -2122,6 +2170,7 @@ export const JOKER_SPECS: JokerSpec[] = BALATRO_CARDS.map((card, index) => {
 
 import { UMAMUSUME_JOKER_SPECS, UMAMUSUME_JOKER_MAP } from './umamusumeJokers';
 import { WARFRAME_JOKER_SPECS, WARFRAME_JOKER_MAP } from './warframeJokers';
+import { HONKAI_JOKER_SPECS, HONKAI_JOKER_MAP } from './honkaiJokers';
 
 export const JOKER_MAP: Record<string, JokerSpec> = Object.fromEntries(
   JOKER_SPECS.map((j) => [j.id, j])
@@ -2131,12 +2180,14 @@ export const ALL_JOKER_SPECS: JokerSpec[] = [
   ...JOKER_SPECS,
   ...UMAMUSUME_JOKER_SPECS,
   ...WARFRAME_JOKER_SPECS,
+  ...HONKAI_JOKER_SPECS,
 ];
 
 export const ALL_JOKER_MAP: Record<string, JokerSpec> = {
   ...JOKER_MAP,
   ...UMAMUSUME_JOKER_MAP,
   ...WARFRAME_JOKER_MAP,
+  ...HONKAI_JOKER_MAP,
 };
 
 export function getAnyJokerSpec(id: string): JokerSpec | undefined {

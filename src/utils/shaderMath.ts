@@ -37,6 +37,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'nihility-crimson': 8,
   'nihility-fire': 9,
   'daglatro-violet-foil': 10,
+  'daglatro-holographic': 11,
 };
 
 export interface PointerOptics {
@@ -188,6 +189,11 @@ export function sampleCosineIridescence(
     b = [0.34, 0.32, 0.22];
     c = [1.0, 1.0, 0.9];
     d = [0.48, 0.14, 0.05];
+  } else if (theme === 'daglatro-holographic') {
+    a = [0.76, 0.76, 0.76];
+    b = [0.20, 0.20, 0.20];
+    c = [1.0, 1.0, 1.0];
+    d = [0.00, 0.33, 0.67];
   }
 
   return [0, 1, 2].map((i) => {

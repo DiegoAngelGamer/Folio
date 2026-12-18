@@ -22,6 +22,7 @@ import {
   getUnclaimedAchievements,
   getUnlockedAchievementCount,
   getUnlockedBalatroJokerIds,
+  getUnlockedHonkaiCardIds,
   getUnlockedUmamusumeCardIds,
   isBalatroContentUnlocked,
   isDaglatroUnlocked,
@@ -1555,6 +1556,22 @@ test('Collection Book series and subcategory descriptions remain general without
       }
     }
   }
+});
+
+test('getUnlockedHonkaiCardIds unlocks owned Honkai cards including new Silver Wolf E and ignores non-HSR cards', () => {
+  const state = createInitialCollectorState();
+  state.cards = [
+    createCardInstance('hsr-silver-wolf-e', 'holo', () => 0.2),
+    createCardInstance('hsr-firefly', 'matte', () => 0.3),
+    createCardInstance('prod-hsr-firefly', 'lenticular', () => 0.4),
+    createCardInstance('prod-hsr-silver-wolf', 'lenticular', () => 0.5),
+    createCardInstance('gen-monolito', 'matte', () => 0.6),
+  ];
+  const unlocked = getUnlockedHonkaiCardIds(state);
+  assert.deepEqual(
+    unlocked.sort(),
+    ['hsr-firefly', 'hsr-silver-wolf-e', 'prod-hsr-firefly', 'prod-hsr-silver-wolf']
+  );
 });
 
 

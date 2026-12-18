@@ -34,7 +34,8 @@ export type CustomShaderTheme =
   | 'dual-aegis'
   | 'nihility-crimson'
   | 'nihility-fire'
-  | 'daglatro-violet-foil';
+  | 'daglatro-violet-foil'
+  | 'daglatro-holographic';
 
 export interface FinishSpec {
   id: FinishId;

@@ -376,7 +376,7 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
 });
 
-test('Honkai: Star Rail series contains 26 illustrated cards across 5 subcategories including Silver Wolf, Siete de Marzo E, Arte de Aven (도미회) and Arte de azuriel', () => {
+test('Honkai: Star Rail series contains 27 illustrated cards across 5 subcategories including Silver Wolf, Silver Wolf E, Siete de Marzo E, Arte de Aven (도미회) and Arte de azuriel', () => {
   const hsr = BOOK_SERIES.find((s) => s.id === 'honkai-star-rail');
   assert.ok(hsr);
   assert.deepEqual(
@@ -390,14 +390,14 @@ test('Honkai: Star Rail series contains 26 illustrated cards across 5 subcategor
   const avenArtIds = hsr.categories[3].cardIds;
   const azurielArtIds = hsr.categories[4].cardIds;
 
-  assert.equal(astralIds.length, 9);
+  assert.equal(astralIds.length, 10);
   assert.equal(penaconyIds.length, 6);
   assert.equal(amphoreusIds.length, 5);
   assert.equal(avenArtIds.length, 4);
   assert.equal(azurielArtIds.length, 2);
 
   const allHsrIds = [...astralIds, ...penaconyIds, ...amphoreusIds, ...avenArtIds, ...azurielArtIds];
-  assert.equal(allHsrIds.length, 26);
+  assert.equal(allHsrIds.length, 27);
 
   for (const id of allHsrIds) {
     const card = CARD_MAP[id];
@@ -413,6 +413,7 @@ test('Honkai: Star Rail series contains 26 illustrated cards across 5 subcategor
 
   for (const id of [
     'hsr-firefly-e',
+    'hsr-silver-wolf-e',
     'hsr-march-evernight',
     'hsr-march-7th-e',
     'hsr-cyrene-e',
@@ -646,7 +647,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
   assert.equal(
     illustratedCards.length,
-    178 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
+    179 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
   );
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
