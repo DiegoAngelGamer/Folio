@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Gift, HelpCircle, Info, Layers, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
+import { Clock, Eye, Gift, HelpCircle, Info, Layers, Lock, RotateCw, Scissors, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { ALL_PACKS, EVENT_PACKS, FINISHES, FINISH_MAP, PACKS } from '../data/finishes';
 import type {
@@ -23,11 +23,14 @@ import {
   isEventPack,
   isMultiPackUnlocked,
   isSeriesPack,
+  MULTI_PACK_COOLDOWN_MS,
   MULTI_PACK_COUNT,
+  NORMAL_PACK_COOLDOWN_MS,
   rollMultiPackOutcomes,
   rollPackOutcome,
   type MultiPackRollOutcome,
 } from '../utils/gameLogic';
+import { loadPackCooldownUntil, savePackCooldownUntil } from '../services/storageService';
 import {
   clamp01,
   computeCardSwipePhysics,
@@ -854,10 +857,42 @@ export function PackOpeningStage({
 
   const [pendingItems, setPendingItems] = useState<PackStackItem[]>([]);
   const [multiOutcome, setMultiOutcome] = useState<MultiPackRollOutcome | null>(null);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(() => loadPackCooldownUntil());
+  const [cooldownNow, setCooldownNow] = useState<number>(() => Date.now());
   const [stackIndex, setStackIndex] = useState(0);
   const [cardDragX, setCardDragX] = useState(0);
   const [exitingFlight, setExitingFlight] = useState<ExitingCardFlight | null>(null);
   const [revealPulseKey, setRevealPulseKey] = useState(0);
+
+  const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntil - cooldownNow) / 1000));
+  const isOnPackCooldown = cooldownRemainingSec > 0;
+
+  const startPackCooldown = useCallback((durationMs: number) => {
+    const nextUntil = Date.now() + durationMs;
+    savePackCooldownUntil(nextUntil);
+    setCooldownNow(Date.now());
+    setCooldownUntil(nextUntil);
+  }, []);
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) {
+      if (cooldownUntil !== 0) {
+        savePackCooldownUntil(0);
+        setCooldownUntil(0);
+      }
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      setCooldownNow(now);
+      if (now >= cooldownUntil) {
+        savePackCooldownUntil(0);
+        setCooldownUntil(0);
+        window.clearInterval(intervalId);
+      }
+    }, 200);
+    return () => window.clearInterval(intervalId);
+  }, [cooldownUntil]);
   const [celebratingToken, setCelebratingToken] = useState<PackTokenDrop | null>(null);
   const [vhsFlashActive, setVhsFlashActive] = useState(false);
   const [cornerJimboDismissed, setCornerJimboDismissed] = useState(false);
@@ -1020,7 +1055,8 @@ export function PackOpeningStage({
       : isGoldenEventActive
       ? GOLDEN_EVENT_PACK_COST
       : pack.cost;
-    if (!unlockStatus.unlocked || eventClosed || coins < effectiveCost) return;
+    if (!unlockStatus.unlocked || eventClosed || coins < effectiveCost || isOnPackCooldown) return;
+    startPackCooldown(NORMAL_PACK_COOLDOWN_MS);
     void loadPack3DWrapper();
     setCornerJimboDismissed(false);
     setJimboRevealLockActive(false);
@@ -1109,7 +1145,8 @@ export function PackOpeningStage({
         ? GOLDEN_EVENT_PACK_COST
         : pack.cost;
       const totalCost = unitCost * MULTI_PACK_COUNT;
-      if (!unlockStatus.unlocked || eventClosed || coins < totalCost) return;
+      if (!unlockStatus.unlocked || eventClosed || coins < totalCost || isOnPackCooldown) return;
+      startPackCooldown(MULTI_PACK_COOLDOWN_MS);
 
       cancelAnimationFrame(tearSpringRafRef.current);
       cancelAnimationFrame(burstRafRef.current);
@@ -1158,7 +1195,7 @@ export function PackOpeningStage({
         outcome.totalRefundCoins
       );
 
-      // Register any Pirate / Christmas tokens pulled inside the 10-pack blast
+      // Register any Pirate / Christmas tokens pulled inside the 5-pack blast
       if (outcome.tokenDrops.length > 0 && onTokenRevealed) {
         outcome.tokenDrops.forEach((tok) => onTokenRevealed(tok));
       }
@@ -1171,6 +1208,8 @@ export function PackOpeningStage({
       packUnlockState,
       isSantaEventActive,
       isGoldenEventActive,
+      isOnPackCooldown,
+      startPackCooldown,
       coins,
       onOpeningChange,
       onPackOpened,
@@ -1806,13 +1845,17 @@ export function PackOpeningStage({
     ? 'Evento 18 dic – 6 ene · Todas las colecciones (sin PKM ni Balatro) en Tallado en madera, Bajo cero, Nevada, Cracked Ice y 2 acabados secretos festivos'
     : selectedPack.subtitle;
   const canOpenSelectedPack =
-    selectedPackUnlock.unlocked && !isSelectedEventLocked && selectedPackAffordable;
-  const selectedTenPackCost = selectedPackCost * MULTI_PACK_COUNT;
-  const canOpenSelectedTenPack =
+    selectedPackUnlock.unlocked &&
+    !isSelectedEventLocked &&
+    selectedPackAffordable &&
+    !isOnPackCooldown;
+  const selectedMultiPackCost = selectedPackCost * MULTI_PACK_COUNT;
+  const canOpenSelectedMultiPack =
     multiPackUnlocked &&
     selectedPackUnlock.unlocked &&
     !isSelectedEventLocked &&
-    coins >= selectedTenPackCost;
+    coins >= selectedMultiPackCost &&
+    !isOnPackCooldown;
 
   // Global 'P' shortcut to roll/open the currently selected pack
   useEffect(() => {
@@ -3032,20 +3075,29 @@ export function PackOpeningStage({
                     {multiPackUnlocked && !isSelectedSecretLocked && !isSelectedEventLocked && selectedPackUnlock.unlocked && (
                       <TacticalButton
                         type="button"
-                        variant={canOpenSelectedTenPack ? 'primary' : 'outline'}
-                        disabled={!canOpenSelectedTenPack}
+                        variant={canOpenSelectedMultiPack ? 'primary' : 'outline'}
+                        disabled={!canOpenSelectedMultiPack}
                         onClick={() => beginMultiPackRitual(selectedPack)}
-                        data-testid={`buy-pack-10x-${selectedPack.id}`}
+                        data-testid={`buy-pack-5x-${selectedPack.id}`}
                         className="sm:min-w-[170px] border border-[#FFE600]/60"
                       >
-                        <Layers className="w-4 h-4 text-[#FFE600] shrink-0" aria-hidden="true" />
-                        <span>
-                          {isSantaEventActive
-                            ? 'Abrir ×10 GRATIS'
-                            : canOpenSelectedTenPack
-                            ? `Abrir ×10 (${selectedTenPackCost})`
-                            : `×10 (${selectedTenPackCost})`}
-                        </span>
+                        {isOnPackCooldown ? (
+                          <>
+                            <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span className="font-mono-num">Espera {cooldownRemainingSec}s</span>
+                          </>
+                        ) : (
+                          <>
+                            <Layers className="w-4 h-4 text-[#FFE600] shrink-0" aria-hidden="true" />
+                            <span>
+                              {isSantaEventActive
+                                ? `Abrir ×${MULTI_PACK_COUNT} GRATIS`
+                                : canOpenSelectedMultiPack
+                                ? `Abrir ×${MULTI_PACK_COUNT} (${selectedMultiPackCost})`
+                                : `×${MULTI_PACK_COUNT} (${selectedMultiPackCost})`}
+                            </span>
+                          </>
+                        )}
                       </TacticalButton>
                     )}
 
@@ -3071,6 +3123,13 @@ export function PackOpeningStage({
                         ? selectedPack.id === 'navideno-poke-balatro'
                           ? 'Bloqueado (Requiere ambos sobres)'
                           : `Bloqueado (${selectedPackUnlock.currentOtherPacks}/${selectedPackUnlock.requiredOtherPacks} sobres)`
+                        : isOnPackCooldown
+                        ? (
+                          <span className="inline-flex items-center gap-1.5 font-mono-num">
+                            <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>Espera {cooldownRemainingSec}s</span>
+                          </span>
+                        )
                         : selectedPackAffordable
                         ? isSantaEventActive
                           ? (
@@ -4198,8 +4257,9 @@ export function PackOpeningStage({
           outcome={multiOutcome}
           coins={coins}
           effectiveUnitCost={selectedPackCost}
-          canAffordTenMore={canOpenSelectedTenPack}
+          canAffordTenMore={canOpenSelectedMultiPack}
           canAffordOneMore={canOpenSelectedPack}
+          cooldownRemainingSec={cooldownRemainingSec}
           isSantaEventActive={isSantaEventActive}
           isGoldenEventActive={isGoldenEventActive}
           onOpenTenMore={() => beginMultiPackRitual(selectedPack)}

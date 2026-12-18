@@ -1291,6 +1291,27 @@ export const ACE_ATTORNEY_CARDS: CardDefinition[] = [
     hiddenUvRune: 'OLD BAILEY · COPA CONSAGRADA',
     thermalSecret: 'VEREDICTO DEL SEGADOR',
   },
+  {
+    id: 'aa-pearl',
+    setNumber: 'AA-19',
+    title: 'Pearl Fey',
+    subtitle: 'Prodigio de Kurain · Magatama',
+    series: 'Ace Attorney',
+    bookSeries: 'ace-attorney',
+    bookCategory: 'Agencia Wright Anything',
+    defaultFinishId: 'blacklight-uv',
+    customShaderTheme: 'void-violet',
+    imageUrl: 'https://safebooru.org/images/4378/23a61ba29a0ee57077db4119fd689a04ce1a22a1.jpg',
+    imagePosition: '50% 20%',
+    imageScale: 1.04,
+    accentHex: '#DB2777',
+    paperHex: '#FDF2F8',
+    inkHex: '#500724',
+    lore: 'Joven médium prodigio de la aldea Kurain que recarga el Magatama de Phoenix y apoya al bufete con una sonrisa inquebrantable.',
+    artists: [{ name: 'ooxoxxoxooxox (@ooxoxxoxooxox)', role: 'Ilustración', profileUrl: 'https://x.com/ooxoxxoxooxox' }],
+    hiddenUvRune: 'ALDEA KURAIN · PODER ESPIRITUAL PURO',
+    thermalSecret: 'MAGATAMA RECARGADO AL MÁXIMO',
+  },
 ];
 
 export const HSR_CARDS: CardDefinition[] = [
@@ -4146,7 +4167,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
         id: 'aa-agency',
         title: 'Agencia Wright Anything',
         subtitle: 'Abogados defensores, asistentes espirituales e ilusionistas del bufete.',
-        cardIds: ['aa-phoenix', 'aa-maya', 'aa-mia', 'aa-apollo', 'aa-trucy', 'aa-athena'],
+        cardIds: ['aa-phoenix', 'aa-maya', 'aa-mia', 'aa-apollo', 'aa-trucy', 'aa-athena', 'aa-pearl'],
       },
       {
         id: 'aa-prosecutors',

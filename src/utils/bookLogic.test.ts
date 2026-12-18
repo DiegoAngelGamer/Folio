@@ -272,7 +272,7 @@ test('DDLC series contains 13 cards across 3 categories with standard normals an
   );
 });
 
-test('Ace Attorney series contains 18 Safebooru character cards across 3 subcategories', () => {
+test('Ace Attorney series contains 19 Safebooru character cards across 3 subcategories', () => {
   const aa = BOOK_SERIES.find((s) => s.id === 'ace-attorney');
   assert.ok(aa);
   assert.deepEqual(
@@ -284,7 +284,7 @@ test('Ace Attorney series contains 18 Safebooru character cards across 3 subcate
   const prosecutorIds = aa.categories[1].cardIds;
   const chronicleIds = aa.categories[2].cardIds;
 
-  assert.equal(agencyIds.length, 6);
+  assert.equal(agencyIds.length, 7);
   assert.equal(prosecutorIds.length, 5);
   assert.equal(chronicleIds.length, 7);
 
@@ -647,7 +647,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
   assert.equal(
     illustratedCards.length,
-    179 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
+    180 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
   );
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);

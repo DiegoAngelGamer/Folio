@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FastForward, Layers, Sparkles, X } from 'lucide-react';
+import { Clock, FastForward, Layers, Sparkles, X } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { OwnedCardInstance, PackSpec, PackTokenDrop, RarityTier } from '../types/cards';
@@ -15,7 +15,7 @@ interface MultiPackBurstProps {
   onComplete: () => void;
 }
 
-const FAN_PACK_INDICES = Array.from({ length: 10 }, (_, i) => i);
+const FAN_PACK_INDICES = Array.from({ length: 5 }, (_, i) => i);
 const BURST_SHARDS = Array.from({ length: 28 }, (_, i) => {
   const angleDeg = (360 / 28) * i + (i % 2 === 0 ? 5 : -5);
   const rad = (angleDeg * Math.PI) / 180;
@@ -31,9 +31,9 @@ const BURST_SHARDS = Array.from({ length: 28 }, (_, i) => {
 });
 
 /**
- * Rapid 10-pack choreographed detonation:
- * 1) 10 foil packs snap into a kinetic fan around a glowing rarity core.
- * 2) Domino tear cascade rips through all 10 packs (live 1/10 → 10/10 counter).
+ * Rapid 5-pack choreographed detonation:
+ * 1) 5 foil packs snap into a kinetic fan around a glowing rarity core.
+ * 2) Domino tear cascade rips through all 5 packs (live 1/5 → 5/5 counter).
  * 3) Chromatic blast tuned to the highest finish pulled in the entire batch.
  */
 export function MultiPackBurstStage({ pack, outcome, onComplete }: MultiPackBurstProps) {
@@ -49,14 +49,12 @@ export function MultiPackBurstStage({ pack, outcome, onComplete }: MultiPackBurs
   useEffect(() => {
     const timers: number[] = [];
     const startDelay = 280;
-    const perPackMs = 68;
+    const perPackMs = 95;
 
     for (let i = 0; i < outcome.count; i++) {
       const t = window.setTimeout(() => {
         setRippedCount(i + 1);
-        if (i % 2 === 0 || i === outcome.count - 1) {
-          soundEngine.playFoilTear();
-        }
+        soundEngine.playFoilTear();
       }, startDelay + i * perPackMs);
       timers.push(t);
     }
@@ -155,13 +153,13 @@ export function MultiPackBurstStage({ pack, outcome, onComplete }: MultiPackBurs
             />
           ))}
 
-        {/* 10 Foil Pack Silhouettes fanning & ripping sequentially */}
+        {/* 5 Foil Pack Silhouettes fanning & ripping sequentially */}
         {FAN_PACK_INDICES.slice(0, outcome.count).map((idx) => {
           const mid = (outcome.count - 1) / 2;
           const rel = idx - mid;
-          const angle = rel * 11;
-          const offsetX = rel * 24;
-          const offsetY = Math.abs(rel) * 7;
+          const angle = rel * 16;
+          const offsetX = rel * 44;
+          const offsetY = Math.abs(rel) * 10;
           const isRipped = idx < rippedCount;
 
           return (
@@ -257,6 +255,7 @@ interface MultiPackSummaryGridProps {
   effectiveUnitCost: number;
   canAffordTenMore: boolean;
   canAffordOneMore: boolean;
+  cooldownRemainingSec?: number;
   isSantaEventActive: boolean;
   isGoldenEventActive: boolean;
   onOpenTenMore: () => void;
@@ -269,8 +268,8 @@ interface MultiPackSummaryGridProps {
 const HIGHLIGHT_TIERS = new Set<RarityTier>(['Rara', 'Ultra Rara', 'Mítica']);
 
 /**
- * High-density, full-width reveal bench designed to display all 50 cards cleanly
- * filling desktop widescreen (10 cols × 5 rows), tablet (5 cols), and mobile (3 cols).
+ * Balanced full-width reveal bench designed to display all 25 cards cleanly
+ * in a symmetric 5×5 wall on desktop/tablet and 3 cols on mobile.
  */
 export function MultiPackSummaryGrid({
   pack,
@@ -279,6 +278,7 @@ export function MultiPackSummaryGrid({
   effectiveUnitCost,
   canAffordTenMore,
   canAffordOneMore,
+  cooldownRemainingSec = 0,
   isSantaEventActive,
   isGoldenEventActive,
   onOpenTenMore,
@@ -315,7 +315,8 @@ export function MultiPackSummaryGrid({
     [outcome.allCards]
   );
 
-  const tenCost = effectiveUnitCost * outcome.count;
+  const batchCost = effectiveUnitCost * outcome.count;
+  const isOnCooldown = cooldownRemainingSec > 0;
 
   return (
     <div
@@ -378,35 +379,51 @@ export function MultiPackSummaryGrid({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <TacticalButton
               type="button"
-              variant={canAffordTenMore ? 'hazard' : 'outline'}
+              variant={canAffordTenMore && !isOnCooldown ? 'hazard' : 'outline'}
               size="sm"
-              disabled={!canAffordTenMore}
+              disabled={!canAffordTenMore || isOnCooldown}
               onClick={onOpenTenMore}
-              data-testid="multi-open-again-10x-btn"
+              data-testid="multi-open-again-5x-btn"
               className="flex-1 sm:flex-none"
             >
-              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {isSantaEventActive
-                  ? 'Abrir ×10 GRATIS'
-                  : isGoldenEventActive
-                  ? `Abrir ×10 (${tenCost})`
-                  : `Abrir ×10 (${tenCost})`}
-              </span>
+              {isOnCooldown ? (
+                <>
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="font-mono-num">Espera {cooldownRemainingSec}s</span>
+                </>
+              ) : (
+                <>
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {isSantaEventActive
+                      ? `Abrir ×${outcome.count} GRATIS`
+                      : `Abrir ×${outcome.count} (${batchCost})`}
+                  </span>
+                </>
+              )}
             </TacticalButton>
             <TacticalButton
               type="button"
               variant="primary"
               size="sm"
-              disabled={!canAffordOneMore}
+              disabled={!canAffordOneMore || isOnCooldown}
               onClick={onOpenOneMore}
               data-testid="multi-open-single-btn"
               className="flex-1 sm:flex-none"
             >
-              <span>Abrir 1</span>
-              <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/40 opacity-80 leading-tight">
-                P
-              </span>
+              {isOnCooldown ? (
+                <>
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="font-mono-num">Espera {cooldownRemainingSec}s</span>
+                </>
+              ) : (
+                <>
+                  <span>Abrir 1</span>
+                  <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/40 opacity-80 leading-tight">
+                    P
+                  </span>
+                </>
+              )}
             </TacticalButton>
             <TacticalButton
               type="button"
@@ -486,7 +503,7 @@ export function MultiPackSummaryGrid({
         </div>
       </ChamferPanel>
 
-      {/* Full-fill responsive 50-card wall */}
+      {/* Full-fill responsive 25-card wall (5×5 on sm+) */}
       {displayedCards.length === 0 ? (
         <ChamferPanel variant="slate" cut="md" innerClassName="p-8 text-center">
           <p className="text-sm text-[#525866] dark:text-[#94A3B8]">
@@ -496,7 +513,7 @@ export function MultiPackSummaryGrid({
       ) : (
         <div
           data-testid="multi-pack-card-grid"
-          className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2 sm:gap-2.5 w-full"
+          className="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-2.5 w-full"
         >
           {displayedCards.map((card, idx) => {
             const def = CARD_MAP[card.cardId];

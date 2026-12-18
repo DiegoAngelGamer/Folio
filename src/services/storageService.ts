@@ -32,6 +32,7 @@ const SEEN_HELP_KEY = 'folio_seen_help_v1';
 const CHRISTMAS_EVENT_MODAL_SEEN_KEY = 'folio_christmas_event_seen_v1';
 const TRADE_NAME_KEY = 'folio_trade_display_name_v1';
 const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
+const PACK_COOLDOWN_UNTIL_KEY = 'folio_pack_cooldown_until_v1';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -441,6 +442,33 @@ export function saveSantaEventEndsAt(endsAt: number | null): void {
   }
 }
 
+export function loadPackCooldownUntil(): number {
+  try {
+    const raw = localStorage.getItem(PACK_COOLDOWN_UNTIL_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+      localStorage.removeItem(PACK_COOLDOWN_UNTIL_KEY);
+      return 0;
+    }
+    return Math.floor(parsed);
+  } catch {
+    return 0;
+  }
+}
+
+export function savePackCooldownUntil(endsAt: number): void {
+  try {
+    if (!Number.isFinite(endsAt) || endsAt <= Date.now()) {
+      localStorage.removeItem(PACK_COOLDOWN_UNTIL_KEY);
+      return;
+    }
+    localStorage.setItem(PACK_COOLDOWN_UNTIL_KEY, String(Math.floor(endsAt)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 export function loadDaglatroProfile<T>(createFallback: () => T): T {
   try {
     const raw = localStorage.getItem(DAGLATRO_PROFILE_KEY);
@@ -498,6 +526,7 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(GOLDEN_EVENT_ENDS_AT_KEY);
     localStorage.removeItem(GOLDEN_EVENT_EXTENSIONS_KEY);
     localStorage.removeItem(SANTA_EVENT_ENDS_AT_KEY);
+    localStorage.removeItem(PACK_COOLDOWN_UNTIL_KEY);
     localStorage.removeItem('folio_daglatro_music_v1');
     localStorage.removeItem('folio_performance_mode_v1');
   } catch {

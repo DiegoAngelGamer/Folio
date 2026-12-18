@@ -400,7 +400,10 @@ export function getPackUnlockStatus(
 }
 
 export const MULTI_PACK_UNLOCK_THRESHOLD = 50;
-export const MULTI_PACK_COUNT = 10;
+export const MULTI_PACK_COUNT = 5;
+export const MULTI_PACK_TOKEN_CHANCE_MULTIPLIER = 0.4;
+export const NORMAL_PACK_COOLDOWN_MS = 7_000;
+export const MULTI_PACK_COOLDOWN_MS = 22_000;
 
 export function isMultiPackUnlocked(
   stateOrCount: number | Pick<CollectorState, 'packsOpened'>
@@ -1102,6 +1105,7 @@ export interface PackOutcomeOptions {
   secretRoll?: number;
   tokenRoll?: number;
   christmasTokenRoll?: number;
+  tokenChanceMultiplier?: number;
   santaGiftActive?: boolean;
   jimboChance?: number;
   jimboRoll?: number;
@@ -1159,9 +1163,18 @@ export function rollPackOutcome(
 
   let tokenDrop: PackTokenDrop | null = null;
   let tokenInsertIdx = -1;
+  const tokenChanceMultiplier =
+    typeof options.tokenChanceMultiplier === 'number' && Number.isFinite(options.tokenChanceMultiplier)
+      ? Math.max(0, Math.min(1, options.tokenChanceMultiplier))
+      : 1;
   const christmasTokenChance =
-    effectiveCost > 0 && !santaGiftActive ? getChristmasTokenDropChance(now, effectiveCost) : 0;
-  const pirateTokenChance = effectiveCost > 0 && !santaGiftActive ? PIRATE_TOKEN_BASE_CHANCE : 0;
+    effectiveCost > 0 && !santaGiftActive
+      ? getChristmasTokenDropChance(now, effectiveCost) * tokenChanceMultiplier
+      : 0;
+  const pirateTokenChance =
+    effectiveCost > 0 && !santaGiftActive
+      ? PIRATE_TOKEN_BASE_CHANCE * tokenChanceMultiplier
+      : 0;
   const xRoll = options.christmasTokenRoll ?? rng();
   const tRoll = options.tokenRoll ?? rng();
   const preferChristmas =
@@ -1281,8 +1294,13 @@ export function rollMultiPackOutcomes(
   let bestCard: OwnedCardInstance | null = null;
   let totalValue = 0;
 
+  const batchOptions: PackOutcomeOptions = {
+    ...options,
+    tokenChanceMultiplier: options.tokenChanceMultiplier ?? MULTI_PACK_TOKEN_CHANCE_MULTIPLIER,
+  };
+
   for (let i = 0; i < safeCount; i++) {
-    const out = rollPackOutcome(packType, options);
+    const out = rollPackOutcome(packType, batchOptions);
     outcomes.push(out);
     if (out.tokenDrop) {
       tokenDrops.push(out.tokenDrop);

@@ -40,8 +40,11 @@ import {
   isMultiPackUnlocked,
   isSeriesPack,
   isSpecialLenticularCandidate,
+  MULTI_PACK_COOLDOWN_MS,
   MULTI_PACK_COUNT,
+  MULTI_PACK_TOKEN_CHANCE_MULTIPLIER,
   MULTI_PACK_UNLOCK_THRESHOLD,
+  NORMAL_PACK_COOLDOWN_MS,
   pickCardForFinish,
   PIRATE_TOKEN_BASE_CHANCE,
   PIRATE_TOKEN_IMAGE_URL,
@@ -1879,45 +1882,89 @@ test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gi
   assert.ok(lentEntry.finalSlotWeight / finalTotal < 0.01, 'Lenticular final-slot rate during Santa Gift must remain < 1%');
 });
 
-test('Multi-pack x10 opening is gated at 50 packs opened, increments counters cleanly, and rolls 10 packs accurately', () => {
+test('Multi-pack x5 opening is gated at 50 packs opened, applies lowered token odds, defines 7s/22s cooldowns, and rolls 5 packs accurately', () => {
   assert.equal(MULTI_PACK_UNLOCK_THRESHOLD, 50);
-  assert.equal(MULTI_PACK_COUNT, 10);
+  assert.equal(MULTI_PACK_COUNT, 5);
+  assert.equal(NORMAL_PACK_COOLDOWN_MS, 7_000);
+  assert.equal(MULTI_PACK_COOLDOWN_MS, 22_000);
+  assert.ok(MULTI_PACK_TOKEN_CHANCE_MULTIPLIER > 0 && MULTI_PACK_TOKEN_CHANCE_MULTIPLIER < 1);
   assert.equal(isMultiPackUnlocked(0), false);
   assert.equal(isMultiPackUnlocked(49), false);
   assert.equal(isMultiPackUnlocked({ packsOpened: 49 }), false);
   assert.equal(isMultiPackUnlocked(50), true);
   assert.equal(isMultiPackUnlocked({ packsOpened: 85 }), true);
 
-  const updatedCounts = incrementPacksOpenedByType({ standard: 4 }, 'standard', 10);
-  assert.equal(updatedCounts.standard, 14);
-  const updatedNew = incrementPacksOpenedByType(updatedCounts, 'aegis', 10);
-  assert.equal(updatedNew.aegis, 10);
+  const updatedCounts = incrementPacksOpenedByType({ standard: 4 }, 'standard', 5);
+  assert.equal(updatedCounts.standard, 9);
+  const updatedNew = incrementPacksOpenedByType(updatedCounts, 'aegis', 5);
+  assert.equal(updatedNew.aegis, 5);
 
   let seed = 99123;
   const rng = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  const batch = rollMultiPackOutcomes('standard', 10, { rng, tokenRoll: 0.99, christmasTokenRoll: 0.99 });
-  assert.equal(batch.count, 10);
-  assert.equal(batch.outcomes.length, 10);
-  assert.equal(batch.allCards.length, 50);
+  const batch = rollMultiPackOutcomes('standard', MULTI_PACK_COUNT, {
+    rng,
+    tokenRoll: 0.99,
+    christmasTokenRoll: 0.99,
+  });
+  assert.equal(batch.count, 5);
+  assert.equal(batch.outcomes.length, 5);
+  assert.equal(batch.allCards.length, 25);
   assert.ok(batch.bestCard !== null);
   assert.ok(batch.totalValue > 0);
   assert.equal(batch.tokenDrops.length, 0);
   assert.equal(batch.totalRefundCoins, 0);
   assert.equal(batch.hasJimbo, false);
 
-  // Batch with guaranteed token refund across packs
-  const tokenBatch = rollMultiPackOutcomes('standard', 10, {
+  // Reduced token odds in x5 mode: a pirate token roll strictly between reduced and base chance drops in x1 but NOT in x5
+  const midPirateRoll = PIRATE_TOKEN_BASE_CHANCE * (MULTI_PACK_TOKEN_CHANCE_MULTIPLIER + 0.15);
+  const x1Pirate = rollPackOutcome('standard', {
+    rng,
+    tokenRoll: midPirateRoll,
+    christmasTokenRoll: 0.99,
+    packCostOverride: 100,
+  });
+  assert.ok(x1Pirate.tokenDrop !== null);
+  const x5Pirate = rollMultiPackOutcomes('standard', MULTI_PACK_COUNT, {
+    rng,
+    tokenRoll: midPirateRoll,
+    christmasTokenRoll: 0.99,
+    packCostOverride: 100,
+  });
+  assert.equal(x5Pirate.tokenDrops.length, 0);
+
+  // Reduced Christmas token odds in x5 mode on a non-boost day inside the Christmas event window
+  const xmasDate = new Date(2026, 11, 20, 12, 0, 0);
+  const midXmasRoll = CHRISTMAS_TOKEN_BASE_CHANCE * (MULTI_PACK_TOKEN_CHANCE_MULTIPLIER + 0.15);
+  const x1Xmas = rollPackOutcome('standard', {
+    rng,
+    now: xmasDate,
+    tokenRoll: 0.99,
+    christmasTokenRoll: midXmasRoll,
+    packCostOverride: 100,
+  });
+  assert.equal(x1Xmas.tokenDrop?.tokenKind, 'christmas');
+  const x5Xmas = rollMultiPackOutcomes('standard', MULTI_PACK_COUNT, {
+    rng,
+    now: xmasDate,
+    tokenRoll: 0.99,
+    christmasTokenRoll: midXmasRoll,
+    packCostOverride: 100,
+  });
+  assert.equal(x5Xmas.tokenDrops.length, 0);
+
+  // Batch with guaranteed token refund across 5 packs
+  const tokenBatch = rollMultiPackOutcomes('standard', MULTI_PACK_COUNT, {
     rng,
     tokenRoll: 0.001,
     christmasTokenRoll: 0.99,
     packCostOverride: 100,
   });
-  assert.equal(tokenBatch.tokenDrops.length, 10);
-  assert.equal(tokenBatch.totalRefundCoins, 1000);
-  assert.equal(tokenBatch.allCards.length, 40);
+  assert.equal(tokenBatch.tokenDrops.length, 5);
+  assert.equal(tokenBatch.totalRefundCoins, 500);
+  assert.equal(tokenBatch.allCards.length, 20);
 });
 
 
