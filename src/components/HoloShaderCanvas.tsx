@@ -32,6 +32,7 @@ import {
 import {
   getCardBackCanvas,
   getCardOverlayCanvas,
+  getImperialFiligreeCanvas,
   getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
@@ -46,7 +47,12 @@ import {
 import {
   FINISH_SHADER_INDEX,
   THEME_SHADER_INDEX,
+  computeLenticularSweep,
+  computeLenticularThreePhaseWeights,
+  createLenticularAltState,
   dampValue,
+  stepLenticularAltState,
+  type LenticularAltState,
   type ThermalFieldState,
 } from '../utils/shaderMath';
 import { detectMobileViewport, resolveCardRenderBudget } from '../utils/mobileTouchPhysics';
@@ -99,7 +105,12 @@ function needsContinuousAnimation(
   return finishMode >= 9 && finishMode !== 18 ? true : themeMode > 0 && finishMode >= 7;
 }
 
-function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
+function resolveRimHex(
+  finishId: FinishId,
+  lightsOff: boolean,
+  customTheme?: CardDefinition['customShaderTheme']
+): string {
+  if (finishId === 'lenticular' && customTheme === 'imperial-gold') return '#C89B4B';
   if (finishId === 'oro-macizo') return '#FFD700';
   if (finishId === 'bajo-cero') return '#7DD3FC';
   if (finishId === 'nevada') return '#E0F2FE';
@@ -215,6 +226,31 @@ export function HoloShaderCanvas({
   const notifiedReadyCardRef = useRef<string>('');
   const placeholderTexRef = useRef<THREE.DataTexture | null>(null);
   const transparentTexRef = useRef<THREE.DataTexture | null>(null);
+  const lenticularAltRef = useRef<{
+    leftTex: THREE.Texture | null;
+    leftRect: [number, number, number, number];
+    leftAltTex: THREE.Texture | null;
+    leftAltRect: [number, number, number, number];
+    leftAltChance: number;
+    rightTex: THREE.Texture | null;
+    rightRect: [number, number, number, number];
+    rightAltTex: THREE.Texture | null;
+    rightAltRect: [number, number, number, number];
+    rightAltChance: number;
+    altState: LenticularAltState;
+  }>({
+    leftTex: null,
+    leftRect: [1, 1, 0, 0],
+    leftAltTex: null,
+    leftAltRect: [1, 1, 0, 0],
+    leftAltChance: 0,
+    rightTex: null,
+    rightRect: [1, 1, 0, 0],
+    rightAltTex: null,
+    rightAltRect: [1, 1, 0, 0],
+    rightAltChance: 0,
+    altState: { useLeftAlt: false, useRightAlt: false, sawLeft: false, sawRight: false },
+  });
 
   useEffect(() => {
     const container = mountRef.current;
@@ -314,7 +350,11 @@ export function HoloShaderCanvas({
     backMatRef.current = backMat;
 
     const [er, eg, eb] = parseHexToSrgbTuple(
-      resolveRimHex(stateRef.current.finishId, stateRef.current.lightsOffActive)
+      resolveRimHex(
+        stateRef.current.finishId,
+        stateRef.current.lightsOffActive,
+        card.customShaderTheme
+      )
     );
     const edgeMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -478,6 +518,34 @@ export function HoloShaderCanvas({
 
       frontMat.uniforms.uPointer.value.set(px / 100, py / 100);
       frontMat.uniforms.uTilt.value.set(curRotX, curRotY);
+
+      if (s.finishMode === 20) {
+        const alt = lenticularAltRef.current;
+        if (alt.leftAltTex || alt.rightAltTex) {
+          const sweep = computeLenticularSweep(curRotY, 0.5, px / 100);
+          const [wL, , wR] = computeLenticularThreePhaseWeights(sweep);
+          const stepped = stepLenticularAltState(
+            alt.altState,
+            wL,
+            wR,
+            alt.leftAltTex ? alt.leftAltChance : 0,
+            alt.rightAltTex ? alt.rightAltChance : 0
+          );
+          alt.altState = stepped.state;
+          if (stepped.leftChanged && alt.leftTex) {
+            const nextTex = stepped.state.useLeftAlt && alt.leftAltTex ? alt.leftAltTex : alt.leftTex;
+            const nextRect = stepped.state.useLeftAlt && alt.leftAltTex ? alt.leftAltRect : alt.leftRect;
+            frontMat.uniforms.uMapLeft.value = nextTex;
+            frontMat.uniforms.uArtUvLeft.value.set(...nextRect);
+          }
+          if (stepped.rightChanged && alt.rightTex) {
+            const nextTex = stepped.state.useRightAlt && alt.rightAltTex ? alt.rightAltTex : alt.rightTex;
+            const nextRect = stepped.state.useRightAlt && alt.rightAltTex ? alt.rightAltRect : alt.rightRect;
+            frontMat.uniforms.uMapRight.value = nextTex;
+            frontMat.uniforms.uArtUvRight.value.set(...nextRect);
+          }
+        }
+      }
 
       const n0 = live?.thermal.nodes[0] ?? {
         x: s.thermalPoint.x / 100,
@@ -785,6 +853,19 @@ export function HoloShaderCanvas({
       createdChrome.push(uvTex);
       frontMat.uniforms.uSecretMap.value = uvTex;
       frontMat.uniforms.uHasSecret.value = 1.0;
+    } else if (finishId === 'lenticular' && card.customShaderTheme === 'imperial-gold') {
+      const filigreeTex = new THREE.CanvasTexture(getImperialFiligreeCanvas());
+      filigreeTex.colorSpace = THREE.NoColorSpace;
+      filigreeTex.wrapS = THREE.ClampToEdgeWrapping;
+      filigreeTex.wrapT = THREE.ClampToEdgeWrapping;
+      filigreeTex.generateMipmaps = !isSw;
+      filigreeTex.minFilter = isSw ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+      filigreeTex.magFilter = THREE.LinearFilter;
+      filigreeTex.anisotropy = maxAniso;
+      filigreeTex.needsUpdate = true;
+      createdChrome.push(filigreeTex);
+      frontMat.uniforms.uSecretMap.value = filigreeTex;
+      frontMat.uniforms.uHasSecret.value = 1.0;
     } else if (transparentTexRef.current) {
       frontMat.uniforms.uSecretMap.value = transparentTexRef.current;
       frontMat.uniforms.uHasSecret.value = 0.0;
@@ -843,7 +924,11 @@ export function HoloShaderCanvas({
       const phaseUrls = finishId === 'lenticular' ? card.lenticularPhaseUrls : undefined;
       const leftPhaseUrl = phaseUrls?.left || undefined;
       const rightPhaseUrl = phaseUrls?.right || undefined;
-      const artSpec = `${card.id}|${card.imageUrl}|${leftPhaseUrl ?? ''}|${rightPhaseUrl ?? ''}|${effectiveQuality}`;
+      const leftAltUrl = phaseUrls?.leftAlt || undefined;
+      const rightAltUrl = phaseUrls?.rightAlt || undefined;
+      const leftAltChance = phaseUrls?.leftAltChance ?? 0;
+      const rightAltChance = phaseUrls?.rightAltChance ?? 0;
+      const artSpec = `${card.id}|${card.imageUrl}|${leftPhaseUrl ?? ''}|${rightPhaseUrl ?? ''}|${leftAltUrl ?? ''}|${rightAltUrl ?? ''}|${effectiveQuality}`;
       if (loadedArtSpecRef.current === artSpec && ownedArtTexturesRef.current.length > 0) {
         return;
       }
@@ -877,12 +962,22 @@ export function HoloShaderCanvas({
       let mainTexH = 716;
       let leftTex: THREE.Texture | null = null;
       let leftRect: [number, number, number, number] = [1, 1, 0, 0];
+      let leftAltTex: THREE.Texture | null = null;
+      let leftAltRect: [number, number, number, number] = [1, 1, 0, 0];
       let rightTex: THREE.Texture | null = null;
       let rightRect: [number, number, number, number] = [1, 1, 0, 0];
+      let rightAltTex: THREE.Texture | null = null;
+      let rightAltRect: [number, number, number, number] = [1, 1, 0, 0];
+      let altState = createLenticularAltState(
+        leftAltUrl ? leftAltChance : 0,
+        rightAltUrl ? rightAltChance : 0
+      );
 
       const commitBatch = () => {
         if (cancelled || !mainTex) return;
-        const nextList = [mainTex, leftTex, rightTex].filter((t): t is THREE.Texture => Boolean(t));
+        const nextList = [mainTex, leftTex, leftAltTex, rightTex, rightAltTex].filter(
+          (t): t is THREE.Texture => Boolean(t)
+        );
         ownedArtTexturesRef.current.forEach((t) => {
           if (!activeBatchTextures.has(t)) t.dispose();
         });
@@ -907,23 +1002,41 @@ export function HoloShaderCanvas({
           edgeMat.uniforms.uHasAlphaMask.value = useAlphaMask;
         }
 
-        if (leftTex) {
-          frontMat.uniforms.uMapLeft.value = leftTex;
-          frontMat.uniforms.uArtUvLeft.value.set(...leftRect);
+        const activeLeftTex = altState.useLeftAlt && leftAltTex ? leftAltTex : leftTex;
+        const activeLeftRect = altState.useLeftAlt && leftAltTex ? leftAltRect : leftRect;
+        if (activeLeftTex) {
+          frontMat.uniforms.uMapLeft.value = activeLeftTex;
+          frontMat.uniforms.uArtUvLeft.value.set(...activeLeftRect);
         } else {
           frontMat.uniforms.uMapLeft.value = mainTex;
           frontMat.uniforms.uArtUvLeft.value.set(...centerRect);
         }
 
-        if (rightTex) {
-          frontMat.uniforms.uMapRight.value = rightTex;
-          frontMat.uniforms.uArtUvRight.value.set(...rightRect);
+        const activeRightTex = altState.useRightAlt && rightAltTex ? rightAltTex : rightTex;
+        const activeRightRect = altState.useRightAlt && rightAltTex ? rightAltRect : rightRect;
+        if (activeRightTex) {
+          frontMat.uniforms.uMapRight.value = activeRightTex;
+          frontMat.uniforms.uArtUvRight.value.set(...activeRightRect);
         } else {
           frontMat.uniforms.uMapRight.value = mainTex;
           frontMat.uniforms.uArtUvRight.value.set(...centerRect);
         }
 
-        frontMat.uniforms.uHasPhaseMaps.value = leftTex || rightTex ? 1.0 : 0.0;
+        lenticularAltRef.current = {
+          leftTex,
+          leftRect,
+          leftAltTex,
+          leftAltRect,
+          leftAltChance,
+          rightTex,
+          rightRect,
+          rightAltTex,
+          rightAltRect,
+          rightAltChance,
+          altState,
+        };
+
+        frontMat.uniforms.uHasPhaseMaps.value = activeLeftTex || activeRightTex ? 1.0 : 0.0;
         readyCardIdRef.current = card.id;
         requestRenderRef.current();
       };
@@ -1037,6 +1150,62 @@ export function HoloShaderCanvas({
         );
       }
 
+      if (leftAltUrl) {
+        cancels.push(
+          loadCardImage(
+            leftAltUrl,
+            (laImg) => {
+              if (cancelled) return;
+              const laSource = prepareCardTextureSource(laImg, maxTexDim);
+              const laTex = new THREE.Texture(laSource);
+              configureTexture(laTex);
+              activeBatchTextures.add(laTex);
+              leftAltTex = laTex;
+              leftAltRect =
+                laImg.naturalWidth && laImg.naturalHeight
+                  ? computeCoverUvRect(
+                      laImg.naturalWidth,
+                      laImg.naturalHeight,
+                      phaseUrls?.leftAltPosition ?? phaseUrls?.leftPosition ?? card.imagePosition,
+                      phaseUrls?.leftAltScale ?? phaseUrls?.leftScale ?? card.imageScale ?? 1
+                    )
+                  : [1, 1, 0, 0];
+              commitBatch();
+            },
+            undefined,
+            effectiveQuality
+          )
+        );
+      }
+
+      if (rightAltUrl) {
+        cancels.push(
+          loadCardImage(
+            rightAltUrl,
+            (raImg) => {
+              if (cancelled) return;
+              const raSource = prepareCardTextureSource(raImg, maxTexDim);
+              const raTex = new THREE.Texture(raSource);
+              configureTexture(raTex);
+              activeBatchTextures.add(raTex);
+              rightAltTex = raTex;
+              rightAltRect =
+                raImg.naturalWidth && raImg.naturalHeight
+                  ? computeCoverUvRect(
+                      raImg.naturalWidth,
+                      raImg.naturalHeight,
+                      phaseUrls?.rightAltPosition ?? phaseUrls?.rightPosition ?? card.imagePosition,
+                      phaseUrls?.rightAltScale ?? phaseUrls?.rightScale ?? card.imageScale ?? 1
+                    )
+                  : [1, 1, 0, 0];
+              commitBatch();
+            },
+            undefined,
+            effectiveQuality
+          )
+        );
+      }
+
       return () => {
         cancelled = true;
         cancels.forEach((fn) => fn());
@@ -1048,6 +1217,19 @@ export function HoloShaderCanvas({
       };
     } else {
       loadedArtSpecRef.current = '';
+      lenticularAltRef.current = {
+        leftTex: null,
+        leftRect: [1, 1, 0, 0],
+        leftAltTex: null,
+        leftAltRect: [1, 1, 0, 0],
+        leftAltChance: 0,
+        rightTex: null,
+        rightRect: [1, 1, 0, 0],
+        rightAltTex: null,
+        rightAltRect: [1, 1, 0, 0],
+        rightAltChance: 0,
+        altState: { useLeftAlt: false, useRightAlt: false, sawLeft: false, sawRight: false },
+      };
       releaseArt();
       const maxVecWForGpu = Math.floor(maxTexDim * (512 / 716));
       const vecW = Math.max(

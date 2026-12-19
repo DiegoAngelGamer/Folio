@@ -35,8 +35,8 @@ uniform vec4 uThermal2;
 uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
-uniform int uFinishMode;    // 0..25
-uniform int uThemeMode;     // 0..11
+uniform int uFinishMode;    // 0..26
+uniform int uThemeMode;     // 0..12
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
@@ -162,8 +162,9 @@ vec3 cosineIridescence(float t, int theme) {
     c = vec3(1.0, 0.9, 1.0);
     d = vec3(0.68, 0.45, 0.15);
   } else if (theme == 5) {
-    a = vec3(0.26, 0.72, 0.54);
-    b = vec3(0.24, 0.26, 0.34);
+    // Refined jade / emerald / sea-glass curve — keeps rich green hue without Color Dodge blowout
+    a = vec3(0.14, 0.42, 0.33);
+    b = vec3(0.12, 0.20, 0.18);
     c = vec3(1.0, 1.0, 0.9);
     d = vec3(0.45, 0.12, 0.28);
   } else if (theme == 6) {
@@ -885,6 +886,14 @@ void main() {
       float arc = pow(clamp(1.0 - abs(fbm(vUv * 7.2 + vec2(uTime * 0.2, 0.0)) - 0.5) * 7.5, 0.0, 1.0), 4.0);
       vec3 voidSpec = cosineIridescence(grating + arc * 0.4, 4);
       col = blendColorDodge(base, voidSpec * (0.52 + arc * 0.85 + beam * 0.44), 0.74) + vec3(0.82, 0.55, 1.0) * arc * 0.42;
+    } else if (uThemeMode == 5) {
+      // Crisp jade/emerald holographic sheen keeping full artwork legibility
+      vec3 emeraldSpec = cosineIridescence(grating + moire * 0.12, 5);
+      float sparkle = microGlitter(vUv, tiltNorm, 60.0, 0.64, 0.92);
+      float lumaProtect = 1.0 - smoothstep(0.48, 0.90, baseL) * 0.46;
+      vec3 emeraldFoil = emeraldSpec * (0.34 + beam * 0.46 + moire * 0.16);
+      col = blendColorDodge(base, emeraldFoil, mix(0.62, 0.34, smoothstep(0.50, 0.90, baseL)));
+      col += mix(emeraldSpec, vec3(0.76, 0.98, 0.90), 0.38) * sparkle * (0.42 + 0.44 * lumaProtect) * 0.56;
     } else if (uThemeMode == 8) {
       float slashCoord = vUv.x * 0.86 - vUv.y * 0.54 + tiltNorm.x * 0.55 - tiltNorm.y * 0.25;
       float slashPeak = exp(-pow((slashCoord - 0.12) * 8.5, 2.0));
@@ -1151,12 +1160,14 @@ void main() {
     float stars = starGlint(vUv, tiltNorm, 15.0) * 0.95 + microGlitter(vUv, tiltNorm, 74.0, 0.56, 1.2) * 0.85;
     float beam = exp(-pow(distance(vUv, pUv) * 2.1, 2.0));
     float lumaProtect = 1.0 - smoothstep(0.48, 0.88, baseL) * 0.45;
-    float foilAmt = mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
+    float foilAmt = uThemeMode == 5
+      ? mix(0.58, 0.30, smoothstep(0.46, 0.88, baseL))
+      : mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
     float themeMod = 0.0;
     if (uThemeMode == 5) {
-      // Pneuma emerald Trinity hex-prism resonance
+      // Refined emerald Trinity hex-prism shimmer — jewel accents without washing out faces
       float hexWave = pow(0.5 + 0.5 * sin((vUv.x * 2.0 + vUv.y) * 65.0) * cos((vUv.x * 2.0 - vUv.y) * 65.0), 6.0);
-      themeMod = hexWave * (0.28 + 0.42 * beam);
+      themeMod = hexWave * (0.12 + 0.20 * beam);
     } else if (uThemeMode == 6) {
       // Rex & Pyra crimson-gold Aegis bond ray
       float coreDist = length((vUv - vec2(0.5, 0.54)) * vec2(1.0, 1.38));
@@ -1166,12 +1177,12 @@ void main() {
       float horizonCut = exp(-pow(((vUv.y - 0.52) - (vUv.x - 0.5) * 0.48 + tiltNorm.x * 0.18) * 18.0, 2.0));
       themeMod = horizonCut * (0.38 + 0.48 * beam);
     }
-    vec3 starFoil = finalPrism * (0.28 + grid * (0.38 + 0.54 * beam) + beam * 0.32 + themeMod);
-    col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * 0.78;
+    vec3 starFoil = finalPrism * (0.24 + grid * (0.34 + 0.46 * beam) + beam * 0.26 + themeMod);
+    col = blendColorDodge(base, starFoil, foilAmt) + finalPrism * stars * (0.45 + 0.55 * lumaProtect) * (uThemeMode == 5 ? 0.58 : 0.78);
     float brightGlaze = smoothstep(0.32, 0.88, baseL);
     vec3 polyWave = cosineIridescence(vUv.x * 1.55 - vUv.y * 1.15 + dot(tiltNorm, vec2(1.05, 0.72)) + grid * 0.16, uThemeMode == 0 ? 0 : uThemeMode);
     vec3 polyTint = mix(vec3(1.0), clamp(mix(finalPrism, polyWave, 0.56) * 1.26 + 0.16, 0.28, 1.04), 0.56 + grid * 0.24 + beam * 0.20);
-    col = mix(col, col * polyTint, brightGlaze * (0.60 + 0.28 * beam));
+    col = mix(col, col * polyTint, brightGlaze * (uThemeMode == 5 ? (0.30 + 0.16 * beam) : (0.60 + 0.28 * beam)));
     if (uThemeMode == 9) {
       float uFlame = fbm(vec2(vUv.x * 5.4, vUv.y * 4.4 - uTime * 0.52)) + fbm(vUv * 9.2 - tiltNorm * 0.35) * 0.45;
       vec3 pyraHue = cosineIridescence(uFlame * 0.85 + dot(tiltNorm, vec2(0.45, 0.35)), 1);
@@ -1189,6 +1200,250 @@ void main() {
     vec3 rimGlow = mix(vec3(0.84, 0.92, 1.0), rimTheme, uThemeMode > 0 ? 0.68 : 0.28);
     col = base * (1.0 + bevelSpec * 0.14)
         + rimGlow * (glossSweep * 0.22 + borderMask * (0.14 + 0.24 * fresnel) + rimGlitter * 0.85);
+  } else if (uFinishMode == 20 && uThemeMode == 12) {
+    // 20 + 12: EISHIN FLASH LP — MUSEUM VITRINE & BAROQUE / ART DECO GOLD-FOIL STAMPING
+    // Exclusive luxury lenticular architecture:
+    //   Plane 0 (z = -1.0): Recessed backdrop with warm vignette & opposing cast shadow
+    //   Plane 1 (z = -0.35): Gilded horological atelier chamber occluded behind subject
+    //   Plane 2 (z = +0.45): Raised unobstructed portrait (natural color & crisp face!)
+    //   Plane 3 (z = +0.88): Floating embossed gold-foil filigree + velvet matte obsidian bezel
+    //                        with angle-gated anisotropic relief specular & whisper emerald inlays
+
+    vec3 impBronze    = vec3(0.30, 0.19, 0.065);
+    vec3 impAntique   = vec3(0.71, 0.53, 0.22);
+    vec3 impChampagne = vec3(0.95, 0.87, 0.66);
+    vec3 impIvory     = vec3(1.00, 0.98, 0.91);
+    vec3 impObsidian  = vec3(0.044, 0.039, 0.052);
+    vec3 impEmeraldDp = vec3(0.04, 0.20, 0.14);
+    vec3 impEmerald   = vec3(0.24, 0.72, 0.53);
+
+    // Finer 72-rib cylindrical PETG microlens array for silky museum optics (zero coarse stripes)
+    float luxDensity = 72.0;
+    float luxLocalX = fract(vUv.x * luxDensity) * 2.0 - 1.0;
+    float luxDome = sqrt(max(0.08, 1.0 - luxLocalX * luxLocalX * 0.72));
+    float luxGroove = smoothstep(0.86, 0.996, abs(luxLocalX));
+    vec3 N_luxLens = normalize(vec3(luxLocalX * 0.58 + artGrad.x * 0.28, artGrad.y * 0.28, 0.88));
+    float luxRibSpec = pow(max(dot(halfVec, N_luxLens), 0.0), 34.0);
+
+    // Silky lens refraction & restrained micro-dispersion (zero saturated rainbow bleed)
+    float luxMorph = sin(luxLocalX * 3.14159) * 0.010 * lentFlipCurtain;
+    vec2 luxRefract = vec2(luxLocalX * (0.0022 + 0.008 * lentFlipCurtain) + luxMorph, 0.0);
+    float luxDisp = (0.0004 + 0.0018 * max(lentTransFront, lentFlipCurtain)) * (0.3 + 0.7 * abs(luxLocalX));
+
+    // Smooth central portrait dome mask (keeps face & eyes cleanly unobstructed in Plane 2)
+    vec2 subjD = (vUv - vec2(0.5, 0.52)) * vec2(1.18, 0.86);
+    float radSubj = 1.0 - smoothstep(0.22, 0.64, length(subjD));
+    float winOpen = smoothstep(0.046, 0.095, minEdge);
+    float subjPop = clamp(radSubj * winOpen, 0.0, 1.0);
+    float fgMask = smoothstep(0.10, 0.66, subjPop);
+    float rimHalo = smoothstep(0.06, 0.26, subjPop) * (1.0 - smoothstep(0.32, 0.64, subjPop));
+
+    // Plane 0: Deep recessed background + opposing parallax cast shadow
+    vec2 bgUv = clamp((vUv - 0.5) * 0.91 + 0.5 - lentTilt * 0.040 + luxRefract * 0.65, 0.002, 0.998);
+    vec2 fgUv = clamp((vUv - 0.5) * 0.978 + 0.5 + lentTilt * 0.022 + luxRefract * 0.25, 0.002, 0.998);
+    vec2 shadUv = clamp(vUv - lentTilt * 0.032 + vec2(0.012, -0.018), 0.002, 0.998);
+    float shadDome = 1.0 - smoothstep(0.22, 0.64, length((shadUv - vec2(0.5, 0.52)) * vec2(1.18, 0.86)));
+    float castShad = clamp(shadDome * (1.0 - subjPop * 0.76), 0.0, 1.0);
+
+    // Plane 1: Subtle gilded horological guilloche chamber occluded behind foreground subject
+    vec2 midUv = clamp(vUv - lentTilt * 0.020, 0.002, 0.998);
+    vec2 midC = (midUv - vec2(0.5, 0.52)) * vec2(1.0, 1.38);
+    float midR = length(midC);
+    float midAng = atan(midC.y, midC.x);
+    float watchRingA = (1.0 - smoothstep(0.0, 0.007, abs(midR - (0.41 + 0.008 * sin(uTime * 0.9)))))
+                     * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(midAng * 12.0 - uTime * 0.6), 2.0));
+    float watchRingB = (1.0 - smoothstep(0.0, 0.005, abs(midR - 0.49)))
+                     * (0.28 + 0.72 * pow(max(0.0, cos(midAng * 8.0 + uTime * 0.45)), 6.0));
+    float tickMark = (1.0 - smoothstep(0.0, 0.012, abs(midR - 0.45)))
+                   * pow(max(0.0, cos(midAng * 30.0)), 18.0) * 0.55;
+
+    // 2 gentle planes of warm champagne dust motes drifting inside the recessed vitrine
+    vec3 chamberDust = vec3(0.0);
+    for (int pl = 0; pl < 2; pl++) {
+      float fpl = float(pl);
+      float pDepth = 0.022 + fpl * 0.024;
+      vec2 dUv = (vUv - lentTilt * pDepth + vec2(sin(uTime * 0.22 + fpl * 1.7) * 0.010, uTime * (0.007 + fpl * 0.004)))
+               * vec2(6.0 + fpl * 3.0, 8.2 + fpl * 4.0);
+      vec2 dCell = floor(dUv);
+      vec2 dF = fract(dUv) - 0.5;
+      vec2 dRnd = hash22(dCell + fpl * 41.3);
+      if (dRnd.x > 0.64) {
+        vec2 off = dF - (dRnd - 0.5) * 0.34;
+        float dist = length(off);
+        float rad = 0.05 + dRnd.y * 0.055;
+        float mote = smoothstep(rad, rad * 0.22, dist);
+        float twinkle = 0.45 + 0.55 * sin(uTime * 1.4 + dRnd.x * 24.0 + lentTilt.x * 3.0);
+        vec3 moteCol = dRnd.y > 0.88 ? mix(impChampagne, impEmerald, 0.42) : impChampagne;
+        chamberDust += moteCol * mote * twinkle * (0.52 - fpl * 0.14);
+      }
+    }
+    vec3 chamberOptics = impAntique * (watchRingA * 0.26 + watchRingB * 0.22 + tickMark * 0.25)
+                       + chamberDust * 0.58;
+
+    // Center Phase: Pure luxury depth window
+    vec3 centerCol = base;
+    if (lentWCenter > 0.005) {
+      vec3 bgS = sampleBaseSrgb(uMap, artUv(bgUv));
+      vec3 fgS = sampleBaseSrgb(uMap, artUv(fgUv));
+      if (uLightsOff > 0.5) {
+        bgS *= 0.32;
+        fgS *= 0.32;
+      }
+      // Gentle recessed atmospheric depth while honoring natural artwork palette
+      vec3 recBg = bgS * (0.86 - 0.26 * castShad);
+      recBg = mix(recBg, recBg * vec3(0.95, 0.93, 0.90) + impObsidian * 0.18, 0.20);
+      recBg += chamberOptics * (0.45 + 0.38 * (1.0 - subjPop));
+      centerCol = mix(recBg, fgS, fgMask);
+      centerCol += mix(impAntique, impChampagne, 0.55) * rimHalo * (0.14 + 0.16 * fresnel);
+    }
+
+    // Left & Right Phases: Brisk 3-phase bidirectional flip with warm silk curtain
+    vec3 leftCol = base;
+    vec3 rightCol = base;
+    if (uHasPhaseMaps > 0.5) {
+      if (lentWLeft > 0.005) {
+        vec2 lUv = clamp((vUv - 0.5) * 0.978 + 0.5 + lentTilt * (0.020 * subjPop - 0.028 * (1.0 - subjPop)) + luxRefract * 0.45, 0.002, 0.998);
+        vec3 sL = vec3(
+          sampleBaseSrgb(uMapLeft, artUvLeft(clamp(lUv + vec2(luxDisp, 0.0), 0.002, 0.998))).r,
+          sampleBaseSrgb(uMapLeft, artUvLeft(lUv)).g,
+          sampleBaseSrgb(uMapLeft, artUvLeft(clamp(lUv - vec2(luxDisp, 0.0), 0.002, 0.998))).b
+        );
+        if (uLightsOff > 0.5) sL *= 0.32;
+        leftCol = sL + chamberOptics * 0.22 * (1.0 - subjPop * 0.72);
+      }
+      if (lentWRight > 0.005) {
+        vec2 rUv = clamp((vUv - 0.5) * 0.978 + 0.5 + lentTilt * (0.020 * subjPop - 0.028 * (1.0 - subjPop)) + luxRefract * 0.45, 0.002, 0.998);
+        vec3 sR = vec3(
+          sampleBaseSrgb(uMapRight, artUvRight(clamp(rUv + vec2(luxDisp, 0.0), 0.002, 0.998))).r,
+          sampleBaseSrgb(uMapRight, artUvRight(rUv)).g,
+          sampleBaseSrgb(uMapRight, artUvRight(clamp(rUv - vec2(luxDisp, 0.0), 0.002, 0.998))).b
+        );
+        if (uLightsOff > 0.5) sR *= 0.32;
+        rightCol = sR + chamberOptics * 0.22 * (1.0 - subjPop * 0.72);
+      }
+      col = leftCol * lentWLeft + centerCol * lentWCenter + rightCol * lentWRight;
+    } else {
+      col = centerCol;
+    }
+
+    // Subtle silky champagne light veil sliding across the vitrine glass (replaces harsh rainbow!)
+    float tiltMag = clamp(length(lentTilt) * 0.85, 0.0, 1.0);
+    float diagCoord = vUv.x * 0.74 + vUv.y * 0.58;
+    float ptrCoord = pUv.x * 0.74 + pUv.y * 0.58 + lentTilt.x * 0.22 + lentTilt.y * 0.10;
+    float silkBandA = exp(-pow((diagCoord - ptrCoord) * 4.8, 2.0));
+    float silkBandB = exp(-pow((diagCoord - ptrCoord + 0.28) * 11.0, 2.0));
+    float edgeQuiet = 1.0 - 0.45 * subjPop; // Keep portrait crisp & readable!
+    vec3 silkTint = mix(impAntique, impChampagne, 0.62);
+    // Whisper of emerald only along oblique glancing reflection tail
+    vec3 silkTail = mix(impChampagne, impEmerald, smoothstep(0.25, 0.85, abs(lentTilt.x)) * 0.26);
+
+    col *= 1.0 - luxGroove * 0.032;
+    col += mix(silkTint, silkTail, 0.38) * lentFlipCurtain * (0.20 + 0.16 * luxDome);
+    col += silkTint * (silkBandA * 0.11 + silkBandB * 0.08 + luxRibSpec * 0.09) * edgeQuiet;
+
+    // Gentle vignette receding into the velvet matte frame
+    float innerShadow = 1.0 - (1.0 - smoothstep(0.045, 0.095, minEdge)) * 0.26;
+    col *= innerShadow;
+
+    // Rare champagne & whisper-emerald glints strictly around outer framing zone (never on face!)
+    float faceClear = 1.0 - smoothstep(0.24, 0.52, 1.0 - length((vUv - vec2(0.5, 0.56)) * vec2(1.45, 1.15)));
+    float fgGlint = starGlint(vUv + lentTilt * 0.032, lentTilt, 16.0) * (0.45 + 0.55 * tiltMag) * (0.28 + 0.72 * faceClear);
+    float fgDust = microGlitter(vUv + lentTilt * 0.026 + vec2(0.0, uTime * 0.008), lentTilt, 84.0, 0.72, 1.15) * (0.25 + 0.75 * tiltMag) * (0.22 + 0.78 * faceClear);
+    vec3 glintHue = mix(impChampagne, impEmerald, smoothstep(0.55, 0.92, abs(lentTilt.x)) * 0.28);
+    col += glintHue * (fgGlint * 0.36 + fgDust * 0.32);
+
+    // Plane 3: Floating Embossed Baroque / Art Deco Gold-Foil Stamping & Velvet Matte Bezel
+    if (uHasSecret > 0.5) {
+      // Pin outer border edge tightly while inner corner scrolls shift forward in parallax!
+      float parPin = smoothstep(0.014, 0.068, minEdge);
+      vec2 foilUv = clamp(vUv + lentTilt * (0.0075 * parPin), 0.001, 0.999);
+      vec2 foilShadUv = clamp(foilUv - lentTilt * (0.0055 * parPin) - vec2(0.0035, -0.005), 0.001, 0.999);
+
+      // Soft cast shadow dropped onto the recessed illustration beneath the floating gold filigree
+      float dropFoil = texture2D(uSecretMap, foilShadUv, -0.2).r * parPin;
+      col *= 1.0 - dropFoil * 0.38;
+
+      vec4 filRaw = texture2D(uSecretMap, foilUv, -0.4);
+      float foilMask = clamp(filRaw.r, 0.0, 1.0);
+      float velvetMask = clamp(filRaw.g, 0.0, 1.0);
+
+      // Velvet Matte Obsidian Frame (deep light-absorbing cotton-rag texture -> luxurious contrast!)
+      if (velvetMask > 0.005) {
+        float ragTooth = (noise2(vUv * 410.0) - 0.5) * 0.022 + (noise2(vUv * 120.0) - 0.5) * 0.015;
+        float matteDiff = 0.72 + 0.28 * clamp(dot(vec3(0.0, 0.0, 1.0), lightDir), 0.0, 1.0);
+        vec3 velvetCol = impObsidian * matteDiff + vec3(ragTooth);
+        // Subtle warm bevel grazing bounce right where the matte meets the inner gold line
+        float innerLip = smoothstep(0.044, 0.056, minEdge) * (1.0 - smoothstep(0.056, 0.072, minEdge));
+        velvetCol += impBronze * innerLip * (0.18 + 0.28 * silkBandA);
+        if (uLightsOff > 0.5) velvetCol *= 0.48;
+        col = mix(col, velvetCol, velvetMask * (0.94 - foilMask * 0.94));
+      }
+
+      // Embossed Gold-Foil Stamping (finite-difference normal from B height channel!)
+      if (foilMask > 0.008) {
+        vec2 fStep = vec2(1.0 / 1024.0, 1.0 / 1430.0) * 1.85;
+        float hL = texture2D(uSecretMap, clamp(foilUv - vec2(fStep.x, 0.0), 0.001, 0.999), -0.4).b;
+        float hR = texture2D(uSecretMap, clamp(foilUv + vec2(fStep.x, 0.0), 0.001, 0.999), -0.4).b;
+        float hD = texture2D(uSecretMap, clamp(foilUv - vec2(0.0, fStep.y), 0.001, 0.999), -0.4).b;
+        float hU = texture2D(uSecretMap, clamp(foilUv + vec2(0.0, fStep.y), 0.001, 0.999), -0.4).b;
+        vec2 hGrad = vec2(hL - hR, hD - hU);
+        float microHammer = (fbm(foilUv * 30.0) - 0.5) * 0.14;
+        float fineBrush = (noise2(vec2(foilUv.x * 260.0, foilUv.y * 28.0)) - 0.5) * 0.08;
+        vec3 foilN = normalize(vec3(hGrad * 6.4 + vec2(microHammer + fineBrush, microHammer - fineBrush), 1.0));
+
+        // Anisotropic stretched highlight aligned along the engraved filigree tangent
+        vec2 rawT = length(hGrad) > 0.004 ? normalize(vec2(-hGrad.y, hGrad.x)) : vec2(0.707, 0.707);
+        vec3 T_foil = normalize(vec3(rawT, 0.0));
+        float TdotH = dot(T_foil, halfVec);
+        float sinTH = sqrt(max(0.0, 1.0 - TdotH * TdotH));
+        float anisoSpec = pow(sinTH, 18.0);
+
+        float ndoth = max(dot(foilN, halfVec), 0.0);
+        float fresFoil = pow(1.0 - clamp(dot(foilN, viewDir), 0.0, 1.0), 2.8);
+        float reliefCatch = pow(ndoth, 72.0);
+        float broadSheen = pow(ndoth, 12.0);
+
+        // Angle-gated ignition: calm antique gold straight-on, razor-sharp specular fire on tilt!
+        float angleFire = smoothstep(0.06, 0.42, tiltMag + 0.12 * abs(silkBandA));
+        float foilSweep = exp(-pow((foilUv.x * 0.82 + foilUv.y * 0.56 - (pUv.x * 0.82 + pUv.y * 0.56 + lentTilt.x * 0.28)) * 5.2, 2.0));
+
+        // Rich metallic gold-leaf gradient (antique bronze valleys -> warm 24k -> champagne crest)
+        float goldShade = clamp(0.32 + 0.44 * max(dot(foilN, lightDir), 0.0) + 0.24 * broadSheen + 0.18 * foilSweep + microHammer * 0.35, 0.0, 1.0);
+        vec3 goldCol = mix(impBronze, impAntique, smoothstep(0.08, 0.48, goldShade));
+        goldCol = mix(goldCol, impChampagne, smoothstep(0.45, 0.88, goldShade));
+
+        // Relief specular lines ignite cleanly at glancing / tilted angles
+        float glintWave = reliefCatch * (0.35 + 1.45 * angleFire)
+                        + anisoSpec * (0.14 + 0.46 * foilSweep) * angleFire
+                        + foilSweep * 0.28;
+        goldCol += impIvory * glintWave * 0.92;
+
+        // Whisper-subtle emerald metallic glint strictly along steep oblique Fresnel bevels
+        float emeraldGlint = smoothstep(0.52, 0.94, fresFoil) * smoothstep(0.18, 0.65, abs(lentTilt.x)) * (0.5 + 0.5 * foilSweep);
+        goldCol = mix(goldCol, impEmerald * 1.15, emeraldGlint * 0.28);
+
+        if (uLightsOff > 0.5) goldCol *= 0.56;
+        col = mix(col, goldCol, smoothstep(0.06, 0.72, foilMask));
+      }
+
+      // Precision inlaid emerald jewel cabochons (4 corner rosettes + top/bottom seals + side clasps)
+      vec2 mirPx = vec2(min(foilUv.x, 1.0 - foilUv.x) * 1024.0, min(foilUv.y, 1.0 - foilUv.y) * 1430.0);
+      vec2 topBotPx = vec2(abs(foilUv.x - 0.5) * 1024.0, min(foilUv.y, 1.0 - foilUv.y) * 1430.0);
+      vec2 sidePx = vec2(min(foilUv.x, 1.0 - foilUv.x) * 1024.0, abs(foilUv.y - 0.5) * 1430.0);
+
+      float dCornerGem = (abs(mirPx.x - 46.0) + abs(mirPx.y - 46.0)) / 9.2;
+      float dCrestGem  = (abs(topBotPx.x) / 13.0 + abs(topBotPx.y - 35.0) / 12.0);
+      float dSideGem   = (abs(sidePx.x - 38.0) / 9.5 + abs(sidePx.y) / 9.5);
+      float gemD = min(dCornerGem, min(dCrestGem, dSideGem));
+      if (gemD < 1.0) {
+        float facetAngle = 0.5 + 0.5 * sin((mirPx.x - mirPx.y) * 0.45 + lentTilt.x * 5.0 + lentTilt.y * 3.0);
+        float gemSpark = pow(max(0.0, dot(halfVec, normalize(vec3(lentTilt * 0.45, 1.0)))), 36.0);
+        vec3 gemCol = mix(impEmeraldDp, impEmerald, smoothstep(0.15, 0.95, 1.0 - gemD * 0.55) * (0.55 + 0.45 * facetAngle));
+        gemCol += mix(impEmerald, impIvory, 0.72) * (gemSpark * 0.95 + pow(1.0 - gemD, 3.0) * 0.25);
+        if (uLightsOff > 0.5) gemCol *= 0.55;
+        col = mix(col, gemCol, smoothstep(1.0, 0.78, gemD));
+      }
+    }
   } else if (uFinishMode == 20) {
     // 20: BREAKTHROUGH LENTICULAR — 4-Pillar Optics:
     // (1) Brisk Interlaced Flip across cylindrical PETG microlenses
@@ -1794,6 +2049,8 @@ void main() {
       ? vec3(0.99, 0.78, 0.26)
       : uFinishMode == 26
       ? vec3(0.76, 0.48, 0.22)
+      : (uFinishMode == 20 && uThemeMode == 12)
+      ? mix(vec3(0.95, 0.84, 0.56), vec3(0.24, 0.70, 0.52), smoothstep(0.55, 0.96, fresnel) * 0.32)
       : (uThemeMode == 8 || uThemeMode == 9)
       ? mix(vec3(0.92, 0.04, 0.09), vec3(0.98, 0.98, 1.0), 0.45)
       : vec3(0.95, 0.97, 1.0);
@@ -1861,7 +2118,8 @@ vec3 acetateIridescence(float t, int theme) {
     a = vec3(0.72, 0.36, 0.24);
     d = vec3(0.02, 0.14, 0.30);
   } else if (theme == 5) {
-    a = vec3(0.28, 0.74, 0.56);
+    a = vec3(0.18, 0.44, 0.35);
+    b = vec3(0.14, 0.20, 0.18);
     d = vec3(0.45, 0.12, 0.28);
   } else if (theme == 8 || theme == 9) {
     a = vec3(0.48, 0.08, 0.10);

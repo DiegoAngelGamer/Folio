@@ -43,6 +43,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'nihility-fire': 9,
   'daglatro-violet-foil': 10,
   'daglatro-holographic': 11,
+  'imperial-gold': 12,
 };
 
 export interface PointerOptics {
@@ -134,8 +135,8 @@ export function sampleCosineIridescence(
     c = [1.0, 0.9, 1.0];
     d = [0.68, 0.45, 0.15];
   } else if (theme === 'emerald-aether') {
-    a = [0.26, 0.72, 0.54];
-    b = [0.24, 0.26, 0.34];
+    a = [0.14, 0.42, 0.33];
+    b = [0.12, 0.20, 0.18];
     c = [1.0, 1.0, 0.9];
     d = [0.45, 0.12, 0.28];
   } else if (theme === 'aegis-crimson') {
@@ -199,6 +200,12 @@ export function sampleCosineIridescence(
     b = [0.20, 0.20, 0.20];
     c = [1.0, 1.0, 1.0];
     d = [0.00, 0.33, 0.67];
+  } else if (theme === 'imperial-gold') {
+    // Noble antique-gold, champagne silk, and subtle warm bronze (zero rainbow)
+    a = [0.80, 0.66, 0.39];
+    b = [0.18, 0.19, 0.22];
+    c = [1.0, 0.96, 0.85];
+    d = [0.02, 0.06, 0.14];
   }
 
   return [0, 1, 2].map((i) => {
@@ -389,3 +396,73 @@ export function computeThermalSecretReveal(localHeat: number): number {
   return smoothstep(0.14, 0.48, clamp(localHeat, 0, 1));
 }
 
+export interface LenticularAltState {
+  useLeftAlt: boolean;
+  useRightAlt: boolean;
+  sawLeft: boolean;
+  sawRight: boolean;
+}
+
+export function createLenticularAltState(
+  leftChance = 0,
+  rightChance = 0,
+  rng: () => number = Math.random
+): LenticularAltState {
+  const safeLeft = clamp(leftChance, 0, 1);
+  const safeRight = clamp(rightChance, 0, 1);
+  return {
+    useLeftAlt: safeLeft > 0 && rng() < safeLeft,
+    useRightAlt: safeRight > 0 && rng() < safeRight,
+    sawLeft: false,
+    sawRight: false,
+  };
+}
+
+/**
+ * Updates alternate left/right lenticular photo selection without mid-fade popping:
+ * marks a side as viewed once weight crosses 0.25, and re-rolls its variant only after
+ * the view returns fully out of that side (weight <= 0.02).
+ */
+export function stepLenticularAltState(
+  state: LenticularAltState,
+  leftWeight: number,
+  rightWeight: number,
+  leftChance: number,
+  rightChance: number,
+  rng: () => number = Math.random
+): { state: LenticularAltState; leftChanged: boolean; rightChanged: boolean } {
+  let { useLeftAlt, useRightAlt, sawLeft, sawRight } = state;
+  let leftChanged = false;
+  let rightChanged = false;
+
+  const safeLeftChance = clamp(leftChance, 0, 1);
+  const safeRightChance = clamp(rightChance, 0, 1);
+
+  if (leftWeight >= 0.25) {
+    sawLeft = true;
+  } else if (sawLeft && leftWeight <= 0.02) {
+    sawLeft = false;
+    const nextLeft = safeLeftChance > 0 && rng() < safeLeftChance;
+    if (nextLeft !== useLeftAlt) {
+      useLeftAlt = nextLeft;
+      leftChanged = true;
+    }
+  }
+
+  if (rightWeight >= 0.25) {
+    sawRight = true;
+  } else if (sawRight && rightWeight <= 0.02) {
+    sawRight = false;
+    const nextRight = safeRightChance > 0 && rng() < safeRightChance;
+    if (nextRight !== useRightAlt) {
+      useRightAlt = nextRight;
+      rightChanged = true;
+    }
+  }
+
+  return {
+    state: { useLeftAlt, useRightAlt, sawLeft, sawRight },
+    leftChanged,
+    rightChanged,
+  };
+}

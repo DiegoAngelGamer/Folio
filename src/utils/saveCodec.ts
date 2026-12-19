@@ -165,6 +165,7 @@ const NEWLY_DISAMBIGUATED_CARD_IDS = [
   'prod-panzaleon',
   'prod-jm2',
   'prod-uma-eishin-flash',
+  'prod-juan-bosco',
 ];
 const DISAMBIGUATED_CARD_ID_SET = new Set(NEWLY_DISAMBIGUATED_CARD_IDS);
 const CATALOG_CARD_IDS: string[] = Array.from(

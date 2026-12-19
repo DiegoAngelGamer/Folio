@@ -110,6 +110,7 @@ export function CardInspectorModal({
   const [selectedSeriesId, setSelectedSeriesId] = useState<BookSeriesId>('xenoblade-2');
   const [cardSearch, setCardSearch] = useState('');
   const [activeFinishId, setActiveFinishId] = useState<FinishId>('lenticular');
+  const [quoteIndex, setQuoteIndex] = useState(0);
 
   // Swipe-to-dismiss state (GPU translate3d)
   const [dismissY, setDismissY] = useState(0);
@@ -475,6 +476,10 @@ export function CardInspectorModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [instance, isWildcardMode, isFullscreen, onClose]);
+
+  useEffect(() => {
+    setQuoteIndex(0);
+  }, [sessionKey, previewCardId]);
 
   useEffect(() => {
     if (!sessionKey) return;
@@ -1063,14 +1068,21 @@ export function CardInspectorModal({
 
   const dismissMetrics = evaluateSwipeDismiss(dismissY, 0);
   const isProdigiousShowcase = Boolean(cardDef.isProdigious && !isFinishLockedMystery);
+  const isEishinCrown = isProdigiousShowcase && cardDef.id === 'prod-uma-eishin-flash';
   const isProdigiousLightStage = isProdigiousShowcase && !lightsOff && !isDarkTheme;
   const isProdigiousDarkStage = isProdigiousShowcase && !lightsOff && isDarkTheme;
   const isPastelLenticularStage = isProdigiousLightStage;
   const isLightPanel = isProdigiousLightStage;
   const prismAngleDeg = Math.round(128 + rotY * 0.55 + (stagePointer.x - 50) * 0.35);
-  const prismRibbonGradient = `linear-gradient(${prismAngleDeg}deg, #F472B6 0%, #FACC15 26%, #34D399 52%, #38BDF8 78%, #A78BFA 100%)`;
+  const prismRibbonGradient = isEishinCrown
+    ? `linear-gradient(${prismAngleDeg}deg, #8D692C 0%, #E5C67E 20%, #FFF8E7 38%, #B88A3B 58%, #347A5F 76%, #F3DFB0 100%)`
+    : `linear-gradient(${prismAngleDeg}deg, #F472B6 0%, #FACC15 26%, #34D399 52%, #38BDF8 78%, #A78BFA 100%)`;
   const stageSurfaceBg = lightsOff
     ? '#03040A'
+    : isEishinCrown
+    ? isProdigiousLightStage
+      ? '#FBF7EE'
+      : '#09080C'
     : isProdigiousLightStage
     ? '#F8F9FC'
     : isProdigiousDarkStage
@@ -1078,6 +1090,22 @@ export function CardInspectorModal({
     : '#1A1D23';
   const stageSurfaceImage = lightsOff
     ? 'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.25) 0%, transparent 65%)'
+    : isEishinCrown && isProdigiousLightStage
+    ? [
+        `radial-gradient(ellipse 68% 60% at ${(18 + (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(22 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(212, 175, 55, 0.18) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 60% 54% at ${(84 - (stagePointer.x - 50) * 0.12).toFixed(1)}% ${(20 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(52, 122, 95, 0.09) 0%, transparent 58%)`,
+        `radial-gradient(ellipse 74% 58% at ${(76 - (stagePointer.x - 50) * 0.1).toFixed(1)}% 86%, rgba(184, 138, 59, 0.22) 0%, transparent 64%)`,
+        `radial-gradient(circle at ${stagePointer.x.toFixed(1)}% ${stagePointer.y.toFixed(1)}%, rgba(255, 250, 235, 0.90) 0%, rgba(243, 223, 176, 0.26) 30%, transparent 64%)`,
+        `linear-gradient(155deg, #FFFDF7 0%, #F7F0E1 52%, #EFE6D4 100%)`,
+      ].join(', ')
+    : isEishinCrown && isProdigiousDarkStage
+    ? [
+        `radial-gradient(ellipse 68% 58% at ${(20 + (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(20 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(184, 138, 59, 0.18) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 64% 56% at ${(82 - (stagePointer.x - 50) * 0.12).toFixed(1)}% ${(24 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(46, 128, 96, 0.11) 0%, transparent 60%)`,
+        `radial-gradient(ellipse 72% 58% at ${(72 - (stagePointer.x - 50) * 0.1).toFixed(1)}% 84%, rgba(212, 175, 55, 0.16) 0%, transparent 64%)`,
+        `radial-gradient(circle at ${stagePointer.x.toFixed(1)}% ${stagePointer.y.toFixed(1)}%, rgba(246, 228, 185, 0.14) 0%, rgba(184, 138, 59, 0.05) 30%, transparent 60%)`,
+        `linear-gradient(160deg, #060509 0%, #0D0B12 52%, #131018 100%)`,
+      ].join(', ')
     : isProdigiousLightStage
     ? [
         `radial-gradient(ellipse 68% 60% at ${(18 + (stagePointer.x - 50) * 0.16).toFixed(1)}% ${(20 + (stagePointer.y - 50) * 0.12).toFixed(1)}%, rgba(244, 114, 182, 0.22) 0%, transparent 62%)`,
@@ -1104,25 +1132,61 @@ export function CardInspectorModal({
     ? 'bg-[#121829]/85 hover:bg-[#1E2942] text-[#E2E8F0] hover:text-white border border-white/10'
     : 'bg-[#272D38] hover:bg-[#363E4D] text-white';
 
-  const prismGlints = [
-    { top: '14%', left: '11%', size: 12, color: '#F472B6', dur: '3.9s', delay: '0s' },
-    { top: '20%', right: '13%', size: 10, color: '#38BDF8', dur: '4.6s', delay: '0.8s' },
-    { top: '52%', left: '7%', size: 9, color: '#FACC15', dur: '5.1s', delay: '1.5s' },
-    { top: '62%', right: '9%', size: 13, color: '#A78BFA', dur: '4.3s', delay: '0.4s' },
-    { bottom: '20%', left: '17%', size: 10, color: '#34D399', dur: '4.8s', delay: '1.9s' },
-    { bottom: '18%', right: '19%', size: 9, color: '#F472B6', dur: '4.1s', delay: '1.1s' },
+  const prismGlints = isEishinCrown
+    ? ([
+        { top: '13%', left: '10%', size: 11, color: '#E5C67E', dur: '4.6s', delay: '0s' },
+        { top: '22%', right: '11%', size: 10, color: '#FFF7E4', dur: '5.2s', delay: '0.6s' },
+        { top: '50%', left: '6%', size: 8, color: '#3D9975', dur: '5.9s', delay: '1.3s' },
+        { top: '64%', right: '8%', size: 12, color: '#D4AF37', dur: '4.9s', delay: '0.4s' },
+        { bottom: '18%', left: '15%', size: 9, color: '#F3DFB0', dur: '5.5s', delay: '1.7s' },
+        { bottom: '17%', right: '17%', size: 9, color: '#3D9975', dur: '5.1s', delay: '1.0s' },
+      ] as const)
+    : ([
+        { top: '14%', left: '11%', size: 12, color: '#F472B6', dur: '3.9s', delay: '0s' },
+        { top: '20%', right: '13%', size: 10, color: '#38BDF8', dur: '4.6s', delay: '0.8s' },
+        { top: '52%', left: '7%', size: 9, color: '#FACC15', dur: '5.1s', delay: '1.5s' },
+        { top: '62%', right: '9%', size: 13, color: '#A78BFA', dur: '4.3s', delay: '0.4s' },
+        { bottom: '20%', left: '17%', size: 10, color: '#34D399', dur: '4.8s', delay: '1.9s' },
+        { bottom: '18%', right: '19%', size: 9, color: '#F472B6', dur: '4.1s', delay: '1.1s' },
+      ] as const);
+
+  const eishinPetals = [
+    { top: '17%', left: '16%', w: 6, h: 6, dx: '10px', dy: '-14px', rot: '45deg', dur: '8.2s', delay: '0s', kind: 'dust' },
+    { top: '28%', right: '16%', w: 5, h: 5, dx: '-9px', dy: '12px', rot: '45deg', dur: '9.4s', delay: '1.2s', kind: 'emerald' },
+    { top: '72%', left: '14%', w: 6, h: 6, dx: '12px', dy: '-10px', rot: '45deg', dur: '9.8s', delay: '0.7s', kind: 'dust' },
+    { bottom: '24%', right: '12%', w: 12, h: 12, dx: '-8px', dy: '-14px', rot: '0deg', dur: '8.6s', delay: '0.3s', kind: 'bokeh' },
+    { top: '38%', left: '10%', w: 9, h: 9, dx: '10px', dy: '8px', rot: '0deg', dur: '7.4s', delay: '1.9s', kind: 'bokeh' },
+    { top: '18%', right: '26%', w: 7, h: 7, dx: '-6px', dy: '10px', rot: '0deg', dur: '8.4s', delay: '2.4s', kind: 'emerald' },
   ] as const;
 
-  const panelDividerCls = isLightPanel ? 'border-[#E2E8F0]' : isProdigiousDarkStage ? 'border-[#1E293B]' : 'border-[#2A2F3A]';
-  const panelMutedCls = isLightPanel ? 'text-[#475569]' : 'text-[#9AA3AF]';
-  const panelTextCls = isLightPanel ? 'text-[#0F172A]' : 'text-white';
-  const panelSubCls = isLightPanel ? 'text-[#334155]' : 'text-[#CBD2D9]';
+  const panelDividerCls = isLightPanel
+    ? isEishinCrown
+      ? 'border-[#DFD2BA]'
+      : 'border-[#E2E8F0]'
+    : isProdigiousDarkStage
+    ? isEishinCrown
+      ? 'border-[#C89B4B]/24'
+      : 'border-[#1E293B]'
+    : 'border-[#2A2F3A]';
+  const panelMutedCls = isLightPanel ? 'text-[#5A524C]' : 'text-[#9AA3AF]';
+  const panelTextCls = isLightPanel ? 'text-[#181512]' : 'text-white';
+  const panelSubCls = isLightPanel ? 'text-[#3F3832]' : 'text-[#CBD2D9]';
   const panelAccentCls = isLightPanel
-    ? 'text-[#0284C7]'
+    ? isEishinCrown
+      ? 'text-[#9A6B1A]'
+      : 'text-[#0284C7]'
+    : isEishinCrown
+    ? 'text-[#E5C67E]'
     : isProdigiousShowcase
     ? 'text-[#67E8F9]'
     : 'text-[#FFE600]';
-  const panelHighlightCls = isLightPanel ? 'text-[#BE185D]' : 'text-[#FFE600]';
+  const panelHighlightCls = isLightPanel
+    ? isEishinCrown
+      ? 'text-[#1E6B50]'
+      : 'text-[#BE185D]'
+    : isEishinCrown
+    ? 'text-[#52B88F]'
+    : 'text-[#FFE600]';
 
   return (
     <div
@@ -1185,7 +1249,13 @@ export function CardInspectorModal({
           data-testid="inspector-360-stage"
           data-pastel-stage={isPastelLenticularStage ? 'true' : 'false'}
           data-prodigious-theme={
-            isProdigiousShowcase
+            isEishinCrown
+              ? lightsOff
+                ? 'darkroom'
+                : isDarkTheme
+                ? 'eishin-midnight-crown'
+                : 'eishin-ivory-crown'
+              : isProdigiousShowcase
               ? lightsOff
                 ? 'darkroom'
                 : isDarkTheme
@@ -1258,7 +1328,7 @@ export function CardInspectorModal({
             </>
           )}
 
-          {/* Ornamental prismatic corner filigree brackets */}
+          {/* Ornamental corner filigree brackets */}
           {(isProdigiousLightStage || isProdigiousDarkStage) && (
             <div aria-hidden="true" className="pointer-events-none select-none absolute inset-2.5 z-[1]">
               {(
@@ -1274,24 +1344,46 @@ export function CardInspectorModal({
                   viewBox="0 0 64 64"
                   fill="none"
                   className={`absolute ${pos} w-11 h-11 sm:w-14 sm:h-14 ${
-                    isProdigiousLightStage ? 'opacity-70' : 'opacity-65'
+                    isProdigiousLightStage ? 'opacity-78' : 'opacity-72'
                   }`}
                 >
                   <path
-                    d="M2 34 L2 8 L8 2 L34 2"
-                    stroke={isProdigiousLightStage ? '#64748B' : '#67E8F9'}
-                    strokeOpacity={isProdigiousLightStage ? 0.55 : 0.6}
-                    strokeWidth="1.2"
+                    d="M2 38 L2 8 L8 2 L38 2"
+                    stroke={
+                      isEishinCrown
+                        ? '#C89B4B'
+                        : isProdigiousLightStage
+                        ? '#64748B'
+                        : '#67E8F9'
+                    }
+                    strokeOpacity={isEishinCrown ? 0.78 : isProdigiousLightStage ? 0.55 : 0.6}
+                    strokeWidth={isEishinCrown ? '1.35' : '1.2'}
                   />
                   <path
-                    d="M7 22 L7 11 L11 7 L22 7"
-                    stroke={idx % 2 === 0 ? '#F472B6' : '#A78BFA'}
-                    strokeOpacity={0.65}
+                    d="M7 26 C7 14 14 7 26 7"
+                    stroke={
+                      isEishinCrown
+                        ? isProdigiousLightStage
+                          ? '#9A6B1A'
+                          : '#F3DFB0'
+                        : idx % 2 === 0
+                        ? '#F472B6'
+                        : '#A78BFA'
+                    }
+                    strokeOpacity={isEishinCrown ? 0.65 : 0.65}
                     strokeWidth="0.9"
                   />
                   <path
                     d="M11 4 L12.5 8 L16.5 9.5 L12.5 11 L11 15 L9.5 11 L5.5 9.5 L9.5 8 Z"
-                    fill={idx % 2 === 0 ? '#FACC15' : '#38BDF8'}
+                    fill={
+                      isEishinCrown
+                        ? idx % 2 === 0
+                          ? '#D4AF37'
+                          : '#347A5F'
+                        : idx % 2 === 0
+                        ? '#FACC15'
+                        : '#38BDF8'
+                    }
                     fillOpacity={isProdigiousLightStage ? 0.85 : 0.78}
                   />
                 </svg>
@@ -1299,111 +1391,238 @@ export function CardInspectorModal({
             </div>
           )}
 
-          {/* Optical Astrolabe / Prismatic Calibration Protractor centered behind the card */}
+          {/* Optical Astrolabe / Bespoke Eishin Flash Horological Watch Dial centered behind the card */}
           {(isProdigiousLightStage || isProdigiousDarkStage) && (
             <div
               aria-hidden="true"
               className="pointer-events-none select-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden"
             >
-              <svg
-                viewBox="0 0 560 560"
-                className="w-[min(90vw,540px)] h-[min(90vw,540px)] will-change-transform"
-                style={{
-                  transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
-                  opacity: isProdigiousLightStage ? 0.58 : 0.52,
-                }}
-              >
-                <defs>
-                  <linearGradient id="prod-astrolabe-prism" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#F472B6" />
-                    <stop offset="28%" stopColor="#FACC15" />
-                    <stop offset="52%" stopColor="#34D399" />
-                    <stop offset="76%" stopColor="#38BDF8" />
-                    <stop offset="100%" stopColor="#A78BFA" />
-                  </linearGradient>
-                </defs>
-                {/* Slow-spinning outer calibration ring with 36 precision ticks */}
-                <g className="animate-astrolabe-orbit" style={{ transformOrigin: '280px 280px' }}>
+              {isEishinCrown ? (
+                <svg
+                  viewBox="0 0 600 600"
+                  data-testid="eishin-horological-dial"
+                  className="w-[min(92vw,580px)] h-[min(92vw,580px)] will-change-transform"
+                  style={{
+                    transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                    opacity: isProdigiousLightStage ? 0.72 : 0.68,
+                  }}
+                >
+                  <defs>
+                    <linearGradient id="eishin-gold-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#8D692C" />
+                      <stop offset="28%" stopColor="#E5C67E" />
+                      <stop offset="52%" stopColor="#FFF7E4" />
+                      <stop offset="76%" stopColor="#B88A3B" />
+                      <stop offset="100%" stopColor="#347A5F" />
+                    </linearGradient>
+                  </defs>
+                  {/* Slow clockwise 60-minute precision haute-horlogerie bezel */}
+                  <g className="animate-eishin-watch-orbit" style={{ transformOrigin: '300px 300px' }}>
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="268"
+                      fill="none"
+                      stroke="url(#eishin-gold-ring)"
+                      strokeWidth="1.25"
+                      strokeOpacity="0.82"
+                    />
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="258"
+                      fill="none"
+                      stroke="#C89B4B"
+                      strokeWidth="0.65"
+                      strokeDasharray="2 6"
+                      strokeOpacity="0.52"
+                    />
+                    {Array.from({ length: 60 }).map((_, i) => {
+                      const isHour = i % 5 === 0;
+                      const isCardinal = i % 15 === 0;
+                      return (
+                        <line
+                          key={i}
+                          x1="300"
+                          y1={isCardinal ? 38 : isHour ? 44 : 49}
+                          x2="300"
+                          y2={56}
+                          stroke={
+                            isCardinal
+                              ? '#D4AF37'
+                              : isHour
+                              ? isProdigiousLightStage
+                                ? '#8D692C'
+                                : '#E5C67E'
+                              : isProdigiousLightStage
+                              ? '#A89474'
+                              : '#7E6B4F'
+                          }
+                          strokeWidth={isCardinal ? 2 : isHour ? 1.15 : 0.6}
+                          strokeOpacity={isCardinal ? 0.92 : isHour ? 0.62 : 0.34}
+                          transform={`rotate(${i * 6} 300 300)`}
+                        />
+                      );
+                    })}
+                    {[0, 90, 180, 270].map((deg) => (
+                      <path
+                        key={deg}
+                        d="M300 22 L305 30 L300 38 L295 30 Z"
+                        fill={deg === 0 || deg === 180 ? '#D4AF37' : '#2D7D5F'}
+                        stroke="#FFF7E4"
+                        strokeWidth="0.5"
+                        strokeOpacity="0.65"
+                        transform={`rotate(${deg} 300 300)`}
+                      />
+                    ))}
+                  </g>
+                  {/* Counter-rotating hairline inner guilloche compass */}
+                  <g className="animate-eishin-watch-counter" style={{ transformOrigin: '300px 300px' }}>
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="222"
+                      fill="none"
+                      stroke="url(#eishin-gold-ring)"
+                      strokeWidth="0.85"
+                      strokeDasharray="10 8"
+                      strokeOpacity="0.58"
+                    />
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="198"
+                      fill="none"
+                      stroke="#C89B4B"
+                      strokeWidth="0.65"
+                      strokeOpacity="0.34"
+                    />
+                  </g>
+                  {/* Refined antique gold watch hands poised near midnight */}
+                  <g style={{ transformOrigin: '300px 300px' }}>
+                    <line
+                      x1="300"
+                      y1="300"
+                      x2="300"
+                      y2="86"
+                      stroke="#D4AF37"
+                      strokeWidth="1.2"
+                      strokeOpacity="0.42"
+                      transform={`rotate(${(-6 + rotY * 0.14).toFixed(1)} 300 300)`}
+                    />
+                    <line
+                      x1="300"
+                      y1="300"
+                      x2="300"
+                      y2="132"
+                      stroke="#E5C67E"
+                      strokeWidth="0.85"
+                      strokeOpacity="0.34"
+                      transform={`rotate(${(24 - rotY * 0.1).toFixed(1)} 300 300)`}
+                    />
+                  </g>
+                </svg>
+              ) : (
+                <svg
+                  viewBox="0 0 560 560"
+                  className="w-[min(90vw,540px)] h-[min(90vw,540px)] will-change-transform"
+                  style={{
+                    transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                    opacity: isProdigiousLightStage ? 0.58 : 0.52,
+                  }}
+                >
+                  <defs>
+                    <linearGradient id="prod-astrolabe-prism" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#F472B6" />
+                      <stop offset="28%" stopColor="#FACC15" />
+                      <stop offset="52%" stopColor="#34D399" />
+                      <stop offset="76%" stopColor="#38BDF8" />
+                      <stop offset="100%" stopColor="#A78BFA" />
+                    </linearGradient>
+                  </defs>
+                  {/* Slow-spinning outer calibration ring with 36 precision ticks */}
+                  <g className="animate-astrolabe-orbit" style={{ transformOrigin: '280px 280px' }}>
+                    <circle
+                      cx="280"
+                      cy="280"
+                      r="242"
+                      fill="none"
+                      stroke="url(#prod-astrolabe-prism)"
+                      strokeWidth="1.25"
+                      strokeDasharray="6 10"
+                    />
+                    {Array.from({ length: 36 }).map((_, i) => {
+                      const isCardinal = i % 9 === 0;
+                      const isMajor = i % 3 === 0;
+                      return (
+                        <line
+                          key={i}
+                          x1="280"
+                          y1={isCardinal ? 24 : isMajor ? 30 : 34}
+                          x2="280"
+                          y2={42}
+                          stroke={
+                            isCardinal
+                              ? '#F472B6'
+                              : isProdigiousLightStage
+                              ? '#475569'
+                              : '#67E8F9'
+                          }
+                          strokeWidth={isCardinal ? 1.8 : 0.9}
+                          strokeOpacity={isCardinal ? 0.85 : isMajor ? 0.55 : 0.3}
+                          transform={`rotate(${i * 10} 280 280)`}
+                        />
+                      );
+                    })}
+                    {[0, 90, 180, 270].map((deg) => (
+                      <polygon
+                        key={deg}
+                        points="280,18 284,24 280,30 276,24"
+                        fill={deg === 0 ? '#F472B6' : deg === 90 ? '#38BDF8' : deg === 180 ? '#A78BFA' : '#FACC15'}
+                        transform={`rotate(${deg} 280 280)`}
+                      />
+                    ))}
+                  </g>
+
+                  {/* Static counter-tilted elliptical optical refraction orbits */}
+                  <ellipse
+                    cx="280"
+                    cy="280"
+                    rx="212"
+                    ry="168"
+                    fill="none"
+                    stroke="url(#prod-astrolabe-prism)"
+                    strokeWidth="1"
+                    strokeOpacity={isProdigiousLightStage ? 0.6 : 0.55}
+                    transform={`rotate(${(-18 + rotY * 0.25).toFixed(1)} 280 280)`}
+                  />
+                  <ellipse
+                    cx="280"
+                    cy="280"
+                    rx="212"
+                    ry="168"
+                    fill="none"
+                    stroke={isProdigiousLightStage ? '#64748B' : '#A78BFA'}
+                    strokeWidth="0.75"
+                    strokeDasharray="3 7"
+                    strokeOpacity={isProdigiousLightStage ? 0.45 : 0.5}
+                    transform={`rotate(${(24 - rotY * 0.2).toFixed(1)} 280 280)`}
+                  />
                   <circle
                     cx="280"
                     cy="280"
-                    r="242"
+                    r="190"
                     fill="none"
-                    stroke="url(#prod-astrolabe-prism)"
-                    strokeWidth="1.25"
-                    strokeDasharray="6 10"
+                    stroke={isProdigiousLightStage ? '#475569' : '#67E8F9'}
+                    strokeOpacity={isProdigiousLightStage ? 0.22 : 0.25}
+                    strokeWidth="0.8"
                   />
-                  {Array.from({ length: 36 }).map((_, i) => {
-                    const isCardinal = i % 9 === 0;
-                    const isMajor = i % 3 === 0;
-                    return (
-                      <line
-                        key={i}
-                        x1="280"
-                        y1={isCardinal ? 24 : isMajor ? 30 : 34}
-                        x2="280"
-                        y2={42}
-                        stroke={
-                          isCardinal
-                            ? '#F472B6'
-                            : isProdigiousLightStage
-                            ? '#475569'
-                            : '#67E8F9'
-                        }
-                        strokeWidth={isCardinal ? 1.8 : 0.9}
-                        strokeOpacity={isCardinal ? 0.85 : isMajor ? 0.55 : 0.3}
-                        transform={`rotate(${i * 10} 280 280)`}
-                      />
-                    );
-                  })}
-                  {[0, 90, 180, 270].map((deg) => (
-                    <polygon
-                      key={deg}
-                      points="280,18 284,24 280,30 276,24"
-                      fill={deg === 0 ? '#F472B6' : deg === 90 ? '#38BDF8' : deg === 180 ? '#A78BFA' : '#FACC15'}
-                      transform={`rotate(${deg} 280 280)`}
-                    />
-                  ))}
-                </g>
-
-                {/* Static counter-tilted elliptical optical refraction orbits */}
-                <ellipse
-                  cx="280"
-                  cy="280"
-                  rx="212"
-                  ry="168"
-                  fill="none"
-                  stroke="url(#prod-astrolabe-prism)"
-                  strokeWidth="1"
-                  strokeOpacity={isProdigiousLightStage ? 0.6 : 0.55}
-                  transform={`rotate(${(-18 + rotY * 0.25).toFixed(1)} 280 280)`}
-                />
-                <ellipse
-                  cx="280"
-                  cy="280"
-                  rx="212"
-                  ry="168"
-                  fill="none"
-                  stroke={isProdigiousLightStage ? '#64748B' : '#A78BFA'}
-                  strokeWidth="0.75"
-                  strokeDasharray="3 7"
-                  strokeOpacity={isProdigiousLightStage ? 0.45 : 0.5}
-                  transform={`rotate(${(24 - rotY * 0.2).toFixed(1)} 280 280)`}
-                />
-                <circle
-                  cx="280"
-                  cy="280"
-                  r="190"
-                  fill="none"
-                  stroke={isProdigiousLightStage ? '#475569' : '#67E8F9'}
-                  strokeOpacity={isProdigiousLightStage ? 0.22 : 0.25}
-                  strokeWidth="0.8"
-                />
-              </svg>
+                </svg>
+              )}
             </div>
           )}
 
-          {/* Floating geometric prism star glints (GPU opacity/transform only) */}
+          {/* Floating geometric prism star glints + Eishin sakura petals / champagne bokeh */}
           {(isProdigiousLightStage || isProdigiousDarkStage) && !isSoftwareMode && (
             <div aria-hidden="true" className="pointer-events-none select-none absolute inset-0 z-[2] overflow-hidden">
               {prismGlints.map((g, idx) => (
@@ -1433,6 +1652,36 @@ export function CardInspectorModal({
                   />
                 </svg>
               ))}
+              {isEishinCrown &&
+                eishinPetals.map((p, idx) => (
+                  <span
+                    key={`mote-${idx}`}
+                    className="animate-eishin-petal-drift absolute block will-change-transform"
+                    style={
+                      {
+                        top: 'top' in p ? p.top : undefined,
+                        bottom: 'bottom' in p ? p.bottom : undefined,
+                        left: 'left' in p ? p.left : undefined,
+                        right: 'right' in p ? p.right : undefined,
+                        width: `${p.w}px`,
+                        height: `${p.h}px`,
+                        borderRadius: p.kind === 'bokeh' ? '9999px' : '1px',
+                        background:
+                          p.kind === 'emerald'
+                            ? 'radial-gradient(circle, #8ADBC0 0%, #2D7D5F 58%, transparent 88%)'
+                            : p.kind === 'dust'
+                            ? 'linear-gradient(135deg, #FFF8E7, #D4AF37)'
+                            : 'radial-gradient(circle, #FFF8E7 0%, #C89B4B 54%, transparent 82%)',
+                        opacity: p.kind === 'bokeh' ? 0.42 : p.kind === 'emerald' ? 0.48 : 0.62,
+                        '--petal-dx': p.dx,
+                        '--petal-dy': p.dy,
+                        '--petal-rot': p.rot,
+                        '--petal-dur': p.dur,
+                        '--petal-delay': p.delay,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
             </div>
           )}
 
@@ -1739,9 +1988,11 @@ export function CardInspectorModal({
                       <div
                         className="animate-prodigious-aura absolute top-1/2 left-1/2 w-[420px] h-[500px] rounded-full blur-3xl will-change-transform"
                         style={{
-                          opacity: lightsOff ? 0.28 : isProdigiousLightStage ? 0.26 : 0.36,
+                          opacity: lightsOff ? 0.28 : isProdigiousLightStage ? 0.28 : 0.38,
                           transform: `translate3d(calc(-50% + ${(-rotY * 0.45).toFixed(1)}px), calc(-50% + ${(rotX * 0.45).toFixed(1)}px), 0)`,
-                          background: isProdigiousLightStage
+                          background: isEishinCrown
+                            ? 'conic-gradient(from 40deg at 50% 50%, rgba(184, 138, 59, 0.44), rgba(255, 247, 228, 0.24), rgba(45, 125, 95, 0.16), rgba(141, 105, 44, 0.34), rgba(229, 198, 126, 0.38), rgba(184, 138, 59, 0.44))'
+                            : isProdigiousLightStage
                             ? 'conic-gradient(from 40deg at 50% 50%, rgba(244, 114, 182, 0.52), rgba(250, 204, 21, 0.28), rgba(52, 211, 153, 0.32), rgba(56, 189, 248, 0.52), rgba(167, 139, 250, 0.54), rgba(244, 114, 182, 0.52))'
                             : 'conic-gradient(from 40deg at 50% 50%, rgba(244, 114, 182, 0.48), rgba(250, 204, 21, 0.26), rgba(52, 211, 153, 0.34), rgba(56, 189, 248, 0.52), rgba(167, 139, 250, 0.52), rgba(244, 114, 182, 0.48))',
                         }}
@@ -1750,7 +2001,9 @@ export function CardInspectorModal({
                       <div
                         className="animate-prodigious-pulse absolute top-1/2 left-1/2 w-[340px] h-[440px] rounded-full blur-2xl will-change-transform"
                         style={{
-                          background: isProdigiousLightStage
+                          background: isEishinCrown
+                            ? 'radial-gradient(circle at 26% 24%, rgba(229, 198, 126, 0.26), transparent 56%), radial-gradient(circle at 74% 72%, rgba(184, 138, 59, 0.28), transparent 56%), radial-gradient(circle at 50% 50%, rgba(45, 125, 95, 0.14), transparent 66%)'
+                            : isProdigiousLightStage
                             ? 'radial-gradient(circle at 28% 24%, rgba(56, 189, 248, 0.24), transparent 55%), radial-gradient(circle at 74% 72%, rgba(244, 114, 182, 0.22), transparent 56%), radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.2), transparent 65%)'
                             : 'radial-gradient(circle at 28% 24%, rgba(103, 232, 249, 0.26), transparent 55%), radial-gradient(circle at 74% 72%, rgba(244, 114, 182, 0.24), transparent 56%), radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.2), transparent 65%)',
                         }}
@@ -1760,7 +2013,9 @@ export function CardInspectorModal({
                         className="absolute top-1/2 left-1/2 w-[260px] h-[34px] rounded-full blur-xl will-change-transform"
                         style={{
                           transform: `translate3d(calc(-50% + ${(rotY * 0.5).toFixed(1)}px), 196px, 0)`,
-                          background: isProdigiousLightStage
+                          background: isEishinCrown
+                            ? 'radial-gradient(ellipse at center, rgba(212, 175, 55, 0.34) 0%, rgba(45, 125, 95, 0.12) 55%, transparent 78%)'
+                            : isProdigiousLightStage
                             ? 'radial-gradient(ellipse at center, rgba(15, 23, 42, 0.22) 0%, rgba(167, 139, 250, 0.14) 55%, transparent 78%)'
                             : 'radial-gradient(ellipse at center, rgba(56, 189, 248, 0.34) 0%, rgba(167, 139, 250, 0.22) 55%, transparent 78%)',
                         }}
@@ -2175,37 +2430,74 @@ export function CardInspectorModal({
                 {cardDef.lore}
               </p>
 
-              {cardDef.quote && (
-                <blockquote
-                  data-testid="card-description-quote"
-                  className={`border px-3.5 py-2.5 space-y-1.5 ${
-                    isLightPanel
-                      ? 'border-[#CBD5E1] bg-[#F1F5F9]/85'
-                      : 'border-[#334155]/70 bg-white/[0.03]'
-                  }`}
-                >
-                  <p className={`text-xs italic leading-relaxed ${panelSubCls}`}>
-                    “
-                    {cardDef.quote.text
-                      .split(/(\*\*[^*]+\*\*)/g)
-                      .map((part, idx) =>
-                        part.startsWith('**') && part.endsWith('**') ? (
-                          <strong key={idx} className={`font-semibold not-italic ${panelTextCls}`}>
-                            {part.slice(2, -2)}
-                          </strong>
+              {(() => {
+                const quoteList =
+                  cardDef.quotes && cardDef.quotes.length > 0
+                    ? cardDef.quotes
+                    : cardDef.quote
+                    ? [cardDef.quote]
+                    : [];
+                if (quoteList.length === 0) return null;
+                const safeIdx = quoteIndex % quoteList.length;
+                const activeQuote = quoteList[safeIdx];
+                return (
+                  <blockquote
+                    data-testid="card-description-quote"
+                    className={`border px-3.5 py-2.5 space-y-2 ${
+                      isLightPanel
+                        ? 'border-[#CBD5E1] bg-[#F1F5F9]/85'
+                        : 'border-[#334155]/70 bg-white/[0.03]'
+                    }`}
+                  >
+                    <p className={`text-xs italic leading-relaxed ${panelSubCls}`}>
+                      “
+                      {activeQuote.text
+                        .split(/(\*\*[^*]+\*\*)/g)
+                        .map((part, idx) =>
+                          part.startsWith('**') && part.endsWith('**') ? (
+                            <strong key={idx} className={`font-semibold not-italic ${panelTextCls}`}>
+                              {part.slice(2, -2)}
+                            </strong>
+                          ) : (
+                            <React.Fragment key={idx}>{part}</React.Fragment>
+                          )
+                        )}
+                      ”
+                    </p>
+                    {(activeQuote.attribution || quoteList.length > 1) && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        {activeQuote.attribution ? (
+                          <footer className={`text-[11px] font-mono-num ${isLightPanel ? 'text-[#B45309]' : 'text-[#FBBF24]'}`}>
+                            — {activeQuote.attribution}
+                          </footer>
                         ) : (
-                          <React.Fragment key={idx}>{part}</React.Fragment>
-                        )
-                      )}
-                    ”
-                  </p>
-                  {cardDef.quote.attribution && (
-                    <footer className={`text-[11px] font-mono-num ${isLightPanel ? 'text-[#B45309]' : 'text-[#FBBF24]'}`}>
-                      — {cardDef.quote.attribution}
-                    </footer>
-                  )}
-                </blockquote>
-              )}
+                          <span />
+                        )}
+                        {quoteList.length > 1 && (
+                          <button
+                            type="button"
+                            data-testid="card-quote-next-btn"
+                            onClick={() => {
+                              haptics.tap();
+                              setQuoteIndex((prev) => (prev + 1) % quoteList.length);
+                            }}
+                            className={`inline-flex shrink-0 items-center gap-1 border px-2 py-0.5 text-[10px] font-mono-num transition-colors cursor-pointer ${
+                              isLightPanel
+                                ? 'border-[#CBD5E1] bg-white text-[#334155] hover:border-[#0F172A] hover:text-[#0F172A]'
+                                : 'border-[#334155] bg-[#161B24] text-[#CBD5E1] hover:border-[#FFE600] hover:text-[#FFE600]'
+                            }`}
+                          >
+                            <RotateCw className="w-2.5 h-2.5" />
+                            <span>
+                              Otra cita ({safeIdx + 1}/{quoteList.length})
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </blockquote>
+                );
+              })()}
 
               {cardDef.descriptionLink && (
                 <a
@@ -2285,7 +2577,19 @@ export function CardInspectorModal({
                         Pieza del <strong>Libro Prodigioso</strong> sin categoría, serie ni acabado alternativo: el arte exclusivo de esta edición solo existe en <strong>Lenticular 3D</strong>.
                       </p>
 
-                      {typeof achievementTarget === 'number' ? (
+                      {cardDef.prodigiousExpeditionExclusive ? (
+                        <div
+                          className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num ${
+                            isLightPanel ? 'border-[#EADFD0]' : 'border-[#F5C97B]/20'
+                          }`}
+                        >
+                          <span className={panelMutedCls}>
+                            Origen:{' '}
+                            <strong className={panelTextCls}>Coordenada oculta del Archivo</strong>
+                          </span>
+                          <span className={panelAccentCls}>Exclusiva de expedición</span>
+                        </div>
+                      ) : typeof achievementTarget === 'number' ? (
                         <div
                           className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num ${
                             isLightPanel ? 'border-[#E2E8F0]' : 'border-white/10'

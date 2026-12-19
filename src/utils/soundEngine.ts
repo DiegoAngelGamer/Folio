@@ -3,6 +3,7 @@ import ambientFire1OggUrl from '../assets/sounds/ambientFire1.ogg';
 import cardDiscardOggUrl from '../assets/sounds/carddiscard.ogg';
 import cardSelectOggUrl from '../assets/sounds/cardselect.ogg';
 import chips1OggUrl from '../assets/sounds/chips1.ogg';
+import compraOggUrl from '../assets/sounds/compra.ogg';
 import explosionBuildupOggUrl from '../assets/sounds/explosion_buildup1.ogg';
 import explosionReleaseOggUrl from '../assets/sounds/explosion_release1.ogg';
 import foil1OggUrl from '../assets/sounds/foil1.ogg';
@@ -48,6 +49,15 @@ import {
   computeHumanizedMultiplier,
   generatePinkNoiseSamples,
 } from './soundPresets';
+import {
+  CHRISTMAS_BGM_BASE_VOLUME,
+  SFX_MASTER_BASE_GAIN,
+  clampAudioLevel,
+  computeScaledGain,
+  loadStoredAudioMixerPrefs,
+  saveStoredAudioMixerPrefs,
+  type AudioMixerPrefs,
+} from './audioMixer';
 
 const BALATRO_CARD_OGG_URLS: Record<BalatroCardSoundKey, string> = {
   negative: negativeOggUrl,
@@ -65,6 +75,7 @@ const JIMBO_SPEECH_ASSET_URLS: Record<JimboSpeechClipKind, string> = {
 
 interface MasterAudioBus {
   ctx: AudioContext;
+  masterGain: GainNode;
   dryInput: GainNode;
   wetSend: GainNode;
   whiteNoise: AudioBuffer;
@@ -97,8 +108,72 @@ class SoundEngine {
   private christmasRotateFileStopper: (() => void) | null = null;
   private christmasBgmAudio: HTMLAudioElement | null = null;
   private christmasMusicEnabled = false;
+  private christmasRotateFallbackAudio: HTMLAudioElement | null = null;
+  private musicVolume: number = loadStoredAudioMixerPrefs().musicVolume;
+  private sfxVolume: number = loadStoredAudioMixerPrefs().sfxVolume;
+  private mixerListeners = new Set<(prefs: AudioMixerPrefs) => void>();
   private expeditionCompleteAudioBuffer: AudioBuffer | null = null;
   private expeditionCompleteAudioBufferLoading: Promise<AudioBuffer | null> | null = null;
+
+  private emitMixerChange() {
+    const snap = this.getAudioMixerPrefs();
+    saveStoredAudioMixerPrefs(snap);
+    this.mixerListeners.forEach((cb) => cb(snap));
+  }
+
+  getAudioMixerPrefs(): AudioMixerPrefs {
+    return {
+      musicVolume: this.musicVolume,
+      sfxVolume: this.sfxVolume,
+    };
+  }
+
+  subscribeAudioMixer(listener: (prefs: AudioMixerPrefs) => void): () => void {
+    this.mixerListeners.add(listener);
+    listener(this.getAudioMixerPrefs());
+    return () => {
+      this.mixerListeners.delete(listener);
+    };
+  }
+
+  getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  setMusicVolume(volume: number) {
+    const clamped = clampAudioLevel(volume, this.musicVolume);
+    this.musicVolume = clamped;
+    this.syncChristmasMusicPlayback();
+    this.emitMixerChange();
+  }
+
+  setSfxVolume(volume: number) {
+    const clamped = clampAudioLevel(volume, this.sfxVolume);
+    this.sfxVolume = clamped;
+    if (this.bus && this.ctx) {
+      const now = this.ctx.currentTime;
+      const g = this.bus.masterGain.gain;
+      const target = computeScaledGain(SFX_MASTER_BASE_GAIN, clamped);
+      try {
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(target, now + 0.03);
+      } catch {
+        g.value = target;
+      }
+    }
+    if (this.christmasRotateFallbackAudio) {
+      this.christmasRotateFallbackAudio.volume = computeScaledGain(0.65, clamped);
+    }
+    if (this.isFireLoopActive && this.activeFireIntensityUpdater) {
+      this.activeFireIntensityUpdater(this.activeFireIntensity);
+    }
+    this.emitMixerChange();
+  }
 
   setMuted(muted: boolean) {
     this.muted = muted;
@@ -180,7 +255,7 @@ class SoundEngine {
 
     // Master studio dynamics compressor + soft output ceiling
     const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.88;
+    masterGain.gain.value = computeScaledGain(SFX_MASTER_BASE_GAIN, this.sfxVolume);
 
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.setValueAtTime(-16, ctx.currentTime);
@@ -224,6 +299,7 @@ class SoundEngine {
 
     return {
       ctx,
+      masterGain,
       dryInput,
       wetSend,
       whiteNoise,
@@ -1304,7 +1380,7 @@ class SoundEngine {
     if (!url) return false;
     try {
       const audio = new Audio(url);
-      audio.volume = 0.85;
+      audio.volume = computeScaledGain(0.85, this.sfxVolume);
       void audio.play().catch(() => {
         // Ignore browser autoplay rejection if no prior user interaction occurred
       });
@@ -1466,7 +1542,7 @@ class SoundEngine {
         }
         try {
           const audio = new Audio(url);
-          audio.volume = volume;
+          audio.volume = computeScaledGain(volume, this.sfxVolume);
           audio.playbackRate = safeRate;
           void audio.play();
         } catch {
@@ -1477,7 +1553,7 @@ class SoundEngine {
     }
     try {
       const audio = new Audio(url);
-      audio.volume = volume;
+      audio.volume = computeScaledGain(volume, this.sfxVolume);
       audio.playbackRate = safeRate;
       void audio.play();
     } catch {
@@ -1667,11 +1743,15 @@ class SoundEngine {
       try {
         const audio = new Audio(navidadRotarWavUrl);
         audio.loop = true;
-        audio.volume = 0.65;
+        audio.volume = computeScaledGain(0.65, this.sfxVolume);
+        this.christmasRotateFallbackAudio = audio;
         let stopped = false;
         this.christmasRotateFileStopper = () => {
           if (stopped) return;
           stopped = true;
+          if (this.christmasRotateFallbackAudio === audio) {
+            this.christmasRotateFallbackAudio = null;
+          }
           try {
             audio.pause();
             audio.currentTime = 0;
@@ -1825,21 +1905,27 @@ class SoundEngine {
 
   private syncChristmasMusicPlayback() {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
-    if (this.christmasMusicEnabled && !this.muted) {
+    const targetVolume = computeScaledGain(CHRISTMAS_BGM_BASE_VOLUME, this.musicVolume);
+    if (this.christmasMusicEnabled && !this.muted && targetVolume > 0) {
       if (!this.christmasBgmAudio) {
         const audio = new Audio(christmasThemeMp3Url);
         audio.loop = true;
-        audio.volume = 0.36;
+        audio.volume = targetVolume;
         audio.preload = 'auto';
         this.christmasBgmAudio = audio;
+      } else {
+        this.christmasBgmAudio.volume = targetVolume;
       }
       if (this.christmasBgmAudio.paused) {
         void this.christmasBgmAudio.play().catch(() => {
           // Browser autoplay may require next user gesture if called programmatically
         });
       }
-    } else if (this.christmasBgmAudio && !this.christmasBgmAudio.paused) {
-      this.christmasBgmAudio.pause();
+    } else if (this.christmasBgmAudio) {
+      this.christmasBgmAudio.volume = targetVolume;
+      if (!this.christmasBgmAudio.paused) {
+        this.christmasBgmAudio.pause();
+      }
     }
   }
 
@@ -2014,7 +2100,7 @@ class SoundEngine {
         try {
           const audio = new Audio(url);
           audio.loop = loop;
-          audio.volume = volume;
+          audio.volume = computeScaledGain(volume, this.sfxVolume);
           activeFallbackAudio = audio;
           void audio.play().catch(() => {});
         } catch {
@@ -2027,7 +2113,7 @@ class SoundEngine {
     try {
       const audio = new Audio(url);
       audio.loop = loop;
-      audio.volume = volume;
+      audio.volume = computeScaledGain(volume, this.sfxVolume);
       this.activeJimboSpeechStopper = () => {
         try {
           audio.loop = false;
@@ -2140,6 +2226,7 @@ class SoundEngine {
       polychrome1OggUrl,
       negativeOggUrl,
       sellOggUrl,
+      compraOggUrl,
       magicCrumpleOggUrl,
     ]);
   }
@@ -2189,7 +2276,7 @@ class SoundEngine {
           activeSrc.playbackRate.setTargetAtTime(nextParams.rate, this.ctx.currentTime, 0.1);
         }
         if (activeFallbackAudio) {
-          activeFallbackAudio.volume = Math.min(1, nextParams.volume);
+          activeFallbackAudio.volume = computeScaledGain(nextParams.volume, this.sfxVolume);
           activeFallbackAudio.playbackRate = nextParams.rate;
         }
       };
@@ -2270,7 +2357,7 @@ class SoundEngine {
           const latest = this.mapFireIntensityToGain(this.activeFireIntensity);
           const audio = new Audio(url);
           audio.loop = true;
-          audio.volume = Math.min(1, latest.volume);
+          audio.volume = computeScaledGain(latest.volume, this.sfxVolume);
           audio.playbackRate = latest.rate;
           activeFallbackAudio = audio;
           void audio.play().catch(() => {});
@@ -2284,11 +2371,11 @@ class SoundEngine {
     try {
       const audio = new Audio(url);
       audio.loop = true;
-      audio.volume = Math.min(1, initialParams.volume);
+      audio.volume = computeScaledGain(initialParams.volume, this.sfxVolume);
       audio.playbackRate = initialParams.rate;
       this.activeFireIntensityUpdater = (nextIntensity: number) => {
         const nextParams = this.mapFireIntensityToGain(nextIntensity);
-        audio.volume = Math.min(1, nextParams.volume);
+        audio.volume = computeScaledGain(nextParams.volume, this.sfxVolume);
         audio.playbackRate = nextParams.rate;
       };
       this.activeFireStopper = () => {
@@ -3073,6 +3160,12 @@ class SoundEngine {
       osc.start(t0);
       osc.stop(t0 + 0.22);
     });
+  }
+
+  /** Authentic compra.ogg sound when spending money */
+  playDaglatroMoneySpend() {
+    if (this.muted) return;
+    this.playWavUrl(compraOggUrl, 0.92, 1.0);
   }
 
   /** Arcane enhancement / rank / seal transformation sparkle */

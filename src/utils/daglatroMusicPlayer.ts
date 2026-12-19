@@ -59,6 +59,7 @@ class DaglatroMusicPlayer {
   private prefs: DaglatroMusicPrefs = loadStoredMusicPrefs();
   private inDaglatro = false;
   private masterMuted = false;
+  private masterMusicVolume = 1;
   private isLoading = false;
   private isPlaying = false;
 
@@ -144,13 +145,16 @@ class DaglatroMusicPlayer {
   }
 
   private getTargetGain(): number {
-    return computeEffectiveMusicGain({
-      volume: this.prefs.volume,
-      musicMuted: this.prefs.muted,
-      masterMuted: this.masterMuted,
-      inDaglatro: this.inDaglatro,
-      enabled: this.prefs.enabled,
-    });
+    if (this.masterMusicVolume <= 0) return 0;
+    return (
+      computeEffectiveMusicGain({
+        volume: this.prefs.volume,
+        musicMuted: this.prefs.muted,
+        masterMuted: this.masterMuted,
+        inDaglatro: this.inDaglatro,
+        enabled: this.prefs.enabled,
+      }) * this.masterMusicVolume
+    );
   }
 
   getCurrentOffsetSec(): number {
@@ -499,6 +503,28 @@ class DaglatroMusicPlayer {
     if (this.masterMuted === muted) return;
     this.masterMuted = muted;
     this.syncPlayback(320, 180);
+    this.emit();
+  }
+
+  setMasterMusicVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
+    if (Math.abs(this.masterMusicVolume - clamped) < 0.001) return;
+    this.masterMusicVolume = clamped;
+    const target = this.getTargetGain();
+    if (!this.isPlaying && target > 0.0001) {
+      this.syncPlayback(220, 160);
+    } else if (this.useFallbackElement && this.fallbackAudio) {
+      this.rampFallbackVolume(target, 60);
+    } else if (this.ctx && this.gainNode && this.isPlaying) {
+      const now = this.ctx.currentTime;
+      const g = this.gainNode.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(target, now + 0.05);
+      if (target <= 0.0001) {
+        this.pausePreservePosition(120);
+      }
+    }
     this.emit();
   }
 

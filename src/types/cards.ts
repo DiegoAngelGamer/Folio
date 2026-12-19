@@ -40,7 +40,8 @@ export type CustomShaderTheme =
   | 'nihility-crimson'
   | 'nihility-fire'
   | 'daglatro-violet-foil'
-  | 'daglatro-holographic';
+  | 'daglatro-holographic'
+  | 'imperial-gold';
 
 export interface FinishSpec {
   id: FinishId;
@@ -119,6 +120,14 @@ export interface CardDefinition {
   lenticularPhaseUrls?: {
     left?: string;
     right?: string;
+    leftAlt?: string;
+    leftAltChance?: number;
+    leftAltPosition?: string;
+    leftAltScale?: number;
+    rightAlt?: string;
+    rightAltChance?: number;
+    rightAltPosition?: string;
+    rightAltScale?: number;
     leftPosition?: string;
     rightPosition?: string;
     leftScale?: number;
@@ -138,6 +147,7 @@ export interface CardDefinition {
   prodigiousRequiredCopies?: number;
   prodigiousAchievementTarget?: number;
   prodigiousExcludeFromPacks?: boolean;
+  prodigiousExpeditionExclusive?: boolean;
   descriptionLink?: {
     label: string;
     url: string;
@@ -146,6 +156,10 @@ export interface CardDefinition {
     text: string;
     attribution?: string;
   };
+  quotes?: Array<{
+    text: string;
+    attribution?: string;
+  }>;
   svgMotif?: string;
   accentHex: string;
   paperHex: string;

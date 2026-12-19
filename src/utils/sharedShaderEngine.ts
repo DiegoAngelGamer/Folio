@@ -28,6 +28,7 @@ import {
 import {
   getCardBackCanvas,
   getCardOverlayCanvas,
+  getImperialFiligreeCanvas,
   getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
@@ -698,6 +699,17 @@ class SharedCardShaderEngine {
       m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(uvKey, () =>
         getUvSecretCanvas(params.card)
       );
+      m.uniforms.uHasSecret.value = 1.0;
+    } else if (
+      params.finishId === 'lenticular' &&
+      params.card.customShaderTheme === 'imperial-gold'
+    ) {
+      const filKey = 'imperial-filigree-v1';
+      m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(filKey, () =>
+        getImperialFiligreeCanvas()
+      );
+      m.uniforms.uSecretMap.value.colorSpace = THREE.NoColorSpace;
+      m.uniforms.uSecretMap.value.needsUpdate = true;
       m.uniforms.uHasSecret.value = 1.0;
     } else if (this.transparentTex) {
       m.uniforms.uSecretMap.value = this.transparentTex;

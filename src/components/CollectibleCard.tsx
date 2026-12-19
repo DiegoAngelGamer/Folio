@@ -727,6 +727,8 @@ export const CollectibleCard = memo(function CollectibleCard({
             boxShadow:
               lightsOffActive && isGlowDark && !lockedMystery
                 ? '0 0 28px rgba(16, 185, 129, 0.55)'
+                : card.id === 'prod-uma-eishin-flash' && !lockedMystery
+                ? '0 14px 32px -8px rgba(10, 8, 14, 0.58), 0 0 22px -6px rgba(196, 154, 72, 0.46), 0 0 12px -6px rgba(45, 138, 104, 0.24)'
                 : '0 6px 14px -6px rgba(0, 0, 0, 0.22)',
           }}
         />
@@ -876,6 +878,53 @@ export const CollectibleCard = memo(function CollectibleCard({
                   <circle cx="192" cy="68" r="13" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2" />
                   <rect x="30" y="84" width="146" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2" />
                 </svg>
+              )}
+              {card.id === 'prod-uma-eishin-flash' && !flipped && !lockedMystery && !inspectorStageSize && (
+                <div
+                  aria-hidden="true"
+                  data-testid="eishin-crown-frame"
+                  className="pointer-events-none absolute -inset-[2px] z-30 rounded-[6px]"
+                >
+                  {/* Animated antique-gold, champagne silk & whisper-emerald rim */}
+                  <div className="eishin-crown-shimmer-ring absolute inset-0 rounded-[6px] p-[1.5px]" />
+                  {/* Inner obsidian velvet channel + razor-fine gilded bevel */}
+                  <div className="absolute inset-[2px] rounded-[4px] border border-[#0E0C12]/90" />
+                  <div className="absolute inset-[4px] rounded-[3px] border border-[#E5C67E]/65" />
+                  {/* Four baroque / Art Deco corner clasps with micro emerald cabochon */}
+                  {(
+                    [
+                      'top-[1px] left-[1px]',
+                      'top-[1px] right-[1px] -scale-x-100',
+                      'bottom-[1px] left-[1px] -scale-y-100',
+                      'bottom-[1px] right-[1px] -scale-x-100 -scale-y-100',
+                    ] as const
+                  ).map((pos, idx) => (
+                    <svg
+                      key={idx}
+                      viewBox="0 0 28 28"
+                      fill="none"
+                      className={`absolute ${pos} ${
+                        size === 'sm' ? 'w-4 h-4' : 'w-6 h-6'
+                      } drop-shadow-[0_1px_3px_rgba(9,8,12,0.75)]`}
+                    >
+                      <path d="M2 18 L2 5 L5 2 L18 2" stroke="#D4AF37" strokeWidth="1.45" />
+                      <path d="M5 13 C5 8.5 8.5 5 13 5" stroke="#F6E4B9" strokeOpacity="0.88" strokeWidth="0.9" />
+                      <path d="M5.2 2.2 L7.6 5.2 L5.2 8.2 L2.2 5.2 Z" fill="#174A38" stroke="#E5C67E" strokeWidth="0.9" />
+                    </svg>
+                  ))}
+                  {/* Micro top-center imperial seal with inlaid emerald diamond */}
+                  <svg
+                    viewBox="0 0 40 14"
+                    fill="none"
+                    className={`absolute left-1/2 -translate-x-1/2 ${
+                      size === 'sm' ? '-top-[4px] w-8 h-3' : '-top-[5px] w-10 h-3.5'
+                    } drop-shadow-[0_1px_3px_rgba(9,8,12,0.8)]`}
+                  >
+                    <path d="M1 7 H13 M27 7 H39" stroke="#D4AF37" strokeWidth="0.95" strokeOpacity="0.92" />
+                    <path d="M20 1 L25 7 L20 13 L15 7 Z" fill="#0B0A0F" stroke="#D4AF37" strokeWidth="1.2" />
+                    <path d="M20 3.6 L22.2 7 L20 10.4 L17.8 7 Z" fill="#2B8A66" stroke="#F6E4B9" strokeWidth="0.45" />
+                  </svg>
+                </div>
               )}
             </>
           )}

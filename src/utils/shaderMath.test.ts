@@ -72,6 +72,22 @@ test('sampleCosineIridescence returns bounded sRGB channels with thematic warmth
   assert.ok(nihilityBlood[0] > 180 && nihilityBlood[1] < 40 && nihilityBlood[2] < 40, 'Nihility crimson phase should be blood-red');
   assert.ok(nihilityWhite[0] > 235 && nihilityWhite[1] > 235 && nihilityWhite[2] > 235, 'Nihility highlight phase should be stark white');
   assert.ok(nihilityFire[0] > nihilityFire[2], 'Nihility fire blend should carry intense red/ember dominance');
+
+  // Verify emerald-aether keeps jewel green character across full phase cycle without neon Color Dodge blowout
+  let emeraldGreenPeak = 0;
+  let emeraldGreenSum = 0;
+  const steps = 20;
+  for (let i = 0; i < steps; i++) {
+    const rgb = sampleCosineIridescence(i / steps, 'emerald-aether');
+    for (const ch of rgb) {
+      assert.ok(ch >= 0 && ch <= 255);
+    }
+    assert.ok(rgb[1] > rgb[0], 'Emerald aether should stay greener than red');
+    emeraldGreenPeak = Math.max(emeraldGreenPeak, rgb[1]);
+    emeraldGreenSum += rgb[1];
+  }
+  assert.ok(emeraldGreenPeak <= 170, `Emerald peak green (${emeraldGreenPeak}) must stay bounded to avoid Color Dodge blowout`);
+  assert.ok(emeraldGreenSum / steps <= 120, 'Emerald average green must remain calm and readable');
 });
 
 test('computeLenticularPhaseWeights transitions smoothly between 3 states', () => {

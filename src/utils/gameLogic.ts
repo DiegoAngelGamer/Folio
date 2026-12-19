@@ -399,7 +399,7 @@ export function getPackUnlockStatus(
   };
 }
 
-export const MULTI_PACK_UNLOCK_THRESHOLD = 50;
+export const MULTI_PACK_UNLOCK_THRESHOLD = 100;
 export const MULTI_PACK_COUNT = 5;
 export const MULTI_PACK_TOKEN_CHANCE_MULTIPLIER = 0.4;
 export const NORMAL_PACK_COOLDOWN_MS = 7_000;
@@ -436,6 +436,7 @@ export function isSpecialLenticularCandidate(card: CardDefinition): boolean {
   if (card.series === 'Archivo Base' || card.isWildcard || card.isSecret) return false;
   if (card.prodigiousExcludeFromPacks) return false;
   if (PRODIGIOUS_SOURCE_CARD_IDS.has(card.id)) return false;
+  if (card.id === 'uma-eishin-flash' || card.id === 'uma-eishin-flash-zirkus') return false;
   if (card.isProdigious) return true;
   const sig = FINISH_MAP[card.defaultFinishId];
   return Boolean(card.visualOnly || (sig && sig.order >= 10));

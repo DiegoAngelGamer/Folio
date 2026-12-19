@@ -37,6 +37,9 @@ export interface ExpeditionMissionDef {
   bonusPerCardCoins: number;
   routeNodes: ExpeditionMapNode[];
   rules: ExpeditionMissionRule[];
+  isSecretExclusive?: boolean;
+  unlockMinCompleted?: number;
+  rewardCardId?: string;
 }
 
 export interface ActiveExpedition {
@@ -674,14 +677,98 @@ export const EXPEDITION_MISSION_POOL: ExpeditionMissionDef[] = [
   },
 ];
 
-export const EXPEDITION_MISSION_MAP: Record<string, ExpeditionMissionDef> =
-  EXPEDITION_MISSION_POOL.reduce(
-    (acc, m) => {
-      acc[m.id] = m;
-      return acc;
-    },
-    {} as Record<string, ExpeditionMissionDef>
-  );
+export const SECRET_EISHIN_EXPEDITION_ID = 'secret-eishin-flash';
+export const SECRET_EISHIN_MIN_COMPLETED = 10;
+export const SECRET_EISHIN_ROLL_CHANCE = 0.25;
+
+export const SECRET_EXPEDITION_MISSIONS: ExpeditionMissionDef[] = [
+  {
+    id: SECRET_EISHIN_EXPEDITION_ID,
+    code: 'OP-∞',
+    title: 'Vals de Medianoche',
+    sector: 'Paddock de Cristal · Coordenada Oculta',
+    briefing:
+      'Una frecuencia silenciosa apareció sin aviso en el borde del radar: cuatro luces de ámbar y un compás exacto entre pétalos de sakura. Ningún protocolo ordinario registra esta ruta.',
+    isFree: false,
+    difficulty: 'Operación Élite',
+    durationSec: 480,
+    minSquad: 4,
+    maxSquad: 4,
+    baseRewardCoins: 420,
+    bonusPerCardCoins: 45,
+    isSecretExclusive: true,
+    unlockMinCompleted: SECRET_EISHIN_MIN_COMPLETED,
+    rewardCardId: 'prod-uma-eishin-flash',
+    routeNodes: [
+      { id: 'n1', label: 'Arco de Marfil', x: 12, y: 74 },
+      { id: 'n2', label: 'Banco de Sakura', x: 38, y: 42 },
+      { id: 'n3', label: 'Noria de Ámbar', x: 66, y: 62 },
+      { id: 'n4', label: 'Salón de Seda', x: 88, y: 24 },
+    ],
+    rules: [
+      {
+        id: 'secret-uma-escort',
+        label: 'Al menos 1 carta de Umamusume',
+        check: (squad) => squad.some((e) => e.def.bookSeries === 'umamusume'),
+      },
+      {
+        id: 'secret-high-grade',
+        label: 'Al menos 2 cartas Rara o superior',
+        check: (squad) => squad.filter((e) => FINISH_MAP[e.instance.finishId].order >= 6).length >= 2,
+      },
+    ],
+  },
+];
+
+export const EXPEDITION_MISSION_MAP: Record<string, ExpeditionMissionDef> = [
+  ...EXPEDITION_MISSION_POOL,
+  ...SECRET_EXPEDITION_MISSIONS,
+].reduce(
+  (acc, m) => {
+    acc[m.id] = m;
+    return acc;
+  },
+  {} as Record<string, ExpeditionMissionDef>
+);
+
+export interface ExpeditionMilestoneProgress {
+  current: number;
+  target: number;
+  remaining: number;
+  progress01: number;
+  unlocked: boolean;
+  showCounter: boolean;
+}
+
+/**
+ * Pure progress snapshot toward the 10-expedition threshold without exposing
+ * any reward or character identifiers in UI layers.
+ */
+export function getExpeditionMilestoneProgress(
+  completedCount: number,
+  ownedCardIds?: ReadonlySet<string>
+): ExpeditionMilestoneProgress {
+  const target = SECRET_EISHIN_MIN_COMPLETED;
+  const safeCount = Math.max(0, Math.floor(Number.isFinite(completedCount) ? completedCount : 0));
+  const current = Math.min(target, safeCount);
+  const remaining = Math.max(0, target - safeCount);
+  const unlocked = safeCount >= target;
+  const rewardCardId = EXPEDITION_MISSION_MAP[SECRET_EISHIN_EXPEDITION_ID]?.rewardCardId;
+  const alreadyOwned = Boolean(rewardCardId && ownedCardIds?.has(rewardCardId));
+  return {
+    current,
+    target,
+    remaining,
+    progress01: target > 0 ? current / target : 1,
+    unlocked,
+    showCounter: !alreadyOwned,
+  };
+}
+
+export interface MissionBoardGenerationOptions {
+  completedCount?: number;
+  ownedCardIds?: ReadonlySet<string>;
+}
 
 function pickRandom<T>(list: T[], rng: () => number): T {
   return list[Math.floor(rng() * list.length)];
@@ -691,11 +778,13 @@ function pickRandom<T>(list: T[], rng: () => number): T {
  * Generates exactly 3 mission options:
  * - Slot 0 is ALWAYS a free (unrestricted) mission.
  * - Slots 1 & 2 are 2 distinct restricted missions from the broader pool.
+ * - After 10 completed expeditions, secret exclusive routes can silently replace Slot 2.
  */
 export function generateMissionBoard(
   previousMissionIds: string[] = [],
   nowMs = Date.now(),
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options?: MissionBoardGenerationOptions
 ): Pick<ExpeditionBoardState, 'missionIds' | 'expiresAt'> {
   const prevSet = new Set(previousMissionIds);
   const freePool = EXPEDITION_MISSION_POOL.filter((m) => m.isFree);
@@ -707,9 +796,24 @@ export function generateMissionBoard(
   const firstPool = freshRestricted.length >= 2 ? freshRestricted : restrictedPool;
   const chosenR1 = pickRandom(firstPool, rng);
 
-  const secondPool = firstPool.filter((m) => m.id !== chosenR1.id);
-  const fallbackSecond = restrictedPool.filter((m) => m.id !== chosenR1.id);
-  const chosenR2 = pickRandom(secondPool.length > 0 ? secondPool : fallbackSecond, rng);
+  let chosenR2: ExpeditionMissionDef | null = null;
+  const completedCount = options?.completedCount ?? 0;
+  const ownedCardIds = options?.ownedCardIds;
+  const eligibleSecrets = SECRET_EXPEDITION_MISSIONS.filter(
+    (m) =>
+      completedCount >= (m.unlockMinCompleted ?? SECRET_EISHIN_MIN_COMPLETED) &&
+      (!m.rewardCardId || !ownedCardIds?.has(m.rewardCardId)) &&
+      !prevSet.has(m.id)
+  );
+  if (eligibleSecrets.length > 0 && rng() < SECRET_EISHIN_ROLL_CHANCE) {
+    chosenR2 = pickRandom(eligibleSecrets, rng);
+  }
+
+  if (!chosenR2) {
+    const secondPool = firstPool.filter((m) => m.id !== chosenR1.id);
+    const fallbackSecond = restrictedPool.filter((m) => m.id !== chosenR1.id);
+    chosenR2 = pickRandom(secondPool.length > 0 ? secondPool : fallbackSecond, rng);
+  }
 
   return {
     missionIds: [chosenFree.id, chosenR1.id, chosenR2.id],

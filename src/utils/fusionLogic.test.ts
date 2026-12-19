@@ -530,3 +530,26 @@ test('executeAllPendingFusions executes all ready standard fusions in one batch 
   );
 });
 
+test('Eishin Flash prodigious lenticular is excluded from Fusión Prodigiosa because it is expedition-exclusive', () => {
+  const def = CARD_MAP['prod-uma-eishin-flash'];
+  assert.ok(def);
+  assert.equal(def.prodigiousExpeditionExclusive, true);
+  assert.equal(def.prodigiousExcludeFromPacks, true);
+  assert.deepEqual(getProdigiousSourceCardIds(def), []);
+
+  const umaCopies = Array.from({ length: 30 }, (_, i) =>
+    createCardInstance('uma-eishin-flash', 'holo', () => 0.1 + (i % 10) * 0.05)
+  );
+  const candidates = getProdigiousFusionCandidates(umaCopies, new Set(), 999);
+  assert.equal(
+    candidates.some((c) => c.prodigiousCard.id === 'prod-uma-eishin-flash'),
+    false
+  );
+  assert.throws(() =>
+    executeProdigiousFusion(
+      umaCopies,
+      'prod-uma-eishin-flash',
+      umaCopies.slice(0, 25).map((c) => c.instanceId)
+    )
+  );
+});

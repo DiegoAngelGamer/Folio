@@ -820,12 +820,21 @@ function drawCardFooterOnCanvas(
     goldGrad.addColorStop(1, '#B45309');
     ctx.fillStyle = goldGrad;
   } else if (finishId === 'lenticular') {
-    const prismGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
-    prismGrad.addColorStop(0, '#67E8F9');
-    prismGrad.addColorStop(0.32, '#F8FAFC');
-    prismGrad.addColorStop(0.65, '#FDE047');
-    prismGrad.addColorStop(1, '#F472B6');
-    ctx.fillStyle = prismGrad;
+    if (card.customShaderTheme === 'imperial-gold') {
+      const imperialGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+      imperialGrad.addColorStop(0, '#FFF8E7');
+      imperialGrad.addColorStop(0.38, '#E6C27A');
+      imperialGrad.addColorStop(0.72, '#B88A3B');
+      imperialGrad.addColorStop(1, '#F5E4B7');
+      ctx.fillStyle = imperialGrad;
+    } else {
+      const prismGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+      prismGrad.addColorStop(0, '#67E8F9');
+      prismGrad.addColorStop(0.32, '#F8FAFC');
+      prismGrad.addColorStop(0.65, '#FDE047');
+      prismGrad.addColorStop(1, '#F472B6');
+      ctx.fillStyle = prismGrad;
+    }
   } else {
     ctx.fillStyle = '#FFFFFF';
   }
@@ -961,31 +970,38 @@ export function getCardOverlayCanvas(
       drawStar(21, OVERLAY_H - 21, 8.5);
       drawStar(OVERLAY_W - 21, OVERLAY_H - 21, 8.5);
     } else if (finishId === 'lenticular') {
-      const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
-      rimGrad.addColorStop(0, '#67E8F9');
-      rimGrad.addColorStop(0.34, '#E0E7FF');
-      rimGrad.addColorStop(0.66, '#FDE047');
-      rimGrad.addColorStop(1, '#EC4899');
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, OVERLAY_W - 8, OVERLAY_H - 8);
+      if (card.customShaderTheme === 'imperial-gold') {
+        // Reserve full rim aesthetics for the live 3D embossed gold-foil shader
+        ctx.strokeStyle = 'rgba(12, 10, 14, 0.78)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, OVERLAY_W - 4, OVERLAY_H - 4);
+      } else {
+        const rimGrad = ctx.createLinearGradient(0, 0, OVERLAY_W, OVERLAY_H);
+        rimGrad.addColorStop(0, '#67E8F9');
+        rimGrad.addColorStop(0.34, '#E0E7FF');
+        rimGrad.addColorStop(0.66, '#FDE047');
+        rimGrad.addColorStop(1, '#EC4899');
+        ctx.strokeStyle = rimGrad;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, OVERLAY_W - 8, OVERLAY_H - 8);
 
-      // Recessed inner acrylic chamber shadow bevel
-      ctx.strokeStyle = 'rgba(4, 8, 18, 0.48)';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(13, 13, OVERLAY_W - 26, OVERLAY_H - 26);
+        // Recessed inner acrylic chamber shadow bevel
+        ctx.strokeStyle = 'rgba(4, 8, 18, 0.48)';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(13, 13, OVERLAY_W - 26, OVERLAY_H - 26);
 
-      // Precision optical lens alignment calibration ticks at corners
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = 2;
-      const m = 28;
-      const t = 18;
-      ctx.beginPath();
-      ctx.moveTo(m, m + t); ctx.lineTo(m, m); ctx.lineTo(m + t, m);
-      ctx.moveTo(OVERLAY_W - m - t, m); ctx.lineTo(OVERLAY_W - m, m); ctx.lineTo(OVERLAY_W - m, m + t);
-      ctx.moveTo(m, OVERLAY_H - m - t); ctx.lineTo(m, OVERLAY_H - m); ctx.lineTo(m + t, OVERLAY_H - m);
-      ctx.moveTo(OVERLAY_W - m - t, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m - t);
-      ctx.stroke();
+        // Precision optical lens alignment calibration ticks at corners
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 2;
+        const m = 28;
+        const t = 18;
+        ctx.beginPath();
+        ctx.moveTo(m, m + t); ctx.lineTo(m, m); ctx.lineTo(m + t, m);
+        ctx.moveTo(OVERLAY_W - m - t, m); ctx.lineTo(OVERLAY_W - m, m); ctx.lineTo(OVERLAY_W - m, m + t);
+        ctx.moveTo(m, OVERLAY_H - m - t); ctx.lineTo(m, OVERLAY_H - m); ctx.lineTo(m + t, OVERLAY_H - m);
+        ctx.moveTo(OVERLAY_W - m - t, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m); ctx.lineTo(OVERLAY_W - m, OVERLAY_H - m - t);
+        ctx.stroke();
+      }
     } else {
       ctx.strokeStyle = borderColor;
       ctx.lineWidth = 7;
@@ -1612,6 +1628,389 @@ export function getSantaHatCanvas(): HTMLCanvasElement {
   ctx.restore();
 
   cachedSantaHatCanvas = canvas;
+  return canvas;
+}
+
+let cachedImperialFiligreeCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Generates a 1024x1430 linear multi-channel data map for Eishin Flash LP's
+ * bespoke Baroque + Art Deco gold-foil stamping and velvet matte bezel:
+ *   R = Gold-foil mask (0..1)
+ *   G = Velvet matte obsidian frame mask (0..1)
+ *   B = Embossed micro-bevel height field (0..1)
+ *   A = Always 255 to avoid premultiplication loss
+ */
+export function getImperialFiligreeCanvas(): HTMLCanvasElement {
+  if (cachedImperialFiligreeCanvas) return cachedImperialFiligreeCanvas;
+  const W = OVERLAY_W;
+  const H = OVERLAY_H;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  ctx.fillStyle = 'rgb(0, 0, 0)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // G channel: Velvet matte border band + subtle concave corner spandrels
+  ctx.save();
+  ctx.fillStyle = 'rgb(0, 255, 0)';
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  // Cut out central portrait window cleanly (with graceful Art Deco chamfered corners)
+  const wi = 52;
+  const wn = 44;
+  ctx.moveTo(wi + wn, wi);
+  ctx.lineTo(W - wi - wn, wi);
+  ctx.lineTo(W - wi, wi + wn);
+  ctx.lineTo(W - wi, H - wi - wn);
+  ctx.lineTo(W - wi - wn, H - wi);
+  ctx.lineTo(wi + wn, H - wi);
+  ctx.lineTo(wi, H - wi - wn);
+  ctx.lineTo(wi, wi + wn);
+  ctx.closePath();
+  ctx.fill('evenodd');
+
+  // Subtle corner matte gussets tucked strictly behind the corner filigree scrolls
+  const drawMatteCornerGusset = () => {
+    ctx.beginPath();
+    ctx.moveTo(wi, wi);
+    ctx.lineTo(wi + 148, wi);
+    ctx.quadraticCurveTo(wi + 66, wi + 66, wi, wi + 148);
+    ctx.closePath();
+    ctx.fill();
+  };
+  for (const [sx, sy] of [
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+  ] as const) {
+    ctx.save();
+    ctx.translate(sx === 1 ? 0 : W, sy === 1 ? 0 : H);
+    ctx.scale(sx, sy);
+    ctx.fillStyle = 'rgb(0, 215, 0)';
+    drawMatteCornerGusset();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Dedicated offscreen canvas for R (gold foil mask) + B (embossed height) so channels stay isolated
+  const foilCanvas = document.createElement('canvas');
+  foilCanvas.width = W;
+  foilCanvas.height = H;
+  const fctx = foilCanvas.getContext('2d');
+  if (fctx) {
+    fctx.lineCap = 'round';
+    fctx.lineJoin = 'round';
+
+    const drawStagedPath = (
+      drawFn: (c: CanvasRenderingContext2D) => void,
+      width: number,
+      intensity = 1
+    ) => {
+      // Soft wide bevel slope -> blue channel only
+      fctx.strokeStyle = `rgba(0, 0, ${Math.round(115 * intensity)}, 0.55)`;
+      fctx.lineWidth = width + 7.5;
+      drawFn(fctx);
+      fctx.stroke();
+
+      // Mid shoulder
+      fctx.strokeStyle = `rgba(205, 0, ${Math.round(190 * intensity)}, 0.85)`;
+      fctx.lineWidth = width + 2.8;
+      drawFn(fctx);
+      fctx.stroke();
+
+      // Sharp stamped crest
+      fctx.strokeStyle = `rgb(255, 0, ${Math.round(255 * intensity)})`;
+      fctx.lineWidth = Math.max(1.1, width);
+      drawFn(fctx);
+      fctx.stroke();
+    };
+
+    const drawSolidGold = (drawFn: (c: CanvasRenderingContext2D) => void, intensity = 1) => {
+      fctx.fillStyle = `rgb(${Math.round(255 * intensity)}, 0, ${Math.round(240 * intensity)})`;
+      drawFn(fctx);
+      fctx.fill();
+    };
+
+    const traceRect = (c: CanvasRenderingContext2D, inset: number, notch: number) => {
+      const x0 = inset;
+      const y0 = inset;
+      const x1 = W - inset;
+      const y1 = H - inset;
+      c.beginPath();
+      c.moveTo(x0 + notch, y0);
+      c.lineTo(x1 - notch, y0);
+      c.lineTo(x1, y0 + notch);
+      c.lineTo(x1, y1 - notch);
+      c.lineTo(x1 - notch, y1);
+      c.lineTo(x0 + notch, y1);
+      c.lineTo(x0, y1 - notch);
+      c.lineTo(x0, y0 + notch);
+      c.closePath();
+    };
+
+    // 1. Outer crisp gold lip + double Art Deco framing rails
+    drawStagedPath((c) => traceRect(c, 10, 14), 4.6, 1.0);
+    drawStagedPath((c) => traceRect(c, 22, 22), 1.8, 0.92);
+    drawStagedPath((c) => traceRect(c, 48, 40), 2.8, 1.0);
+    drawStagedPath((c) => traceRect(c, 58, 46), 1.25, 0.88);
+
+    // 2. Delicate repeating guilloche bead/diamond rail inside velvet matte channel (inset 35px)
+    const rail = 35;
+    for (let x = 156; x <= W - 156; x += 36) {
+      for (const y of [rail, H - rail]) {
+        const isMajor = Math.round((x - 156) / 36) % 2 === 0;
+        const rx = isMajor ? 8.5 : 4.2;
+        const ry = isMajor ? 4.2 : 2.6;
+        drawSolidGold((c) => {
+          c.beginPath();
+          c.moveTo(x, y - ry);
+          c.lineTo(x + rx, y);
+          c.lineTo(x, y + ry);
+          c.lineTo(x - rx, y);
+          c.closePath();
+        }, isMajor ? 0.95 : 0.72);
+      }
+    }
+    for (let y = 178; y <= H - 178; y += 38) {
+      if (Math.abs(y - H / 2) < 92) continue; // Keep space clean for side watch clasps
+      for (const x of [rail, W - rail]) {
+        const isMajor = Math.round((y - 178) / 38) % 2 === 0;
+        const rx = isMajor ? 4.2 : 2.6;
+        const ry = isMajor ? 8.5 : 4.2;
+        drawSolidGold((c) => {
+          c.beginPath();
+          c.moveTo(x, y - ry);
+          c.lineTo(x + rx, y);
+          c.lineTo(x, y + ry);
+          c.lineTo(x - rx, y);
+          c.closePath();
+        }, isMajor ? 0.95 : 0.72);
+      }
+    }
+
+    // 3. Baroque Acanthus C-Scrolls + Stepped Art Deco Corner Medallions (all 4 corners)
+    const drawCornerFiligree = () => {
+      // Sweeping diagonal outer Baroque volute brace
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(56, 178);
+        c.bezierCurveTo(60, 126, 98, 98, 124, 92);
+        c.bezierCurveTo(98, 98, 126, 60, 178, 56);
+      }, 2.4, 1.0);
+
+      // Symmetrical twin Baroque S-scroll acanthus arms hugging the top & left rails
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(106, 58);
+        c.bezierCurveTo(148, 58, 178, 86, 204, 62);
+        c.bezierCurveTo(216, 50, 202, 34, 188, 44);
+      }, 1.9, 0.96);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(58, 106);
+        c.bezierCurveTo(58, 148, 86, 178, 62, 204);
+        c.bezierCurveTo(50, 216, 34, 202, 44, 188);
+      }, 1.9, 0.96);
+
+      // Secondary inner delicate curl flourishes (kept strictly inside corner triangle!)
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(64, 140);
+        c.bezierCurveTo(92, 136, 118, 114, 112, 92);
+        c.bezierCurveTo(108, 76, 86, 78, 86, 92);
+      }, 1.5, 0.9);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(140, 64);
+        c.bezierCurveTo(136, 92, 114, 118, 92, 112);
+        c.bezierCurveTo(76, 108, 78, 86, 92, 86);
+      }, 1.5, 0.9);
+
+      // Tiny teardrop acanthus leaves radiating along the diagonal
+      drawSolidGold((c) => {
+        c.beginPath();
+        c.moveTo(98, 98);
+        c.quadraticCurveTo(126, 84, 138, 102);
+        c.quadraticCurveTo(118, 114, 98, 98);
+        c.closePath();
+      }, 0.88);
+      drawSolidGold((c) => {
+        c.beginPath();
+        c.moveTo(98, 98);
+        c.quadraticCurveTo(84, 126, 102, 138);
+        c.quadraticCurveTo(114, 118, 98, 98);
+        c.closePath();
+      }, 0.88);
+
+      // Art Deco corner diamond rosette bezel (housing emerald cabochon placed by shader)
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(46, 20);
+        c.lineTo(72, 46);
+        c.lineTo(46, 72);
+        c.lineTo(20, 46);
+        c.closePath();
+      }, 2.4, 1.0);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.arc(46, 46, 12.5, 0, Math.PI * 2);
+      }, 1.7, 0.98);
+      // Four cardinal pinpoint star rays on corner rosette
+      for (const [rx, ry] of [
+        [46, 12],
+        [46, 80],
+        [12, 46],
+        [80, 46],
+      ] as const) {
+        drawSolidGold((c) => {
+          c.beginPath();
+          c.arc(rx, ry, 2.7, 0, Math.PI * 2);
+        }, 0.95);
+      }
+
+      // Stepped Deco inner elbow bracket
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(18, 114);
+        c.lineTo(36, 114);
+        c.lineTo(36, 94);
+        c.lineTo(58, 94);
+        c.lineTo(94, 58);
+        c.lineTo(94, 36);
+        c.lineTo(114, 36);
+        c.lineTo(114, 18);
+      }, 1.4, 0.9);
+    };
+
+    for (const [sx, sy] of [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ] as const) {
+      fctx.save();
+      fctx.translate(sx === 1 ? 0 : W, sy === 1 ? 0 : H);
+      fctx.scale(sx, sy);
+      drawCornerFiligree();
+      fctx.restore();
+    }
+
+    // 4. Top-Center Imperial Crown / Palmette Crest & Bottom Mirror Finial (strictly inside rim!)
+    const drawEdgeCrest = (isTop: boolean) => {
+      fctx.save();
+      fctx.translate(W / 2, isTop ? 0 : H);
+      fctx.scale(1, isTop ? 1 : -1);
+
+      // Winged Art Deco chevron bars flanking center
+      for (const side of [-1, 1] as const) {
+        fctx.save();
+        fctx.scale(side, 1);
+        drawStagedPath((c) => {
+          c.beginPath();
+          c.moveTo(30, 32);
+          c.lineTo(126, 32);
+          c.lineTo(148, 22);
+        }, 1.9, 0.98);
+        drawStagedPath((c) => {
+          c.beginPath();
+          c.moveTo(26, 48);
+          c.bezierCurveTo(64, 48, 86, 66, 128, 48);
+        }, 1.8, 0.95);
+        // Subtle curling acanthus wing tip
+        drawStagedPath((c) => {
+          c.beginPath();
+          c.moveTo(128, 48);
+          c.bezierCurveTo(146, 42, 152, 58, 138, 62);
+        }, 1.4, 0.88);
+        // Sunburst precision Deco rays behind top crest
+        if (isTop) {
+          for (let i = 1; i <= 3; i++) {
+            const dx = i * 16;
+            const dy = i * 4.5;
+            drawStagedPath((c) => {
+              c.beginPath();
+              c.moveTo(12 + dx * 0.4, 24);
+              c.lineTo(24 + dx, 12 + dy * 0.4);
+            }, 1.05, 0.82);
+          }
+        }
+        fctx.restore();
+      }
+
+      // Central faceted imperial lozenge bezel
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(0, 12);
+        c.lineTo(26, 35);
+        c.lineTo(0, 58);
+        c.lineTo(-26, 35);
+        c.closePath();
+      }, 2.4, 1.0);
+      drawSolidGold((c) => {
+        c.beginPath();
+        c.moveTo(0, 62);
+        c.lineTo(6, 70);
+        c.lineTo(0, 78);
+        c.lineTo(-6, 70);
+        c.closePath();
+      }, 0.92);
+      fctx.restore();
+    };
+    drawEdgeCrest(true);
+    drawEdgeCrest(false);
+
+    // 5. Left & Right Mid-Height Horological Watch Clasps (strictly hugging outer frame!)
+    for (const side of [-1, 1] as const) {
+      fctx.save();
+      fctx.translate(side === -1 ? 0 : W, H / 2);
+      fctx.scale(side === -1 ? 1 : -1, 1);
+
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(20, -68);
+        c.lineTo(35, -42);
+        c.lineTo(20, 0);
+        c.lineTo(35, 42);
+        c.lineTo(20, 68);
+      }, 1.9, 0.95);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(18, 0);
+        c.lineTo(38, -22);
+        c.lineTo(58, 0);
+        c.lineTo(38, 22);
+        c.closePath();
+      }, 2.2, 1.0);
+      drawSolidGold((c) => {
+        c.beginPath();
+        c.arc(38, 0, 5, 0, Math.PI * 2);
+      }, 0.95);
+      fctx.restore();
+    }
+
+    // Merge G (velvet matte) with R+B (gold mask + height relief) into cached canvas
+    const gData = ctx.getImageData(0, 0, W, H);
+    const fData = fctx.getImageData(0, 0, W, H);
+    const out = gData.data;
+    const src = fData.data;
+    for (let i = 0; i < out.length; i += 4) {
+      out[i] = src[i];       // R: gold foil mask
+      // out[i + 1] stays G: velvet matte obsidian mask
+      out[i + 2] = src[i + 2]; // B: embossed micro-bevel height
+      out[i + 3] = 255;        // A: opaque to prevent premultiplication loss
+    }
+    ctx.putImageData(gData, 0, 0);
+  }
+
+  cachedImperialFiligreeCanvas = canvas;
   return canvas;
 }
 

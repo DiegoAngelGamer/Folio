@@ -66,7 +66,9 @@ import {
   computeSelectionFireScore,
   createDefaultDaglatroProfile,
   createNewRun,
+  detectJokerStateTriggers,
   discardCards,
+  discardCardsWithFeedback,
   enterEndlessFromVictory,
   enterShopFromCashOut,
   formatCardLabel,
@@ -120,6 +122,7 @@ import {
   type ConsumableVisualEffect,
   type DaglatroProfileState,
   type DaglatroRunState,
+  type JokerTriggerFeedback,
   type PlayingCard,
   type ScoringStepEvent,
   type WheelFortuneResult,
@@ -740,6 +743,12 @@ export function DaglatroCenter({
   const [packHandSortMode, setPackHandSortMode] = useState<'rank' | 'suit' | null>(null);
   const [boosterClosingFinalRun, setBoosterClosingFinalRun] = useState<DaglatroRunState | null>(null);
   const boosterClosing = Boolean(boosterClosingFinalRun);
+  const isBoosterLocked =
+    boosterClosing ||
+    (run.phase === 'booster_open' &&
+      (!run.openedBooster ||
+        run.openedBooster.picksRemaining <= 0 ||
+        run.openedBooster.options.length === 0));
   const [runInfoOpen, setRunInfoOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | 'instant'>('1x');
@@ -833,6 +842,129 @@ export function DaglatroCenter({
   const centerCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const playFlightElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const editionAnimTimerRef = useRef<number | null>(null);
+  const prevMoneyRef = useRef<{ runId: string; money: number }>({
+    runId: run.runId,
+    money: run.money,
+  });
+  const suppressNextMoneyDiffRef = useRef(false);
+  const moneyPopTimerRef = useRef<number | null>(null);
+  const moneyPopSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (moneyPopTimerRef.current !== null) {
+        window.clearTimeout(moneyPopTimerRef.current);
+        moneyPopTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevMoneyRef.current;
+    prevMoneyRef.current = { runId: run.runId, money: run.money };
+    if (prev.runId !== run.runId) return;
+    if (suppressNextMoneyDiffRef.current) {
+      suppressNextMoneyDiffRef.current = false;
+      return;
+    }
+    const delta = run.money - prev.money;
+    if (delta < 0) {
+      const seq = ++moneyPopSeqRef.current;
+      soundEngine.playDaglatroMoneySpend();
+      setMoneyPopDelta({ key: seq, amount: delta });
+      if (moneyPopTimerRef.current !== null) {
+        window.clearTimeout(moneyPopTimerRef.current);
+      }
+      moneyPopTimerRef.current = window.setTimeout(() => {
+        moneyPopTimerRef.current = null;
+        setMoneyPopDelta((cur) => (cur?.key === seq ? null : cur));
+      }, 1150);
+    }
+  }, [run.runId, run.money]);
+  const [jokerTriggerPopups, setJokerTriggerPopups] = useState<
+    Record<
+      string,
+      {
+        id: string;
+        deltaText: string;
+        tone: JokerTriggerFeedback['tone'];
+        seq: number;
+      }
+    >
+  >({});
+  const jokerTriggerSeqRef = useRef(0);
+  const jokerTriggerTimersRef = useRef<number[]>([]);
+  const prevJokerDiffRunRef = useRef<DaglatroRunState>(run);
+  const suppressNextJokerDiffRef = useRef(false);
+
+  const playJokerTriggerToneSound = useCallback((tone: JokerTriggerFeedback['tone']) => {
+    if (tone === 'money') {
+      soundEngine.playDaglatroCashOut();
+    } else if (tone === 'chips') {
+      soundEngine.playDaglatroChipBlip(1, 3);
+    } else if (tone === 'mult') {
+      soundEngine.playDaglatroMultHit(false, 1);
+    } else if (tone === 'xmult') {
+      soundEngine.playDaglatroMultHit(true, 2);
+    } else {
+      soundEngine.playDaglatroChipBlip(0, 2);
+    }
+  }, []);
+
+  const triggerJokerFeedbacks = useCallback(
+    (items: JokerTriggerFeedback[]) => {
+      if (items.length === 0) return;
+      items.forEach((item, idx) => {
+        const delayMs = idx * 120;
+        const startTimer = window.setTimeout(() => {
+          const seq = ++jokerTriggerSeqRef.current;
+          playJokerTriggerToneSound(item.tone);
+          setJokerTriggerPopups((prev) => ({
+            ...prev,
+            [item.jokerInstanceId]: {
+              id: item.id,
+              deltaText: item.deltaText,
+              tone: item.tone,
+              seq,
+            },
+          }));
+          const clearTimer = window.setTimeout(() => {
+            setJokerTriggerPopups((prev) => {
+              const cur = prev[item.jokerInstanceId];
+              if (!cur || cur.seq !== seq) return prev;
+              const next = { ...prev };
+              delete next[item.jokerInstanceId];
+              return next;
+            });
+          }, 920);
+          jokerTriggerTimersRef.current.push(clearTimer);
+        }, delayMs);
+        jokerTriggerTimersRef.current.push(startTimer);
+      });
+    },
+    [playJokerTriggerToneSound]
+  );
+
+  useEffect(() => {
+    return () => {
+      jokerTriggerTimersRef.current.forEach((id) => window.clearTimeout(id));
+      jokerTriggerTimersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    const prevRun = prevJokerDiffRunRef.current;
+    prevJokerDiffRunRef.current = run;
+    if (suppressNextJokerDiffRef.current) {
+      suppressNextJokerDiffRef.current = false;
+      return;
+    }
+    if (scoringPlayback || retiringHand || prevRun === run) return;
+    const diffTriggers = detectJokerStateTriggers(prevRun, run);
+    if (diffTriggers.length > 0) {
+      triggerJokerFeedbacks(diffTriggers);
+    }
+  }, [run, scoringPlayback, retiringHand, triggerJokerFeedbacks]);
   const nopeAnimTimerRef = useRef<number | null>(null);
   const discardTimerRef = useRef<number | null>(null);
   const playSlideTimerRef = useRef<number | null>(null);
@@ -845,6 +977,7 @@ export function DaglatroCenter({
   const tarotFxTimersRef = useRef<number[]>([]);
   const retireTimersRef = useRef<number[]>([]);
   const boosterCloseTimerRef = useRef<number | null>(null);
+  const boosterClosingRef = useRef(false);
   const handPanelTimerRef = useRef<number | null>(null);
   const newlyDrawnTimerRef = useRef<number | null>(null);
   const prevRunPhaseRef = useRef<DaglatroRunState['phase']>(initialRun.phase);
@@ -1076,11 +1209,17 @@ export function DaglatroCenter({
       }
 
       if (effect.moneyDelta !== 0) {
-        setMoneyPopDelta({ key: Date.now(), amount: effect.moneyDelta });
+        suppressNextMoneyDiffRef.current = true;
+        const seq = ++moneyPopSeqRef.current;
+        setMoneyPopDelta({ key: seq, amount: effect.moneyDelta });
         soundEngine.playTarotMoneyBurst();
-        tarotFxTimersRef.current.push(
-          window.setTimeout(() => setMoneyPopDelta(null), 1200)
-        );
+        if (moneyPopTimerRef.current !== null) {
+          window.clearTimeout(moneyPopTimerRef.current);
+        }
+        moneyPopTimerRef.current = window.setTimeout(() => {
+          moneyPopTimerRef.current = null;
+          setMoneyPopDelta((cur) => (cur?.key === seq ? null : cur));
+        }, 1200);
       }
 
       if (effect.suitChangedCardIds.length > 0) {
@@ -1533,6 +1672,7 @@ export function DaglatroCenter({
         triggerDestroyedCardsVisual(playback.destroyedCards, rects);
       }
       const finalRun = applyActiveHandSort(playback.nextRun);
+      suppressNextJokerDiffRef.current = true;
       setScoringPlayback(null);
       beginBlindWinRetirementOrCommit(finalRun);
     },
@@ -1614,6 +1754,9 @@ export function DaglatroCenter({
 
     if (currEvent.editionTrigger) {
       soundEngine.playBalatroEdition(currEvent.editionTrigger);
+      if (currEvent.tone === 'money') {
+        soundEngine.playDaglatroCashOut();
+      }
     } else {
       const cue = getDaglatroScoringStepAudio(scoringPlayback.events, scoringPlayback.stepIndex);
       if (cue.kind === 'chips') {
@@ -1957,7 +2100,12 @@ export function DaglatroCenter({
     }
 
     soundEngine.playDaglatroDiscardSlide();
-    const next = applyActiveHandSort(discardCards(run, orderedSelectedIds));
+    const discardRes = discardCardsWithFeedback(run, orderedSelectedIds);
+    const next = applyActiveHandSort(discardRes.run);
+    if (discardRes.triggers.length > 0) {
+      suppressNextJokerDiffRef.current = true;
+      triggerJokerFeedbacks(discardRes.triggers);
+    }
 
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -2095,7 +2243,8 @@ export function DaglatroCenter({
     if (
       scoringPlayback ||
       retiringHand ||
-      boosterClosing ||
+      boosterClosingRef.current ||
+      isBoosterLocked ||
       pendingTearPackId ||
       run.phase !== 'booster_open'
     ) {
@@ -2123,7 +2272,8 @@ export function DaglatroCenter({
       e.button !== 0 ||
       scoringPlayback ||
       retiringHand ||
-      boosterClosing ||
+      boosterClosingRef.current ||
+      isBoosterLocked ||
       pendingTearPackId ||
       run.phase !== 'booster_open' ||
       !packHand ||
@@ -2256,7 +2406,15 @@ export function DaglatroCenter({
   };
 
   const handleTogglePackSort = (mode: 'rank' | 'suit') => {
-    if (scoringPlayback || retiringHand || boosterClosing || pendingTearPackId) return;
+    if (
+      scoringPlayback ||
+      retiringHand ||
+      boosterClosingRef.current ||
+      isBoosterLocked ||
+      pendingTearPackId
+    ) {
+      return;
+    }
     soundEngine.playCardSlide(0.55);
     if (packHandSortMode === mode) {
       setPackHandSortMode(null);
@@ -2268,13 +2426,20 @@ export function DaglatroCenter({
 
   const commitFinalBoosterState = useCallback(
     (finalRun: DaglatroRunState) => {
-      setBoosterClosingFinalRun(null);
       if (finalRun.phase === 'booster_open' && finalRun.openedBooster) {
+        boosterClosingRef.current = false;
+        setBoosterClosingFinalRun(null);
         setPackHandSortMode(null);
         setPendingTearPackId(finalRun.openedBooster.packId);
         setRun(finalRun);
       } else {
-        triggerPhaseTransition('booster_exit', () => setRun(finalRun));
+        boosterClosingRef.current = true;
+        setBoosterClosingFinalRun(finalRun);
+        triggerPhaseTransition('booster_exit', () => {
+          setRun(finalRun);
+          setBoosterClosingFinalRun(null);
+          boosterClosingRef.current = false;
+        });
       }
     },
     [triggerPhaseTransition]
@@ -2295,6 +2460,8 @@ export function DaglatroCenter({
         setRun(applyActivePackHandSort(finalRun));
         return;
       }
+
+      boosterClosingRef.current = true;
 
       const prefersReduced =
         typeof window !== 'undefined' &&
@@ -2331,7 +2498,15 @@ export function DaglatroCenter({
   );
 
   const handleUseConsumable = (item: ConsumableInstance) => {
-    if (scoringPlayback || retiringHand || boosterClosing || pendingTearPackId) return;
+    if (
+      scoringPlayback ||
+      retiringHand ||
+      boosterClosingRef.current ||
+      isBoosterLocked ||
+      pendingTearPackId
+    ) {
+      return;
+    }
     const isBoosterContext = run.phase === 'booster_open';
     const activeSelectedIds = isBoosterContext ? orderedPackSelectedIds : orderedSelectedIds;
 
@@ -2444,6 +2619,7 @@ export function DaglatroCenter({
     setMoneyPopDelta(null);
     setHandPanelEntering(false);
     setPendingTearPackId(null);
+    boosterClosingRef.current = false;
     setBoosterClosingFinalRun(null);
     setPackHandSortMode(null);
     setSelectedCardIds([]);
@@ -2952,20 +3128,21 @@ export function DaglatroCenter({
                 </span>
               </div>
               <div
+                key={moneyPopDelta && moneyPopDelta.amount < 0 ? `spend_${moneyPopDelta.key}` : 'money_tile'}
                 data-testid="daglatro-money-tile"
                 className={`relative overflow-visible p-2 bg-[#121721] border border-[#F59E0B]/35 flex items-center justify-between ${getAsmCls(5, 'left')} ${
-                  moneyPopDelta ? 'ring-1 ring-[#FFE600] shadow-[0_0_16px_rgba(250,204,21,0.45)]' : ''
+                  moneyPopDelta
+                    ? moneyPopDelta.amount < 0
+                      ? 'ring-2 ring-[#FFE600] shadow-[0_0_22px_rgba(255,230,0,0.68)] animate-daglatro-money-spend'
+                      : 'ring-1 ring-[#FFE600] shadow-[0_0_16px_rgba(250,204,21,0.45)]'
+                    : ''
                 }`}
               >
                 {moneyPopDelta && (
                   <span
                     key={moneyPopDelta.key}
                     data-testid="daglatro-money-pop"
-                    className={`pointer-events-none absolute -top-2 left-1/2 z-30 px-2 py-0.5 font-mono-num text-xs font-black whitespace-nowrap shadow-lg animate-daglatro-money-pop ${
-                      moneyPopDelta.amount >= 0
-                        ? 'bg-[#FFE600] text-[#111316]'
-                        : 'bg-[#EF4444] text-white'
-                    }`}
+                    className="pointer-events-none absolute -top-2 left-1/2 z-30 px-2 py-0.5 font-mono-num text-xs font-black whitespace-nowrap shadow-lg animate-daglatro-money-pop bg-[#FFE600] text-[#111316]"
                   >
                     {moneyPopDelta.amount >= 0
                       ? `+$${moneyPopDelta.amount}`
@@ -2977,7 +3154,11 @@ export function DaglatroCenter({
                 </span>
                 <span
                   className={`font-mono-num text-base font-bold transition-transform duration-200 ${
-                    moneyPopDelta ? 'scale-115' : ''
+                    moneyPopDelta
+                      ? moneyPopDelta.amount < 0
+                        ? 'scale-95 text-[#FFE600]'
+                        : 'scale-115'
+                      : ''
                   } ${run.money < 0 ? 'text-[#F87171]' : 'text-[#FBBF24]'}`}
                 >
                   ${run.money}
@@ -3106,6 +3287,32 @@ export function DaglatroCenter({
                       (isActiveStep && Boolean(activePlaybackEvent?.editionTrigger)) ||
                       editionAnimJokerId === j.instanceId;
                     const isTarotPulsed = tarotJokerPulseIds.includes(j.instanceId);
+                    const jokerPopup = jokerTriggerPopups[j.instanceId] ?? null;
+                    const activePopup = jokerPopup
+                      ? {
+                          key: `popup_${jokerPopup.seq}`,
+                          deltaText: jokerPopup.deltaText,
+                          tone: jokerPopup.tone,
+                          isLivePopup: true,
+                        }
+                      : isActiveStep && activePlaybackEvent
+                      ? {
+                          key: activePlaybackEvent.id,
+                          deltaText: activePlaybackEvent.deltaText,
+                          tone: activePlaybackEvent.tone,
+                          isLivePopup: false,
+                        }
+                      : null;
+                    const popupToneClass =
+                      activePopup?.tone === 'money'
+                        ? 'bg-[#10B981] text-[#052E16] border border-[#FDE047] shadow-[0_6px_18px_rgba(16,185,129,0.5)]'
+                        : activePopup?.tone === 'chips'
+                        ? 'bg-[#0284C7] text-white border border-[#7DD3FC] shadow-[0_6px_18px_rgba(2,132,199,0.45)]'
+                        : activePopup?.tone === 'mult'
+                        ? 'bg-[#DC2626] text-white border border-[#FCA5A5] shadow-[0_6px_18px_rgba(220,38,38,0.45)]'
+                        : activePopup?.tone === 'xmult'
+                        ? 'bg-[#7C3AED] text-white border border-[#DDD6FE] shadow-[0_6px_18px_rgba(124,58,237,0.5)]'
+                        : 'bg-[#FFE600] text-[#111316] border border-[#FEF08A]';
                     const isFolioNonBalatro = Boolean(
                       spec?.isUmamusume ||
                         spec?.isWarframe ||
@@ -3191,7 +3398,7 @@ export function DaglatroCenter({
                         style={{
                           width: `${jokerSlotCardWidth}px`,
                           marginLeft: idx === 0 ? '0px' : `${jokerOverlapMarginLeft}px`,
-                          zIndex: isBeingDragged ? 60 : isActiveStep || isArmedSell ? 40 : idx + 1,
+                          zIndex: isBeingDragged ? 60 : isActiveStep || jokerPopup || isArmedSell ? 40 : idx + 1,
                           transform: jokerTransform,
                           transition: isBeingDragged
                             ? 'none'
@@ -3202,6 +3409,8 @@ export function DaglatroCenter({
                         } ${
                           isTarotPulsed
                             ? 'animate-daglatro-tarot-morph'
+                            : jokerPopup
+                            ? 'animate-daglatro-joker-wobble'
                             : isEditionStep
                             ? 'animate-daglatro-edition-hit'
                             : isActiveStep
@@ -3209,9 +3418,17 @@ export function DaglatroCenter({
                             : ''
                         } ${j.disabledForHand ? 'opacity-55' : ''}`}
                       >
-                        {isActiveStep && activePlaybackEvent && (
-                          <div className="absolute -top-3 left-1/2 z-30 px-2 py-0.5 bg-[#FFE600] text-[#111316] text-[11px] font-mono-num font-bold whitespace-nowrap shadow animate-daglatro-float-badge pointer-events-none">
-                            {activePlaybackEvent.deltaText}
+                        {activePopup && (
+                          <div
+                            key={activePopup.key}
+                            data-testid={`joker-trigger-badge-${j.jokerId}`}
+                            className={`absolute -top-3.5 left-1/2 z-30 px-2.5 py-0.5 text-[11px] font-mono-num font-black whitespace-nowrap pointer-events-none rounded-[3px] ${popupToneClass} ${
+                              activePopup.isLivePopup
+                                ? 'animate-daglatro-joker-badge'
+                                : 'animate-daglatro-float-badge'
+                            }`}
+                          >
+                            {activePopup.deltaText}
                           </div>
                         )}
 
@@ -3219,8 +3436,10 @@ export function DaglatroCenter({
                           className={`relative w-full rounded-[4px] transition-shadow ${
                             isArmedSell
                               ? 'ring-2 ring-[#EF4444] shadow-[0_0_24px_rgba(239,68,68,0.65)]'
-                              : isActiveStep
-                              ? 'ring-2 ring-[#FFE600] shadow-[0_0_20px_rgba(255,230,0,0.45)]'
+                              : isActiveStep || jokerPopup
+                              ? activePopup?.tone === 'money'
+                                ? 'ring-2 ring-[#34D399] shadow-[0_0_22px_rgba(16,185,129,0.55)]'
+                                : 'ring-2 ring-[#FFE600] shadow-[0_0_20px_rgba(255,230,0,0.45)]'
                               : j.disabledForHand
                               ? 'ring-2 ring-[#EF4444]/80'
                               : ''
@@ -5281,8 +5500,9 @@ export function DaglatroCenter({
                   <TacticalButton
                     variant="outline"
                     size="sm"
-                    disabled={boosterClosing}
+                    disabled={isBoosterLocked}
                     onClick={() => {
+                      if (boosterClosingRef.current || isBoosterLocked) return;
                       soundEngine.playUiSwitch('tab');
                       setPackSelectedCardIds([]);
                       setArmedConsumableId(null);
@@ -5294,14 +5514,23 @@ export function DaglatroCenter({
                         unlockedWarframeIds,
                         unlockedHonkaiIds
                       );
+                      if (next === run) return;
                       setPendingTearPackId(
                         next.phase === 'booster_open' && next.openedBooster
                           ? next.openedBooster.packId
                           : null
                       );
                       if (next.phase !== 'booster_open') {
-                        triggerPhaseTransition('booster_exit', () => setRun(next));
+                        boosterClosingRef.current = true;
+                        setBoosterClosingFinalRun(next);
+                        triggerPhaseTransition('booster_exit', () => {
+                          setRun(next);
+                          setBoosterClosingFinalRun(null);
+                          boosterClosingRef.current = false;
+                        });
                       } else {
+                        boosterClosingRef.current = false;
+                        setBoosterClosingFinalRun(null);
                         setRun(next);
                       }
                     }}
@@ -5333,7 +5562,7 @@ export function DaglatroCenter({
                             variant="hazard"
                             size="sm"
                             disabled={
-                              boosterClosing ||
+                              isBoosterLocked ||
                               orderedPackSelectedIds.length < aSpec.minSelect ||
                               orderedPackSelectedIds.length > aSpec.maxSelect
                             }
@@ -5344,7 +5573,7 @@ export function DaglatroCenter({
                           <TacticalButton
                             variant="outline"
                             size="sm"
-                            disabled={boosterClosing}
+                            disabled={isBoosterLocked}
                             onClick={() => setArmedConsumableId(null)}
                           >
                             Cancelar
@@ -5354,7 +5583,11 @@ export function DaglatroCenter({
                     );
                   })()}
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div
+                  className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${
+                    isBoosterLocked ? 'pointer-events-none opacity-85' : ''
+                  }`}
+                >
                   {run.openedBooster.options.map((opt) => {
                     if (opt.kind === 'joker') {
                       const spec = getAnyJokerSpec(opt.jokerId);
@@ -5455,8 +5688,9 @@ export function DaglatroCenter({
                           <TacticalButton
                             variant="hazard"
                             size="sm"
-                            disabled={boosterClosing}
+                            disabled={isBoosterLocked}
                             onClick={() => {
+                              if (boosterClosingRef.current || isBoosterLocked) return;
                               setHoveredTooltip(null);
                               setArmedConsumableId(null);
                               const res = pickBoosterOption(
@@ -5511,8 +5745,9 @@ export function DaglatroCenter({
                           <TacticalButton
                             variant="hazard"
                             size="sm"
-                            disabled={boosterClosing}
+                            disabled={isBoosterLocked}
                             onClick={() => {
+                              if (boosterClosingRef.current || isBoosterLocked) return;
                               setHoveredTooltip(null);
                               setArmedConsumableId(null);
                               const res = pickBoosterOption(
@@ -5624,8 +5859,9 @@ export function DaglatroCenter({
                         <TacticalButton
                           variant={hasValidSelection ? 'hazard' : 'outline'}
                           size="sm"
-                          disabled={boosterClosing}
+                          disabled={isBoosterLocked}
                           onClick={() => {
+                            if (boosterClosingRef.current || isBoosterLocked) return;
                             setHoveredTooltip(null);
                             setArmedConsumableId(null);
                             const packRects = captureCardRects(packCardElMapRef.current);
@@ -5701,7 +5937,7 @@ export function DaglatroCenter({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={boosterClosing}
+                          disabled={isBoosterLocked}
                           aria-pressed={packHandSortMode === 'rank'}
                           data-testid="pack-sort-rank-toggle"
                           onClick={() => handleTogglePackSort('rank')}
@@ -5715,7 +5951,7 @@ export function DaglatroCenter({
                         </button>
                         <button
                           type="button"
-                          disabled={boosterClosing}
+                          disabled={isBoosterLocked}
                           aria-pressed={packHandSortMode === 'suit'}
                           data-testid="pack-sort-suit-toggle"
                           onClick={() => handleTogglePackSort('suit')}
@@ -5730,7 +5966,7 @@ export function DaglatroCenter({
                         {orderedPackSelectedIds.length > 0 && (
                           <button
                             type="button"
-                            disabled={boosterClosing}
+                            disabled={isBoosterLocked}
                             onClick={() => setPackSelectedCardIds([])}
                             className="px-2 py-0.5 text-[11px] text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer disabled:opacity-45"
                           >

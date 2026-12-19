@@ -120,12 +120,14 @@ import {
 import { scheduleBackgroundDeadline } from './utils/backgroundTimer';
 import { daglatroMusic } from './utils/daglatroMusicPlayer';
 import { soundEngine } from './utils/soundEngine';
+import type { AudioMixerPrefs } from './utils/audioMixer';
 import {
   peekHardwareAcceleration,
   scheduleHardwareAccelerationProbe,
   setManualPerformanceModeEnabled,
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
+import { AudioHoverTrigger } from './components/AudioHoverTrigger';
 import { CollectibleCard } from './components/CollectibleCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
@@ -247,6 +249,9 @@ function FolioStudioApp() {
   const [collectionTabKey, setCollectionTabKey] = useState<'cards' | 'wildcard' | 'stats'>('cards');
   const [muted, setMuted] = useState(false);
   const [christmasMusicEnabled, setChristmasMusicEnabled] = useState(false);
+  const [mixerPrefs, setMixerPrefs] = useState<AudioMixerPrefs>(() =>
+    soundEngine.getAudioMixerPrefs()
+  );
   const [theme, setTheme] = useState<ThemeMode>(() => loadThemeMode());
 
   const [state, setState] = useState<CollectorState>(() => loadLocalState());
@@ -582,8 +587,13 @@ function FolioStudioApp() {
   useEffect(() => {
     if (expeditionState.activeExpedition) return;
     const now = Date.now();
+    const totalCompleted = Math.max(expeditionState.completedCount, state.expeditionsCompleted ?? 0);
+    const ownedIds = new Set(state.cards.map((c) => c.cardId));
     if (now >= expeditionState.expiresAt) {
-      const nextBoard = generateMissionBoard(expeditionState.missionIds, now);
+      const nextBoard = generateMissionBoard(expeditionState.missionIds, now, Math.random, {
+        completedCount: totalCompleted,
+        ownedCardIds: ownedIds,
+      });
       setExpeditionState((prev) => ({
         ...prev,
         missionIds: nextBoard.missionIds,
@@ -594,7 +604,10 @@ function FolioStudioApp() {
     const timeoutId = window.setTimeout(() => {
       setExpeditionState((prev) => {
         if (prev.activeExpedition) return prev;
-        const nextBoard = generateMissionBoard(prev.missionIds, Date.now());
+        const nextBoard = generateMissionBoard(prev.missionIds, Date.now(), Math.random, {
+          completedCount: Math.max(prev.completedCount, state.expeditionsCompleted ?? 0),
+          ownedCardIds: new Set(state.cards.map((c) => c.cardId)),
+        });
         return {
           ...prev,
           missionIds: nextBoard.missionIds,
@@ -603,7 +616,14 @@ function FolioStudioApp() {
       });
     }, Math.max(500, expeditionState.expiresAt - now));
     return () => clearTimeout(timeoutId);
-  }, [expeditionState.activeExpedition, expeditionState.expiresAt, expeditionState.missionIds]);
+  }, [
+    expeditionState.activeExpedition,
+    expeditionState.expiresAt,
+    expeditionState.missionIds,
+    expeditionState.completedCount,
+    state.expeditionsCompleted,
+    state.cards,
+  ]);
 
   // Monitor active expedition completion globally (even in background tabs / unfocused windows)
   useEffect(() => {
@@ -1101,6 +1121,13 @@ function FolioStudioApp() {
   }, [muted]);
 
   useEffect(() => {
+    return soundEngine.subscribeAudioMixer((prefs) => {
+      setMixerPrefs(prefs);
+      daglatroMusic.setMasterMusicVolume(prefs.musicVolume);
+    });
+  }, []);
+
+  useEffect(() => {
     daglatroMusic.setInDaglatro(isDaglatroMusicSectionActive);
   }, [isDaglatroMusicSectionActive]);
 
@@ -1273,6 +1300,37 @@ function FolioStudioApp() {
   );
 
   const displayedCoins = Math.max(0, state.coins - pendingHiddenRefund);
+  const [coinSpendPop, setCoinSpendPop] = useState<{ key: number; amount: number } | null>(null);
+  const prevDisplayedCoinsRef = useRef<number>(displayedCoins);
+  const coinSpendSeqRef = useRef(0);
+  const coinSpendTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (coinSpendTimerRef.current !== null) {
+        window.clearTimeout(coinSpendTimerRef.current);
+        coinSpendTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevDisplayedCoinsRef.current;
+    prevDisplayedCoinsRef.current = displayedCoins;
+    if (displayedCoins < prev) {
+      const delta = displayedCoins - prev;
+      const seq = ++coinSpendSeqRef.current;
+      soundEngine.playDaglatroMoneySpend();
+      setCoinSpendPop({ key: seq, amount: delta });
+      if (coinSpendTimerRef.current !== null) {
+        window.clearTimeout(coinSpendTimerRef.current);
+      }
+      coinSpendTimerRef.current = window.setTimeout(() => {
+        coinSpendTimerRef.current = null;
+        setCoinSpendPop((cur) => (cur?.key === seq ? null : cur));
+      }, 1150);
+    }
+  }, [displayedCoins]);
 
   const finalizePendingToken = useCallback(() => {
     if (pendingHiddenRefund <= 0) return;
@@ -1344,6 +1402,14 @@ function FolioStudioApp() {
       soundEngine.setMuted(false);
     }
   }, [muted]);
+
+  const handleMusicVolumeChange = useCallback((nextVolume: number) => {
+    soundEngine.setMusicVolume(nextVolume);
+  }, []);
+
+  const handleSfxVolumeChange = useCallback((nextVolume: number) => {
+    soundEngine.setSfxVolume(nextVolume);
+  }, []);
 
   const handleToggleTheme = () => {
     soundEngine.playUiSwitch('toggle');
@@ -1677,22 +1743,46 @@ function FolioStudioApp() {
   const handleClaimExpedition = () => {
     const active = expeditionState.activeExpedition;
     if (!active) return;
+    const missionDef = EXPEDITION_MISSION_MAP[active.missionId];
+    const rewardCardId = missionDef?.rewardCardId;
+    const alreadyOwnsReward = Boolean(
+      rewardCardId && state.cards.some((c) => c.cardId === rewardCardId)
+    );
+    const shouldAwardCard = Boolean(rewardCardId && !alreadyOwnsReward);
+    const mintedReward =
+      shouldAwardCard && rewardCardId ? createCardInstance(rewardCardId, 'lenticular') : null;
     const reward = active.rewardCoins;
     const nextCompletedCount = Math.max(
       (state.expeditionsCompleted ?? 0) + 1,
       expeditionState.completedCount + 1
     );
+    const nextOwnedIds = new Set(state.cards.map((c) => c.cardId));
+    if (mintedReward) {
+      nextOwnedIds.add(mintedReward.cardId);
+    }
+
+    if (mintedReward) {
+      soundEngine.playRarityChime('Mítica');
+    }
     soundEngine.playExpeditionClaim();
     setIsExpeditionReady(false);
     setDocumentAppIcon(false);
     notifiedExpeditionKeyRef.current = null;
-    commitState((prev) => ({
-      ...prev,
-      coins: prev.coins + reward,
-      expeditionsCompleted: Math.max((prev.expeditionsCompleted ?? 0) + 1, nextCompletedCount),
-    }));
+    commitState((prev) => {
+      const canAppend =
+        mintedReward && !prev.cards.some((c) => c.cardId === mintedReward.cardId);
+      return {
+        ...prev,
+        coins: prev.coins + reward,
+        expeditionsCompleted: Math.max((prev.expeditionsCompleted ?? 0) + 1, nextCompletedCount),
+        cards: canAppend ? [...prev.cards, mintedReward] : prev.cards,
+      };
+    });
     setExpeditionState((prev) => {
-      const nextBoard = generateMissionBoard(prev.missionIds, Date.now());
+      const nextBoard = generateMissionBoard(prev.missionIds, Date.now(), Math.random, {
+        completedCount: Math.max(prev.completedCount + 1, nextCompletedCount),
+        ownedCardIds: nextOwnedIds,
+      });
       return {
         missionIds: nextBoard.missionIds,
         expiresAt: nextBoard.expiresAt,
@@ -1700,12 +1790,23 @@ function FolioStudioApp() {
         completedCount: prev.completedCount + 1,
       };
     });
-    showToast(`Expedición completada: +${reward} monedas recibidas`);
+    if (mintedReward) {
+      const rewardDef = CARD_MAP[mintedReward.cardId];
+      showToast(
+        `Hallazgo de archivo: ${rewardDef?.title ?? 'Edición Prodigiosa'} (Lenticular 3D) y +${reward} monedas`
+      );
+      setInspectingCard(mintedReward);
+    } else {
+      showToast(`Expedición completada: +${reward} monedas recibidas`);
+    }
   };
 
   const handleRotateMissions = () => {
     if (expeditionState.activeExpedition) return;
-    const nextBoard = generateMissionBoard(expeditionState.missionIds, Date.now());
+    const nextBoard = generateMissionBoard(expeditionState.missionIds, Date.now(), Math.random, {
+      completedCount: Math.max(expeditionState.completedCount, state.expeditionsCompleted ?? 0),
+      ownedCardIds: new Set(state.cards.map((c) => c.cardId)),
+    });
     setExpeditionState((prev) => ({
       ...prev,
       missionIds: nextBoard.missionIds,
@@ -1917,27 +2018,36 @@ function FolioStudioApp() {
               </div>
               <div className="flex-1 h-2 tactical-hatch" aria-hidden="true" />
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleChristmasMusic}
-                  data-testid="title-christmas-music-btn"
-                  aria-pressed={christmasMusicEnabled}
-                  title="Reproducir o pausar música navideña con caída de nieve"
-                  className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
-                    christmasMusicEnabled
-                      ? 'border-[#10B981] bg-[#064E3B] text-[#FDE68A] font-semibold'
-                      : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#10B981] dark:hover:border-[#6EE7B7]'
-                  }`}
+                <AudioHoverTrigger
+                  variant="christmas"
+                  muted={muted}
+                  mixerPrefs={mixerPrefs}
+                  onMusicVolumeChange={handleMusicVolumeChange}
+                  onSfxVolumeChange={handleSfxVolumeChange}
+                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                 >
-                  <Snowflake
-                    className={`w-3.5 h-3.5 shrink-0 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
-                    style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
-                    aria-hidden="true"
-                  />
-                  <span className="hidden sm:inline">Música Navidad</span>
-                  <span className="sm:hidden">Navidad</span>
-                  <span className="opacity-75">{christmasMusicEnabled ? 'ON' : 'OFF'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleChristmasMusic}
+                    data-testid="title-christmas-music-btn"
+                    aria-pressed={christmasMusicEnabled}
+                    title="Reproducir o pausar música navideña con caída de nieve"
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
+                      christmasMusicEnabled
+                        ? 'border-[#10B981] bg-[#064E3B] text-[#FDE68A] font-semibold'
+                        : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#10B981] dark:hover:border-[#6EE7B7]'
+                    }`}
+                  >
+                    <Snowflake
+                      className={`w-3.5 h-3.5 shrink-0 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                      style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">Música Navidad</span>
+                    <span className="sm:hidden">Navidad</span>
+                    <span className="opacity-75">{christmasMusicEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                </AudioHoverTrigger>
                 <button
                   type="button"
                   onClick={handleTogglePerformanceMode}
@@ -2497,9 +2607,30 @@ function FolioStudioApp() {
                   tone="light"
                 />
               </span>
-              <span>
+              <span
+                key={coinSpendPop ? `coins_${coinSpendPop.key}` : 'coins_static'}
+                className={`relative inline-flex items-center gap-1 rounded-[3px] px-1 -mx-1 ${
+                  coinSpendPop
+                    ? 'animate-daglatro-money-spend ring-1 ring-[#FFE600] shadow-[0_0_16px_rgba(255,230,0,0.55)]'
+                    : ''
+                }`}
+              >
+                {coinSpendPop && (
+                  <span
+                    key={coinSpendPop.key}
+                    data-testid="coin-spend-pop"
+                    className="pointer-events-none absolute -top-2 left-1/2 z-30 px-1.5 py-0.5 bg-[#FFE600] text-[#111316] font-mono-num text-[10px] font-black whitespace-nowrap shadow-md animate-daglatro-money-pop"
+                  >
+                    -{Math.abs(coinSpendPop.amount)}
+                  </span>
+                )}
                 Monedas:{' '}
-                <strong className="font-mono-num text-[#FFE600]" data-testid="coin-balance">
+                <strong
+                  className={`font-mono-num transition-colors ${
+                    coinSpendPop ? 'text-[#FEF08A]' : 'text-[#FFE600]'
+                  }`}
+                  data-testid="coin-balance"
+                >
                   {displayedCoins}
                 </strong>
               </span>
@@ -2573,46 +2704,64 @@ function FolioStudioApp() {
               <span aria-hidden="true" className="text-[#4B5262]">
                 /
               </span>
-              <button
-                type="button"
-                onClick={handleToggleChristmasMusic}
-                data-testid="christmas-music-toggle-btn"
-                aria-pressed={christmasMusicEnabled}
-                title="Música navideña con copos de nieve"
-                className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
-                  christmasMusicEnabled
-                    ? 'text-[#6EE7B7] font-semibold'
-                    : 'text-[#CBD2D9] hover:text-[#7DD3FC]'
-                }`}
+              <AudioHoverTrigger
+                variant="christmas"
+                muted={muted}
+                mixerPrefs={mixerPrefs}
+                onMusicVolumeChange={handleMusicVolumeChange}
+                onSfxVolumeChange={handleSfxVolumeChange}
+                onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
               >
-                <Snowflake
-                  className={`w-3.5 h-3.5 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
-                  style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
-                  aria-hidden="true"
-                />
-                <span>
-                  Navidad:{' '}
-                  <strong className="font-mono-num">
-                    {christmasMusicEnabled ? '♪ ON' : 'OFF'}
-                  </strong>
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleToggleChristmasMusic}
+                  data-testid="christmas-music-toggle-btn"
+                  aria-pressed={christmasMusicEnabled}
+                  title="Música navideña con copos de nieve"
+                  className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                    christmasMusicEnabled
+                      ? 'text-[#6EE7B7] font-semibold'
+                      : 'text-[#CBD2D9] hover:text-[#7DD3FC]'
+                  }`}
+                >
+                  <Snowflake
+                    className={`w-3.5 h-3.5 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                    style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Navidad:{' '}
+                    <strong className="font-mono-num">
+                      {christmasMusicEnabled ? '♪ ON' : 'OFF'}
+                    </strong>
+                  </span>
+                </button>
+              </AudioHoverTrigger>
               <span aria-hidden="true" className="text-[#4B5262]">
                 /
               </span>
-              <button
-                type="button"
-                onClick={handleToggleMute}
-                aria-label={muted ? 'Activar sonido ASMR' : 'Silenciar sonido ASMR'}
-                className="flex items-center gap-1.5 text-xs text-[#CBD2D9] hover:text-[#FFE600] transition-colors whitespace-nowrap cursor-pointer"
+              <AudioHoverTrigger
+                variant="asmr"
+                muted={muted}
+                mixerPrefs={mixerPrefs}
+                onMusicVolumeChange={handleMusicVolumeChange}
+                onSfxVolumeChange={handleSfxVolumeChange}
+                onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
               >
-                {muted ? (
-                  <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
-                )}
-                <span>{muted ? 'Silenciado' : 'Audio ASMR'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  aria-label={muted ? 'Activar sonido ASMR' : 'Silenciar sonido ASMR'}
+                  className="flex items-center gap-1.5 text-xs text-[#CBD2D9] hover:text-[#FFE600] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {muted ? (
+                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
+                  )}
+                  <span>{muted ? 'Silenciado' : 'Audio ASMR'}</span>
+                </button>
+              </AudioHoverTrigger>
             </div>
           </div>
         </div>

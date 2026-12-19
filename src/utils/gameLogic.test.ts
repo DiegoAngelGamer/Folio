@@ -60,7 +60,7 @@ import {
 } from './gameLogic';
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
-import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP } from '../data/catalog';
+import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS } from '../data/catalog';
 import { ALL_PACKS, FINISHES, FINISH_MAP, LIMITED_FINISHES, PACKS } from '../data/finishes';
 import {
   MATEMATICAS_BASE_CARDS,
@@ -71,6 +71,12 @@ import {
 } from '../data/matematicasCatalog';
 import { getMathSymbolVectorScene, isMathVectorMotif } from './mathVectorSymbols';
 import { evaluateBookCompletionRewards } from './bookLogic';
+import {
+  createLenticularAltState,
+  sampleCosineIridescence,
+  stepLenticularAltState,
+  THEME_SHADER_INDEX,
+} from './shaderMath';
 
 test('rollPack returns 5 cards sorted ascending by finish order and respects guaranteed minimum rarity', () => {
   const cards = rollPack('aegis', () => 0.5);
@@ -183,6 +189,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
       'prod-wf-lotus',
       'prod-panzaleon',
       'prod-jm2',
+      'prod-juan-bosco',
       'prod-uma-eishin-flash',
     ]
   );
@@ -206,7 +213,8 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-lotus']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-panzaleon']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-jm2']), true);
-  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-uma-eishin-flash']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-juan-bosco']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-uma-eishin-flash']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
@@ -1493,7 +1501,7 @@ test('Matemáticas cards and base symbols drop ONLY in Sobre Matemáticas and ne
     if (MATEMATICAS_UNIVERSAL_IDS.includes(lent.id)) {
       eulerGaussHilbertLenticulars += 1;
     }
-    if (lent.id === 'prod-panzaleon' || lent.id === 'prod-jm2') {
+    if (lent.id === 'prod-panzaleon' || lent.id === 'prod-jm2' || lent.id === 'prod-juan-bosco') {
       panzaleonLenticulars += 1;
     }
   }
@@ -1501,7 +1509,7 @@ test('Matemáticas cards and base symbols drop ONLY in Sobre Matemáticas and ne
   assert.ok(baseSymbolsSeen > 0, 'Sobre Matemáticas must drop Archivo Base vector symbols');
   assert.ok(scientistsSeen > 0, 'Sobre Matemáticas must drop mathematician portraits');
   assert.ok(eulerGaussHilbertLenticulars > 0, 'Sobre Matemáticas lenticulars must include Euler/Gauss/Hilbert');
-  assert.ok(panzaleonLenticulars > 0, 'Sobre Matemáticas lenticulars must include math prodigious cards (Panzaleón / JM2)');
+  assert.ok(panzaleonLenticulars > 0, 'Sobre Matemáticas lenticulars must include math prodigious cards (Panzaleón / JM2 / Juan Bosco)');
 
   const panzaleonDef = CARD_MAP['prod-panzaleon'];
   assert.ok(panzaleonDef);
@@ -1528,11 +1536,13 @@ test('Matemáticas cards and base symbols drop ONLY in Sobre Matemáticas and ne
         const def = CARD_MAP[c.cardId];
         assert.notEqual(def?.series, 'Matemáticas', `${packType} leaked Matemáticas card ${c.cardId}`);
         assert.notEqual(def?.id, 'prod-panzaleon', `${packType} leaked prod-panzaleon`);
+        assert.notEqual(def?.id, 'prod-juan-bosco', `${packType} leaked prod-juan-bosco`);
         assert.notEqual(def?.isMathBaseSymbol, true, `${packType} leaked math base symbol ${c.cardId}`);
       }
       const lent = pickCardForFinish('lenticular', packType, detRng);
       assert.notEqual(lent.series, 'Matemáticas', `${packType} lenticular leaked Matemáticas card ${lent.id}`);
       assert.notEqual(lent.id, 'prod-panzaleon', `${packType} lenticular leaked prod-panzaleon`);
+      assert.notEqual(lent.id, 'prod-juan-bosco', `${packType} lenticular leaked prod-juan-bosco`);
     }
   }
 });
@@ -1673,8 +1683,12 @@ test('Christmas Event window covers Dec 18 through Jan 6 across year boundary an
   assert.ok(ALL_PACKS.some((p) => p.id === 'navideno-poke-balatro'));
   assert.deepEqual(
     LIMITED_FINISHES.map((f) => f.id),
-    ['oro-macizo', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales', 'tallado-madera']
+    ['oro-macizo', 'tallado-madera', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales']
   );
+  assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['bajo-cero'].order);
+  assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['nevada'].order);
+  assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['navidena'].order);
+  assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['fuegos-artificiales'].order);
   assert.ok(FINISH_MAP['oro-macizo'].description.toLowerCase().includes('evento pirata secreto'));
   assert.equal(
     CARD_MAP['prod-panzaleon']?.lenticularPhaseUrls?.left,
@@ -1894,17 +1908,17 @@ test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gi
   assert.ok(lentEntry.finalSlotWeight / finalTotal < 0.01, 'Lenticular final-slot rate during Santa Gift must remain < 1%');
 });
 
-test('Multi-pack x5 opening is gated at 50 packs opened, applies lowered token odds, defines 7s/22s cooldowns, and rolls 5 packs accurately', () => {
-  assert.equal(MULTI_PACK_UNLOCK_THRESHOLD, 50);
+test('Multi-pack x5 opening is gated at 100 packs opened, applies lowered token odds, defines 7s/22s cooldowns, and rolls 5 packs accurately', () => {
+  assert.equal(MULTI_PACK_UNLOCK_THRESHOLD, 100);
   assert.equal(MULTI_PACK_COUNT, 5);
   assert.equal(NORMAL_PACK_COOLDOWN_MS, 7_000);
   assert.equal(MULTI_PACK_COOLDOWN_MS, 22_000);
   assert.ok(MULTI_PACK_TOKEN_CHANCE_MULTIPLIER > 0 && MULTI_PACK_TOKEN_CHANCE_MULTIPLIER < 1);
   assert.equal(isMultiPackUnlocked(0), false);
-  assert.equal(isMultiPackUnlocked(49), false);
-  assert.equal(isMultiPackUnlocked({ packsOpened: 49 }), false);
-  assert.equal(isMultiPackUnlocked(50), true);
-  assert.equal(isMultiPackUnlocked({ packsOpened: 85 }), true);
+  assert.equal(isMultiPackUnlocked(99), false);
+  assert.equal(isMultiPackUnlocked({ packsOpened: 99 }), false);
+  assert.equal(isMultiPackUnlocked(100), true);
+  assert.equal(isMultiPackUnlocked({ packsOpened: 135 }), true);
 
   const updatedCounts = incrementPacksOpenedByType({ standard: 4 }, 'standard', 5);
   assert.equal(updatedCounts.standard, 9);
@@ -2034,6 +2048,78 @@ test('new humorous achievements and Smiley Face DAGlatro achievements unlock acc
     assert.ok(validCategories.has(getAchievementCategory(ach)), `Invalid category for ${ach.id}`);
     assert.ok(ach.rewardCoins > 0 && ach.rewardCoins <= 240, `Out-of-range reward for ${ach.id}: ${ach.rewardCoins}`);
   }
+});
+
+test('imperial-gold shader theme is exclusive to prod-uma-eishin-flash and renders warm antique gold tones', () => {
+  const eishin = CARD_MAP['prod-uma-eishin-flash'];
+  assert.ok(eishin);
+  assert.equal(eishin.customShaderTheme, 'imperial-gold');
+
+  const imperialUsers = ALL_COLLECTIBLE_CARDS.filter((c) => c.customShaderTheme === 'imperial-gold').map((c) => c.id);
+  assert.deepEqual(imperialUsers, ['prod-uma-eishin-flash']);
+
+  assert.equal(THEME_SHADER_INDEX['imperial-gold'], 12);
+
+  for (const t of [0, 0.25, 0.5, 0.75, 0.95]) {
+    const [r, g, b] = sampleCosineIridescence(t, 'imperial-gold');
+    assert.ok(r >= g && g >= b, `Expected warm antique gold order (r >= g >= b) at t=${t}, got [${r}, ${g}, ${b}]`);
+  }
+});
+
+test('Juan Bosco García Gutiérrez prodigious lenticular precedes Eishin Flash, has 3 quotes, and supports probabilistic alt left/right photos', () => {
+  const boscoIdx = PRODIGIOUS_CARDS.findIndex((c) => c.id === 'prod-juan-bosco');
+  const eishinIdx = PRODIGIOUS_CARDS.findIndex((c) => c.id === 'prod-uma-eishin-flash');
+  assert.ok(boscoIdx >= 0);
+  assert.equal(boscoIdx + 1, eishinIdx);
+
+  const bosco = CARD_MAP['prod-juan-bosco'];
+  assert.ok(bosco);
+  assert.equal(bosco.setNumber, 'PRD-10');
+  assert.equal(CARD_MAP['prod-uma-eishin-flash']?.setNumber, 'PRD-11');
+  assert.equal(bosco.title, 'Juan Bosco García Gutiérrez');
+  assert.equal(bosco.defaultFinishId, 'lenticular');
+  assert.equal(bosco.imageUrl, 'https://i.imgur.com/gZU5fyC.png');
+  assert.equal(bosco.lenticularPhaseUrls?.left, 'https://i.imgur.com/oF3xdtJ.png');
+  assert.equal(bosco.lenticularPhaseUrls?.leftAlt, 'https://i.imgur.com/nJPuHET.png');
+  assert.equal(bosco.lenticularPhaseUrls?.right, 'https://i.imgur.com/hvWJ8XU.png');
+  assert.equal(bosco.lenticularPhaseUrls?.rightAlt, 'https://i.imgur.com/qSRbru1.png');
+  assert.ok((bosco.lenticularPhaseUrls?.leftAltChance ?? 0) > 0 && (bosco.lenticularPhaseUrls?.leftAltChance ?? 0) < 1);
+  assert.ok((bosco.lenticularPhaseUrls?.rightAltChance ?? 0) > 0 && (bosco.lenticularPhaseUrls?.rightAltChance ?? 0) < 1);
+
+  assert.equal(bosco.quotes?.length, 3);
+  assert.deepEqual(bosco.quote, bosco.quotes?.[0]);
+  assert.ok(bosco.lore.includes('criatura del serrín'));
+  assert.ok(bosco.lore.includes('Medina Sidonia'));
+  assert.ok(bosco.lore.includes('Cálculo Infinitesimal I'));
+  assert.ok(bosco.lore.includes('yoga'));
+  assert.ok(bosco.lore.includes('da igual'));
+
+  // Probabilistic alt variant state machine never pops mid-view and re-rolls upon returning to center
+  let st = createLenticularAltState(0.25, 0.25, () => 0.9);
+  assert.equal(st.useLeftAlt, false);
+  assert.equal(st.useRightAlt, false);
+
+  // Tilting into left marks it seen without swapping mid-transition
+  let step = stepLenticularAltState(st, 0.6, 0, 0.25, 0.25, () => 0.05);
+  assert.equal(step.leftChanged, false);
+  assert.equal(step.state.useLeftAlt, false);
+  st = step.state;
+
+  // Returning to center re-rolls left variant cleanly
+  step = stepLenticularAltState(st, 0, 0, 0.25, 0.25, () => 0.05);
+  assert.equal(step.leftChanged, true);
+  assert.equal(step.state.useLeftAlt, true);
+  st = step.state;
+
+  // Tilting into right and back out re-rolls right independently
+  step = stepLenticularAltState(st, 0, 0.7, 0.25, 0.25, () => 0.01);
+  assert.equal(step.rightChanged, false);
+  st = step.state;
+
+  step = stepLenticularAltState(st, 0, 0, 0.25, 0.25, () => 0.01);
+  assert.equal(step.rightChanged, true);
+  assert.equal(step.state.useRightAlt, true);
+  assert.equal(step.state.useLeftAlt, true);
 });
 
 

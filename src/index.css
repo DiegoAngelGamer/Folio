@@ -1166,6 +1166,10 @@ html.sw-render-mode .animate-prodigious-aura,
 html.sw-render-mode .animate-prodigious-pulse,
 html.sw-render-mode .animate-prism-glint,
 html.sw-render-mode .animate-astrolabe-orbit,
+html.sw-render-mode .animate-eishin-watch-orbit,
+html.sw-render-mode .animate-eishin-watch-counter,
+html.sw-render-mode .animate-eishin-petal-drift,
+html.sw-render-mode .eishin-crown-shimmer-ring,
 html.sw-render-mode .animate-gold-pocket-shimmer,
 html.sw-render-mode .animate-gold-sheet-shimmer,
 html.sw-render-mode .animate-pirate-sunburst,
@@ -1527,11 +1531,17 @@ html.sw-render-mode .blur-2xl {
   0% {
     transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
   }
-  35% {
-    transform: translate3d(0, -10px, 0) scale3d(1.09, 1.09, 1) rotate(3deg);
+  20% {
+    transform: translate3d(0, -10px, 0) scale3d(1.11, 1.09, 1) rotate(-8deg);
   }
-  70% {
-    transform: translate3d(0, -3px, 0) scale3d(0.98, 0.98, 1) rotate(-2deg);
+  44% {
+    transform: translate3d(0, -7px, 0) scale3d(1.07, 1.07, 1) rotate(7deg);
+  }
+  68% {
+    transform: translate3d(0, -3px, 0) scale3d(1.02, 1.02, 1) rotate(-4deg);
+  }
+  84% {
+    transform: translate3d(0, -1px, 0) scale3d(1.0, 1.0, 1) rotate(2deg);
   }
   100% {
     transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
@@ -1539,7 +1549,32 @@ html.sw-render-mode .blur-2xl {
 }
 
 .animate-daglatro-joker-pulse {
-  animation: daglatro-joker-pulse 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: daglatro-joker-pulse 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes daglatro-joker-wobble {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+  18% {
+    transform: translate3d(0, -11px, 0) scale3d(1.13, 1.11, 1) rotate(-10deg);
+  }
+  38% {
+    transform: translate3d(0, -8px, 0) scale3d(1.09, 1.09, 1) rotate(9deg);
+  }
+  58% {
+    transform: translate3d(0, -4px, 0) scale3d(1.04, 1.04, 1) rotate(-5.5deg);
+  }
+  78% {
+    transform: translate3d(0, -1px, 0) scale3d(1.01, 1.01, 1) rotate(3deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+}
+
+.animate-daglatro-joker-wobble {
+  animation: daglatro-joker-wobble 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes daglatro-float-badge {
@@ -1559,6 +1594,33 @@ html.sw-render-mode .blur-2xl {
 
 .animate-daglatro-float-badge {
   animation: daglatro-float-badge 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes daglatro-joker-badge {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 8px, 0) scale3d(0.55, 0.55, 1) rotate(-6deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-50%, -12px, 0) scale3d(1.16, 1.16, 1) rotate(3deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translate3d(-50%, -10px, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(-50%, -15px, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -26px, 0) scale3d(0.92, 0.92, 1) rotate(0deg);
+  }
+}
+
+.animate-daglatro-joker-badge {
+  animation: daglatro-joker-badge 0.88s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes daglatro-edition-hit {
@@ -2204,6 +2266,29 @@ html.sw-render-mode .blur-2xl {
   will-change: transform, opacity;
 }
 
+@keyframes daglatro-money-spend {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(-4px, 2px, 0) scale(0.94);
+  }
+  40% {
+    transform: translate3d(4px, -1px, 0) scale(1.03);
+  }
+  65% {
+    transform: translate3d(-2px, 0, 0) scale(0.99);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-daglatro-money-spend {
+  animation: daglatro-money-spend 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
 .animate-daglatro-card-retire {
   animation: daglatro-card-retire 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
@@ -2493,7 +2578,9 @@ html.sw-render-mode .blur-2xl {
 @media (prefers-reduced-motion: reduce) {
   .animate-daglatro-card-pop,
   .animate-daglatro-joker-pulse,
+  .animate-daglatro-joker-wobble,
   .animate-daglatro-float-badge,
+  .animate-daglatro-joker-badge,
   .animate-daglatro-edition-hit,
   .animate-daglatro-nope-shake,
   .animate-daglatro-flame-dance,
@@ -2536,6 +2623,7 @@ html.sw-render-mode .blur-2xl {
   .animate-daglatro-suit-flip,
   .animate-daglatro-tarot-morph,
   .animate-daglatro-money-pop,
+  .animate-daglatro-money-spend,
   .animate-daglatro-card-retire,
   .animate-daglatro-assemble-left,
   .animate-daglatro-assemble-top,
@@ -3347,6 +3435,157 @@ html.sw-render-mode .xmas-ambient-mote {
   animation: daglatro-inferno-vignette-pulse 0.78s ease-in-out infinite;
 }
 
+@keyframes audio-mixer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.audio-mixer-popover {
+  animation: audio-mixer-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.audio-mixer-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    var(--mixer-accent, #FFE600) 0%,
+    var(--mixer-accent, #FFE600) var(--mixer-fill, 100%),
+    rgba(148, 163, 184, 0.28) var(--mixer-fill, 100%),
+    rgba(148, 163, 184, 0.28) 100%
+  );
+  outline: none;
+}
+
+.audio-mixer-slider-music {
+  --mixer-accent: #7DD3FC;
+}
+
+.audio-mixer-slider-sfx {
+  --mixer-accent: #FFE600;
+}
+
+.audio-mixer-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--mixer-accent, #FFE600);
+  border: 1.5px solid #0B0E13;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 110ms ease;
+}
+
+.audio-mixer-slider::-webkit-slider-thumb:hover,
+.audio-mixer-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+.audio-mixer-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--mixer-accent, #FFE600);
+  border: 1.5px solid #0B0E13;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 110ms ease;
+}
+
+.audio-mixer-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 230, 0, 0.35);
+}
+
+/* ==========================================================================
+   EISHIN FLASH — CORONA IMPERIAL DE SEDA Y MEDIANOCHE (PRD-10 UNIQUE CROWN)
+   ========================================================================== */
+
+@keyframes eishin-crown-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes eishin-watch-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eishin-watch-counter {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes eishin-petal-drift {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(var(--petal-dx, 10px), var(--petal-dy, -14px), 0)
+      rotate(var(--petal-rot, 24deg));
+  }
+}
+
+.eishin-crown-shimmer-ring {
+  background: linear-gradient(
+    128deg,
+    #8d692c 0%,
+    #e5c67e 18%,
+    #fff7e4 34%,
+    #b88a3b 52%,
+    #3d8c6e 66%,
+    #f3dfb0 82%,
+    #8d692c 100%
+  );
+  background-size: 280% 280%;
+  animation: eishin-crown-shimmer 9s ease-in-out infinite;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.animate-eishin-watch-orbit {
+  animation: eishin-watch-orbit 58s linear infinite;
+}
+
+.animate-eishin-watch-counter {
+  animation: eishin-watch-counter 82s linear infinite;
+}
+
+.animate-eishin-petal-drift {
+  animation: eishin-petal-drift var(--petal-dur, 7.5s) ease-in-out var(--petal-delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-multi-pack-ring,
   .animate-multi-pack-shard,
@@ -3354,7 +3593,12 @@ html.sw-render-mode .xmas-ambient-mote {
   .animate-daglatro-explosion-ring,
   .animate-daglatro-explosion-spark,
   .animate-daglatro-scoreboard-explode,
-  .animate-daglatro-inferno-vignette {
+  .animate-daglatro-inferno-vignette,
+  .audio-mixer-popover,
+  .animate-eishin-watch-orbit,
+  .animate-eishin-watch-counter,
+  .animate-eishin-petal-drift,
+  .eishin-crown-shimmer-ring {
     animation: none !important;
   }
 }

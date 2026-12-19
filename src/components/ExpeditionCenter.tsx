@@ -9,6 +9,7 @@ import {
   EXPEDITION_MISSION_MAP,
   formatMissionDuration,
   formatTelemetryOffset,
+  getExpeditionMilestoneProgress,
   getExpeditionTelemetryEvents,
   getRouteTrace,
   isExpeditionEligibleDef,
@@ -245,6 +246,15 @@ export function ExpeditionCenter({
       )
     : 0;
 
+  const ownedCardIdSet = useMemo(
+    () => new Set(state.cards.map((c) => c.cardId)),
+    [state.cards]
+  );
+  const milestone = useMemo(
+    () => getExpeditionMilestoneProgress(board.completedCount, ownedCardIdSet),
+    [board.completedCount, ownedCardIdSet]
+  );
+
   return (
     <section className="space-y-6" data-testid="expedition-section">
       <TacticalSectionHeader
@@ -254,6 +264,39 @@ export function ExpeditionCenter({
             <span className="px-2.5 py-1 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
               Completadas: <strong className="text-[#111316] dark:text-[#FFE600]">{board.completedCount}</strong>
             </span>
+            {milestone.showCounter && (
+              <div
+                data-testid="expedition-milestone-counter"
+                aria-label={`Contador de expediciones: ${milestone.current} de ${milestone.target}`}
+                title={`Expediciones: ${milestone.current}/${milestone.target}`}
+                className="px-2.5 py-1 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9] flex flex-col gap-0.5 min-w-[116px]"
+              >
+                <div className="flex items-center justify-between gap-2 leading-none">
+                  <span className="text-[10px] uppercase tracking-[0.06em] text-[#64748B] dark:text-[#94A3B8]">
+                    Expediciones
+                  </span>
+                  <strong
+                    className={
+                      milestone.unlocked
+                        ? 'text-[#B45309] dark:text-[#F5C97B]'
+                        : 'text-[#111316] dark:text-white'
+                    }
+                  >
+                    {milestone.current}/{milestone.target}
+                  </strong>
+                </div>
+                <div className="w-full h-[2px] bg-[#E2E8F0] dark:bg-[#262D3A] overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      milestone.unlocked
+                        ? 'bg-[#D4AF37]'
+                        : 'bg-[#111316] dark:bg-[#FFE600]'
+                    }`}
+                    style={{ width: `${Math.round(milestone.progress01 * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
             {!board.activeExpedition && (
               <>
                 <span className="px-2.5 py-1 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
@@ -300,10 +343,22 @@ export function ExpeditionCenter({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num uppercase tracking-[0.1em]">
-                    <span className="px-1.5 py-0.5 bg-[#FFE600] text-[#111316] font-bold whitespace-nowrap shrink-0">
+                    <span
+                      className={`px-1.5 py-0.5 font-bold whitespace-nowrap shrink-0 ${
+                        displayMission.isSecretExclusive
+                          ? 'bg-gradient-to-r from-[#F5C97B] via-[#F9A8D4] to-[#BAE6FD] text-[#0F1322]'
+                          : 'bg-[#FFE600] text-[#111316]'
+                      }`}
+                    >
                       {displayMission.code}
                     </span>
-                    <span className="text-[#94A3B8]">{displayMission.sector}</span>
+                    <span
+                      className={
+                        displayMission.isSecretExclusive ? 'text-[#F5C97B]' : 'text-[#94A3B8]'
+                      }
+                    >
+                      {displayMission.sector}
+                    </span>
                   </div>
                   <h3 className="font-display text-xl font-bold text-white mt-1">
                     {displayMission.title}
@@ -660,21 +715,37 @@ export function ExpeditionCenter({
                     }}
                     data-testid={`mission-card-${mission.id}`}
                     className={`w-full text-left p-3 border transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                      isSelected
+                      mission.isSecretExclusive
+                        ? isSelected
+                          ? 'bg-gradient-to-br from-[#0F1322] via-[#1B172B] to-[#12202E] border-[#F5C97B] text-[#FDF8EE] shadow-[0_0_24px_-8px_rgba(245,201,123,0.45)]'
+                          : 'bg-gradient-to-br from-[#FDF8EE] via-[#FDF2F8] to-[#F0F9FF] dark:from-[#121626] dark:via-[#1C1628] dark:to-[#101E2B] border-[#EAB308]/65 dark:border-[#F5C97B]/55 hover:border-[#F5C97B] text-[#0F1322] dark:text-[#FDF8EE]'
+                        : isSelected
                         ? 'bg-[#111316] dark:bg-[#0D1015] border-[#FFE600] text-white'
                         : 'bg-[#F8FAFC] dark:bg-[#1B212C] border-[#CBD2D9] dark:border-[#2E3644] hover:border-[#111316] dark:hover:border-[#FFE600] text-[#111316] dark:text-[#F1F5F9]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono-num text-[10px] px-1.5 py-0.5 bg-[#FFE600] text-[#111316] font-bold shrink-0 whitespace-nowrap">
+                        <span
+                          className={`font-mono-num text-[10px] px-1.5 py-0.5 font-bold shrink-0 whitespace-nowrap ${
+                            mission.isSecretExclusive
+                              ? 'bg-gradient-to-r from-[#F5C97B] via-[#F9A8D4] to-[#BAE6FD] text-[#0F1322]'
+                              : 'bg-[#FFE600] text-[#111316]'
+                          }`}
+                        >
                           {mission.isFree ? 'LIBRE' : mission.code}
                         </span>
                         <span className="font-display font-bold text-sm truncate">
                           {mission.title}
                         </span>
                       </div>
-                      <span className="font-mono-num text-xs font-bold text-[#B45309] dark:text-[#FFE600] shrink-0">
+                      <span
+                        className={`font-mono-num text-xs font-bold shrink-0 ${
+                          mission.isSecretExclusive
+                            ? 'text-[#B45309] dark:text-[#F5C97B]'
+                            : 'text-[#B45309] dark:text-[#FFE600]'
+                        }`}
+                      >
                         +{mission.baseRewardCoins}m
                       </span>
                     </div>

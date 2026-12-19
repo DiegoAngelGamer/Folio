@@ -7,9 +7,12 @@ import {
   EXPEDITION_MISSION_POOL,
   formatMissionDuration,
   generateMissionBoard,
+  getExpeditionMilestoneProgress,
   getExpeditionTelemetryEvents,
   getRouteTrace,
   sanitizeExpeditionBoardState,
+  SECRET_EISHIN_EXPEDITION_ID,
+  SECRET_EISHIN_MIN_COMPLETED,
   validateSquadForMission,
 } from './expeditionLogic';
 import { CARD_MAP } from '../data/catalog';
@@ -192,3 +195,100 @@ test('autoSelectBestSquad picks the highest-reward valid squad matching mission 
   // Impossible mission (only 2 linen cards available, needs >= 3)
   assert.equal(autoSelectBestSquad('req-all-linen', pool), null);
 });
+
+test('secret Eishin Flash expedition unlocks silently at 10 completed expeditions, hides once owned, and validates squad cleanly', () => {
+  assert.equal(
+    EXPEDITION_MISSION_POOL.some((m) => m.id === SECRET_EISHIN_EXPEDITION_ID),
+    false
+  );
+  const secretDef = EXPEDITION_MISSION_MAP[SECRET_EISHIN_EXPEDITION_ID];
+  assert.ok(secretDef);
+  assert.equal(secretDef.isSecretExclusive, true);
+  assert.equal(secretDef.rewardCardId, 'prod-uma-eishin-flash');
+  assert.equal(secretDef.unlockMinCompleted, SECRET_EISHIN_MIN_COMPLETED);
+
+  // Never appears before 10 completed expeditions even when rng always returns 0
+  const boardBefore = generateMissionBoard([], 1_000_000, () => 0, {
+    completedCount: SECRET_EISHIN_MIN_COMPLETED - 1,
+    ownedCardIds: new Set(),
+  });
+  assert.equal(boardBefore.missionIds.includes(SECRET_EISHIN_EXPEDITION_ID), false);
+
+  // Can appear silently in slot 2 once completedCount >= 10 and unowned
+  const boardUnlocked = generateMissionBoard([], 1_000_000, () => 0, {
+    completedCount: SECRET_EISHIN_MIN_COMPLETED,
+    ownedCardIds: new Set(),
+  });
+  assert.equal(boardUnlocked.missionIds[2], SECRET_EISHIN_EXPEDITION_ID);
+  assert.equal(new Set(boardUnlocked.missionIds).size, 3);
+
+  // Hidden once the player already owns prod-uma-eishin-flash
+  const boardOwned = generateMissionBoard([], 1_000_000, () => 0, {
+    completedCount: SECRET_EISHIN_MIN_COMPLETED + 5,
+    ownedCardIds: new Set(['prod-uma-eishin-flash']),
+  });
+  assert.equal(boardOwned.missionIds.includes(SECRET_EISHIN_EXPEDITION_ID), false);
+
+  // Sanitization keeps an active board containing the secret expedition
+  const sanitized = sanitizeExpeditionBoardState(
+    {
+      missionIds: boardUnlocked.missionIds,
+      expiresAt: boardUnlocked.expiresAt,
+      activeExpedition: null,
+      completedCount: SECRET_EISHIN_MIN_COMPLETED,
+    },
+    1_000_000
+  );
+  assert.equal(sanitized.missionIds.includes(SECRET_EISHIN_EXPEDITION_ID), true);
+
+  // Squad validation: requires 4 cards, >= 1 Umamusume, >= 2 cards order >= 6
+  const uma = createCardInstance('uma-special-week', 'holo', () => 0.1);
+  const rare1 = createCardInstance('xb-pyra', 'holo', () => 0.2);
+  const low1 = createCardInstance('aa-phoenix', 'matte', () => 0.3);
+  const low2 = createCardInstance('ddlc-monika', 'matte', () => 0.4);
+  const low3 = createCardInstance('xb-nia', 'matte', () => 0.5);
+
+  assert.equal(validateSquadForMission(SECRET_EISHIN_EXPEDITION_ID, [uma, rare1, low1]).valid, false);
+  assert.equal(validateSquadForMission(SECRET_EISHIN_EXPEDITION_ID, [rare1, low1, low2, low3]).valid, false);
+  assert.equal(validateSquadForMission(SECRET_EISHIN_EXPEDITION_ID, [uma, low1, low2, low3]).valid, false);
+  assert.equal(validateSquadForMission(SECRET_EISHIN_EXPEDITION_ID, [uma, rare1, low1, low2]).valid, true);
+
+  const autoSquad = autoSelectBestSquad(SECRET_EISHIN_EXPEDITION_ID, [uma, rare1, low1, low2, low3]);
+  assert.ok(autoSquad);
+  assert.equal(autoSquad.length, 4);
+  assert.equal(validateSquadForMission(SECRET_EISHIN_EXPEDITION_ID, autoSquad).valid, true);
+});
+
+test('getExpeditionMilestoneProgress tracks expeditions up to threshold, clamps current, and hides once owned', () => {
+  const m0 = getExpeditionMilestoneProgress(0);
+  assert.equal(m0.current, 0);
+  assert.equal(m0.target, SECRET_EISHIN_MIN_COMPLETED);
+  assert.equal(m0.unlocked, false);
+  assert.equal(m0.showCounter, true);
+
+  const m5 = getExpeditionMilestoneProgress(5);
+  assert.equal(m5.current, 5);
+  assert.equal(m5.unlocked, false);
+  assert.equal(m5.showCounter, true);
+
+  const m9 = getExpeditionMilestoneProgress(9);
+  assert.equal(m9.current, 9);
+  assert.equal(m9.unlocked, false);
+  assert.equal(m9.showCounter, true);
+
+  const m10 = getExpeditionMilestoneProgress(10);
+  assert.equal(m10.current, 10);
+  assert.equal(m10.unlocked, true);
+  assert.equal(m10.showCounter, true);
+
+  const m15 = getExpeditionMilestoneProgress(15);
+  assert.equal(m15.current, 10);
+  assert.equal(m15.target, 10);
+  assert.equal(m15.unlocked, true);
+  assert.equal(m15.showCounter, true);
+
+  const mOwned = getExpeditionMilestoneProgress(12, new Set(['prod-uma-eishin-flash']));
+  assert.equal(mOwned.unlocked, true);
+  assert.equal(mOwned.showCounter, false);
+});
+

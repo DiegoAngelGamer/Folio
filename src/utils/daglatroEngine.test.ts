@@ -46,7 +46,9 @@ import {
   createDefaultDaglatroProfile,
   createEmptyDaglatroStats,
   createNewRun,
+  detectJokerStateTriggers,
   discardCards,
+  discardCardsWithFeedback,
   enterShopFromCashOut,
   estimateSelectedHandScore,
   evaluatePokerHand,
@@ -3255,6 +3257,172 @@ test('computeDaglatroStatsFromTransition tracks Smiley Face acquisition/victory,
   const afterRepeat = computeDaglatroStatsFromTransition(afterWin, wonRun, wonRun);
   assert.equal(afterRepeat.smileyFaceWins, 1);
   assert.equal(afterRepeat.brokeWins, 1);
+});
+
+test('discardCardsWithFeedback, detectJokerStateTriggers, and playHand emit Joker wobble/popup triggers accurately', () => {
+  const rng = makeSeededRng(777);
+  const run = createNewRun(rng);
+  run.phase = 'playing';
+  run.discardsLeft = 3;
+  run.discardsUsedThisRound = 0;
+
+  const faceless = createActiveJoker(run, 'bal-057-faceless-joker', rng);
+  const castle = createActiveJoker(run, 'bal-103-castle', rng);
+  castle.targetSuit = 'Hearts';
+  const mailRebate = createActiveJoker(run, 'bal-083-mail-in-rebate', rng);
+  mailRebate.targetRank = 13;
+  const green = createActiveJoker(run, 'bal-058-green-joker', rng);
+  green.bonusMult = 3;
+  const square = createActiveJoker(run, 'bal-065-square-joker', rng);
+  const march22 = createActiveJoker(run, 'prod-22-de-marzo', rng);
+  run.jokers = [faceless, castle, mailRebate, green, square, march22];
+
+  const face1 = card('f1', 'Hearts', 11);
+  const face2 = card('f2', 'Spades', 12);
+  const face3 = card('f3', 'Clubs', 13);
+  const num1 = card('n1', 'Diamonds', 5);
+  const num2 = card('n2', 'Hearts', 2);
+  const num3 = card('n3', 'Spades', 10);
+  const num4 = card('n4', 'Clubs', 8);
+  const num5 = card('n5', 'Diamonds', 4);
+  run.hand = [face1, face2, face3, num1, num2, num3, num4, num5];
+
+  // Discarding only 2 face cards must NOT trigger Faceless Joker
+  const twoFaceRes = discardCardsWithFeedback(run, ['f1', 'f2'], rng);
+  assert.equal(
+    twoFaceRes.triggers.some((t) => t.jokerInstanceId === faceless.instanceId),
+    false
+  );
+  // Castle matched 1 Heart (f1) -> +3 Chips
+  const castleTrig = twoFaceRes.triggers.find((t) => t.jokerInstanceId === castle.instanceId);
+  assert.ok(castleTrig);
+  assert.equal(castleTrig.deltaText, '+3 Chips');
+  assert.equal(castleTrig.tone, 'chips');
+  // Green Joker lost 1 Mult
+  const greenDiscTrig = twoFaceRes.triggers.find((t) => t.jokerInstanceId === green.instanceId);
+  assert.ok(greenDiscTrig);
+  assert.equal(greenDiscTrig.deltaText, '-1 Mult');
+
+  // Discarding 3 face cards triggers Faceless Joker (+$5 money) and Mail-In Rebate (1 King -> +$5 money)
+  const threeFaceRes = discardCardsWithFeedback(run, ['f1', 'f2', 'f3'], rng);
+  const facelessTrig = threeFaceRes.triggers.find((t) => t.jokerInstanceId === faceless.instanceId);
+  assert.ok(facelessTrig);
+  assert.equal(facelessTrig.deltaText, '+$5');
+  assert.equal(facelessTrig.tone, 'money');
+  const mailTrig = threeFaceRes.triggers.find((t) => t.jokerInstanceId === mailRebate.instanceId);
+  assert.ok(mailTrig);
+  assert.equal(mailTrig.deltaText, '+$5');
+  assert.equal(mailTrig.tone, 'money');
+  assert.equal(threeFaceRes.run.money, run.money + 10);
+
+  // Trading Card destroys first single-card discard and emits +$3 money
+  const tcRun = createNewRun(rng);
+  tcRun.phase = 'playing';
+  tcRun.discardsLeft = 2;
+  tcRun.discardsUsedThisRound = 0;
+  const tc = createActiveJoker(tcRun, 'bal-095-trading-card', rng);
+  tcRun.jokers = [tc];
+  tcRun.hand = [card('tc1', 'Spades', 7)];
+  const tcRes = discardCardsWithFeedback(tcRun, ['tc1'], rng);
+  assert.equal(tcRes.run.money, tcRun.money + 3);
+  const tcTrig = tcRes.triggers.find((t) => t.jokerInstanceId === tc.instanceId);
+  assert.ok(tcTrig);
+  assert.equal(tcTrig.deltaText, '+$3');
+  assert.equal(tcTrig.tone, 'money');
+
+  // detectJokerStateTriggers catches out-of-band scaling (e.g., Flash Card / Red Card / Constellation)
+  const shopPrev = structuredClone(run);
+  const flash = createActiveJoker(shopPrev, 'bal-096-flash-card', rng);
+  const constellation = createActiveJoker(shopPrev, 'bal-055-constellation', rng);
+  shopPrev.jokers = [flash, constellation];
+  const shopNext = structuredClone(shopPrev);
+  shopNext.jokers[0].bonusMult += 2;
+  shopNext.jokers[1].xMult = Number((shopNext.jokers[1].xMult + 0.1).toFixed(2));
+  const diffTrigs = detectJokerStateTriggers(shopPrev, shopNext);
+  assert.equal(diffTrigs.length, 2);
+  assert.equal(diffTrigs[0].deltaText, '+2 Mult');
+  assert.equal(diffTrigs[0].tone, 'mult');
+  assert.equal(diffTrigs[1].deltaText, '+X0.1');
+  assert.equal(diffTrigs[1].tone, 'xmult');
+
+  // playHand emits scaling step events (Green Joker +1 Mult, Square Joker +4 Chips) and 22 de Marzo (+22M perm. · +$22)
+  // Nominal sum = 10 + 8 + 4 = 22 (Wait: 4 cards needed for Square Joker -> 10 + 6 + 4 + 2 = 22!)
+  const playRun = structuredClone(run);
+  playRun.hand = [
+    card('p1', 'Diamonds', 10),
+    card('p2', 'Clubs', 6),
+    card('p3', 'Hearts', 4),
+    card('p4', 'Spades', 2),
+  ];
+  const playRes = playHand(playRun, ['p1', 'p2', 'p3', 'p4'], rng);
+  assert.ok(
+    playRes.events.some(
+      (e) => e.targetType === 'joker' && e.targetId === green.instanceId && e.deltaText === '+1 Mult'
+    )
+  );
+  assert.ok(
+    playRes.events.some(
+      (e) => e.targetType === 'joker' && e.targetId === square.instanceId && e.deltaText === '+4 Chips'
+    )
+  );
+  const m22Ev = playRes.events.find(
+    (e) =>
+      e.targetType === 'joker' &&
+      e.targetId === march22.instanceId &&
+      e.tone === 'money'
+  );
+  assert.ok(m22Ev);
+  assert.equal(m22Ev.deltaText, '+22M perm. · +$22');
+});
+
+test('pickBoosterOption and skipBoosterPack reject actions during closing booster snapshot (picksRemaining <= 0)', () => {
+  const rng = makeSeededRng(777);
+  const run = createNewRun(rng);
+  const redCard = createActiveJoker(run, 'bal-063-red-card', rng);
+  run.jokers = [redCard];
+  run.phase = 'booster_open';
+  run.openedBooster = {
+    packId: 'standard-normal',
+    picksRemaining: 1,
+    options: [
+      {
+        optionId: 'opt-card-1',
+        kind: 'playing_card',
+        card: card('extra-1', 'Spades', 14),
+      },
+      {
+        optionId: 'opt-card-2',
+        kind: 'playing_card',
+        card: card('extra-2', 'Hearts', 13),
+      },
+    ],
+  };
+
+  const firstPick = pickBoosterOption(run, 'opt-card-1', [], rng);
+  assert.equal(firstPick.ok, true);
+  assert.equal(firstPick.run.deck.length, run.deck.length + 1);
+  assert.ok(firstPick.closingBoosterSnapshot);
+  assert.equal(firstPick.closingBoosterSnapshot.picksRemaining, 0);
+  assert.equal(firstPick.closingBoosterSnapshot.options.length, 1);
+
+  const closingPreviewRun = {
+    ...firstPick.run,
+    phase: 'booster_open' as const,
+    openedBooster: firstPick.closingBoosterSnapshot,
+  };
+
+  // Spam-clicking another remaining card during closing animation must fail without modifying state
+  const extraPick = pickBoosterOption(closingPreviewRun, 'opt-card-2', [], rng);
+  assert.equal(extraPick.ok, false);
+  assert.equal(extraPick.run.deck.length, firstPick.run.deck.length);
+  assert.equal(extraPick.run.jokers.length, firstPick.run.jokers.length);
+  assert.equal(extraPick.run.consumables.length, firstPick.run.consumables.length);
+  assert.equal(extraPick.run.money, firstPick.run.money);
+
+  // Skipping during closing animation must be a no-op (and must not boost Red Card)
+  const skipped = skipBoosterPack(closingPreviewRun, rng);
+  assert.equal(skipped, closingPreviewRun);
+  assert.equal(skipped.jokers[0].bonusMult, 0);
 });
 
 

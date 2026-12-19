@@ -237,6 +237,19 @@ export interface ScoringStepEvent {
   editionTrigger?: CardEdition;
 }
 
+export interface JokerTriggerFeedback {
+  id: string;
+  jokerInstanceId: string;
+  label: string;
+  deltaText: string;
+  tone: 'chips' | 'mult' | 'xmult' | 'money' | 'rule';
+}
+
+export interface DiscardCardsResult {
+  run: DaglatroRunState;
+  triggers: JokerTriggerFeedback[];
+}
+
 export interface WheelFortuneResult {
   hit: boolean;
   jokerInstanceId?: string;
@@ -3275,32 +3288,71 @@ export function playHand(
     for (const j of run.jokers) {
       if (j.disabledForHand) continue;
       const ruleJ = resolveWarframeRuleId(j.jokerId);
+      const jName = getAnyJokerSpec(j.jokerId)?.name ?? j.jokerId;
+      const pushScaleEvent = (
+        deltaText: string,
+        tone: ScoringStepEvent['tone']
+      ) => {
+        events.push({
+          id: `ev_${seq++}`,
+          targetType: 'joker',
+          targetId: j.instanceId,
+          label: jName,
+          deltaText,
+          tone,
+          chipsAfter: chips,
+          multAfter: mult,
+        });
+      };
+
       if (j.jokerId === 'bal-044-ride-the-bus') {
-        if (anyFaceScored) j.bonusMult = 0;
-        else j.bonusMult += 1;
+        if (anyFaceScored) {
+          const had = j.bonusMult > 0;
+          j.bonusMult = 0;
+          if (had) pushScaleEvent('Reiniciado', 'rule');
+        } else {
+          j.bonusMult += 1;
+          pushScaleEvent('+1 Mult', 'mult');
+        }
       } else if (j.jokerId === 'bal-049-runner' && sub.straight) {
         j.bonusChips += 15;
+        pushScaleEvent('+15 Chips', 'chips');
       } else if (j.jokerId === 'bal-058-green-joker') {
         j.bonusMult += 1;
+        pushScaleEvent('+1 Mult', 'mult');
       } else if (j.jokerId === 'bal-065-square-joker' && playedCards.length === 4) {
         j.bonusChips += 4;
+        pushScaleEvent('+4 Chips', 'chips');
       } else if (j.jokerId === 'bal-075-obelisk') {
-        if (priorMostPlayed && priorMostPlayed === handName) j.xMult = 1;
-        else j.xMult = Number((j.xMult + 0.2).toFixed(2));
+        if (priorMostPlayed && priorMostPlayed === handName) {
+          const had = j.xMult > 1;
+          j.xMult = 1;
+          if (had) pushScaleEvent('Reiniciado', 'rule');
+        } else {
+          j.xMult = Number((j.xMult + 0.2).toFixed(2));
+          pushScaleEvent('+X0.2', 'xmult');
+        }
       } else if (j.jokerId === 'bal-098-spare-trousers' && sub.twoPair) {
         j.bonusMult += 2;
+        pushScaleEvent('+2 Mult', 'mult');
       } else if (j.jokerId === 'uma-agnes-tachyon' && playedCards.length === 4 && !sub.pair) {
         j.xMult = Number((j.xMult + 0.1).toFixed(2));
+        pushScaleEvent('+X0.1', 'xmult');
       } else if (j.jokerId === 'uma-duramente' && scoringCards.length === 5) {
         j.xMult = Number((j.xMult + 0.15).toFixed(2));
+        pushScaleEvent('+X0.15', 'xmult');
       } else if (j.jokerId === 'uma-eishin-flash' && eishinConditionMet) {
         j.xMult = Number((j.xMult + 0.15).toFixed(2));
+        pushScaleEvent('+X0.15', 'xmult');
       } else if (ruleJ === 'wf-saryn') {
         j.counter += distinctScoringSuits;
+        if (distinctScoringSuits > 0) pushScaleEvent(`+${distinctScoringSuits} Esporas`, 'chips');
       } else if (ruleJ === 'wf-ember' && anyAblazeInPlay) {
         j.bonusMult += 2;
+        pushScaleEvent('+2 Mult', 'mult');
       } else if (ruleJ === 'wf-mesa' && scoringCards.length === 5 && run.discardsLeft === 0) {
         j.xMult = Number((j.xMult + 0.15).toFixed(2));
+        pushScaleEvent('+X0.15', 'xmult');
       }
     }
 
@@ -3309,8 +3361,25 @@ export function playHand(
       const j = run.jokers[jIdx];
       if (j.disabledForHand) continue;
       const eff = getEffectiveJokerSpecId(run.jokers, jIdx);
-    if (eff === 'bal-059-superposition' && sub.straight && playedCards.some((c) => getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === 14)) {
-        addRandomConsumableIfRoom(run, 'tarot', rng);
+      const jName = getAnyJokerSpec(j.jokerId)?.name ?? j.jokerId;
+      if (
+        eff === 'bal-059-superposition' &&
+        sub.straight &&
+        playedCards.some((c) => getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === 14)
+      ) {
+        const added = addRandomConsumableIfRoom(run, 'tarot', rng);
+        if (added) {
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'joker',
+            targetId: j.instanceId,
+            label: jName,
+            deltaText: '+1 Tarot',
+            tone: 'rule',
+            chipsAfter: chips,
+            multAfter: mult,
+          });
+        }
       } else if (eff === 'bal-060-to-do-list' && handName === j.targetHand) {
         run.money += 4;
         events.push({
@@ -3324,9 +3393,33 @@ export function playHand(
           multAfter: mult,
         });
       } else if (eff === 'bal-066-s-ance' && (handName === 'Straight Flush' || handName === 'Royal Flush')) {
-        addRandomConsumableIfRoom(run, 'spectral', rng);
+        const added = addRandomConsumableIfRoom(run, 'spectral', rng);
+        if (added) {
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'joker',
+            targetId: j.instanceId,
+            label: jName,
+            deltaText: '+1 Espectral',
+            tone: 'rule',
+            chipsAfter: chips,
+            multAfter: mult,
+          });
+        }
       } else if (eff === 'bal-071-vagabond' && run.money <= 4) {
-        addRandomConsumableIfRoom(run, 'tarot', rng);
+        const added = addRandomConsumableIfRoom(run, 'tarot', rng);
+        if (added) {
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'joker',
+            targetId: j.instanceId,
+            label: jName,
+            deltaText: '+1 Tarot',
+            tone: 'rule',
+            chipsAfter: chips,
+            multAfter: mult,
+          });
+        }
       }
     }
 
@@ -4563,24 +4656,122 @@ export function playHand(
   return { run, events, handScore, destroyedCards: destroyedCardsSnapshot };
 }
 
-export function discardCards(
+/**
+ * Detects Jokers whose tracked live state changed between two run snapshots
+ * (e.g., Flash Card on reroll, Red Card on booster skip, Manhattan Cafe on consumable,
+ * Constellation on planet, Hologram on card added, Ceremonial Dagger/Madness on blind start).
+ */
+export function detectJokerStateTriggers(
+  prevRun: DaglatroRunState,
+  nextRun: DaglatroRunState
+): JokerTriggerFeedback[] {
+  if (prevRun.runId !== nextRun.runId) return [];
+  const prevById = new Map<string, ActiveJoker>();
+  for (const j of prevRun.jokers) prevById.set(j.instanceId, j);
+
+  const triggers: JokerTriggerFeedback[] = [];
+  let tSeq = 0;
+  for (const j of nextRun.jokers) {
+    const prev = prevById.get(j.instanceId);
+    if (!prev) continue;
+    const label = getAnyJokerSpec(j.jokerId)?.name ?? j.jokerId;
+
+    const dChips = Number((j.bonusChips - prev.bonusChips).toFixed(2));
+    const dMult = Number((j.bonusMult - prev.bonusMult).toFixed(2));
+    const dXMult = Number((j.xMult - prev.xMult).toFixed(2));
+
+    if (dXMult !== 0) {
+      triggers.push({
+        id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+        jokerInstanceId: j.instanceId,
+        label,
+        deltaText: dXMult > 0 ? `+X${dXMult}` : `${dXMult}X`,
+        tone: dXMult > 0 ? 'xmult' : 'rule',
+      });
+    } else if (dMult !== 0) {
+      triggers.push({
+        id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+        jokerInstanceId: j.instanceId,
+        label,
+        deltaText: dMult > 0 ? `+${dMult} Mult` : `${dMult} Mult`,
+        tone: dMult > 0 ? 'mult' : 'rule',
+      });
+    } else if (dChips !== 0) {
+      triggers.push({
+        id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+        jokerInstanceId: j.instanceId,
+        label,
+        deltaText: dChips > 0 ? `+${dChips} Chips` : `${dChips} Chips`,
+        tone: dChips > 0 ? 'chips' : 'rule',
+      });
+    } else if (j.counter !== prev.counter && j.jokerId !== 'bal-080-turtle-bean') {
+      if (j.jokerId === 'bal-148-yorick') {
+        triggers.push({
+          id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+          jokerInstanceId: j.instanceId,
+          label,
+          deltaText: `${j.counter}/23`,
+          tone: 'rule',
+        });
+      } else if (j.counter > prev.counter) {
+        triggers.push({
+          id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+          jokerInstanceId: j.instanceId,
+          label,
+          deltaText: `+${j.counter - prev.counter}`,
+          tone: 'rule',
+        });
+      }
+    } else if (!prev.midasTriggeredThisRound && j.midasTriggeredThisRound) {
+      triggers.push({
+        id: `jtrig_${nextRun.runId}_${tSeq++}_${j.instanceId}`,
+        jokerInstanceId: j.instanceId,
+        label,
+        deltaText: '¡Activa!',
+        tone: 'rule',
+      });
+    }
+  }
+  return triggers;
+}
+
+export function discardCardsWithFeedback(
   prevRun: DaglatroRunState,
   selectedIds: readonly string[],
   rng: RngFn = Math.random
-): DaglatroRunState {
+): DiscardCardsResult {
   if (prevRun.phase !== 'playing' || prevRun.discardsLeft <= 0 || selectedIds.length === 0) {
-    return prevRun;
+    return { run: prevRun, triggers: [] };
   }
   const run: DaglatroRunState = structuredClone(prevRun);
   const selectedSet = new Set(selectedIds);
   if (run.forcedCardId && run.hand.some((c) => c.id === run.forcedCardId) && selectedSet.has(run.forcedCardId)) {
     return {
-      ...prevRun,
-      statusBanner: 'Cerulean Bell: la carta marcada no se puede descartar.',
+      run: {
+        ...prevRun,
+        statusBanner: 'Cerulean Bell: la carta marcada no se puede descartar.',
+      },
+      triggers: [],
     };
   }
   const discarded = run.hand.filter((c) => selectedSet.has(c.id));
-  if (discarded.length === 0) return prevRun;
+  if (discarded.length === 0) return { run: prevRun, triggers: [] };
+
+  const triggers: JokerTriggerFeedback[] = [];
+  let tSeq = 0;
+  const pushTrig = (
+    joker: ActiveJoker,
+    deltaText: string,
+    tone: JokerTriggerFeedback['tone']
+  ) => {
+    triggers.push({
+      id: `dtrig_${tSeq++}_${joker.instanceId}`,
+      jokerInstanceId: joker.instanceId,
+      label: getAnyJokerSpec(joker.jokerId)?.name ?? joker.jokerId,
+      deltaText,
+      tone,
+    });
+  };
 
   const isFirstDiscard = run.discardsUsedThisRound === 0;
   run.discardsLeft -= 1;
@@ -4594,6 +4785,11 @@ export function discardCards(
       if (run.jokers[i].disabledForHand) continue;
       if (getEffectiveJokerSpecId(run.jokers, i) === 'bal-144-burnt-joker') {
         run.handLevels[evalDisc.handName].level += 1;
+        pushTrig(
+          run.jokers[i],
+          `${evalDisc.handName} Nv.${run.handLevels[evalDisc.handName].level}`,
+          'rule'
+        );
       }
     }
   }
@@ -4614,14 +4810,23 @@ export function discardCards(
     run.cardsDestroyedCount += 1;
     if (getCardEnhancement(victim) === 'glass') run.glassDestroyedCount += 1;
     run.money += 3;
+    const tradingHolder = run.jokers.find(
+      (jk, idx) => !jk.disabledForHand && getEffectiveJokerSpecId(run.jokers, idx) === 'bal-095-trading-card'
+    );
+    if (tradingHolder) {
+      pushTrig(tradingHolder, '+$3', 'money');
+    }
     if (isFaceCard(victim, run.jokers)) {
       for (const j of run.jokers) {
-        if (j.jokerId === 'bal-146-canio') j.xMult = Number((j.xMult + 1).toFixed(2));
+        if (j.jokerId === 'bal-146-canio') {
+          j.xMult = Number((j.xMult + 1).toFixed(2));
+          pushTrig(j, '+X1 Mult', 'xmult');
+        }
       }
     }
   }
 
-  // Valkyr Warframe: discard exactly 1 card of rank 2-6 -> destroy it & gain +X0.2 Mult
+  // Valkyr Warframe: discard exactly 1 card of rank 2-6 -> destroy it & gain +X0.15 Mult
   const singleDiscEffRank = discarded.length === 1 ? getEffectiveRank(discarded[0], run.jokers) : 0;
   if (
     discarded.length === 1 &&
@@ -4640,6 +4845,7 @@ export function discardCards(
     for (const j of run.jokers) {
       if (!j.disabledForHand && resolveWarframeRuleId(j.jokerId) === 'wf-valkyr') {
         j.xMult = Number((j.xMult + 0.15).toFixed(2));
+        pushTrig(j, '+X0.15', 'xmult');
       }
     }
   }
@@ -4654,6 +4860,7 @@ export function discardCards(
     for (let i = 0; i < run.jokers.length; i++) {
       if (!run.jokers[i].disabledForHand && getEffectiveJokerSpecId(run.jokers, i) === 'bal-057-faceless-joker') {
         run.money += 5;
+        pushTrig(run.jokers[i], '+$5', 'money');
       }
     }
   }
@@ -4662,26 +4869,50 @@ export function discardCards(
   for (const j of run.jokers) {
     if (j.disabledForHand) continue;
     if (j.jokerId === 'bal-058-green-joker') {
+      const prevMult = j.bonusMult;
       j.bonusMult = Math.max(0, j.bonusMult - 1);
+      if (j.bonusMult < prevMult) pushTrig(j, '-1 Mult', 'rule');
     } else if (j.jokerId === 'bal-100-ramen') {
+      const prevX = j.xMult;
       j.xMult = Math.max(1, Number((j.xMult - 0.01 * discarded.length).toFixed(2)));
+      const diff = Number((prevX - j.xMult).toFixed(2));
+      if (diff > 0) pushTrig(j, `-${diff}X`, 'rule');
     } else if (j.jokerId === 'bal-130-hit-the-road') {
       const jacks = discarded.filter((c) => getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === 11).length;
-      if (jacks > 0) j.xMult = Number((j.xMult + 0.5 * jacks).toFixed(2));
+      if (jacks > 0) {
+        const gain = Number((0.5 * jacks).toFixed(2));
+        j.xMult = Number((j.xMult + gain).toFixed(2));
+        pushTrig(j, `+X${gain}`, 'xmult');
+      }
     } else if (j.jokerId === 'bal-103-castle') {
       const matched = discarded.filter((c) => cardMatchesSuit(c, j.targetSuit, run.jokers)).length;
-      j.bonusChips += matched * 3;
+      if (matched > 0) {
+        j.bonusChips += matched * 3;
+        pushTrig(j, `+${matched * 3} Chips`, 'chips');
+      }
     } else if (j.jokerId === 'bal-083-mail-in-rebate') {
       const matched = discarded.filter((c) => getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === j.targetRank).length;
-      run.money += matched * 5;
+      if (matched > 0) {
+        run.money += matched * 5;
+        pushTrig(j, `+$${matched * 5}`, 'money');
+      }
     } else if (j.jokerId === 'bal-148-yorick') {
       j.counter -= discarded.length;
+      let gained = 0;
       while (j.counter <= 0) {
         j.xMult = Number((j.xMult + 1).toFixed(2));
         j.counter += 23;
+        gained += 1;
+      }
+      if (gained > 0) {
+        pushTrig(j, `+X${gained} Mult`, 'xmult');
+      } else {
+        pushTrig(j, `${j.counter}/23`, 'rule');
       }
     } else if (j.jokerId === 'uma-seiun-sky' && discarded.length === 1) {
+      const wasActive = j.midasTriggeredThisRound;
       j.midasTriggeredThisRound = true;
+      if (!wasActive) pushTrig(j, '¡Activa!', 'rule');
     }
   }
 
@@ -4694,7 +4925,15 @@ export function discardCards(
 
   updateCrimsonHeartAndCeruleanBell(run, rng, false);
   run.statusBanner = `Descartadas ${discarded.length} carta(s)`;
-  return run;
+  return { run, triggers };
+}
+
+export function discardCards(
+  prevRun: DaglatroRunState,
+  selectedIds: readonly string[],
+  rng: RngFn = Math.random
+): DaglatroRunState {
+  return discardCardsWithFeedback(prevRun, selectedIds, rng).run;
 }
 
 function finalizeBlindVictory(
@@ -6529,6 +6768,12 @@ export function pickBoosterOption(
   if (prevRun.phase !== 'booster_open' || !prevRun.openedBooster) {
     return { run: prevRun, ok: false, message: 'No hay ningún sobre abierto.' };
   }
+  if (
+    prevRun.openedBooster.picksRemaining <= 0 ||
+    prevRun.openedBooster.options.length === 0
+  ) {
+    return { run: prevRun, ok: false, message: 'El sobre ya se está cerrando.' };
+  }
   const run: DaglatroRunState = structuredClone(prevRun);
   const initialBooster = run.openedBooster!;
   const idx = initialBooster.options.findIndex((o) => o.optionId === optionId);
@@ -6763,7 +7008,13 @@ export function skipBoosterPack(
   unlockedWarframeIds: readonly string[] = [],
   unlockedHonkaiIds: readonly string[] = []
 ): DaglatroRunState {
-  if (prevRun.phase !== 'booster_open' || !prevRun.openedBooster) return prevRun;
+  if (
+    prevRun.phase !== 'booster_open' ||
+    !prevRun.openedBooster ||
+    prevRun.openedBooster.picksRemaining <= 0
+  ) {
+    return prevRun;
+  }
   const run: DaglatroRunState = structuredClone(prevRun);
   for (const j of run.jokers) {
     if (j.jokerId === 'bal-063-red-card') {

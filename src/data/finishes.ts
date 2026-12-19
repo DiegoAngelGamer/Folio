@@ -292,7 +292,7 @@ export const ORO_MACIZO_FINISH: FinishSpec = {
 
 export const BAJO_CERO_FINISH: FinishSpec = {
   id: 'bajo-cero',
-  order: 23,
+  order: 24,
   name: 'Bajo cero',
   englishName: 'Sub-Zero Cryo Block',
   tier: 'Ultra Rara',
@@ -309,7 +309,7 @@ export const BAJO_CERO_FINISH: FinishSpec = {
 
 export const NEVADA_FINISH: FinishSpec = {
   id: 'nevada',
-  order: 24,
+  order: 25,
   name: 'Nevada',
   englishName: 'Pastel Snowfall',
   tier: 'Ultra Rara',
@@ -326,7 +326,7 @@ export const NEVADA_FINISH: FinishSpec = {
 
 export const NAVIDENA_FINISH: FinishSpec = {
   id: 'navidena',
-  order: 25,
+  order: 26,
   name: 'Navideña',
   englishName: 'Yuletide Starlight',
   tier: 'Mítica',
@@ -343,7 +343,7 @@ export const NAVIDENA_FINISH: FinishSpec = {
 
 export const FUEGOS_ARTIFICIALES_FINISH: FinishSpec = {
   id: 'fuegos-artificiales',
-  order: 26,
+  order: 27,
   name: 'Fuegos artificiales',
   englishName: 'Fireworks Display',
   tier: 'Mítica',
@@ -360,7 +360,7 @@ export const FUEGOS_ARTIFICIALES_FINISH: FinishSpec = {
 
 export const TALLADO_MADERA_FINISH: FinishSpec = {
   id: 'tallado-madera',
-  order: 27,
+  order: 23,
   name: 'Tallado en madera',
   englishName: 'Hand-Carved Woodgrain',
   tier: 'Rara',
@@ -377,11 +377,11 @@ export const TALLADO_MADERA_FINISH: FinishSpec = {
 
 export const SECRET_FINISHES: FinishSpec[] = [
   ORO_MACIZO_FINISH,
+  TALLADO_MADERA_FINISH,
   BAJO_CERO_FINISH,
   NEVADA_FINISH,
   NAVIDENA_FINISH,
   FUEGOS_ARTIFICIALES_FINISH,
-  TALLADO_MADERA_FINISH,
 ];
 
 export const LIMITED_FINISHES: FinishSpec[] = [...SECRET_FINISHES];
