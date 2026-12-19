@@ -2498,3 +2498,149 @@ export const SKIP_TAG_MAP: Record<SkipTagId, SkipTagSpec> = Object.fromEntries(
   SKIP_TAG_SPECS.map((t) => [t.id, t])
 ) as Record<SkipTagId, SkipTagSpec>;
 
+export type DaglatroDeckId =
+  | 'standard'
+  | 'red'
+  | 'blue'
+  | 'yellow'
+  | 'green'
+  | 'black'
+  | 'magic'
+  | 'nebula'
+  | 'ghost'
+  | 'abandoned'
+  | 'checkered'
+  | 'zodiac'
+  | 'painted'
+  | 'anaglyph'
+  | 'plasma'
+  | 'erratic';
+
+export interface DaglatroDeckSpec {
+  id: DaglatroDeckId;
+  name: string;
+  accentHex: string;
+  summaryTag: string;
+  descriptionEs: string;
+  isClassic?: boolean;
+}
+
+export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
+  {
+    id: 'standard',
+    name: 'Baraja Estándar',
+    accentHex: '#94A3B8',
+    summaryTag: 'Clásica',
+    descriptionEs: 'Reglas base de DAGlatro: 52 cartas, 4 manos, 3 descartes y $4 iniciales.',
+    isClassic: true,
+  },
+  {
+    id: 'red',
+    name: 'Red Deck',
+    accentHex: '#EF4444',
+    summaryTag: '+1 Descarte',
+    descriptionEs: '+1 descarte en cada ronda.',
+  },
+  {
+    id: 'blue',
+    name: 'Blue Deck',
+    accentHex: '#3B82F6',
+    summaryTag: '+1 Mano',
+    descriptionEs: '+1 mano en cada ronda.',
+  },
+  {
+    id: 'yellow',
+    name: 'Yellow Deck',
+    accentHex: '#EAB308',
+    summaryTag: '+$10',
+    descriptionEs: 'Empiezas la partida con $10 adicionales ($14 en total).',
+  },
+  {
+    id: 'green',
+    name: 'Green Deck',
+    accentHex: '#22C55E',
+    summaryTag: '$2/Mano · Sin interés',
+    descriptionEs: 'Sin interés al final de ronda; ganas $2 por mano restante y $1 por descarte restante.',
+  },
+  {
+    id: 'black',
+    name: 'Black Deck',
+    accentHex: '#475569',
+    summaryTag: '+1 Joker · -1 Mano',
+    descriptionEs: '+1 espacio de Comodín, pero -1 mano en cada ronda.',
+  },
+  {
+    id: 'magic',
+    name: 'Magic Deck',
+    accentHex: '#A855F7',
+    summaryTag: 'Crystal Ball + 2 Fool',
+    descriptionEs: 'Empiezas con el vale Crystal Ball y 2 copias de The Fool.',
+  },
+  {
+    id: 'nebula',
+    name: 'Nebula Deck',
+    accentHex: '#6366F1',
+    summaryTag: 'Telescope · -1 Cons.',
+    descriptionEs: 'Empiezas con el vale Telescope, pero -1 espacio de consumibles.',
+  },
+  {
+    id: 'ghost',
+    name: 'Ghost Deck',
+    accentHex: '#38BDF8',
+    summaryTag: 'Spectral + Hex',
+    descriptionEs: 'Las cartas Spectral pueden aparecer en la tienda. Empiezas con una carta Hex.',
+  },
+  {
+    id: 'abandoned',
+    name: 'Abandoned Deck',
+    accentHex: '#78716C',
+    summaryTag: 'Sin Figuras (40)',
+    descriptionEs: 'Empiezas sin figuras (J, Q, K) en la baraja.',
+  },
+  {
+    id: 'checkered',
+    name: 'Checkered Deck',
+    accentHex: '#EC4899',
+    summaryTag: '26♠ / 26♥',
+    descriptionEs: 'Empiezas con 26 Picas y 26 Corazones en la baraja.',
+  },
+  {
+    id: 'zodiac',
+    name: 'Zodiac Deck',
+    accentHex: '#F59E0B',
+    summaryTag: '3 Vales iniciales',
+    descriptionEs: 'Empiezas con Tarot Merchant, Planet Merchant y Overstock.',
+  },
+  {
+    id: 'painted',
+    name: 'Painted Deck',
+    accentHex: '#14B8A6',
+    summaryTag: '+2 Mano · -1 Joker',
+    descriptionEs: '+2 tamaño de mano (10 cartas), pero -1 espacio de Comodín.',
+  },
+  {
+    id: 'anaglyph',
+    name: 'Anaglyph Deck',
+    accentHex: '#F43F5E',
+    summaryTag: 'Double Tag / Jefe',
+    descriptionEs: 'Tras derrotar cada Boss Blind, ganas una Double Tag.',
+  },
+  {
+    id: 'plasma',
+    name: 'Plasma Deck',
+    accentHex: '#C084FC',
+    summaryTag: 'Balance · ×2 Blinds',
+    descriptionEs: 'Equilibra Fichas y Mult al calcular cada mano jugada. Objetivo base ×2.',
+  },
+  {
+    id: 'erratic',
+    name: 'Erratic Deck',
+    accentHex: '#FB923C',
+    summaryTag: 'Baraja aleatoria',
+    descriptionEs: 'Todos los rangos y palos de la baraja inicial se generan al azar.',
+  },
+];
+
+export const DAGLATRO_DECK_MAP: Record<DaglatroDeckId, DaglatroDeckSpec> = Object.fromEntries(
+  DAGLATRO_DECK_SPECS.map((d) => [d.id, d])
+) as Record<DaglatroDeckId, DaglatroDeckSpec>;

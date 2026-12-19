@@ -172,7 +172,7 @@ export function getLiveJokerDescription(
   const ruleId = resolveWarframeRuleId(jokerId);
   switch (ruleId) {
     case 'bal-017-joker-stencil': {
-      const empty = run ? Math.max(0, getJokerSlotLimit(run.jokers, run.vouchers) - run.jokers.length) : 0;
+      const empty = run ? Math.max(0, getJokerSlotLimit(run.jokers, run.vouchers, run.deckId) - run.jokers.length) : 0;
       const stencils = run ? run.jokers.filter((x) => x.jokerId === 'bal-017-joker-stencil').length : 1;
       const val = `X${Math.max(1, empty + stencils)} Mult`;
       replaceCurrently(val);

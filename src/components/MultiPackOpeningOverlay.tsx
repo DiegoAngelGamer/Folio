@@ -279,8 +279,8 @@ export function MultiPackSummaryGrid({
   canAffordTenMore,
   canAffordOneMore,
   cooldownRemainingSec = 0,
-  isSantaEventActive,
-  isGoldenEventActive,
+  isSantaEventActive: _isSantaEventActive,
+  isGoldenEventActive: _isGoldenEventActive,
   onOpenTenMore,
   onOpenOneMore,
   onBackToSelect,
@@ -394,11 +394,7 @@ export function MultiPackSummaryGrid({
               ) : (
                 <>
                   <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {isSantaEventActive
-                      ? `Abrir ×${outcome.count} GRATIS`
-                      : `Abrir ×${outcome.count} (${batchCost})`}
-                  </span>
+                  <span>{`Abrir ×${outcome.count} (${batchCost})`}</span>
                 </>
               )}
             </TacticalButton>

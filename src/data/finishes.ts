@@ -280,7 +280,7 @@ export const ORO_MACIZO_FINISH: FinishSpec = {
   englishName: 'Solid Gold',
   tier: 'Mítica',
   weight: 0,
-  sellValue: 1200,
+  sellValue: 40,
   edgeColor: '#FFD700',
   lightLeakColor: '#F5B800',
   description:

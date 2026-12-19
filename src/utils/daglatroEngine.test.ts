@@ -68,6 +68,7 @@ import {
   getJokerSlotLimit,
   canSkipCurrentBlind,
   enterEndlessFromVictory,
+  sanitizeDaglatroRun,
   getRerollBaseCost,
   getScoreFireMetrics,
   getSkipTagForBlind,
@@ -3425,11 +3426,147 @@ test('pickBoosterOption and skipBoosterPack reject actions during closing booste
   assert.equal(skipped.jokers[0].bonusMult, 0);
 });
 
+test('Photograph retriggers properly on Red Seal and Hanging Chad on the first scoring face card only', () => {
+  const fixedRng = () => 0.9;
 
+  // Red Seal on first King (High Card) -> 2 triggers -> Photograph fires twice (X2 * X2 = X4)
+  const redSealRun = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+  redSealRun.targetScore = 999999;
+  redSealRun.jokers = [createActiveJoker(redSealRun, 'bal-078-photograph', fixedRng)];
+  redSealRun.hand = [
+    { id: 'k_red', suit: 'Spades', rank: 13, extraChips: 0, seal: 'red' },
+    card('low_2', 'Hearts', 2),
+  ];
+  const redRes = playHand(redSealRun, ['k_red'], fixedRng);
+  const redPhotoEvents = redRes.events.filter(
+    (ev) => ev.targetType === 'joker' && ev.label === 'Photograph'
+  );
+  assert.equal(redPhotoEvents.length, 2, 'Photograph must trigger twice on a Red Seal first face card');
+  // Base HC = 5C x 1M; K triggers twice (+10C, X2M, +10C, X2M) => 25C x 4M = 100
+  assert.equal(redRes.handScore, 100);
 
+  // Pair of Kings with Hanging Chad + Red Seal on first King -> 4 triggers on first King, 0 Photograph triggers on second King
+  const chadRun = selectBlindToPlay(createNewRun(fixedRng), fixedRng);
+  chadRun.targetScore = 999999;
+  chadRun.jokers = [
+    createActiveJoker(chadRun, 'bal-078-photograph', fixedRng),
+    createActiveJoker(chadRun, 'bal-115-hanging-chad', fixedRng),
+  ];
+  chadRun.hand = [
+    { id: 'k1', suit: 'Spades', rank: 13, extraChips: 0, seal: 'red' },
+    card('k2', 'Hearts', 13),
+  ];
+  const chadRes = playHand(chadRun, ['k1', 'k2'], fixedRng);
+  const chadPhotoEvents = chadRes.events.filter(
+    (ev) => ev.targetType === 'joker' && ev.label === 'Photograph'
+  );
+  assert.equal(
+    chadPhotoEvents.length,
+    4,
+    'Photograph must trigger 4 times (1 base + 1 Red Seal + 2 Hanging Chad) on first face card only'
+  );
+  // Base Pair = 10C x 2M; k1 (4x): +40C, *16M -> 50C x 32M; k2 (1x): +10C -> 60C x 32M = 1920
+  assert.equal(chadRes.handScore, 1920);
+});
 
+test('All 15 classic Balatro Decks apply faithful wiki effects and survive save sanitization', () => {
+  const rng = () => 0.5;
 
+  // Red, Blue, Yellow, Black, Magic, Nebula, Ghost, Abandoned, Checkered, Zodiac, Painted, Erratic
+  assert.equal(createNewRun(rng, 'normal', 'red').discardsPerRound, 4);
+  assert.equal(createNewRun(rng, 'normal', 'blue').handsPerRound, 5);
+  assert.equal(createNewRun(rng, 'normal', 'yellow').money, 14);
 
+  const blackRun = createNewRun(rng, 'normal', 'black');
+  assert.equal(blackRun.handsPerRound, 3);
+  assert.equal(getJokerSlotLimit(blackRun.jokers, blackRun.vouchers, blackRun.deckId), 6);
 
+  const magicRun = createNewRun(rng, 'normal', 'magic');
+  assert.ok(magicRun.vouchers.includes('crystal-ball'));
+  assert.equal(magicRun.consumables.length, 2);
+  assert.ok(magicRun.consumables.every((c) => c.kind === 'tarot' && c.tarotId === 'the-fool'));
 
+  const nebulaRun = createNewRun(rng, 'normal', 'nebula');
+  assert.ok(nebulaRun.vouchers.includes('telescope'));
+  assert.equal(getEffectiveConsumableSlots(nebulaRun), 1);
+
+  const ghostRun = createNewRun(rng, 'normal', 'ghost');
+  assert.equal(ghostRun.consumables.length, 1);
+  assert.equal(ghostRun.consumables[0].kind, 'spectral');
+  if (ghostRun.consumables[0].kind === 'spectral') {
+    assert.equal(ghostRun.consumables[0].spectralId, 'hex');
+  }
+  let sawSpectralOffer = false;
+  let sSeed = 42;
+  const sRng = () => {
+    sSeed = (sSeed * 1664525 + 1013904223) >>> 0;
+    return sSeed / 4294967296;
+  };
+  for (let i = 0; i < 40; i++) {
+    const offers = generateShopOffers(ghostRun, ['bal-001-joker'], sRng);
+    if (offers.some((o) => o.kind === 'spectral')) sawSpectralOffer = true;
+  }
+  assert.ok(sawSpectralOffer, 'Ghost Deck should be able to offer Spectral cards in the shop');
+
+  const abandonedRun = createNewRun(rng, 'normal', 'abandoned');
+  assert.equal(abandonedRun.deck.length, 40);
+  assert.ok(abandonedRun.deck.every((c) => c.rank < 11 || c.rank > 13));
+
+  const checkeredRun = createNewRun(rng, 'normal', 'checkered');
+  assert.equal(checkeredRun.deck.length, 52);
+  assert.equal(checkeredRun.deck.filter((c) => c.suit === 'Spades').length, 26);
+  assert.equal(checkeredRun.deck.filter((c) => c.suit === 'Hearts').length, 26);
+
+  const zodiacRun = createNewRun(rng, 'normal', 'zodiac');
+  assert.ok(zodiacRun.vouchers.includes('tarot-merchant'));
+  assert.ok(zodiacRun.vouchers.includes('planet-merchant'));
+  assert.ok(zodiacRun.vouchers.includes('overstock'));
+
+  const paintedRun = createNewRun(rng, 'normal', 'painted');
+  assert.equal(paintedRun.baseHandSize, 10);
+  assert.equal(getJokerSlotLimit(paintedRun.jokers, paintedRun.vouchers, paintedRun.deckId), 4);
+
+  const erraticRun = createNewRun(sRng, 'normal', 'erratic');
+  assert.equal(erraticRun.deck.length, 52);
+
+  // Green Deck: $0 interest, $2/remaining hand, $1/remaining discard
+  const greenRun = selectBlindToPlay(createNewRun(rng, 'normal', 'green'), rng);
+  greenRun.money = 30;
+  greenRun.targetScore = 10;
+  greenRun.handsLeft = 3;
+  greenRun.discardsLeft = 2;
+  greenRun.hand = [card('g_ace', 'Spades', 14)];
+  const greenWin = playHand(greenRun, ['g_ace'], rng);
+  assert.equal(greenWin.run.phase, 'cash_out');
+  assert.equal(greenWin.run.cashOut?.interestEarned, 0);
+  assert.equal(greenWin.run.cashOut?.handsBonus, 4); // 2 remaining hands * $2
+  assert.ok(
+    greenWin.run.cashOut?.jokerPayouts.some((p) => p.name.includes('Green Deck') && p.amount === 2),
+    'Green Deck must pay $1 per remaining discard'
+  );
+
+  // Anaglyph Deck: defeating Boss Blind grants a Double Tag
+  const anaglyphRun = createNewRun(rng, 'normal', 'anaglyph');
+  anaglyphRun.blindType = 'boss';
+  const anaStarted = startBlind(anaglyphRun, rng);
+  anaStarted.targetScore = 10;
+  anaStarted.hand = [card('a_ace', 'Spades', 14)];
+  const anaWin = playHand(anaStarted, ['a_ace'], rng);
+  assert.ok(anaWin.run.pendingTags.some((t) => t.tagId === 'double'));
+
+  // Plasma Deck: 2x base blind size & balances Chips and Mult
+  const plasmaRun = createNewRun(rng, 'normal', 'plasma');
+  assert.equal(plasmaRun.targetScore, 600);
+  assert.equal(getBlindPreview(plasmaRun).targetScore, 600);
+  const plasmaStarted = startBlind(plasmaRun, rng);
+  plasmaStarted.targetScore = 999999;
+  plasmaStarted.hand = [card('p_ace', 'Spades', 14)];
+  // High Card Ace: 5+11 = 16 Chips, 1 Mult -> avg floor((16+1)/2) = 8 -> 8*8 = 64
+  const plasmaRes = playHand(plasmaStarted, ['p_ace'], rng);
+  assert.equal(plasmaRes.handScore, 64);
+
+  // Save/load sanitizer preserves deckId
+  const sanitized = sanitizeDaglatroRun(plasmaRun);
+  assert.equal(sanitized?.deckId, 'plasma');
+});
 

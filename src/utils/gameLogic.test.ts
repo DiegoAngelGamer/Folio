@@ -26,6 +26,7 @@ import {
   GOLDEN_EVENT_MAX_EXTENSIONS,
   GOLDEN_EVENT_PACK_COST,
   GOLDEN_EVENT_TOKEN_INTERVAL,
+  SANTA_EVENT_PACK_COST,
   getMarketBulkSellSummary,
   getNextGoldenEventTokenTarget,
   getUnclaimedAchievements,
@@ -1860,7 +1861,8 @@ test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gi
   });
   assert.equal(blockedOutsideEvent.tokenDrop, null);
 
-  // Santa's Gift free packs: never drop nested tokens, only allowed rare festive / Oro Macizo / rare finishes
+  // Santa's Gift 100-coin packs: never drop nested tokens, only allowed rare festive / Oro Macizo / rare finishes
+  assert.equal(SANTA_EVENT_PACK_COST, 100);
   const allowedSantaFinishes = new Set(SANTA_GIFT_FINISH_POOL.map((f) => f.finishId));
   let seed = 12252026;
   const rng = () => {
@@ -1874,7 +1876,7 @@ test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gi
       rng,
       now: dec25,
       santaGiftActive: true,
-      packCostOverride: 0,
+      packCostOverride: SANTA_EVENT_PACK_COST,
       tokenRoll: 0,
       christmasTokenRoll: 0,
       secretRoll: 0.99,

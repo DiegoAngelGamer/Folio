@@ -694,7 +694,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                       CÓDIGO SECRETO RECONOCIDO · CHRISTMAS SHOP TOKEN
                     </p>
                     <p className="text-xs text-[#ECFDF5]/90">
-                      Al pulsar &quot;Activar Christmas Token&quot; verás la animación del token y comenzarán 3 minutos festivos con todos los sobres GRATIS y acabados navideños raros, Oro Macizo o raros del juego.
+                      Al pulsar &quot;Activar Christmas Token&quot; verás la animación del token y comenzarán 3 minutos festivos con todos los sobres a 100 M. y acabados navideños raros, Oro Macizo o raros del juego.
                     </p>
                   </div>
                 </div>

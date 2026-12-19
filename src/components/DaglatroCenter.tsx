@@ -26,6 +26,7 @@ import {
   BALATRO_CARD_MAP,
   BIG_BLIND_ICON_URL,
   BOOSTER_PACK_MAP,
+  DAGLATRO_DECK_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
   getAnyJokerSpec,
@@ -40,6 +41,7 @@ import {
   type BoosterPackId,
   type CardEdition,
   type CardEnhancement,
+  type DaglatroDeckId,
   type DaglatroMode,
   type PlanetId,
   type PokerHandName,
@@ -2574,7 +2576,7 @@ export function DaglatroCenter({
     }
   };
 
-  const startRunWithMode = (mode: DaglatroMode) => {
+  const startRunWithMode = (mode: DaglatroMode, deckId: DaglatroDeckId = 'standard') => {
     soundEngine.playUiSwitch('confirm');
     if (discardTimerRef.current !== null) {
       window.clearTimeout(discardTimerRef.current);
@@ -2636,7 +2638,7 @@ export function DaglatroCenter({
     lastCreditedCashOutRef.current = null;
     lastVictorySoundRunRef.current = null;
 
-    const created = createNewRun(Math.random, mode);
+    const created = createNewRun(Math.random, mode, deckId);
     setSkippedBlindsInAnte({ ante: created.ante, small: false, big: false });
     setRun(applyActiveHandSort(created));
 
@@ -2695,8 +2697,8 @@ export function DaglatroCenter({
   }, [run.jokers, hoveredTooltip]);
 
   const jokerSlotLimit = useMemo(
-    () => getJokerSlotLimit(run.jokers, run.vouchers),
-    [run.jokers, run.vouchers]
+    () => getJokerSlotLimit(run.jokers, run.vouchers, run.deckId),
+    [run.jokers, run.vouchers, run.deckId]
   );
 
   const consumableSlotLimit = useMemo(
@@ -3172,6 +3174,25 @@ export function DaglatroCenter({
                   {run.drawPile.length}/{run.deck.length}
                 </span>
               </div>
+              {run.deckId && run.deckId !== 'standard' && DAGLATRO_DECK_MAP[run.deckId] && (
+                <div
+                  data-testid="daglatro-active-deck-badge"
+                  className="col-span-2 px-2 py-1 bg-[#121721] border border-white/15 flex items-center justify-between gap-2 text-[10.5px] font-mono-num"
+                  style={{ borderColor: `${DAGLATRO_DECK_MAP[run.deckId].accentHex}88` }}
+                >
+                  <span className="flex items-center gap-1.5 text-white font-bold truncate">
+                    <span
+                      className="w-2 h-2 shrink-0"
+                      style={{ backgroundColor: DAGLATRO_DECK_MAP[run.deckId].accentHex }}
+                      aria-hidden="true"
+                    />
+                    {DAGLATRO_DECK_MAP[run.deckId].name}
+                  </span>
+                  <span className="text-white/60 shrink-0">
+                    {DAGLATRO_DECK_MAP[run.deckId].summaryTag}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Quick HUD Actions */}
@@ -5078,16 +5099,25 @@ export function DaglatroCenter({
                       }
 
                       const isPlanet = offer.kind === 'planet';
+                      const isSpectral = offer.kind === 'spectral';
                       const pSpec = isPlanet ? PLANET_MAP[offer.planetId] : null;
-                      const tSpec = !isPlanet ? TAROT_MAP[offer.tarotId] : null;
-                      const name = pSpec?.name ?? tSpec?.name ?? '';
-                      const imgUrl = pSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
-                      const canDirectUse = isPlanet || (tSpec?.maxSelect ?? 1) === 0;
+                      const sSpec = isSpectral ? SPECTRAL_MAP[offer.spectralId] : null;
+                      const tSpec = offer.kind === 'tarot' ? TAROT_MAP[offer.tarotId] : null;
+                      const name = pSpec?.name ?? sSpec?.name ?? tSpec?.name ?? '';
+                      const imgUrl = pSpec?.imageUrl ?? sSpec?.imageUrl ?? tSpec?.imageUrl ?? '';
+                      const canDirectUse = isPlanet || ((sSpec?.maxSelect ?? tSpec?.maxSelect ?? 1) === 0);
                       const tooltipKey = `shop-offer-${offer.offerId}`;
                       const tooltipTarget: HoveredTooltipTarget = isPlanet
                         ? {
                             kind: 'planet',
                             planetId: offer.planetId,
+                            price: offer.cost,
+                            priceLabel: 'cost',
+                          }
+                        : isSpectral
+                        ? {
+                            kind: 'spectral',
+                            spectralId: offer.spectralId,
                             price: offer.cost,
                             priceLabel: 'cost',
                           }
@@ -5115,8 +5145,16 @@ export function DaglatroCenter({
                           } flex flex-col justify-between gap-1.5`}
                         >
                           <div className="flex items-center justify-between text-[10px] font-mono-num">
-                            <span className={isPlanet ? 'text-[#38BDF8]' : 'text-[#C084FC]'}>
-                              {isPlanet ? 'Planeta' : 'Tarot'}
+                            <span
+                              className={
+                                isPlanet
+                                  ? 'text-[#38BDF8]'
+                                  : isSpectral
+                                  ? 'text-[#67E8F9]'
+                                  : 'text-[#C084FC]'
+                              }
+                            >
+                              {isPlanet ? 'Planeta' : isSpectral ? 'Spectral' : 'Tarot'}
                             </span>
                             <span className="text-[#FBBF24] font-bold text-xs">${offer.cost}</span>
                           </div>

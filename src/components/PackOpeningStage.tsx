@@ -28,6 +28,7 @@ import {
   NORMAL_PACK_COOLDOWN_MS,
   rollMultiPackOutcomes,
   rollPackOutcome,
+  SANTA_EVENT_PACK_COST,
   type MultiPackRollOutcome,
 } from '../utils/gameLogic';
 import { loadPackCooldownUntil, savePackCooldownUntil } from '../services/storageService';
@@ -859,6 +860,8 @@ export function PackOpeningStage({
   const [multiOutcome, setMultiOutcome] = useState<MultiPackRollOutcome | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number>(() => loadPackCooldownUntil());
   const [cooldownNow, setCooldownNow] = useState<number>(() => Date.now());
+  const cooldownUntilRef = useRef<number>(cooldownUntil);
+  cooldownUntilRef.current = Math.max(cooldownUntilRef.current, cooldownUntil);
   const [stackIndex, setStackIndex] = useState(0);
   const [cardDragX, setCardDragX] = useState(0);
   const [exitingFlight, setExitingFlight] = useState<ExitingCardFlight | null>(null);
@@ -867,25 +870,60 @@ export function PackOpeningStage({
   const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntil - cooldownNow) / 1000));
   const isOnPackCooldown = cooldownRemainingSec > 0;
 
+  const isPackCooldownActiveNow = useCallback(() => {
+    const now = Date.now();
+    const storedUntil = loadPackCooldownUntil();
+    const liveUntil = Math.max(cooldownUntilRef.current, cooldownUntil, storedUntil);
+    if (liveUntil > now) {
+      if (liveUntil !== cooldownUntilRef.current) {
+        cooldownUntilRef.current = liveUntil;
+      }
+      if (liveUntil !== cooldownUntil) {
+        setCooldownUntil(liveUntil);
+      }
+      setCooldownNow(now);
+      return true;
+    }
+    cooldownUntilRef.current = 0;
+    return false;
+  }, [cooldownUntil]);
+
   const startPackCooldown = useCallback((durationMs: number) => {
-    const nextUntil = Date.now() + durationMs;
+    const now = Date.now();
+    const nextUntil = now + durationMs;
+    cooldownUntilRef.current = nextUntil;
     savePackCooldownUntil(nextUntil);
-    setCooldownNow(Date.now());
+    setCooldownNow(now);
     setCooldownUntil(nextUntil);
   }, []);
 
   useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== 'folio_pack_cooldown_until_v1') return;
+      const storedUntil = loadPackCooldownUntil();
+      cooldownUntilRef.current = storedUntil;
+      setCooldownNow(Date.now());
+      setCooldownUntil(storedUntil);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
     if (cooldownUntil <= Date.now()) {
+      cooldownUntilRef.current = 0;
       if (cooldownUntil !== 0) {
         savePackCooldownUntil(0);
         setCooldownUntil(0);
       }
       return;
     }
+    cooldownUntilRef.current = cooldownUntil;
     const intervalId = window.setInterval(() => {
       const now = Date.now();
       setCooldownNow(now);
       if (now >= cooldownUntil) {
+        cooldownUntilRef.current = 0;
         savePackCooldownUntil(0);
         setCooldownUntil(0);
         window.clearInterval(intervalId);
@@ -1051,11 +1089,11 @@ export function PackOpeningStage({
     const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
     const eventClosed = isEventPack(pack.id) && !isChristmasEventActive();
     const effectiveCost = isSantaEventActive
-      ? 0
+      ? SANTA_EVENT_PACK_COST
       : isGoldenEventActive
       ? GOLDEN_EVENT_PACK_COST
       : pack.cost;
-    if (!unlockStatus.unlocked || eventClosed || coins < effectiveCost || isOnPackCooldown) return;
+    if (!unlockStatus.unlocked || eventClosed || coins < effectiveCost || isPackCooldownActiveNow()) return;
     startPackCooldown(NORMAL_PACK_COOLDOWN_MS);
     void loadPack3DWrapper();
     setCornerJimboDismissed(false);
@@ -1076,7 +1114,7 @@ export function PackOpeningStage({
       santaGiftActive: isSantaEventActive,
       forceFinishId: !isSantaEventActive && isGoldenEventActive ? 'oro-macizo' : undefined,
       packCostOverride: isSantaEventActive
-        ? 0
+        ? SANTA_EVENT_PACK_COST
         : isGoldenEventActive
         ? GOLDEN_EVENT_PACK_COST
         : undefined,
@@ -1140,12 +1178,12 @@ export function PackOpeningStage({
       const unlockStatus = getPackUnlockStatus(packUnlockState, pack.id);
       const eventClosed = isEventPack(pack.id) && !isChristmasEventActive();
       const unitCost = isSantaEventActive
-        ? 0
+        ? SANTA_EVENT_PACK_COST
         : isGoldenEventActive
         ? GOLDEN_EVENT_PACK_COST
         : pack.cost;
       const totalCost = unitCost * MULTI_PACK_COUNT;
-      if (!unlockStatus.unlocked || eventClosed || coins < totalCost || isOnPackCooldown) return;
+      if (!unlockStatus.unlocked || eventClosed || coins < totalCost || isPackCooldownActiveNow()) return;
       startPackCooldown(MULTI_PACK_COOLDOWN_MS);
 
       cancelAnimationFrame(tearSpringRafRef.current);
@@ -1161,7 +1199,7 @@ export function PackOpeningStage({
         santaGiftActive: isSantaEventActive,
         forceFinishId: !isSantaEventActive && isGoldenEventActive ? 'oro-macizo' : undefined,
         packCostOverride: isSantaEventActive
-          ? 0
+          ? SANTA_EVENT_PACK_COST
           : isGoldenEventActive
           ? GOLDEN_EVENT_PACK_COST
           : undefined,
@@ -1208,7 +1246,7 @@ export function PackOpeningStage({
       packUnlockState,
       isSantaEventActive,
       isGoldenEventActive,
-      isOnPackCooldown,
+      isPackCooldownActiveNow,
       startPackCooldown,
       coins,
       onOpeningChange,
@@ -1820,7 +1858,7 @@ export function PackOpeningStage({
   const isSelectedEventPack = isEventPack(selectedPack.id);
   const isSelectedEventLocked = isSelectedEventPack && !christmasEventActive;
   const selectedPackCost = isSantaEventActive
-    ? 0
+    ? SANTA_EVENT_PACK_COST
     : isGoldenEventActive
     ? GOLDEN_EVENT_PACK_COST
     : selectedPack.cost;
@@ -1857,6 +1895,9 @@ export function PackOpeningStage({
     coins >= selectedMultiPackCost &&
     !isOnPackCooldown;
 
+  const beginPackRitualRef = useRef(beginPackRitual);
+  beginPackRitualRef.current = beginPackRitual;
+
   // Global 'P' shortcut to roll/open the currently selected pack
   useEffect(() => {
     const onKeyPressP = (e: KeyboardEvent) => {
@@ -1875,13 +1916,13 @@ export function PackOpeningStage({
         return;
       }
       if (document.querySelector('[role="dialog"]')) return;
-      if (!canOpenSelectedPack) return;
+      if (isPackCooldownActiveNow() || !canOpenSelectedPack) return;
       e.preventDefault();
-      beginPackRitual(selectedPack);
+      beginPackRitualRef.current(selectedPack);
     };
     window.addEventListener('keydown', onKeyPressP);
     return () => window.removeEventListener('keydown', onKeyPressP);
-  }, [stage, celebratingToken, isJimboInputBlocked, canOpenSelectedPack, selectedPack]);
+  }, [stage, celebratingToken, isJimboInputBlocked, canOpenSelectedPack, selectedPack, isPackCooldownActiveNow]);
 
   return (
     <section
@@ -2298,7 +2339,7 @@ export function PackOpeningStage({
                                       ) : isSantaEventActive ? (
                                         <span className="inline-flex items-center gap-1" data-testid={`pack-price-santa-${pack.id}`}>
                                           <span className="line-through opacity-55 text-[10px]">{pack.cost}</span>
-                                          <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">GRATIS</span>
+                                          <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">{SANTA_EVENT_PACK_COST} M.</span>
                                         </span>
                                       ) : isGoldenEventActive ? (
                                         <span className="inline-flex items-center gap-1" data-testid={`pack-price-discount-${pack.id}`}>
@@ -2369,7 +2410,7 @@ export function PackOpeningStage({
                     ) : isSantaEventActive ? (
                       <span className="inline-flex items-center gap-1.5">
                         <span className="line-through opacity-55 font-normal">{selectedPack.cost}</span>
-                        <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">GRATIS</span>
+                        <span className="text-[#059669] dark:text-[#6EE7B7] font-bold">{selectedPackCost} M.</span>
                       </span>
                     ) : isGoldenEventActive ? (
                       <span className="inline-flex items-center gap-1.5">
@@ -3053,7 +3094,7 @@ export function PackOpeningStage({
                           className="chamfer-sm bg-[#064E3B] border border-[#FDE047]/80 px-2.5 py-0.5 font-mono-num text-[11px] font-bold text-[#FEF08A]"
                         >
                           <span className="line-through opacity-60 mr-1.5 text-[#A7F3D0]">{selectedPack.cost} M.</span>
-                          GRATIS · Navidad rara, Oro Macizo y Raros
+                          {selectedPackCost} M. · Navidad rara, Oro Macizo y Raros
                         </span>
                       </>
                     )}
@@ -3090,9 +3131,7 @@ export function PackOpeningStage({
                           <>
                             <Layers className="w-4 h-4 text-[#FFE600] shrink-0" aria-hidden="true" />
                             <span>
-                              {isSantaEventActive
-                                ? `Abrir ×${MULTI_PACK_COUNT} GRATIS`
-                                : canOpenSelectedMultiPack
+                              {canOpenSelectedMultiPack
                                 ? `Abrir ×${MULTI_PACK_COUNT} (${selectedMultiPackCost})`
                                 : `×${MULTI_PACK_COUNT} (${selectedMultiPackCost})`}
                             </span>
@@ -3136,7 +3175,7 @@ export function PackOpeningStage({
                             <span className="inline-flex items-center gap-1.5">
                               <span>Abrir sobre</span>
                               <span className="line-through opacity-55 font-mono-num text-[11px]">{selectedPack.cost}</span>
-                              <span className="font-mono-num font-bold">GRATIS</span>
+                              <span className="font-mono-num font-bold">{selectedPackCost}</span>
                               <span className="hidden sm:inline-flex items-center px-1 py-0 text-[10px] font-mono-num border border-current/45 opacity-80 leading-tight">P</span>
                             </span>
                           )

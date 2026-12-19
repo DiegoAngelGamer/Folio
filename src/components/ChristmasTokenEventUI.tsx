@@ -6,6 +6,7 @@ import {
   type ChristmasTokenBoostInfo,
   formatGoldenCountdown,
   SANTA_EVENT_DURATION_MS,
+  SANTA_EVENT_PACK_COST,
 } from '../utils/gameLogic';
 
 const SANTA_MOTES = [
@@ -271,7 +272,7 @@ export function ChristmasTokenGrandReveal({
             Christmas Shop Token
           </h2>
           <p className="text-xs sm:text-sm text-[#FEF9C3]/92 max-w-md mx-auto leading-relaxed pt-1">
-            ¡Se activa una fiesta de <strong>3 minutos</strong>! Todos los sobres del juego serán <strong>GRATIS</strong> y saldrán en acabados navideños raros, <strong>Oro Macizo</strong> o acabados raros del archivo.
+            ¡Se activa una fiesta de <strong>3 minutos</strong>! Todos los sobres del juego costarán <strong>{SANTA_EVENT_PACK_COST} monedas</strong> y saldrán en acabados navideños raros, <strong>Oro Macizo</strong> o acabados raros del archivo.
           </p>
         </div>
 
@@ -391,7 +392,7 @@ export function SantaEventCountdownBanner({
                 Regalo de Papá Noel
               </span>
               <span className="chamfer-sm bg-[#10B981]/25 border border-[#6EE7B7]/65 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-[#ECFDF5]">
-                Sobres GRATIS
+                Sobres a {SANTA_EVENT_PACK_COST} M.
               </span>
               <span className="chamfer-sm bg-[#E11D48]/30 border border-[#FDA4AF]/65 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-[#FFE4E6]">
                 Navidad rara · Oro Macizo · Raros
@@ -399,7 +400,7 @@ export function SantaEventCountdownBanner({
             </div>
             {!compact && (
               <p className="text-[11px] text-[#FEF9C3]/88 truncate hidden sm:block">
-                Evento secreto navideño activo: ¡todos los sobres son gratis y traen acabados navideños raros, Oro Macizo o acabados raros del juego!
+                Evento secreto navideño activo: ¡todos los sobres cuestan {SANTA_EVENT_PACK_COST} monedas y traen acabados navideños raros, Oro Macizo o acabados raros del juego!
               </p>
             )}
           </div>
@@ -534,7 +535,7 @@ export function SantaEventAnnouncementModal({
                   ¡REGALO DE PAPÁ NOEL!
                 </h2>
                 <p className="text-xs sm:text-sm text-[#FEF9C3]/92 mt-1.5 leading-snug">
-                  Un regalo para todo el mundo: durante <strong>3 minutos</strong>, la tienda entera se viste de Navidad y todos los sobres son <strong>GRATIS</strong>.
+                  Un regalo para todo el mundo: durante <strong>3 minutos</strong>, la tienda entera se viste de Navidad y todos los sobres cuestan <strong>{SANTA_EVENT_PACK_COST} monedas</strong>.
                 </p>
               </div>
             </div>
@@ -557,11 +558,11 @@ export function SantaEventAnnouncementModal({
               <div className="flex items-center gap-2 text-[#FEF08A]">
                 <Tag className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="font-display text-xs font-bold uppercase tracking-wide">
-                  ¡Sobres GRATIS!
+                  Sobres a {SANTA_EVENT_PACK_COST} M.
                 </span>
               </div>
               <p className="text-xs text-[#FFE4E6]/90 leading-relaxed">
-                Todos los sobres de la tienda bajan a <strong>0 monedas</strong> durante el evento, incluidos los sobres especiales.
+                Todos los sobres de la tienda bajan a <strong>{SANTA_EVENT_PACK_COST} monedas</strong> durante el evento, incluidos los sobres especiales.
               </p>
             </div>
 
@@ -598,7 +599,7 @@ export function SantaEventAnnouncementModal({
                 data-testid="santa-modal-go-packs-btn"
                 className="chamfer-btn tactical-sweep px-6 py-2.5 bg-gradient-to-b from-[#FEF08A] via-[#F59E0B] to-[#D97706] text-[#3B0A0A] font-display font-extrabold text-sm tracking-tight border border-[#FFFBEB]/80 shadow-[0_8px_22px_rgba(245,158,11,0.4)] hover:brightness-105 cursor-pointer whitespace-nowrap"
               >
-                ¡Abrir sobres GRATIS!
+                ¡Abrir sobres a {SANTA_EVENT_PACK_COST} M.!
               </button>
               <button
                 type="button"

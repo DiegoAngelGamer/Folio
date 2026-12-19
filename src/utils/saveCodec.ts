@@ -935,6 +935,9 @@ function writeDaglatroRun(w: BinaryWriter, run: DaglatroRunState): void {
     } else if (offer.kind === 'tarot') {
       w.writeByte(2 | (offer.sold ? 0x10 : 0));
       w.writeIndexed(offer.tarotId, TAROT_INDEX);
+    } else if (offer.kind === 'spectral') {
+      w.writeByte(4 | (offer.sold ? 0x10 : 0));
+      w.writeIndexed(offer.spectralId, SPECTRAL_INDEX);
     } else {
       w.writeByte(3 | (offer.sold ? 0x10 : 0));
       writePlayingCard(w, offer.card);
@@ -1175,7 +1178,7 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
   for (let i = 0; i < offerCount; i++) {
     const offerId = r.readString();
     const tag = r.readByte();
-    const kindCode = tag & 0x03;
+    const kindCode = tag & 0x07;
     const sold = (tag & 0x10) !== 0;
     const hasEd = (tag & 0x20) !== 0;
     if (kindCode === 0) {
@@ -1193,6 +1196,10 @@ function readDaglatroRun(r: BinaryReader): DaglatroRunState {
       const tarotId = r.readIndexed(TAROT_IDS) as TarotId;
       const cost = r.readNumber();
       shopOffers[i] = { offerId, kind: 'tarot', tarotId, cost, sold };
+    } else if (kindCode === 4) {
+      const spectralId = r.readIndexed(SPECTRAL_IDS) as SpectralId;
+      const cost = r.readNumber();
+      shopOffers[i] = { offerId, kind: 'spectral', spectralId, cost, sold };
     } else {
       const card = readPlayingCard(r);
       const cost = r.readNumber();

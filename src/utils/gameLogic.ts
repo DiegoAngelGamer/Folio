@@ -51,6 +51,7 @@ export const PIRATE_TOKEN_BASE_CHANCE = 0.045;
 export const GOLDEN_EVENT_EXTENSION_MS = 30_000;
 export const GOLDEN_EVENT_MAX_EXTENSIONS = 3;
 export const GOLDEN_EVENT_PACK_COST = 100;
+export const SANTA_EVENT_PACK_COST = 100;
 export const GOLDEN_EVENT_TOKEN_INTERVAL = 5;
 
 export interface GoldenEventExtensionResult {

@@ -18,6 +18,8 @@ import { CARD_MAP } from '../data/catalog';
 import {
   BALATRO_CARD_MAP,
   BIG_BLIND_ICON_URL,
+  DAGLATRO_DECK_MAP,
+  DAGLATRO_DECK_SPECS,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
   JOKER_SPECS,
@@ -27,6 +29,7 @@ import {
   SEAL_SPECS,
   SMALL_BLIND_ICON_URL,
   VOUCHER_MAP,
+  type DaglatroDeckId,
   type DaglatroMode,
   type JokerSpec,
 } from '../data/daglatroCatalog';
@@ -95,7 +98,8 @@ export function DaglatroRunInfoModal({
     blindType: 'boss',
     anteBosses: run.anteBosses,
   });
-  const baseChips = getAnteBaseChips(run.ante);
+  const baseChips = getAnteBaseChips(run.ante) * (run.deckId === 'plasma' ? 2 : 1);
+  const activeDeckSpec = run.deckId ? DAGLATRO_DECK_MAP[run.deckId] : DAGLATRO_DECK_MAP.standard;
   const hasBossRerollVoucher = hasVoucher(run, 'directors-cut') || hasVoucher(run, 'retcon');
   const bossRerollState = getBossRerollAvailability(run);
 
@@ -149,6 +153,12 @@ export function DaglatroRunInfoModal({
               <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
                 Run Info · Ante {run.ante > 8 ? `${run.ante} (Infinito)` : `${run.ante}/8`}
               </h3>
+              <span
+                className="px-2 py-0.5 text-[10px] font-mono-num font-bold border border-white/20 text-white"
+                style={{ backgroundColor: `${activeDeckSpec.accentHex}33`, borderColor: `${activeDeckSpec.accentHex}99` }}
+              >
+                {activeDeckSpec.name}
+              </span>
             </div>
             <button
               type="button"
@@ -843,17 +853,19 @@ export function DaglatroModeScreen({
   unlockedHonkaiCount?: number;
   profile?: DaglatroProfileState;
   canCancel: boolean;
-  onSelectMode: (mode: DaglatroMode) => void;
+  onSelectMode: (mode: DaglatroMode, deckId?: DaglatroDeckId) => void;
   onCancel: () => void;
   onOpenCollection?: () => void;
   onOpenHelp?: () => void;
   onReplayTutorial?: () => void;
 }) {
+  const [selectedDeckId, setSelectedDeckId] = useState<DaglatroDeckId>('standard');
   const [normalPointer, setNormalPointer] = useState({ x: 50, y: 50 });
   const [normalTilt, setNormalTilt] = useState({ x: 3, y: 6 });
   const [folioPointer, setFolioPointer] = useState({ x: 50, y: 50 });
   const [folioTilt, setFolioTilt] = useState({ x: 4, y: -6 });
   const [folioHovering, setFolioHovering] = useState(false);
+  const selectedDeck = DAGLATRO_DECK_MAP[selectedDeckId] ?? DAGLATRO_DECK_MAP.standard;
 
   const featuredBalatroCard =
     BALATRO_CARD_MAP['joker'] ?? BALATRO_CARD_MAP['blueprint'] ?? JOKER_SPECS[0];
@@ -1002,6 +1014,69 @@ export function DaglatroModeScreen({
         </div>
       </ChamferPanel>
 
+      {/* Balatro Playable Deck Selector */}
+      <ChamferPanel
+        variant="dark"
+        cut="md"
+        showMarks
+        innerClassName="p-3.5 sm:p-4 space-y-3"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Layers className="w-4 h-4 text-[#FFE600] shrink-0" aria-hidden="true" />
+            <span className="font-display text-sm sm:text-base font-bold uppercase tracking-tight text-white">
+              Baraja de partida
+            </span>
+            <span
+              className="px-2 py-0.5 text-[10px] font-mono-num font-bold border text-white shrink-0"
+              style={{
+                backgroundColor: `${selectedDeck.accentHex}28`,
+                borderColor: `${selectedDeck.accentHex}AA`,
+              }}
+            >
+              {selectedDeck.name}
+            </span>
+          </div>
+          <p className="text-[11px] sm:text-xs text-white/80 leading-snug" data-testid="daglatro-selected-deck-desc">
+            {selectedDeck.descriptionEs}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5" data-testid="daglatro-deck-grid">
+          {DAGLATRO_DECK_SPECS.map((deck) => {
+            const active = deck.id === selectedDeckId;
+            return (
+              <button
+                key={deck.id}
+                type="button"
+                data-testid={`daglatro-deck-btn-${deck.id}`}
+                aria-pressed={active}
+                onClick={() => setSelectedDeckId(deck.id)}
+                className={`text-left px-2 py-1.5 border transition-colors cursor-pointer flex flex-col gap-0.5 ${
+                  active
+                    ? 'bg-white/15 border-[#FFE600] text-white shadow-[0_0_12px_rgba(255,230,0,0.22)]'
+                    : 'bg-[#141923] border-white/12 text-white/75 hover:border-white/40 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 shrink-0 border border-white/30"
+                    style={{ backgroundColor: deck.accentHex }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-display text-[11px] font-bold truncate">
+                    {deck.id === 'standard' ? 'Estándar' : deck.name.replace(' Deck', '')}
+                  </span>
+                </div>
+                <span className="text-[9.5px] font-mono-num text-white/55 truncate">
+                  {deck.summaryTag}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </ChamferPanel>
+
       {/* Two Endfield Mode Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         {/* MODO NORMAL — Endfield Tactical Industrial Slate */}
@@ -1093,7 +1168,7 @@ export function DaglatroModeScreen({
                 variant="hazard"
                 size="md"
                 data-testid="daglatro-mode-btn-normal"
-                onClick={() => onSelectMode('normal')}
+                onClick={() => onSelectMode('normal', selectedDeckId)}
                 className="w-full"
               >
                 <Play className="w-4 h-4" aria-hidden="true" />
@@ -1207,7 +1282,7 @@ export function DaglatroModeScreen({
               <button
                 type="button"
                 data-testid="daglatro-mode-btn-folio"
-                onClick={() => onSelectMode('folio')}
+                onClick={() => onSelectMode('folio', selectedDeckId)}
                 className="chamfer-btn tactical-sweep w-full px-5 py-2.5 text-xs sm:text-sm font-bold tracking-tight inline-flex items-center justify-center gap-2 cursor-pointer bg-gradient-to-r from-[#10B981] via-[#FACC15] to-[#EC4899] text-[#111316] hover:brightness-110 transition-all shadow-[0_0_24px_rgba(16,185,129,0.3)]"
               >
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
@@ -1236,7 +1311,7 @@ export function DaglatroModeSelectorModal({
   unlockedWarframeCount?: number;
   unlockedHonkaiCount?: number;
   canCancel: boolean;
-  onSelectMode: (mode: DaglatroMode) => void;
+  onSelectMode: (mode: DaglatroMode, deckId?: DaglatroDeckId) => void;
   onCancel: () => void;
 }) {
   return (
