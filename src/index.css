@@ -950,6 +950,34 @@
   animation: prodigious-aura-pulse 4.4s ease-in-out infinite;
 }
 
+@keyframes prism-glint-twinkle {
+  0%, 100% {
+    opacity: 0.28;
+    transform: translate3d(0, 0, 0) scale3d(0.75, 0.75, 1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(0, -4px, 0) scale3d(1.12, 1.12, 1) rotate(45deg);
+  }
+}
+
+.animate-prism-glint {
+  animation: prism-glint-twinkle var(--glint-dur, 4.2s) ease-in-out var(--glint-delay, 0s) infinite;
+}
+
+@keyframes astrolabe-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-astrolabe-orbit {
+  animation: astrolabe-orbit-spin 48s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pack-tremor,
   .animate-card-snap-enter,
@@ -991,7 +1019,9 @@
   .animate-book-spread-open,
   .animate-book-cover-swing,
   .animate-prodigious-aura,
-  .animate-prodigious-pulse {
+  .animate-prodigious-pulse,
+  .animate-prism-glint,
+  .animate-astrolabe-orbit {
     animation: none !important;
   }
   .tactical-sweep::after {
@@ -1134,6 +1164,8 @@
 /* Software Rendering Mode (Hardware Acceleration Disabled): cut heavy CPU blurs & infinite repaints */
 html.sw-render-mode .animate-prodigious-aura,
 html.sw-render-mode .animate-prodigious-pulse,
+html.sw-render-mode .animate-prism-glint,
+html.sw-render-mode .animate-astrolabe-orbit,
 html.sw-render-mode .animate-gold-pocket-shimmer,
 html.sw-render-mode .animate-gold-sheet-shimmer,
 html.sw-render-mode .animate-pirate-sunburst,

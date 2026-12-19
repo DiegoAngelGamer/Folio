@@ -677,52 +677,61 @@ function pickPokemonForFinish(
   return safePool[safePool.length - 1];
 }
 
+const CHRISTMAS_FINISH_EFFECTIVE_ORDER: Partial<Record<FinishId, number>> = {
+  'tallado-madera': 2,
+  'bajo-cero': 7,
+  nevada: 8,
+  'fuegos-artificiales': 12,
+  navidena: 15,
+};
+
 function pickBalatroForFinish(
   finishId: FinishId,
-  rng: () => number
+  rng: () => number,
+  pool: CardDefinition[] = BALATRO_CARDS
 ): CardDefinition {
-  const fOrder = FINISH_MAP[finishId]?.order ?? 1;
-  const weights = BALATRO_CARDS.map((card) => {
+  const fOrder = CHRISTMAS_FINISH_EFFECTIVE_ORDER[finishId] ?? FINISH_MAP[finishId]?.order ?? 1;
+  const weights = pool.map((card) => {
     const rarity = BALATRO_RARITY_BY_ID[card.id] ?? 'Common';
-    const exactMatchBonus = card.defaultFinishId === finishId ? 4.5 : 0;
+    const exactMatchBonus = card.defaultFinishId === finishId ? 1.5 : 0;
 
     if (fOrder <= 4) {
       // Estándar
       const base =
-        rarity === 'Common' ? 10 : rarity === 'Uncommon' ? 3.5 : rarity === 'Rare' ? 0.65 : 0.08;
+        rarity === 'Common' ? 12 : rarity === 'Uncommon' ? 2.2 : rarity === 'Rare' ? 0.3 : 0.02;
       return base + exactMatchBonus;
     }
     if (fOrder <= 8) {
       // Especial
       const base =
-        rarity === 'Common' ? 7.5 : rarity === 'Uncommon' ? 6.5 : rarity === 'Rare' ? 1.4 : 0.16;
+        rarity === 'Common' ? 10 : rarity === 'Uncommon' ? 3.0 : rarity === 'Rare' ? 0.55 : 0.04;
       return base + exactMatchBonus;
     }
     if (fOrder <= 12) {
       // Rara (guaranteed final slot minimum)
       const base =
-        rarity === 'Common' ? 4.2 : rarity === 'Uncommon' ? 7.5 : rarity === 'Rare' ? 3.8 : 0.45;
+        rarity === 'Common' ? 7.5 : rarity === 'Uncommon' ? 3.8 : rarity === 'Rare' ? 1.15 : 0.09;
       return base + exactMatchBonus;
     }
     if (fOrder <= 17) {
       // Ultra Rara
       const base =
-        rarity === 'Common' ? 1.8 : rarity === 'Uncommon' ? 5.0 : rarity === 'Rare' ? 8.0 : 1.9;
+        rarity === 'Common' ? 4.5 : rarity === 'Uncommon' ? 4.2 : rarity === 'Rare' ? 2.2 : 0.25;
       return base + exactMatchBonus;
     }
     // Mítica (18..21 including Lenticular)
     const base =
-      rarity === 'Common' ? 0.7 : rarity === 'Uncommon' ? 2.2 : rarity === 'Rare' ? 6.5 : 8.5;
+      rarity === 'Common' ? 2.0 : rarity === 'Uncommon' ? 3.0 : rarity === 'Rare' ? 3.2 : 0.9;
     return base + exactMatchBonus;
   });
 
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
   let r = rng() * totalWeight;
-  for (let i = 0; i < BALATRO_CARDS.length; i++) {
+  for (let i = 0; i < pool.length; i++) {
     r -= weights[i];
-    if (r <= 0) return BALATRO_CARDS[i];
+    if (r <= 0) return pool[i];
   }
-  return BALATRO_CARDS[BALATRO_CARDS.length - 1];
+  return pool[pool.length - 1];
 }
 
 export function isSeriesPack(packType: PackTypeId): boolean {
@@ -803,8 +812,10 @@ export function pickCardForFinish(
       (c) => !c.isSecret && !c.isProdigious && !c.prodigiousExcludeFromPacks
     );
     const useBalatro = balPool.length > 0 && (pkmPool.length === 0 || rng() < 0.5);
-    const chosenPool = useBalatro ? balPool : pkmPool;
-    return chosenPool[Math.floor(rng() * chosenPool.length)];
+    if (useBalatro) {
+      return pickBalatroForFinish(finishId, rng, balPool);
+    }
+    return pkmPool[Math.floor(rng() * pkmPool.length)];
   }
 
   // Exclusive Matemáticas pack rule:
@@ -1638,8 +1649,30 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   };
 }
 
-export function getAchievementProgress(state: CollectorState, metric: string): number {
-  const stats = computeCollectionStats(state.cards);
+interface AchievementEvalContext {
+  stats: CollectionStats;
+  optimalSummary?: { optimalCardCount: number; optimalCategoryCount: number };
+}
+
+function getCachedOptimalSummary(
+  state: CollectorState,
+  ctx?: AchievementEvalContext
+): { optimalCardCount: number; optimalCategoryCount: number } {
+  if (ctx) {
+    if (!ctx.optimalSummary) {
+      ctx.optimalSummary = getAlbumOptimalSummary(BOOK_SERIES, state.cards, state.albumSlots);
+    }
+    return ctx.optimalSummary;
+  }
+  return getAlbumOptimalSummary(BOOK_SERIES, state.cards, state.albumSlots);
+}
+
+export function getAchievementProgress(
+  state: CollectorState,
+  metric: string,
+  ctx?: AchievementEvalContext
+): number {
+  const stats = ctx ? ctx.stats : computeCollectionStats(state.cards);
   switch (metric) {
     case 'packsOpened':
       return state.packsOpened;
@@ -1716,6 +1749,8 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
         ? 21
         : state.unlockedAchievements.includes('ach-let-him-cook')
         ? 15
+        : state.unlockedAchievements.includes('ach-comodin-catador')
+        ? 10
         : state.unlockedAchievements.includes('ach-larper-man')
         ? 5
         : 0;
@@ -1724,7 +1759,11 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
     case 'secretSahurCount':
       return stats.hasSecretSahur || state.unlockedAchievements.includes('ach-triple-baka') ? 1 : 0;
     case 'totalCards': {
-      const floor = state.unlockedAchievements.includes('ach-no-touching-grass')
+      const floor = state.unlockedAchievements.includes('ach-coleccionista-diogenes')
+        ? 250
+        : state.unlockedAchievements.includes('ach-bibliotecario-supremo')
+        ? 150
+        : state.unlockedAchievements.includes('ach-no-touching-grass')
         ? 100
         : state.unlockedAchievements.includes('ach-six-seven')
         ? 67
@@ -1732,7 +1771,9 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
       return Math.max(floor, stats.totalCopies);
     }
     case 'maxSameCardCopies': {
-      const floor = state.unlockedAchievements.includes('ach-mismos-juegos')
+      const floor = state.unlockedAchievements.includes('ach-la-calva-del-rengoku')
+        ? 15
+        : state.unlockedAchievements.includes('ach-mismos-juegos')
         ? 10
         : state.unlockedAchievements.includes('ach-whole-house-mad')
         ? 4
@@ -1757,17 +1798,11 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
         : 0;
     case 'albumOptimalCount': {
       const floor = state.unlockedAchievements.includes('ach-aura-farming') ? 5 : 0;
-      return Math.max(
-        floor,
-        getAlbumOptimalSummary(BOOK_SERIES, state.cards, state.albumSlots).optimalCardCount
-      );
+      return Math.max(floor, getCachedOptimalSummary(state, ctx).optimalCardCount);
     }
     case 'albumOptimalCategoryCount': {
       const floor = state.unlockedAchievements.includes('ach-antes-gta6') ? 1 : 0;
-      return Math.max(
-        floor,
-        getAlbumOptimalSummary(BOOK_SERIES, state.cards, state.albumSlots).optimalCategoryCount
-      );
+      return Math.max(floor, getCachedOptimalSummary(state, ctx).optimalCategoryCount);
     }
     case 'expeditionsCompleted':
       return state.unlockedAchievements.includes('ach-expedition-33')
@@ -1897,18 +1932,148 @@ export function getAchievementProgress(state: CollectorState, metric: string): n
         state.unlockedAchievements.includes('ach-daglatro-pair-enjoyer') ? 1 : 0,
         state.daglatroStats?.pairWins ?? 0
       );
+    case 'highTierCardsCount': {
+      const highTierTotal =
+        (stats.tierCounts['Rara'] ?? 0) +
+        (stats.tierCounts['Ultra Rara'] ?? 0) +
+        (stats.tierCounts['Mítica'] ?? 0);
+      return state.unlockedAchievements.includes('ach-unlimited-foil-works')
+        ? Math.max(20, highTierTotal)
+        : highTierTotal;
+    }
+    case 'estimatedValue':
+      return state.unlockedAchievements.includes('ach-impuestos-hacienda')
+        ? Math.max(1000, stats.estimatedValue)
+        : stats.estimatedValue;
+    case 'daglatroSmileyAcquired':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-ask-me-anything') ? 1 : 0,
+        state.daglatroStats?.smileyFaceAcquired ?? 0
+      );
+    case 'daglatroSmileyWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-its-verity') ? 1 : 0,
+        state.daglatroStats?.smileyFaceWins ?? 0
+      );
+    case 'daglatroBrokeWins':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-broke-run') ? 1 : 0,
+        state.daglatroStats?.brokeWins ?? 0
+      );
+    case 'daglatroMaxJokersHeld':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-joker-hoarder') ? 6 : 0,
+        state.daglatroStats?.maxJokersHeld ?? 0
+      );
     default:
       return 0;
   }
 }
 
+export type AchievementCategory =
+  | 'sobres'
+  | 'coleccion'
+  | 'acabados'
+  | 'archivo'
+  | 'modos'
+  | 'humor';
+
+const HUMOR_ACHIEVEMENT_IDS = new Set<string>([
+  'ach-larper-man',
+  'ach-larpeando-duro',
+  'ach-triple-baka',
+  'ach-six-seven',
+  'ach-whole-house-mad',
+  'ach-el-tokeeen',
+  'ach-dr-house',
+  'ach-pixel-peeker',
+  'ach-crossover-ilegal',
+  'ach-let-him-cook',
+  'ach-no-touching-grass',
+  'ach-uma-bakushin',
+  'ach-nosferatu',
+  'ach-forensic-lockin',
+  'ach-card-flip-fidget',
+  'ach-aura-farming',
+  'ach-antes-gta6',
+  'ach-expedition-33',
+  'ach-chicken-jockey',
+  'ach-absolute-cinema',
+  'ach-crash-out',
+  'ach-99-gamblers',
+  'ach-ram-crisis',
+  'ach-mismos-juegos',
+  'ach-no-cap-21',
+  'ach-frame-mogging',
+  'ach-masoneria-secret',
+  'ach-un-asunto-apestoso',
+  'ach-unlimited-foil-works',
+  'ach-impuestos-hacienda',
+  'ach-la-calva-del-rengoku',
+  'ach-bibliotecario-supremo',
+  'ach-coleccionista-diogenes',
+  'ach-comodin-catador',
+  'ach-tres-tristes-sobres',
+  'ach-daglatro-ask-me-anything',
+  'ach-daglatro-its-verity',
+  'ach-daglatro-full-house-mad',
+  'ach-daglatro-high-card-enjoyer',
+  'ach-daglatro-flush-brainrot',
+  'ach-daglatro-pair-enjoyer',
+  'ach-daglatro-big-number-brrr',
+  'ach-daglatro-glass-cannon',
+  'ach-daglatro-skip-addict',
+  'ach-daglatro-rich-ante',
+  'ach-daglatro-secret-hand',
+  'ach-daglatro-wheel-nope',
+  'ach-daglatro-broke-run',
+  'ach-daglatro-joker-hoarder',
+]);
+
+export function getAchievementCategory(ach: { id: string; metric: string }): AchievementCategory {
+  if (HUMOR_ACHIEVEMENT_IDS.has(ach.id)) return 'humor';
+  if (ach.metric.startsWith('daglatro') || ach.metric.startsWith('arena') || ach.metric === 'balatroUnlocked') {
+    return 'modos';
+  }
+  if (ach.metric === 'packsOpened' || ach.metric === 'tokensFound') {
+    return 'sobres';
+  }
+  if (
+    ach.metric === 'uniqueFinishes' ||
+    ach.metric === 'mythicCount' ||
+    ach.metric === 'highTierCardsCount' ||
+    ach.metric === 'prodigiousCount' ||
+    ach.metric === 'wildcardFinishesTested' ||
+    ach.metric === 'deepInspectCount' ||
+    ach.metric === 'inspectorLightFlickerCount' ||
+    ach.metric === 'forensicModeCount' ||
+    ach.metric === 'inspectorFlipFidgetCount'
+  ) {
+    return 'acabados';
+  }
+  if (
+    ach.metric.startsWith('album') ||
+    ach.metric === 'showcaseCount' ||
+    ach.metric === 'duplicatesSold' ||
+    ach.metric === 'tradesCompleted' ||
+    ach.metric === 'dailyStreak' ||
+    ach.metric === 'expeditionsCompleted' ||
+    ach.metric === 'fusionsCompleted' ||
+    ach.metric === 'prodigiousFusionsCompleted'
+  ) {
+    return 'archivo';
+  }
+  return 'coleccion';
+}
+
 export function evaluateNewAchievements(state: CollectorState): string[] {
   const unlocked = new Set(state.unlockedAchievements);
   const newlyUnlocked: string[] = [];
+  const ctx: AchievementEvalContext = { stats: computeCollectionStats(state.cards) };
 
   for (const ach of ACHIEVEMENTS) {
     if (unlocked.has(ach.id)) continue;
-    const progress = getAchievementProgress(state, ach.metric);
+    const progress = getAchievementProgress(state, ach.metric, ctx);
     if (progress >= ach.target) {
       newlyUnlocked.push(ach.id);
     }
@@ -1920,16 +2085,20 @@ export function evaluateNewAchievements(state: CollectorState): string[] {
 export function getUnclaimedAchievements(state: CollectorState): string[] {
   const unlocked = new Set(state.unlockedAchievements);
   const claimed = new Set(state.claimedAchievements);
+  const ctx: AchievementEvalContext = { stats: computeCollectionStats(state.cards) };
   return ACHIEVEMENTS.filter(
-    (ach) => !claimed.has(ach.id) && (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric) >= ach.target)
+    (ach) =>
+      !claimed.has(ach.id) &&
+      (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric, ctx) >= ach.target)
   ).map((ach) => ach.id);
 }
 
 export function getUnlockedAchievementCount(state: CollectorState): number {
   const unlocked = new Set(state.unlockedAchievements);
+  const ctx: AchievementEvalContext = { stats: computeCollectionStats(state.cards) };
   let count = 0;
   for (const ach of ACHIEVEMENTS) {
-    if (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric) >= ach.target) {
+    if (unlocked.has(ach.id) || getAchievementProgress(state, ach.metric, ctx) >= ach.target) {
       count += 1;
     }
   }

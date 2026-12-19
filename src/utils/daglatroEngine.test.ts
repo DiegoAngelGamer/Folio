@@ -3224,6 +3224,39 @@ test('Combined Folio Pack includes specs and draws only from unlocked Umamusume,
   }
 });
 
+test('computeDaglatroStatsFromTransition tracks Smiley Face acquisition/victory, broke wins, and maxJokersHeld', () => {
+  const rng = makeSeededRng(104104);
+  const baseRun = createNewRun(rng);
+  baseRun.phase = 'playing';
+  baseRun.money = 3;
+  baseRun.jokers = [
+    createActiveJoker(baseRun, 'bal-104-smiley-face', rng),
+    createActiveJoker(baseRun, 'bal-001-joker', rng),
+    createActiveJoker(baseRun, 'bal-002-greedy-joker', rng),
+  ];
+
+  const emptyStats = createEmptyDaglatroStats();
+  const afterHold = computeDaglatroStatsFromTransition(emptyStats, null, baseRun);
+  assert.equal(afterHold.smileyFaceAcquired, 1);
+  assert.equal(afterHold.maxJokersHeld, 3);
+  assert.equal(afterHold.smileyFaceWins, 0);
+  assert.equal(afterHold.brokeWins, 0);
+
+  const wonRun = structuredClone(baseRun);
+  wonRun.phase = 'victory';
+  wonRun.money = 4;
+  const afterWin = computeDaglatroStatsFromTransition(afterHold, baseRun, wonRun);
+  assert.equal(afterWin.smileyFaceAcquired, 1);
+  assert.equal(afterWin.smileyFaceWins, 1);
+  assert.equal(afterWin.brokeWins, 1);
+  assert.equal(afterWin.maxJokersHeld, 3);
+
+  // Re-observing the same victory state does not double-count
+  const afterRepeat = computeDaglatroStatsFromTransition(afterWin, wonRun, wonRun);
+  assert.equal(afterRepeat.smileyFaceWins, 1);
+  assert.equal(afterRepeat.brokeWins, 1);
+});
+
 
 
 

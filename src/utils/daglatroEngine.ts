@@ -5233,11 +5233,8 @@ export function getDiscoverableBuffoonPool(
   const showman = hasRuleJoker(run.jokers, 'bal-121-showman');
   const ownedIds = new Set(run.jokers.map((j) => j.jokerId));
 
-  // Balatro Buffoon Pack weights: 70% Common, 25% Uncommon, 5% Rare (Legendary is exclusive to The Soul)
-  const roll = rng();
-  let rarityTarget: JokerSpec['rarity'] = 'Common';
-  if (roll < 0.05) rarityTarget = 'Rare';
-  else if (roll < 0.3) rarityTarget = 'Uncommon';
+  // Balanced DAGlatro rarity weights: 75% Common, 21% Uncommon, 4% Rare (Legendary is exclusive to The Soul)
+  const rarityTarget = rollDaglatroJokerRarity(rng);
 
   const filterEligible = (list: JokerSpec[]) =>
     list.filter((j) => {
@@ -5253,6 +5250,58 @@ export function getDiscoverableBuffoonPool(
   if (rarityMatches.length > 0) return rarityMatches;
   const anyMatches = filterEligible(nonLegendarySpecs);
   return anyMatches.length > 0 ? anyMatches : nonLegendarySpecs;
+}
+
+export const DAGLATRO_JOKER_RARITY_WEIGHTS = {
+  Common: 0.75,
+  Uncommon: 0.21,
+  Rare: 0.04,
+} as const;
+
+export const FOLIO_PACK_JOKER_RARITY_WEIGHTS: Record<JokerSpec['rarity'], number> = {
+  Common: 0.7,
+  Uncommon: 0.24,
+  Rare: 0.055,
+  Legendary: 0.005,
+};
+
+export function rollDaglatroJokerRarity(rng: RngFn = Math.random): Exclude<JokerSpec['rarity'], 'Legendary'> {
+  const roll = rng();
+  if (roll < DAGLATRO_JOKER_RARITY_WEIGHTS.Rare) return 'Rare';
+  if (roll < DAGLATRO_JOKER_RARITY_WEIGHTS.Rare + DAGLATRO_JOKER_RARITY_WEIGHTS.Uncommon) {
+    return 'Uncommon';
+  }
+  return 'Common';
+}
+
+function pickWeightedJokerFromWeights(
+  candidates: JokerSpec[],
+  weights: Partial<Record<JokerSpec['rarity'], number>>,
+  rng: RngFn
+): JokerSpec {
+  const byRarity = new Map<JokerSpec['rarity'], JokerSpec[]>();
+  for (const spec of candidates) {
+    const list = byRarity.get(spec.rarity) ?? [];
+    list.push(spec);
+    byRarity.set(spec.rarity, list);
+  }
+  const activeRarities = Array.from(byRarity.keys()).filter((r) => (weights[r] ?? 0) > 0);
+  if (activeRarities.length === 0) return pickRandom(candidates, rng);
+  const totalWeight = activeRarities.reduce((sum, r) => sum + (weights[r] ?? 0), 0);
+  let r = rng() * totalWeight;
+  for (const rarity of activeRarities) {
+    r -= weights[rarity] ?? 0;
+    if (r <= 0) return pickRandom(byRarity.get(rarity)!, rng);
+  }
+  return pickRandom(byRarity.get(activeRarities[activeRarities.length - 1])!, rng);
+}
+
+function pickWeightedJokerByRarity(candidates: JokerSpec[], rng: RngFn): JokerSpec {
+  return pickWeightedJokerFromWeights(candidates, DAGLATRO_JOKER_RARITY_WEIGHTS, rng);
+}
+
+function pickWeightedFolioJoker(candidates: JokerSpec[], rng: RngFn): JokerSpec {
+  return pickWeightedJokerFromWeights(candidates, FOLIO_PACK_JOKER_RARITY_WEIGHTS, rng);
 }
 
 function getEligibleDiscoveredJokersForShop(
@@ -5301,7 +5350,7 @@ function generateSingleShopOffer(
 
   let roll = rng() * totalWeight;
   if (roll < jokerWeight && eligibleJokers.length > 0) {
-    const picked = pickRandom(eligibleJokers, rng);
+    const picked = pickWeightedJokerByRarity(eligibleJokers, rng);
     const edition = rollNaturalJokerEdition(rng, true, getEditionRateMultiplier(run));
     usedJokerIds.add(picked.id);
     return {
@@ -5682,11 +5731,11 @@ function getEligibleJokerForPoolCreation(
     if (anyExactRarity.length > 0) return pickRandom(anyExactRarity, rng);
   }
   const eligible = getEligibleDiscoveredJokersForShop(run, discoveredJokerIds, new Set());
-  if (eligible.length > 0) return pickRandom(eligible, rng);
+  if (eligible.length > 0) return pickWeightedJokerByRarity(eligible, rng);
   const anyDiscovered = discoveredJokerIds
     .map((id) => JOKER_MAP[id])
     .filter(poolFilter);
-  return anyDiscovered.length > 0 ? pickRandom(anyDiscovered, rng) : null;
+  return anyDiscovered.length > 0 ? pickWeightedJokerByRarity(anyDiscovered, rng) : null;
 }
 
 export function buyShopOffer(
@@ -6163,7 +6212,7 @@ function openBoosterPackSpec(
       if (
         unlockedHonkaiSpecs.length > 0 &&
         (showman || (!ownedJokerIds.has('prod-22-de-marzo') && !seenInPack.has('prod-22-de-marzo'))) &&
-        rng() < 0.03
+        rng() < 0.015
       ) {
         seenInPack.add('prod-22-de-marzo');
         options.push({
@@ -6185,10 +6234,10 @@ function openBoosterPackSpec(
       const primePool = pool.filter((j) => Boolean(j.isPrime));
       const picked =
         nonPrimePool.length > 0 && primePool.length > 0
-          ? rng() < 0.1
-            ? pickRandom(primePool, rng)
-            : pickRandom(nonPrimePool, rng)
-          : pickRandom(pool, rng);
+          ? rng() < 0.05
+            ? pickWeightedFolioJoker(primePool, rng)
+            : pickWeightedFolioJoker(nonPrimePool, rng)
+          : pickWeightedFolioJoker(pool, rng);
       const edition = picked.isPrime
         ? rollGuaranteedWarframePrimeEdition(rng)
         : rollNaturalJokerEdition(rng, true, rateMult);
@@ -6201,7 +6250,7 @@ function openBoosterPackSpec(
       });
     } else if (spec.kind === 'honkai') {
       // Secret surprise: 22 de Marzo carrying the secret Lenticular edition
-      if ((showman || (!ownedJokerIds.has('prod-22-de-marzo') && !seenInPack.has('prod-22-de-marzo'))) && rng() < 0.05) {
+      if ((showman || (!ownedJokerIds.has('prod-22-de-marzo') && !seenInPack.has('prod-22-de-marzo'))) && rng() < 0.02) {
         seenInPack.add('prod-22-de-marzo');
         options.push({
           optionId: nextRunUid(run, 'opt'),
@@ -6218,7 +6267,7 @@ function openBoosterPackSpec(
         pool = unlockedHonkaiSpecs.filter((j) => showman || !seenInPack.has(j.id));
       }
       if (pool.length === 0) pool = unlockedHonkaiSpecs;
-      const picked = pickRandom(pool, rng);
+      const picked = pickWeightedFolioJoker(pool, rng);
       const edition = rollNaturalJokerEdition(rng, true, rateMult);
       seenInPack.add(picked.id);
       options.push({
@@ -6239,10 +6288,10 @@ function openBoosterPackSpec(
       const primePool = pool.filter((j) => Boolean(j.isPrime));
       const picked =
         nonPrimePool.length > 0 && primePool.length > 0
-          ? rng() < 0.12
-            ? pickRandom(primePool, rng)
-            : pickRandom(nonPrimePool, rng)
-          : pickRandom(pool, rng);
+          ? rng() < 0.06
+            ? pickWeightedFolioJoker(primePool, rng)
+            : pickWeightedFolioJoker(nonPrimePool, rng)
+          : pickWeightedFolioJoker(pool, rng);
       const edition = picked.isPrime
         ? rollGuaranteedWarframePrimeEdition(rng)
         : rollNaturalJokerEdition(rng, true, rateMult);
@@ -6261,7 +6310,7 @@ function openBoosterPackSpec(
         pool = unlockedUmaSpecs.filter((j) => showman || !seenInPack.has(j.id));
       }
       if (pool.length === 0) pool = unlockedUmaSpecs;
-      const picked = pickRandom(pool, rng);
+      const picked = pickWeightedFolioJoker(pool, rng);
       const edition = rollNaturalJokerEdition(rng, true, rateMult);
       seenInPack.add(picked.id);
       options.push({
@@ -8453,6 +8502,10 @@ export function createEmptyDaglatroStats(): DaglatroAchievementStats {
     highCardWins: 0,
     flushWins: 0,
     pairWins: 0,
+    smileyFaceAcquired: 0,
+    smileyFaceWins: 0,
+    brokeWins: 0,
+    maxJokersHeld: 0,
   };
 }
 
@@ -8484,6 +8537,10 @@ export function sanitizeDaglatroStats(
     highCardWins: nonNegInt(raw.highCardWins),
     flushWins: nonNegInt(raw.flushWins),
     pairWins: nonNegInt(raw.pairWins),
+    smileyFaceAcquired: nonNegInt(raw.smileyFaceAcquired),
+    smileyFaceWins: nonNegInt(raw.smileyFaceWins),
+    brokeWins: nonNegInt(raw.brokeWins),
+    maxJokersHeld: nonNegInt(raw.maxJokersHeld),
   };
 }
 
@@ -8497,16 +8554,17 @@ export function computeDaglatroStatsFromTransition(
   let changed = !prevStatsRaw;
   const next: DaglatroAchievementStats = { ...base };
 
-  const bump = (key: keyof DaglatroAchievementStats, delta: number) => {
-    if (delta > 0) {
-      next[key] += delta;
+  const raiseMax = (key: keyof DaglatroAchievementStats, candidate: number) => {
+    const safe = Number.isFinite(candidate) ? Math.max(0, Math.floor(candidate)) : 0;
+    const prevVal = next[key] ?? 0;
+    if (safe > prevVal) {
+      next[key] = safe;
       changed = true;
     }
   };
-  const raiseMax = (key: keyof DaglatroAchievementStats, candidate: number) => {
-    const safe = Number.isFinite(candidate) ? Math.max(0, Math.floor(candidate)) : 0;
-    if (safe > next[key]) {
-      next[key] = safe;
+  const bump = (key: keyof DaglatroAchievementStats, delta: number) => {
+    if (delta > 0) {
+      next[key] = (next[key] ?? 0) + delta;
       changed = true;
     }
   };
@@ -8514,6 +8572,11 @@ export function computeDaglatroStatsFromTransition(
   raiseMax('highestAnte', nextRun.ante);
   raiseMax('bestHandScore', nextRun.bestHandScore);
   raiseMax('maxMoney', nextRun.money);
+  raiseMax('maxJokersHeld', nextRun.jokers.length);
+  const hasSmileyFace = nextRun.jokers.some((j) => j.jokerId === 'bal-104-smiley-face');
+  if (hasSmileyFace) {
+    raiseMax('smileyFaceAcquired', 1);
+  }
 
   if (extras?.wheelNope) {
     bump('wheelNopes', 1);
@@ -8577,6 +8640,12 @@ export function computeDaglatroStatsFromTransition(
       }
       if (nextRun.deck.length <= 40) {
         bump('thinDeckWins', 1);
+      }
+      if (hasSmileyFace) {
+        bump('smileyFaceWins', 1);
+      }
+      if (nextRun.money <= 5) {
+        bump('brokeWins', 1);
       }
       const favHand = getMostPlayedHandName(nextRun.handLevels);
       if (favHand === 'Full House') {

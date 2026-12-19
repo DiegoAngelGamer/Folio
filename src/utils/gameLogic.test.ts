@@ -13,6 +13,7 @@ import {
   evaluateNewAchievements,
   filterDuplicateGroupsByScope,
   formatGoldenCountdown,
+  getAchievementCategory,
   getAchievementProgress,
   getBalatroPacksOpenedCount,
   getBaseArchiveDuplicateSummary,
@@ -182,6 +183,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
       'prod-wf-lotus',
       'prod-panzaleon',
       'prod-jm2',
+      'prod-uma-eishin-flash',
     ]
   );
 
@@ -193,6 +195,8 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-jade-stalker']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-excalibur-prime']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-volt-prime']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['uma-eishin-flash']), false);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['uma-eishin-flash-zirkus']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-excalibur']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['wf-uriel']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-hsr-firefly']), true);
@@ -202,6 +206,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-wf-lotus']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-panzaleon']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-jm2']), true);
+  assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-uma-eishin-flash']), true);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-22-de-marzo']), false);
   assert.equal(isSpecialLenticularCandidate(CARD_MAP['prod-frontier-2029']), false);
 
@@ -269,9 +274,12 @@ test('Prodigious cards drop exclusively in lenticular finish while normal counte
 
 test('Frontier 2029 auto-unlocks once at 50 unlocked achievements without requiring card fusion', () => {
   const baseState = createInitialCollectorState();
+  const sampleIds = ACHIEVEMENTS.filter(
+    (a) => a.id !== 'ach-let-him-cook' && a.id !== 'ach-no-cap-21'
+  ).map((a) => a.id);
   const state49 = {
     ...baseState,
-    unlockedAchievements: ACHIEVEMENTS.slice(0, 49).map((a) => a.id),
+    unlockedAchievements: sampleIds.slice(0, 49),
   };
   assert.equal(getUnlockedAchievementCount(state49) >= 49, true);
   const eval49 = evaluateMilestoneProdigiousCards(state49);
@@ -280,7 +288,7 @@ test('Frontier 2029 auto-unlocks once at 50 unlocked achievements without requir
 
   const state50 = {
     ...baseState,
-    unlockedAchievements: ACHIEVEMENTS.slice(0, 50).map((a) => a.id),
+    unlockedAchievements: sampleIds.slice(0, 50),
   };
   assert.equal(getUnlockedAchievementCount(state50), 50);
   const eval50 = evaluateMilestoneProdigiousCards(state50, () => 0.42);
@@ -1167,6 +1175,10 @@ test('DAGlatro achievements include serious and playful milestones (including Fu
       highCardWins: 1,
       flushWins: 1,
       pairWins: 1,
+      smileyFaceAcquired: 1,
+      smileyFaceWins: 1,
+      brokeWins: 1,
+      maxJokersHeld: 6,
     },
   };
   const unlocked = evaluateNewAchievements(progressed);
@@ -1965,6 +1977,63 @@ test('Multi-pack x5 opening is gated at 50 packs opened, applies lowered token o
   assert.equal(tokenBatch.tokenDrops.length, 5);
   assert.equal(tokenBatch.totalRefundCoins, 500);
   assert.equal(tokenBatch.allCards.length, 20);
+});
+
+test('new humorous achievements and Smiley Face DAGlatro achievements unlock accurately with valid categories', () => {
+  const highTierCards = Array.from({ length: 20 }, (_, i) =>
+    createCardInstance('xb-pyra', i % 2 === 0 ? 'starlight' : 'ghost-rare', () => 0.1 + (i % 7) * 0.1)
+  );
+  const albumSlots: Record<string, string> = {};
+  for (let i = 0; i < 33; i++) {
+    albumSlots[`slot-${i}`] = `inst-${i}`;
+  }
+
+  const baseState = createInitialCollectorState();
+  const state = {
+    ...baseState,
+    packsOpened: 100,
+    duplicatesSold: 7,
+    wildcardFinishesTested: FINISHES.slice(0, 10).map((f) => f.id),
+    cards: highTierCards,
+    albumSlots,
+    daglatroStats: {
+      ...baseState.daglatroStats!,
+      smileyFaceAcquired: 1,
+      smileyFaceWins: 1,
+      brokeWins: 1,
+      maxJokersHeld: 6,
+    },
+  };
+
+  const unlocked = evaluateNewAchievements(state);
+  for (const expectedId of [
+    'ach-daglatro-ask-me-anything',
+    'ach-daglatro-its-verity',
+    'ach-daglatro-broke-run',
+    'ach-daglatro-joker-hoarder',
+    'ach-masoneria-secret',
+    'ach-un-asunto-apestoso',
+    'ach-unlimited-foil-works',
+    'ach-larpeando-duro',
+    'ach-la-calva-del-rengoku',
+    'ach-comodin-catador',
+    'ach-tres-tristes-sobres',
+  ]) {
+    assert.ok(unlocked.includes(expectedId), `Expected ${expectedId} to unlock`);
+  }
+
+  const ama = ACHIEVEMENTS.find((a) => a.id === 'ach-daglatro-ask-me-anything');
+  const verity = ACHIEVEMENTS.find((a) => a.id === 'ach-daglatro-its-verity');
+  assert.equal(ama?.title, 'Ask Me Anything!');
+  assert.equal(ama?.description, "What's the capital of France?");
+  assert.equal(verity?.title, "It's Verity!");
+  assert.equal(verity?.description, 'Oh, oui oui oui... it is Paris, merci.');
+
+  const validCategories = new Set(['sobres', 'coleccion', 'acabados', 'archivo', 'modos', 'humor']);
+  for (const ach of ACHIEVEMENTS) {
+    assert.ok(validCategories.has(getAchievementCategory(ach)), `Invalid category for ${ach.id}`);
+    assert.ok(ach.rewardCoins > 0 && ach.rewardCoins <= 240, `Out-of-range reward for ${ach.id}: ${ach.rewardCoins}`);
+  }
 });
 
 

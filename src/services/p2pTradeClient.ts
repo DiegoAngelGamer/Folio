@@ -24,21 +24,36 @@ export interface P2PTradeClientCallbacks {
 }
 
 const ACTION_NAMESPACE = 'folio-trade-rpc';
-const HOST_READY_TIMEOUT_MS = 9000;
-const GUEST_JOIN_TIMEOUT_MS = 14000;
+const HOST_READY_TIMEOUT_MS = 12000;
+const GUEST_JOIN_TIMEOUT_MS = 22000;
 const LEAVE_FLUSH_DELAY_MS = 70;
+const JOIN_RETRY_DELAYS_MS = [1500, 3500, 6500, 10000];
+
+// Explicit subset of verified live, ephemeral-event-capable Nostr relays (<500ms echo).
+const VERIFIED_NOSTR_RELAYS = [
+  'wss://relay.guggero.org',
+  'wss://relay.snort.social',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://nostrelay.circum.space',
+  'wss://nostr.sathoarder.com',
+  'wss://soloco.nl',
+  'wss://nostr.hifish.org',
+];
 
 const P2P_ROOM_CONFIG: NostrRoomConfig = {
   appId: P2P_TRADE_APP_ID,
-  maxUsers: 2,
+  // Guest capacity is enforced strictly by P2PHostRoomController (1 host + 1 guest)
+  // so stale WebRTC peer descriptors cannot falsely block reconnects with room-full.
   relayConfig: {
-    redundancy: 6,
+    urls: VERIFIED_NOSTR_RELAYS,
     warnOnRelayFailure: false,
   },
   rtcConfig: {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' },
     ],
   },
@@ -73,6 +88,8 @@ export class P2PTradeClient {
   private latestGuestRoom: TradeRoomState | null = null;
 
   private joinTimeoutId = 0;
+  private joinRetryTimers: number[] = [];
+  private lastGuestError: string | null = null;
   private joinSettled = false;
   private sessionSeq = 0;
   private disposed = false;
@@ -87,6 +104,10 @@ export class P2PTradeClient {
       window.clearTimeout(this.joinTimeoutId);
       this.joinTimeoutId = 0;
     }
+    for (const timerId of this.joinRetryTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.joinRetryTimers = [];
   }
 
   private async teardownSession(emitIdleStatus: boolean): Promise<void> {
@@ -102,6 +123,7 @@ export class P2PTradeClient {
     this.guestClientId = null;
     this.hostPeerId = null;
     this.latestGuestRoom = null;
+    this.lastGuestError = null;
     this.joinSettled = false;
     this.unsubscribes = [];
 
@@ -242,7 +264,7 @@ export class P2PTradeClient {
             errorCode: err.code,
             message: formatTrysteroError(err),
           });
-        } else if (err.code !== 'room-full') {
+        } else if (err.code !== 'room-full' && err.code !== 'peer-connect-failed') {
           this.callbacks.onServerMessage({
             type: 'room_error',
             errorCode: err.code,
@@ -324,16 +346,21 @@ export class P2PTradeClient {
     this.joinTimeoutId = window.setTimeout(() => {
       if (this.disposed || seq !== this.sessionSeq || this.joinSettled) return;
       this.joinSettled = true;
+      this.clearJoinTimer();
       this.callbacks.onStatusChange('error');
+      const fallbackMessage = this.lastGuestError
+        ? `${this.lastGuestError} Verifica también que ambos dispositivos estén en la misma dirección de Folio.`
+        : `No se encontró ninguna sala activa con el código ${cleanCode}. Verifica el código con el anfitrión y asegúrate de que ambos dispositivos abran la misma dirección de Folio.`;
       this.callbacks.onServerMessage({
         type: 'room_error',
         errorCode: 'ROOM_NOT_FOUND',
-        message: `No se encontró ninguna sala activa con el código ${cleanCode}. Verifica el código con el anfitrión o vuelve a intentarlo.`,
+        message: fallbackMessage,
       });
       void this.teardownSession(false);
     }, GUEST_JOIN_TIMEOUT_MS);
 
     const sendJoinToPeer = (peerId: string) => {
+      if (this.disposed || seq !== this.sessionSeq || this.joinSettled) return;
       const joinMsg: TradeClientMessage = {
         type: 'join_room',
         code: cleanCode,
@@ -343,10 +370,20 @@ export class P2PTradeClient {
       void action.send(JSON.stringify(joinMsg), { target: peerId }).catch(() => {});
     };
 
+    const scheduleJoinAttempts = (peerId: string) => {
+      sendJoinToPeer(peerId);
+      for (const delay of JOIN_RETRY_DELAYS_MS) {
+        const timerId = window.setTimeout(() => {
+          sendJoinToPeer(peerId);
+        }, delay);
+        this.joinRetryTimers.push(timerId);
+      }
+    };
+
     this.unsubscribes.push(
       room.onPeerJoin(({ peerId }) => {
         if (this.disposed || seq !== this.sessionSeq) return;
-        sendJoinToPeer(peerId);
+        scheduleJoinAttempts(peerId);
       }),
       action.onMessage((raw, ctx) => {
         if (this.disposed || seq !== this.sessionSeq) return;
@@ -355,6 +392,7 @@ export class P2PTradeClient {
           if (msg.type === 'room_state') {
             this.hostPeerId = ctx.peerId;
             this.latestGuestRoom = msg.room;
+            this.lastGuestError = null;
             this.joinSettled = true;
             this.clearJoinTimer();
             this.callbacks.onStatusChange('connected');
@@ -392,25 +430,41 @@ export class P2PTradeClient {
       }),
       room.onError((err) => {
         if (this.disposed || seq !== this.sessionSeq) return;
+        const formatted = formatTrysteroError(err);
         if (!this.joinSettled) {
-          this.joinSettled = true;
-          this.clearJoinTimer();
-          this.callbacks.onStatusChange('error');
-          this.callbacks.onServerMessage({
-            type: 'room_error',
-            errorCode: err.code,
-            message: formatTrysteroError(err),
-          });
-          void this.teardownSession(false);
+          // Transient peer errors should not abort the entire join before retries/relays finish.
+          if (err.code === 'room-full' || err.code === 'relay-failed') {
+            this.joinSettled = true;
+            this.clearJoinTimer();
+            this.callbacks.onStatusChange('error');
+            this.callbacks.onServerMessage({
+              type: 'room_error',
+              errorCode: err.code,
+              message: formatted,
+            });
+            void this.teardownSession(false);
+          } else {
+            this.lastGuestError = formatted;
+          }
         } else if (err.code === 'peer-connect-failed' || err.code === 'relay-failed') {
           this.callbacks.onServerMessage({
             type: 'room_error',
             errorCode: err.code,
-            message: formatTrysteroError(err),
+            message: formatted,
           });
         }
       })
     );
+
+    // Handle any peer that became active before listeners attached.
+    try {
+      const existingPeerIds = Object.keys(room.getPeers());
+      for (const peerId of existingPeerIds) {
+        scheduleJoinAttempts(peerId);
+      }
+    } catch {
+      // Ignore if peer map isn't ready yet
+    }
   }
 
   async sendInRoom(msg: TradeClientMessage): Promise<void> {

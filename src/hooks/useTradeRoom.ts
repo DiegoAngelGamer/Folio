@@ -31,6 +31,14 @@ function getConfiguredTradeWsUrl(): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
+const WS_CONNECT_TIMEOUT_MS = 5500;
+
+interface PendingJoinAttempt {
+  code: string;
+  clientId: string;
+  name: string;
+}
+
 export function useTradeRoom() {
   const configuredWsUrl = getConfiguredTradeWsUrl();
   const initialMode = resolveTradeTransportMode(window.location.hostname, configuredWsUrl);
@@ -40,6 +48,7 @@ export function useTradeRoom() {
   const wsRef = useRef<WebSocket | null>(null);
   const p2pRef = useRef<P2PTradeClient | null>(null);
   const activeCodeRef = useRef<string | null>(null);
+  const pendingJoinRef = useRef<PendingJoinAttempt | null>(null);
   const reconnectTimerRef = useRef<number>(0);
   const intentionalCloseRef = useRef(false);
 
@@ -65,30 +74,65 @@ export function useTradeRoom() {
     }
   };
 
-  const handleServerMessage = useCallback((msg: TradeServerMessage) => {
-    if (msg.type === 'room_state') {
-      activeCodeRef.current = msg.room.code;
-      setRoom(msg.room);
-      setErrorMessage('');
-      setClosedNotice('');
-    } else if (msg.type === 'room_error') {
-      setErrorMessage(msg.message);
-    } else if (msg.type === 'room_closed') {
-      activeCodeRef.current = null;
-      setRoom(null);
-      setClosedNotice(msg.reason);
-    }
+  const switchTransportMode = useCallback((nextMode: TradeTransportMode) => {
+    transportModeRef.current = nextMode;
+    setTransportMode(nextMode);
   }, []);
+
+  const handleServerMessageRef = useRef<(msg: TradeServerMessage) => void>(() => {});
 
   const ensureP2PClient = useCallback((): P2PTradeClient => {
     if (!p2pRef.current) {
       p2pRef.current = new P2PTradeClient({
-        onServerMessage: handleServerMessage,
+        onServerMessage: (msg) => handleServerMessageRef.current(msg),
         onStatusChange: (status) => setSocketStatus(status),
       });
     }
     return p2pRef.current;
-  }, [handleServerMessage]);
+  }, []);
+
+  const handleServerMessage = useCallback(
+    (msg: TradeServerMessage) => {
+      if (msg.type === 'room_state') {
+        pendingJoinRef.current = null;
+        activeCodeRef.current = msg.room.code;
+        setRoom(msg.room);
+        setErrorMessage('');
+        setClosedNotice('');
+      } else if (msg.type === 'room_error') {
+        // Cross-transport rescue: if WS reports ROOM_NOT_FOUND for an active join attempt
+        // (e.g., host created the room on GitHub Pages, another server instance, or P2P fallback),
+        // seamlessly probe P2P for the same code before giving up.
+        if (
+          msg.errorCode === 'ROOM_NOT_FOUND' &&
+          transportModeRef.current === 'ws' &&
+          !configuredWsUrl &&
+          !activeCodeRef.current &&
+          pendingJoinRef.current
+        ) {
+          const pending = pendingJoinRef.current;
+          pendingJoinRef.current = null;
+          intentionalCloseRef.current = true;
+          clearReconnectTimer();
+          wsRef.current?.close();
+          wsRef.current = null;
+          switchTransportMode('p2p');
+          setErrorMessage('');
+          void ensureP2PClient().joinRoomByCode(pending.code, pending.clientId, pending.name);
+          return;
+        }
+        pendingJoinRef.current = null;
+        setErrorMessage(msg.message);
+      } else if (msg.type === 'room_closed') {
+        pendingJoinRef.current = null;
+        activeCodeRef.current = null;
+        setRoom(null);
+        setClosedNotice(msg.reason);
+      }
+    },
+    [configuredWsUrl, ensureP2PClient, switchTransportMode]
+  );
+  handleServerMessageRef.current = handleServerMessage;
 
   const ensureSocket = useCallback((): Promise<WebSocket> => {
     const existing = wsRef.current;
@@ -98,12 +142,26 @@ export function useTradeRoom() {
 
     if (existing && existing.readyState === WebSocket.CONNECTING) {
       return new Promise((resolve, reject) => {
+        let settled = false;
+        const timeoutId = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          existing.removeEventListener('open', onOpen);
+          existing.removeEventListener('error', onErr);
+          reject(new Error('Tiempo de espera agotado al conectar con la sala.'));
+        }, WS_CONNECT_TIMEOUT_MS);
         const onOpen = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeoutId);
           existing.removeEventListener('open', onOpen);
           existing.removeEventListener('error', onErr);
           resolve(existing);
         };
         const onErr = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeoutId);
           existing.removeEventListener('open', onOpen);
           existing.removeEventListener('error', onErr);
           reject(new Error('No se pudo conectar con la sala en tiempo real.'));
@@ -124,7 +182,23 @@ export function useTradeRoom() {
       wsRef.current = ws;
       let settled = false;
 
+      const timeoutId = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors
+        }
+        setSocketStatus('error');
+        reject(new Error('Tiempo de espera agotado al conectar con el servidor de intercambio.'));
+      }, WS_CONNECT_TIMEOUT_MS);
+
       ws.addEventListener('open', () => {
+        window.clearTimeout(timeoutId);
         setSocketStatus('connected');
         if (!settled) {
           settled = true;
@@ -151,14 +225,19 @@ export function useTradeRoom() {
       });
 
       ws.addEventListener('error', () => {
+        window.clearTimeout(timeoutId);
         if (!settled) {
           settled = true;
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+          }
           setSocketStatus('error');
           reject(new Error('Error al conectar con el servidor de intercambio.'));
         }
       });
 
       ws.addEventListener('close', () => {
+        window.clearTimeout(timeoutId);
         if (wsRef.current === ws) {
           wsRef.current = null;
         }
@@ -188,33 +267,48 @@ export function useTradeRoom() {
         return;
       }
 
-      try {
-        const ws = await ensureSocket();
-        ws.send(JSON.stringify(payload));
-      } catch (err) {
-        // Automatic seamless fallback to serverless P2P when no custom WS endpoint is pinned
-        // and no active WS room exists yet (e.g., static preview environments).
-        if (!configuredWsUrl && !activeCodeRef.current) {
-          intentionalCloseRef.current = true;
-          clearReconnectTimer();
-          wsRef.current?.close();
-          wsRef.current = null;
-          transportModeRef.current = 'p2p';
-          setTransportMode('p2p');
-          setErrorMessage('');
-          await ensureP2PClient().sendInRoom(payload);
+      let wsError: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const ws = await ensureSocket();
+          ws.send(JSON.stringify(payload));
           return;
+        } catch (err) {
+          wsError = err;
+          if (attempt === 0 && !activeCodeRef.current) {
+            await new Promise((resolve) => window.setTimeout(resolve, 450));
+          }
         }
-        setErrorMessage(err instanceof Error ? err.message : 'No hay conexión con la sala.');
       }
+
+      // Automatic seamless fallback to serverless P2P when no custom WS endpoint is pinned
+      // and no active WS room exists yet (e.g., static preview environments).
+      if (!configuredWsUrl && !activeCodeRef.current) {
+        intentionalCloseRef.current = true;
+        clearReconnectTimer();
+        wsRef.current?.close();
+        wsRef.current = null;
+        switchTransportMode('p2p');
+        setErrorMessage('');
+        await ensureP2PClient().sendInRoom(payload);
+        return;
+      }
+      setErrorMessage(wsError instanceof Error ? wsError.message : 'No hay conexión con la sala.');
     },
-    [configuredWsUrl, ensureP2PClient, ensureSocket]
+    [configuredWsUrl, ensureP2PClient, ensureSocket, switchTransportMode]
   );
 
   const createRoom = useCallback(
     async (nameOverride?: string) => {
       setErrorMessage('');
       setClosedNotice('');
+      pendingJoinRef.current = null;
+      if (!activeCodeRef.current && transportModeRef.current !== initialMode) {
+        if (transportModeRef.current === 'p2p') {
+          void p2pRef.current?.leaveRoom();
+        }
+        switchTransportMode(initialMode);
+      }
       const finalName = (nameOverride ?? displayNameRef.current).trim() || 'Coleccionista';
       setDisplayName(finalName);
       await sendMessage({
@@ -223,7 +317,7 @@ export function useTradeRoom() {
         name: finalName,
       });
     },
-    [sendMessage, setDisplayName]
+    [initialMode, sendMessage, setDisplayName, switchTransportMode]
   );
 
   const joinRoom = useCallback(
@@ -235,8 +329,19 @@ export function useTradeRoom() {
       }
       setErrorMessage('');
       setClosedNotice('');
+      if (!activeCodeRef.current && transportModeRef.current !== initialMode) {
+        if (transportModeRef.current === 'p2p') {
+          void p2pRef.current?.leaveRoom();
+        }
+        switchTransportMode(initialMode);
+      }
       const finalName = (nameOverride ?? displayNameRef.current).trim() || 'Coleccionista';
       setDisplayName(finalName);
+      pendingJoinRef.current = {
+        code: cleanCode,
+        clientId: clientIdRef.current,
+        name: finalName,
+      };
       await sendMessage({
         type: 'join_room',
         code: cleanCode,
@@ -244,7 +349,7 @@ export function useTradeRoom() {
         name: finalName,
       });
     },
-    [sendMessage, setDisplayName]
+    [initialMode, sendMessage, setDisplayName, switchTransportMode]
   );
 
   const syncCardsOnTable = useCallback(
@@ -302,6 +407,7 @@ export function useTradeRoom() {
   const leaveRoom = useCallback(() => {
     const code = activeCodeRef.current;
     activeCodeRef.current = null;
+    pendingJoinRef.current = null;
     clearReconnectTimer();
 
     if (transportModeRef.current === 'p2p') {
@@ -316,10 +422,14 @@ export function useTradeRoom() {
       );
     }
 
+    if (transportModeRef.current !== initialMode) {
+      switchTransportMode(initialMode);
+    }
+
     setRoom(null);
     setErrorMessage('');
     setClosedNotice('');
-  }, []);
+  }, [initialMode, switchTransportMode]);
 
   useEffect(() => {
     return () => {

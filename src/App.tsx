@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
 import { Gauge, Lock, Moon, Snowflake, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ACHIEVEMENTS, BOOK_SERIES, CARD_MAP, WILDCARD_CARD, XENOBLADE_CARDS } from './data/catalog';
 import { ChristmasSnowOverlay } from './components/ChristmasSnowOverlay';
@@ -154,58 +155,76 @@ import {
   SantaEventBackdrop,
   SantaEventCountdownBanner,
 } from './components/ChristmasTokenEventUI';
+import { CreditsModal } from './components/CreditsModal';
+import { SaveLoadModal } from './components/SaveLoadModal';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  retries = 2,
+  delayMs = 450
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await loader();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => window.setTimeout(resolve, delayMs * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
 
 const loadPackOpeningStage = () =>
   import('./components/PackOpeningStage').then((m) => ({ default: m.PackOpeningStage }));
-const PackOpeningStage = lazy(loadPackOpeningStage);
-const CollectionHub = lazy(() =>
-  import('./components/CollectionHub').then((m) => ({ default: m.CollectionHub }))
-);
-const AlbumAndShowcase = lazy(() =>
-  import('./components/AlbumAndShowcase').then((m) => ({ default: m.AlbumAndShowcase }))
-);
-const DuplicateMarket = lazy(() =>
-  import('./components/DuplicateMarket').then((m) => ({ default: m.DuplicateMarket }))
-);
-const FusionForge = lazy(() =>
-  import('./components/FusionForge').then((m) => ({ default: m.FusionForge }))
-);
-const ExpeditionCenter = lazy(() =>
-  import('./components/ExpeditionCenter').then((m) => ({ default: m.ExpeditionCenter }))
-);
-const PokemonArenaCenter = lazy(() =>
-  import('./components/PokemonArenaCenter').then((m) => ({ default: m.PokemonArenaCenter }))
-);
-const ArenaDagTutorial = lazy(() =>
+const loadCollectionHub = () =>
+  import('./components/CollectionHub').then((m) => ({ default: m.CollectionHub }));
+const loadAlbumAndShowcase = () =>
+  import('./components/AlbumAndShowcase').then((m) => ({ default: m.AlbumAndShowcase }));
+const loadDuplicateMarket = () =>
+  import('./components/DuplicateMarket').then((m) => ({ default: m.DuplicateMarket }));
+const loadFusionForge = () =>
+  import('./components/FusionForge').then((m) => ({ default: m.FusionForge }));
+const loadExpeditionCenter = () =>
+  import('./components/ExpeditionCenter').then((m) => ({ default: m.ExpeditionCenter }));
+const loadPokemonArenaCenter = () =>
+  import('./components/PokemonArenaCenter').then((m) => ({ default: m.PokemonArenaCenter }));
+const loadDaglatroCenter = () =>
+  import('./components/DaglatroCenter').then((m) => ({ default: m.DaglatroCenter }));
+const loadTradeCenter = () =>
+  import('./components/TradeCenter').then((m) => ({ default: m.TradeCenter }));
+const loadCardInspectorModal = () =>
+  import('./components/CardInspectorModal').then((m) => ({ default: m.CardInspectorModal }));
+const loadSectionHelpModal = () =>
+  import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }));
+const loadChristmasEventModal = () =>
+  import('./components/ChristmasEventModal').then((m) => ({ default: m.ChristmasEventModal }));
+
+const PackOpeningStage = lazyWithRetry(loadPackOpeningStage);
+const CollectionHub = lazyWithRetry(loadCollectionHub);
+const AlbumAndShowcase = lazyWithRetry(loadAlbumAndShowcase);
+const DuplicateMarket = lazyWithRetry(loadDuplicateMarket);
+const FusionForge = lazyWithRetry(loadFusionForge);
+const ExpeditionCenter = lazyWithRetry(loadExpeditionCenter);
+const PokemonArenaCenter = lazyWithRetry(loadPokemonArenaCenter);
+const ArenaDagTutorial = lazyWithRetry(() =>
   import('./components/ArenaDagTutorial').then((m) => ({ default: m.ArenaDagTutorial }))
 );
-const DaglatroCenter = lazy(() =>
-  import('./components/DaglatroCenter').then((m) => ({ default: m.DaglatroCenter }))
-);
-const DaglatroJimboTutorial = lazy(() =>
+const DaglatroCenter = lazyWithRetry(loadDaglatroCenter);
+const DaglatroJimboTutorial = lazyWithRetry(() =>
   import('./components/DaglatroJimboTutorial').then((m) => ({
     default: m.DaglatroJimboTutorial,
   }))
 );
-const TradeCenter = lazy(() =>
-  import('./components/TradeCenter').then((m) => ({ default: m.TradeCenter }))
-);
-const CardInspectorModal = lazy(() =>
-  import('./components/CardInspectorModal').then((m) => ({ default: m.CardInspectorModal }))
-);
-const CreditsModal = lazy(() =>
-  import('./components/CreditsModal').then((m) => ({ default: m.CreditsModal }))
-);
-const SaveLoadModal = lazy(() =>
-  import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal }))
-);
-const SectionHelpModal = lazy(() =>
-  import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }))
-);
-const ChristmasEventModal = lazy(() =>
-  import('./components/ChristmasEventModal').then((m) => ({ default: m.ChristmasEventModal }))
-);
+const TradeCenter = lazyWithRetry(loadTradeCenter);
+const CardInspectorModal = lazyWithRetry(loadCardInspectorModal);
+const SectionHelpModal = lazyWithRetry(loadSectionHelpModal);
+const ChristmasEventModal = lazyWithRetry(loadChristmasEventModal);
 
 type NavSection =
   | 'packs'
@@ -1273,6 +1292,35 @@ function FolioStudioApp() {
     }
   }, [activeNav, pendingHiddenRefund, finalizePendingToken]);
 
+  // Preload lazy section and modal chunks quickly after entry so tab/button clicks never stall.
+  useEffect(() => {
+    if (!entered) return;
+    const loaders = [
+      loadCollectionHub,
+      loadAlbumAndShowcase,
+      loadDuplicateMarket,
+      loadFusionForge,
+      loadExpeditionCenter,
+      loadPokemonArenaCenter,
+      loadDaglatroCenter,
+      loadTradeCenter,
+      loadCardInspectorModal,
+      loadSectionHelpModal,
+      loadChristmasEventModal,
+    ];
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      for (const load of loaders) {
+        void load().catch(() => {});
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [entered]);
+
   const handleToggleMute = () => {
     const next = !muted;
     setMuted(next);
@@ -1523,17 +1571,27 @@ function FolioStudioApp() {
     [commitState]
   );
 
-  const handleClaimAchievement = (achievementId: string) => {
-    const def = ACHIEVEMENTS.find((a) => a.id === achievementId);
-    if (!def || state.claimedAchievements.includes(achievementId)) return;
-    soundEngine.playRarityChime('Rara');
-    commitState((prev) => ({
-      ...prev,
-      coins: prev.coins + def.rewardCoins,
-      claimedAchievements: [...prev.claimedAchievements, achievementId],
-    }));
-    showToast(`Logro reclamado: +${def.rewardCoins} monedas`);
-  };
+  const handleClaimAchievement = useCallback(
+    (achievementId: string) => {
+      const def = ACHIEVEMENTS.find((a) => a.id === achievementId);
+      if (!def) return;
+      let didClaim = false;
+      commitState((prev) => {
+        if (prev.claimedAchievements.includes(achievementId)) return prev;
+        didClaim = true;
+        return {
+          ...prev,
+          coins: prev.coins + def.rewardCoins,
+          claimedAchievements: [...prev.claimedAchievements, achievementId],
+        };
+      });
+      if (didClaim) {
+        soundEngine.playRarityChime('Rara');
+        showToast(`Logro reclamado: +${def.rewardCoins} monedas`);
+      }
+    },
+    [commitState, showToast]
+  );
 
   const handleFuseCards = (consumedIds: string[], forgedCard: OwnedCardInstance) => {
     const consumedSet = new Set(consumedIds);
@@ -1761,15 +1819,34 @@ function FolioStudioApp() {
     [commitState]
   );
 
-  const openWildcardInspector = (finishId: FinishId = 'lenticular') => {
+  const openWildcardInspector = useCallback((finishId: FinishId = 'lenticular') => {
     setWildcardFinish(finishId);
     setInspectingCard(null);
     setWildcardOpen(true);
-  };
+  }, []);
+
+  const handleInspectCardFromHub = useCallback((card: OwnedCardInstance) => {
+    setWildcardOpen(false);
+    setInspectingCard(card);
+  }, []);
+
+  const handleOpenCollectionHelp = useCallback(
+    () => openSectionHelp('collection'),
+    [openSectionHelp]
+  );
 
   const cardInspectorModal =
     wildcardOpen || inspectingCard ? (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs">
+            <span
+              aria-hidden="true"
+              className="w-6 h-6 border-2 border-[#FFE600] border-t-transparent rounded-full animate-spin"
+            />
+          </div>
+        }
+      >
         <CardInspectorModal
           instance={
             wildcardOpen
@@ -2588,7 +2665,24 @@ function FolioStudioApp() {
             />
           )}
 
-          <Suspense fallback={null}>
+          <ErrorBoundary
+            compact
+            resetKey={activeNav}
+            onRecover={() => setActiveNav('packs')}
+          >
+            <Suspense
+              fallback={
+                <div className="w-full py-20 flex flex-col items-center justify-center gap-3 text-[#525866] dark:text-[#9AA3AF]">
+                  <span
+                    aria-hidden="true"
+                    className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin"
+                  />
+                  <span className="text-xs font-mono-num uppercase tracking-[0.08em]">
+                    Cargando sección...
+                  </span>
+                </div>
+              }
+            >
             {activeNav === 'packs' && (
               <PackOpeningStage
                 coins={displayedCoins}
@@ -2636,13 +2730,10 @@ function FolioStudioApp() {
                 key={collectionTabKey}
                 state={state}
                 initialTab={collectionTabKey}
-                onInspectCard={(card) => {
-                  setWildcardOpen(false);
-                  setInspectingCard(card);
-                }}
-                onInspectWildcard={(fid) => openWildcardInspector(fid)}
+                onInspectCard={handleInspectCardFromHub}
+                onInspectWildcard={openWildcardInspector}
                 onClaimAchievement={handleClaimAchievement}
-                onOpenHelp={() => openSectionHelp('collection')}
+                onOpenHelp={handleOpenCollectionHelp}
               />
             )}
 
@@ -2795,7 +2886,8 @@ function FolioStudioApp() {
                 onOpenHelp={() => openSectionHelp('trade')}
               />
             )}
-          </Suspense>
+            </Suspense>
+          </ErrorBoundary>
         </main>
 
         {/* Achievement Unlock Toast + General Tactical Notification Stack (hidden while opening a pack or during tutorial) */}
@@ -2863,7 +2955,16 @@ function FolioStudioApp() {
 
         {/* Section Interactive Help Modal */}
         {activeHelpSection !== null && (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs">
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-6 border-2 border-[#FFE600] border-t-transparent rounded-full animate-spin"
+                />
+              </div>
+            }
+          >
             <SectionHelpModal
               section={activeHelpSection}
               balatroUnlocked={isBalatroRevealed}
@@ -2874,28 +2975,24 @@ function FolioStudioApp() {
 
         {/* Credits Modal */}
         {creditsOpen && (
-          <Suspense fallback={null}>
-            <CreditsModal
-              open={creditsOpen}
-              balatroUnlocked={isBalatroRevealed}
-              onClose={() => setCreditsOpen(false)}
-            />
-          </Suspense>
+          <CreditsModal
+            open={creditsOpen}
+            balatroUnlocked={isBalatroRevealed}
+            onClose={() => setCreditsOpen(false)}
+          />
         )}
 
         {/* Save / Load & Danger Reset Modal */}
         {saveLoadOpen && (
-          <Suspense fallback={null}>
-            <SaveLoadModal
-              open={saveLoadOpen}
-              onCaptureSaveData={handleCaptureSaveData}
-              onRestoreSaveData={handleRestoreSaveData}
-              onActivateGoldenEvent={activateGoldenEvent}
-              onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
-              onResetAllData={handleResetAllData}
-              onClose={() => setSaveLoadOpen(false)}
-            />
-          </Suspense>
+          <SaveLoadModal
+            open={saveLoadOpen}
+            onCaptureSaveData={handleCaptureSaveData}
+            onRestoreSaveData={handleRestoreSaveData}
+            onActivateGoldenEvent={activateGoldenEvent}
+            onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
+            onResetAllData={handleResetAllData}
+            onClose={() => setSaveLoadOpen(false)}
+          />
         )}
 
         {/* Manual Christmas Token Pullout Animation (via "xmastoken" code) */}
@@ -2932,7 +3029,16 @@ function FolioStudioApp() {
 
         {/* Christmas Event Announcement Modal (auto-opens once on first entry; reopens via Christmas banner) */}
         {christmasEventModalOpen && (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs">
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-6 border-2 border-[#FFE600] border-t-transparent rounded-full animate-spin"
+                />
+              </div>
+            }
+          >
             <ChristmasEventModal
               open={christmasEventModalOpen}
               christmasMusicEnabled={christmasMusicEnabled}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, HelpCircle, Layers, Lock, Spade, Sparkles, Sun, Zap } from 'lucide-react';
 import { BALATRO_BOOK_SERIES, CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
@@ -31,7 +31,7 @@ interface AlbumAndShowcaseProps {
   balatroUnlocked?: boolean;
 }
 
-export function AlbumAndShowcase({
+export const AlbumAndShowcase = memo(function AlbumAndShowcase({
   cards,
   albumSlots,
   showcaseSlots,
@@ -1324,4 +1324,4 @@ export function AlbumAndShowcase({
       )}
     </section>
   );
-}
+});

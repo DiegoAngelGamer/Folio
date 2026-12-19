@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { FINISH_MAP } from '../data/finishes';
 import type { CardDefinition, FinishId } from '../types/cards';
@@ -62,7 +62,7 @@ const SIZE_CLASSES: Record<NonNullable<CollectibleCardProps['size']>, string> = 
 
 const HOVER_MAX_TILT_DEG = 26;
 
-export function CollectibleCard({
+export const CollectibleCard = memo(function CollectibleCard({
   card,
   finishId,
   serial = 1,
@@ -904,4 +904,4 @@ export function CollectibleCard({
       )}
     </div>
   );
-}
+});

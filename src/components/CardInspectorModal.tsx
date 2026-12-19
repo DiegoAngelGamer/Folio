@@ -80,6 +80,18 @@ export function CardInspectorModal({
 }: CardInspectorModalProps) {
   const isMobile = useIsMobileViewport();
   const isSoftwareMode = usePerformanceMode();
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const syncTheme = () => setIsDarkTheme(root.classList.contains('dark'));
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
   const [rotY, setRotY] = useState(0);
   const [rotX, setRotX] = useState(0);
   const [stagePointer, setStagePointer] = useState({ x: 50, y: 50 });
@@ -1050,6 +1062,67 @@ export function CardInspectorModal({
         .filter((g) => g.cards.length > 0);
 
   const dismissMetrics = evaluateSwipeDismiss(dismissY, 0);
+  const isProdigiousShowcase = Boolean(cardDef.isProdigious && !isFinishLockedMystery);
+  const isProdigiousLightStage = isProdigiousShowcase && !lightsOff && !isDarkTheme;
+  const isProdigiousDarkStage = isProdigiousShowcase && !lightsOff && isDarkTheme;
+  const isPastelLenticularStage = isProdigiousLightStage;
+  const isLightPanel = isProdigiousLightStage;
+  const prismAngleDeg = Math.round(128 + rotY * 0.55 + (stagePointer.x - 50) * 0.35);
+  const prismRibbonGradient = `linear-gradient(${prismAngleDeg}deg, #F472B6 0%, #FACC15 26%, #34D399 52%, #38BDF8 78%, #A78BFA 100%)`;
+  const stageSurfaceBg = lightsOff
+    ? '#03040A'
+    : isProdigiousLightStage
+    ? '#F8F9FC'
+    : isProdigiousDarkStage
+    ? '#070914'
+    : '#1A1D23';
+  const stageSurfaceImage = lightsOff
+    ? 'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.25) 0%, transparent 65%)'
+    : isProdigiousLightStage
+    ? [
+        `radial-gradient(ellipse 68% 60% at ${(18 + (stagePointer.x - 50) * 0.16).toFixed(1)}% ${(20 + (stagePointer.y - 50) * 0.12).toFixed(1)}%, rgba(244, 114, 182, 0.22) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 64% 58% at ${(84 - (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(24 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(56, 189, 248, 0.23) 0%, transparent 60%)`,
+        `radial-gradient(ellipse 72% 54% at ${(76 - (stagePointer.x - 50) * 0.1).toFixed(1)}% 86%, rgba(167, 139, 250, 0.22) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 56% 48% at 22% 84%, rgba(52, 211, 153, 0.15) 0%, transparent 58%)`,
+        `radial-gradient(circle at ${stagePointer.x.toFixed(1)}% ${stagePointer.y.toFixed(1)}%, rgba(255, 253, 245, 0.82) 0%, rgba(255, 255, 255, 0.2) 32%, transparent 62%)`,
+        `linear-gradient(155deg, #FCFCFE 0%, #F4F5FB 52%, #F6F2F9 100%)`,
+      ].join(', ')
+    : isProdigiousDarkStage
+    ? [
+        `radial-gradient(ellipse 66% 58% at ${(20 + (stagePointer.x - 50) * 0.16).toFixed(1)}% ${(18 + (stagePointer.y - 50) * 0.12).toFixed(1)}%, rgba(244, 114, 182, 0.20) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 64% 58% at ${(82 - (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(24 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(56, 189, 248, 0.24) 0%, transparent 60%)`,
+        `radial-gradient(ellipse 72% 56% at ${(72 - (stagePointer.x - 50) * 0.1).toFixed(1)}% 86%, rgba(167, 139, 250, 0.24) 0%, transparent 64%)`,
+        `radial-gradient(ellipse 52% 46% at 22% 86%, rgba(52, 211, 153, 0.13) 0%, transparent 58%)`,
+        `radial-gradient(circle at ${stagePointer.x.toFixed(1)}% ${stagePointer.y.toFixed(1)}%, rgba(186, 230, 253, 0.14) 0%, rgba(167, 139, 250, 0.05) 30%, transparent 58%)`,
+        `linear-gradient(160deg, #060812 0%, #0B0F1F 50%, #100C20 100%)`,
+      ].join(', ')
+    : 'linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)';
+
+  const dockIdleBtnCls = isProdigiousLightStage
+    ? 'bg-white/85 hover:bg-[#0F172A] text-[#1E293B] hover:text-white border border-[#CBD5E1]/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
+    : isProdigiousDarkStage
+    ? 'bg-[#121829]/85 hover:bg-[#1E2942] text-[#E2E8F0] hover:text-white border border-white/10'
+    : 'bg-[#272D38] hover:bg-[#363E4D] text-white';
+
+  const prismGlints = [
+    { top: '14%', left: '11%', size: 12, color: '#F472B6', dur: '3.9s', delay: '0s' },
+    { top: '20%', right: '13%', size: 10, color: '#38BDF8', dur: '4.6s', delay: '0.8s' },
+    { top: '52%', left: '7%', size: 9, color: '#FACC15', dur: '5.1s', delay: '1.5s' },
+    { top: '62%', right: '9%', size: 13, color: '#A78BFA', dur: '4.3s', delay: '0.4s' },
+    { bottom: '20%', left: '17%', size: 10, color: '#34D399', dur: '4.8s', delay: '1.9s' },
+    { bottom: '18%', right: '19%', size: 9, color: '#F472B6', dur: '4.1s', delay: '1.1s' },
+  ] as const;
+
+  const panelDividerCls = isLightPanel ? 'border-[#E2E8F0]' : isProdigiousDarkStage ? 'border-[#1E293B]' : 'border-[#2A2F3A]';
+  const panelMutedCls = isLightPanel ? 'text-[#475569]' : 'text-[#9AA3AF]';
+  const panelTextCls = isLightPanel ? 'text-[#0F172A]' : 'text-white';
+  const panelSubCls = isLightPanel ? 'text-[#334155]' : 'text-[#CBD2D9]';
+  const panelAccentCls = isLightPanel
+    ? 'text-[#0284C7]'
+    : isProdigiousShowcase
+    ? 'text-[#67E8F9]'
+    : 'text-[#FFE600]';
+  const panelHighlightCls = isLightPanel ? 'text-[#BE185D]' : 'text-[#FFE600]';
 
   return (
     <div
@@ -1060,7 +1133,9 @@ export function CardInspectorModal({
         isFullscreen ? 'p-0 overflow-hidden' : 'p-0 sm:p-4 md:p-8 overflow-y-auto overscroll-y-contain'
       }`}
       style={{
-        backgroundColor: `rgba(0, 0, 0, ${(0.9 * dismissMetrics.opacity).toFixed(3)})`,
+        backgroundColor: isProdigiousLightStage
+          ? `rgba(15, 23, 42, ${(0.56 * dismissMetrics.opacity).toFixed(3)})`
+          : `rgba(0, 0, 0, ${(0.9 * dismissMetrics.opacity).toFixed(3)})`,
         transition: isDismissDragging ? 'none' : 'background-color 220ms cubic-bezier(0.16, 1, 0.3, 1)',
       }}
       data-testid="card-inspector-modal"
@@ -1081,10 +1156,24 @@ export function CardInspectorModal({
           transition: isDismissDragging
             ? 'none'
             : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+          backgroundImage:
+            isProdigiousShowcase && !isFullscreen ? prismRibbonGradient : undefined,
+          boxShadow:
+            isProdigiousDarkStage && !isFullscreen
+              ? '0 24px 80px -24px rgba(56, 189, 248, 0.28), 0 0 60px -28px rgba(167, 139, 250, 0.32)'
+              : isProdigiousLightStage && !isFullscreen
+              ? '0 28px 72px -24px rgba(71, 85, 105, 0.38), 0 0 40px -18px rgba(244, 114, 182, 0.25)'
+              : undefined,
         }}
       >
         <div
-          className={`bg-[#14171D] text-[#F8FAFC] grid grid-cols-1 overflow-y-auto lg:overflow-hidden overscroll-y-contain ${
+          className={`${
+            isLightPanel
+              ? 'bg-[#FAFBFD] text-[#0F172A]'
+              : isProdigiousDarkStage
+              ? 'bg-[#0B0F1A] text-[#F8FAFC]'
+              : 'bg-[#14171D] text-[#F8FAFC]'
+          } grid grid-cols-1 overflow-y-auto lg:overflow-hidden overscroll-y-contain ${
             isFullscreen
               ? 'w-screen h-[100dvh]'
               : 'w-full h-full sm:chamfer-lg lg:grid-cols-12'
@@ -1094,20 +1183,260 @@ export function CardInspectorModal({
         <div
           ref={stageRef}
           data-testid="inspector-360-stage"
+          data-pastel-stage={isPastelLenticularStage ? 'true' : 'false'}
+          data-prodigious-theme={
+            isProdigiousShowcase
+              ? lightsOff
+                ? 'darkroom'
+                : isDarkTheme
+                ? 'dark-opal'
+                : 'light-pearl'
+              : 'standard'
+          }
           onContextMenu={(e) => e.preventDefault()}
-          className={`relative flex flex-col items-center justify-between transition-colors duration-300 ${
+          className={`relative flex flex-col items-center justify-between transition-colors duration-300 overflow-hidden ${
             isFullscreen
               ? 'col-span-1 fixed inset-0 w-screen h-[100dvh] p-0 overflow-hidden'
-              : 'lg:col-span-7 min-h-[68dvh] lg:min-h-[560px] px-3 sm:px-6 py-3 sm:py-5 border-b lg:border-b-0 lg:border-r border-[#3B414D] safe-area-pt'
-          } ${lightsOff ? 'bg-[#050608]' : 'bg-[#1A1D23]'}`}
+              : `lg:col-span-7 min-h-[68dvh] lg:min-h-[560px] px-3 sm:px-6 py-3 sm:py-5 border-b lg:border-b-0 lg:border-r safe-area-pt ${
+                  isProdigiousLightStage
+                    ? 'border-[#CBD5E1]/90'
+                    : isProdigiousDarkStage
+                    ? 'border-[#38BDF8]/25'
+                    : 'border-[#3B414D]'
+                }`
+          }`}
           style={{
-            backgroundImage: lightsOff
-              ? 'none'
-              : 'linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)',
-            backgroundSize: '44px 44px',
+            backgroundColor: stageSurfaceBg,
+            backgroundImage: stageSurfaceImage,
+            backgroundSize: isProdigiousShowcase ? 'cover' : '44px 44px',
           }}
         >
-          <RegistrationMarks tone="light" />
+          {/* Prismatic top & bottom optical ribbons for Prodigious cards */}
+          {isProdigiousShowcase && !lightsOff && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 inset-x-0 h-[2.5px] z-20"
+                style={{
+                  backgroundImage: prismRibbonGradient,
+                  opacity: isProdigiousLightStage ? 0.92 : 0.88,
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0 inset-x-0 h-[1.5px] z-20"
+                style={{
+                  backgroundImage: prismRibbonGradient,
+                  opacity: isProdigiousLightStage ? 0.55 : 0.45,
+                }}
+              />
+            </>
+          )}
+
+          {/* Fine optical lenticular lens micro-grating & delicate calibration grid */}
+          {(isProdigiousLightStage || isProdigiousDarkStage) && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  backgroundImage: isProdigiousLightStage
+                    ? 'repeating-linear-gradient(112deg, rgba(15,23,42,0.022) 0px, rgba(15,23,42,0.022) 1px, transparent 1px, transparent 7px)'
+                    : 'repeating-linear-gradient(112deg, rgba(255,255,255,0.028) 0px, rgba(255,255,255,0.028) 1px, transparent 1px, transparent 7px)',
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  backgroundImage: isProdigiousLightStage
+                    ? 'linear-gradient(to right, rgba(71,85,105,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(71,85,105,0.04) 1px, transparent 1px)'
+                    : 'linear-gradient(to right, rgba(125,211,252,0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(167,139,250,0.045) 1px, transparent 1px)',
+                  backgroundSize: '48px 48px',
+                }}
+              />
+            </>
+          )}
+
+          {/* Ornamental prismatic corner filigree brackets */}
+          {(isProdigiousLightStage || isProdigiousDarkStage) && (
+            <div aria-hidden="true" className="pointer-events-none select-none absolute inset-2.5 z-[1]">
+              {(
+                [
+                  'top-0 left-0',
+                  'top-0 right-0 -scale-x-100',
+                  'bottom-0 left-0 -scale-y-100',
+                  'bottom-0 right-0 -scale-x-100 -scale-y-100',
+                ] as const
+              ).map((pos, idx) => (
+                <svg
+                  key={idx}
+                  viewBox="0 0 64 64"
+                  fill="none"
+                  className={`absolute ${pos} w-11 h-11 sm:w-14 sm:h-14 ${
+                    isProdigiousLightStage ? 'opacity-70' : 'opacity-65'
+                  }`}
+                >
+                  <path
+                    d="M2 34 L2 8 L8 2 L34 2"
+                    stroke={isProdigiousLightStage ? '#64748B' : '#67E8F9'}
+                    strokeOpacity={isProdigiousLightStage ? 0.55 : 0.6}
+                    strokeWidth="1.2"
+                  />
+                  <path
+                    d="M7 22 L7 11 L11 7 L22 7"
+                    stroke={idx % 2 === 0 ? '#F472B6' : '#A78BFA'}
+                    strokeOpacity={0.65}
+                    strokeWidth="0.9"
+                  />
+                  <path
+                    d="M11 4 L12.5 8 L16.5 9.5 L12.5 11 L11 15 L9.5 11 L5.5 9.5 L9.5 8 Z"
+                    fill={idx % 2 === 0 ? '#FACC15' : '#38BDF8'}
+                    fillOpacity={isProdigiousLightStage ? 0.85 : 0.78}
+                  />
+                </svg>
+              ))}
+            </div>
+          )}
+
+          {/* Optical Astrolabe / Prismatic Calibration Protractor centered behind the card */}
+          {(isProdigiousLightStage || isProdigiousDarkStage) && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden"
+            >
+              <svg
+                viewBox="0 0 560 560"
+                className="w-[min(90vw,540px)] h-[min(90vw,540px)] will-change-transform"
+                style={{
+                  transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                  opacity: isProdigiousLightStage ? 0.58 : 0.52,
+                }}
+              >
+                <defs>
+                  <linearGradient id="prod-astrolabe-prism" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#F472B6" />
+                    <stop offset="28%" stopColor="#FACC15" />
+                    <stop offset="52%" stopColor="#34D399" />
+                    <stop offset="76%" stopColor="#38BDF8" />
+                    <stop offset="100%" stopColor="#A78BFA" />
+                  </linearGradient>
+                </defs>
+                {/* Slow-spinning outer calibration ring with 36 precision ticks */}
+                <g className="animate-astrolabe-orbit" style={{ transformOrigin: '280px 280px' }}>
+                  <circle
+                    cx="280"
+                    cy="280"
+                    r="242"
+                    fill="none"
+                    stroke="url(#prod-astrolabe-prism)"
+                    strokeWidth="1.25"
+                    strokeDasharray="6 10"
+                  />
+                  {Array.from({ length: 36 }).map((_, i) => {
+                    const isCardinal = i % 9 === 0;
+                    const isMajor = i % 3 === 0;
+                    return (
+                      <line
+                        key={i}
+                        x1="280"
+                        y1={isCardinal ? 24 : isMajor ? 30 : 34}
+                        x2="280"
+                        y2={42}
+                        stroke={
+                          isCardinal
+                            ? '#F472B6'
+                            : isProdigiousLightStage
+                            ? '#475569'
+                            : '#67E8F9'
+                        }
+                        strokeWidth={isCardinal ? 1.8 : 0.9}
+                        strokeOpacity={isCardinal ? 0.85 : isMajor ? 0.55 : 0.3}
+                        transform={`rotate(${i * 10} 280 280)`}
+                      />
+                    );
+                  })}
+                  {[0, 90, 180, 270].map((deg) => (
+                    <polygon
+                      key={deg}
+                      points="280,18 284,24 280,30 276,24"
+                      fill={deg === 0 ? '#F472B6' : deg === 90 ? '#38BDF8' : deg === 180 ? '#A78BFA' : '#FACC15'}
+                      transform={`rotate(${deg} 280 280)`}
+                    />
+                  ))}
+                </g>
+
+                {/* Static counter-tilted elliptical optical refraction orbits */}
+                <ellipse
+                  cx="280"
+                  cy="280"
+                  rx="212"
+                  ry="168"
+                  fill="none"
+                  stroke="url(#prod-astrolabe-prism)"
+                  strokeWidth="1"
+                  strokeOpacity={isProdigiousLightStage ? 0.6 : 0.55}
+                  transform={`rotate(${(-18 + rotY * 0.25).toFixed(1)} 280 280)`}
+                />
+                <ellipse
+                  cx="280"
+                  cy="280"
+                  rx="212"
+                  ry="168"
+                  fill="none"
+                  stroke={isProdigiousLightStage ? '#64748B' : '#A78BFA'}
+                  strokeWidth="0.75"
+                  strokeDasharray="3 7"
+                  strokeOpacity={isProdigiousLightStage ? 0.45 : 0.5}
+                  transform={`rotate(${(24 - rotY * 0.2).toFixed(1)} 280 280)`}
+                />
+                <circle
+                  cx="280"
+                  cy="280"
+                  r="190"
+                  fill="none"
+                  stroke={isProdigiousLightStage ? '#475569' : '#67E8F9'}
+                  strokeOpacity={isProdigiousLightStage ? 0.22 : 0.25}
+                  strokeWidth="0.8"
+                />
+              </svg>
+            </div>
+          )}
+
+          {/* Floating geometric prism star glints (GPU opacity/transform only) */}
+          {(isProdigiousLightStage || isProdigiousDarkStage) && !isSoftwareMode && (
+            <div aria-hidden="true" className="pointer-events-none select-none absolute inset-0 z-[2] overflow-hidden">
+              {prismGlints.map((g, idx) => (
+                <svg
+                  key={idx}
+                  viewBox="0 0 24 24"
+                  width={g.size}
+                  height={g.size}
+                  className="animate-prism-glint absolute will-change-transform"
+                  style={
+                    {
+                      top: 'top' in g ? g.top : undefined,
+                      bottom: 'bottom' in g ? g.bottom : undefined,
+                      left: 'left' in g ? g.left : undefined,
+                      right: 'right' in g ? g.right : undefined,
+                      '--glint-dur': g.dur,
+                      '--glint-delay': g.delay,
+                      filter: isProdigiousDarkStage
+                        ? `drop-shadow(0 0 5px ${g.color})`
+                        : `drop-shadow(0 1px 2px rgba(15,23,42,0.12))`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <path
+                    d="M12 1 L14.4 9.6 L23 12 L14.4 14.4 L12 23 L9.6 14.4 L1 12 L9.6 9.6 Z"
+                    fill={g.color}
+                  />
+                </svg>
+              ))}
+            </div>
+          )}
+
+          <RegistrationMarks tone={isProdigiousLightStage ? 'dark' : 'light'} />
 
           {/* Top Telemetry + Desktop Action Overlay (floating over stage in fullscreen so card canvas fills 100vw x 100dvh) */}
           <div
@@ -1125,7 +1454,15 @@ export function CardInspectorModal({
               onPointerCancel={!isFullscreen ? endDismissDrag : undefined}
               className={`${
                 isFullscreen
-                  ? 'pointer-events-auto bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-3 py-1.5'
+                  ? isProdigiousLightStage
+                    ? 'pointer-events-auto bg-white/78 backdrop-blur-md border border-[#CBD5E1]/90 text-[#0F172A] chamfer-sm px-3 py-1.5 shadow-sm'
+                    : isProdigiousDarkStage
+                    ? 'pointer-events-auto bg-[#0B0F1A]/80 backdrop-blur-md border border-[#67E8F9]/25 text-[#F8FAFC] chamfer-sm px-3 py-1.5'
+                    : 'pointer-events-auto bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-3 py-1.5'
+                  : isProdigiousLightStage
+                  ? 'order-1 bg-white/76 backdrop-blur-md border border-white/90 text-[#0F172A] chamfer-sm px-3 py-1.5 shadow-[0_8px_22px_-12px_rgba(71,85,105,0.28)]'
+                  : isProdigiousDarkStage
+                  ? 'order-1 bg-[#0A0E1B]/76 backdrop-blur-md border border-[#67E8F9]/22 text-[#F8FAFC] chamfer-sm px-3 py-1.5 shadow-[0_10px_28px_-12px_rgba(0,0,0,0.6)]'
                   : 'order-1'
               } w-full relative z-20 flex flex-col gap-1.5 touch-none select-none`}
             >
@@ -1140,22 +1477,72 @@ export function CardInspectorModal({
               )}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs min-w-0">
-                  <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:block w-16 h-2.5 tactical-ruler-light" aria-hidden="true" />
-                  <DiamondPips filled={3} total={5} tone="light" />
-                  <span className="font-mono-num text-[#FFE600] shrink-0">
+                  {isProdigiousShowcase ? (
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rotate-45 shrink-0"
+                      style={{ backgroundImage: prismRibbonGradient }}
+                    />
+                  ) : (
+                    <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
+                  )}
+                  <span
+                    className={`hidden sm:block w-16 h-2.5 ${
+                      isProdigiousLightStage ? 'tactical-ruler' : 'tactical-ruler-light'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <DiamondPips
+                    filled={isProdigiousShowcase ? 5 : 3}
+                    total={5}
+                    tone={isProdigiousLightStage ? 'dark' : 'light'}
+                  />
+                  <span
+                    className={`font-mono-num shrink-0 font-medium ${
+                      isProdigiousLightStage
+                        ? 'text-[#0F172A]'
+                        : isProdigiousDarkStage
+                        ? 'text-[#67E8F9]'
+                        : 'text-[#FFE600]'
+                    }`}
+                  >
                     {Math.round(((rotY % 360) + 360) % 360)}°
                   </span>
+                  {isProdigiousShowcase && (
+                    <span
+                      className={`hidden sm:inline text-[11px] font-medium truncate ${
+                        isProdigiousLightStage ? 'text-[#6D28D9]' : 'text-[#C4B5FD]'
+                      }`}
+                    >
+                      · Edición Prodigiosa
+                    </span>
+                  )}
                   {!isMobile && (
-                    <span className="hidden xl:inline text-[10px] text-[#9AA3AF] truncate">
+                    <span
+                      className={`hidden xl:inline text-[10px] truncate ${
+                        isProdigiousLightStage ? 'text-[#475569]' : 'text-[#9AA3AF]'
+                      }`}
+                    >
                       Clic der. mover cámara
                     </span>
                   )}
                   {gyroStatus === 'denied' && (
-                    <span className="text-[10px] text-[#FCA5A5] truncate">Giroscopio bloqueado</span>
+                    <span
+                      className={`text-[10px] truncate ${
+                        isProdigiousLightStage ? 'text-[#DC2626]' : 'text-[#FCA5A5]'
+                      }`}
+                    >
+                      Giroscopio bloqueado
+                    </span>
                   )}
                   {gyroStatus === 'unsupported' && (
-                    <span className="text-[10px] text-[#9AA3AF] truncate">Sin sensor · Usa arrastre</span>
+                    <span
+                      className={`text-[10px] truncate ${
+                        isProdigiousLightStage ? 'text-[#475569]' : 'text-[#9AA3AF]'
+                      }`}
+                    >
+                      Sin sensor · Usa arrastre
+                    </span>
                   )}
                 </div>
 
@@ -1184,7 +1571,11 @@ export function CardInspectorModal({
                       onClose();
                     }}
                     aria-label="Cerrar inspector"
-                    className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center chamfer-sm bg-[#272D38] text-[#CBD2D9] hover:text-[#111316] hover:bg-[#FFE600] cursor-pointer transition-colors"
+                    className={`lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center chamfer-sm cursor-pointer transition-colors ${
+                      isProdigiousLightStage
+                        ? 'bg-white/90 text-[#0F172A] border border-[#CBD5E1] hover:bg-[#0F172A] hover:text-white'
+                        : 'bg-[#272D38] text-[#CBD2D9] hover:text-[#111316] hover:bg-[#FFE600]'
+                    }`}
                   >
                     <X className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -1196,7 +1587,11 @@ export function CardInspectorModal({
                         onClose();
                       }}
                       aria-label="Cerrar inspector"
-                      className="hidden lg:flex min-h-[36px] min-w-[36px] items-center justify-center chamfer-sm bg-[#272D38] text-[#CBD2D9] hover:text-[#111316] hover:bg-[#FFE600] cursor-pointer transition-colors"
+                      className={`hidden lg:flex min-h-[36px] min-w-[36px] items-center justify-center chamfer-sm cursor-pointer transition-colors ${
+                        isProdigiousLightStage
+                          ? 'bg-white/90 text-[#0F172A] border border-[#CBD5E1] hover:bg-[#0F172A] hover:text-white'
+                          : 'bg-[#272D38] text-[#CBD2D9] hover:text-[#111316] hover:bg-[#FFE600]'
+                      }`}
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -1210,14 +1605,18 @@ export function CardInspectorModal({
             <div
               className={`${
                 isFullscreen
-                  ? 'pointer-events-auto w-fit max-w-full bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-2 py-1.5'
+                  ? isProdigiousLightStage
+                    ? 'pointer-events-auto w-fit max-w-full bg-white/78 backdrop-blur-md border border-[#CBD5E1]/90 chamfer-sm px-2 py-1.5 shadow-sm'
+                    : isProdigiousDarkStage
+                    ? 'pointer-events-auto w-fit max-w-full bg-[#0B0F1A]/80 backdrop-blur-md border border-[#67E8F9]/25 chamfer-sm px-2 py-1.5'
+                    : 'pointer-events-auto w-fit max-w-full bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-2 py-1.5'
                   : 'order-3 lg:order-2 w-full pb-1 lg:pb-0 lg:pt-1'
               } relative z-20 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-pan-x`}
             >
               <button
                 type="button"
                 onClick={handleFlip180}
-                className="chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium bg-[#272D38] hover:bg-[#363E4D] text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${dockIdleBtnCls}`}
               >
                 <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Voltear</span>
@@ -1233,8 +1632,8 @@ export function CardInspectorModal({
                 data-testid="inspector-autosweep-btn"
                 className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   autoSweep
-                    ? 'bg-[#67E8F9] text-[#0F172A]'
-                    : 'bg-[#272D38] hover:bg-[#363E4D] text-white'
+                    ? 'bg-[#38BDF8] text-[#082F49] font-semibold'
+                    : dockIdleBtnCls
                 }`}
               >
                 {autoSweep ? <Pause className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -1247,8 +1646,8 @@ export function CardInspectorModal({
                 data-testid="inspector-gyro-btn"
                 className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   gyroStatus === 'active'
-                    ? 'bg-[#34D399] text-[#052E16]'
-                    : 'bg-[#272D38] hover:bg-[#363E4D] text-white'
+                    ? 'bg-[#34D399] text-[#052E16] font-semibold'
+                    : dockIdleBtnCls
                 }`}
               >
                 <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1258,7 +1657,7 @@ export function CardInspectorModal({
                 type="button"
                 onClick={handleCenterCard}
                 data-testid="inspector-center-btn"
-                className="chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium bg-[#272D38] hover:bg-[#363E4D] text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${dockIdleBtnCls}`}
               >
                 Centrar
               </button>
@@ -1274,8 +1673,8 @@ export function CardInspectorModal({
                 aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa 360°'}
                 className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isFullscreen
-                    ? 'bg-[#FFE600] text-[#111316]'
-                    : 'bg-[#272D38] hover:bg-[#FFE600] text-white hover:text-[#111316]'
+                    ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                    : dockIdleBtnCls
                 }`}
               >
                 {isFullscreen ? (
@@ -1336,23 +1735,34 @@ export function CardInspectorModal({
                       data-testid="prodigious-stage-aura"
                       className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
                     >
-                      {/* Outer slow-drifting pastel prism corona (strictly outside/behind the card) */}
+                      {/* Outer slow-drifting opal prism corona (GPU translate3d only) */}
                       <div
-                        className="animate-prodigious-aura absolute top-1/2 left-1/2 w-[380px] h-[470px] rounded-full blur-3xl"
+                        className="animate-prodigious-aura absolute top-1/2 left-1/2 w-[420px] h-[500px] rounded-full blur-3xl will-change-transform"
                         style={{
-                          opacity: lightsOff ? 0.34 : 0.24,
-                          marginLeft: `${(-rotY * 0.4).toFixed(1)}px`,
-                          marginTop: `${(rotX * 0.4).toFixed(1)}px`,
-                          background:
-                            'conic-gradient(from 40deg at 50% 50%, rgba(56, 189, 248, 0.55), rgba(168, 85, 247, 0.5), rgba(244, 114, 182, 0.52), rgba(250, 204, 21, 0.42), rgba(52, 211, 153, 0.48), rgba(56, 189, 248, 0.55))',
+                          opacity: lightsOff ? 0.28 : isProdigiousLightStage ? 0.26 : 0.36,
+                          transform: `translate3d(calc(-50% + ${(-rotY * 0.45).toFixed(1)}px), calc(-50% + ${(rotX * 0.45).toFixed(1)}px), 0)`,
+                          background: isProdigiousLightStage
+                            ? 'conic-gradient(from 40deg at 50% 50%, rgba(244, 114, 182, 0.52), rgba(250, 204, 21, 0.28), rgba(52, 211, 153, 0.32), rgba(56, 189, 248, 0.52), rgba(167, 139, 250, 0.54), rgba(244, 114, 182, 0.52))'
+                            : 'conic-gradient(from 40deg at 50% 50%, rgba(244, 114, 182, 0.48), rgba(250, 204, 21, 0.26), rgba(52, 211, 153, 0.34), rgba(56, 189, 248, 0.52), rgba(167, 139, 250, 0.52), rgba(244, 114, 182, 0.48))',
                         }}
                       />
                       {/* Secondary soft spectral halo breathing around card silhouette */}
                       <div
-                        className="animate-prodigious-pulse absolute top-1/2 left-1/2 w-[310px] h-[410px] rounded-full blur-2xl"
+                        className="animate-prodigious-pulse absolute top-1/2 left-1/2 w-[340px] h-[440px] rounded-full blur-2xl will-change-transform"
                         style={{
-                          background:
-                            'radial-gradient(circle at 30% 25%, rgba(103, 232, 249, 0.22), transparent 55%), radial-gradient(circle at 72% 72%, rgba(244, 114, 182, 0.22), transparent 56%), radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0.12), transparent 65%)',
+                          background: isProdigiousLightStage
+                            ? 'radial-gradient(circle at 28% 24%, rgba(56, 189, 248, 0.24), transparent 55%), radial-gradient(circle at 74% 72%, rgba(244, 114, 182, 0.22), transparent 56%), radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.2), transparent 65%)'
+                            : 'radial-gradient(circle at 28% 24%, rgba(103, 232, 249, 0.26), transparent 55%), radial-gradient(circle at 74% 72%, rgba(244, 114, 182, 0.24), transparent 56%), radial-gradient(circle at 50% 50%, rgba(167, 139, 250, 0.2), transparent 65%)',
+                        }}
+                      />
+                      {/* Floating glass pedestal reflection directly beneath the card */}
+                      <div
+                        className="absolute top-1/2 left-1/2 w-[260px] h-[34px] rounded-full blur-xl will-change-transform"
+                        style={{
+                          transform: `translate3d(calc(-50% + ${(rotY * 0.5).toFixed(1)}px), 196px, 0)`,
+                          background: isProdigiousLightStage
+                            ? 'radial-gradient(ellipse at center, rgba(15, 23, 42, 0.22) 0%, rgba(167, 139, 250, 0.14) 55%, transparent 78%)'
+                            : 'radial-gradient(ellipse at center, rgba(56, 189, 248, 0.34) 0%, rgba(167, 139, 250, 0.22) 55%, transparent 78%)',
                         }}
                       />
                     </div>
@@ -1584,7 +1994,15 @@ export function CardInspectorModal({
             <div
               className={`w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                 isFullscreen
-                  ? 'pointer-events-auto bg-[#14171D]/88 border border-[#3B414D]/90 chamfer-sm px-3 py-2'
+                  ? isProdigiousLightStage
+                    ? 'pointer-events-auto bg-white/80 backdrop-blur-md border border-[#CBD5E1]/90 chamfer-sm px-3 py-2 shadow-sm'
+                    : isProdigiousDarkStage
+                    ? 'pointer-events-auto bg-[#0B0F1A]/82 backdrop-blur-md border border-[#67E8F9]/25 chamfer-sm px-3 py-2'
+                    : 'pointer-events-auto bg-[#14171D]/88 border border-[#3B414D]/90 chamfer-sm px-3 py-2'
+                  : isProdigiousLightStage
+                  ? 'bg-white/78 backdrop-blur-md border border-white/90 chamfer-sm px-3 py-2 shadow-[0_8px_22px_-12px_rgba(71,85,105,0.28)]'
+                  : isProdigiousDarkStage
+                  ? 'bg-[#0A0E1B]/78 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-3 py-2 shadow-[0_10px_28px_-12px_rgba(0,0,0,0.6)]'
                   : 'pt-3 border-t border-[#3B414D]'
               }`}
             >
@@ -1599,8 +2017,8 @@ export function CardInspectorModal({
                   aria-pressed={loupeActive}
                   className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     loupeActive
-                      ? 'bg-[#FFE600] text-[#111316]'
-                      : 'bg-[#272D38] text-[#E2E8F0] hover:bg-[#363E4D]'
+                      ? 'bg-[#FFE600] text-[#111316] font-semibold'
+                      : dockIdleBtnCls
                   }`}
                 >
                   <Search className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1616,8 +2034,8 @@ export function CardInspectorModal({
                   aria-pressed={uvLight}
                   className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     uvLight
-                      ? 'bg-[#7C3AED] text-white'
-                      : 'bg-[#272D38] text-[#E2E8F0] hover:bg-[#363E4D]'
+                      ? 'bg-[#7C3AED] text-white font-semibold'
+                      : dockIdleBtnCls
                   }`}
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1633,8 +2051,8 @@ export function CardInspectorModal({
                   aria-pressed={thermalActive}
                   className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     thermalActive
-                      ? 'bg-[#EA580C] text-white'
-                      : 'bg-[#272D38] text-[#E2E8F0] hover:bg-[#363E4D]'
+                      ? 'bg-[#EA580C] text-white font-semibold'
+                      : dockIdleBtnCls
                   }`}
                 >
                   <Flame className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1646,8 +2064,8 @@ export function CardInspectorModal({
                   aria-pressed={lightsOff}
                   className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     lightsOff
-                      ? 'bg-[#10B981] text-[#052E16]'
-                      : 'bg-[#272D38] text-[#E2E8F0] hover:bg-[#363E4D]'
+                      ? 'bg-[#10B981] text-[#052E16] font-semibold'
+                      : dockIdleBtnCls
                   }`}
                 >
                   {lightsOff ? <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" /> : <Sun className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -1655,7 +2073,11 @@ export function CardInspectorModal({
                 </button>
               </div>
 
-              <label className="flex items-center justify-between sm:justify-end gap-2.5 text-xs text-[#9AA3AF] min-h-[36px]">
+              <label
+                className={`flex items-center justify-between sm:justify-end gap-2.5 text-xs min-h-[36px] ${
+                  isProdigiousLightStage ? 'text-[#334155]' : 'text-[#9AA3AF]'
+                }`}
+              >
                 <span>Zoom</span>
                 <input
                   type="range"
@@ -1674,9 +2096,16 @@ export function CardInspectorModal({
                     }
                   }}
                   data-testid="inspector-zoom-slider"
-                  className="flex-1 sm:flex-none sm:w-28 accent-[#FFE600] h-6"
+                  className={`flex-1 sm:flex-none sm:w-28 h-6 ${
+                    isProdigiousLightStage ? 'accent-[#0284C7]' : isProdigiousDarkStage ? 'accent-[#38BDF8]' : 'accent-[#FFE600]'
+                  }`}
                 />
-                <span className="font-mono-num text-[#FFE600] w-10 text-right" data-testid="inspector-zoom-value">
+                <span
+                  className={`font-mono-num font-semibold w-10 text-right ${
+                    isProdigiousLightStage ? 'text-[#0F172A]' : isProdigiousDarkStage ? 'text-[#67E8F9]' : 'text-[#FFE600]'
+                  }`}
+                  data-testid="inspector-zoom-value"
+                >
                   {zoom.toFixed(1)}x
                 </span>
               </label>
@@ -1687,32 +2116,42 @@ export function CardInspectorModal({
 
         {/* Right Details & Wildcard 21-Finish Selector */}
         {!isFullscreen && (
-        <div className="lg:col-span-5 p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col justify-between gap-6 lg:max-h-[90dvh] lg:overflow-y-auto overscroll-y-contain touch-pan-y bg-[#14171D]">
+        <div
+          className={`lg:col-span-5 p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col justify-between gap-6 lg:max-h-[90dvh] lg:overflow-y-auto overscroll-y-contain touch-pan-y ${
+            isLightPanel
+              ? 'bg-[#FAFBFD] text-[#0F172A]'
+              : isProdigiousDarkStage
+              ? 'bg-[#0B0F1A] text-[#F8FAFC]'
+              : 'bg-[#14171D]'
+          }`}
+        >
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <p className="text-xs text-[#9AA3AF]">
+                  <p className={`text-xs ${panelMutedCls}`}>
                     {cardDef.isProdigious ? (
-                      <span className="text-[#67E8F9] font-medium">Libro Prodigioso</span>
+                      <span className={`${panelAccentCls} font-semibold`}>Libro Prodigioso</span>
                     ) : (
                       cardDef.series
                     )}
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono-num">{cardDef.setNumber}</span>
                     <span aria-hidden="true"> · </span>
-                    <span className="font-mono-num text-[#FFE600]">#{String(serial || 1).padStart(4, '0')}</span>
+                    <span className={`font-mono-num font-medium ${panelHighlightCls}`}>
+                      #{String(serial || 1).padStart(4, '0')}
+                    </span>
                   </p>
                   <DiamondPips
                     filled={isFinishLockedMystery ? 0 : Math.min(5, Math.max(1, Math.ceil((finishSpec.order / 21) * 5)))}
                     total={5}
-                    tone="light"
+                    tone={isLightPanel ? 'dark' : 'light'}
                   />
                 </div>
-                <h2 className="font-display text-2xl font-bold tracking-tight text-white mt-1.5">
+                <h2 className={`font-display text-2xl font-bold tracking-tight mt-1.5 ${panelTextCls}`}>
                   {cardDef.title}
                 </h2>
-                <p className="text-sm text-[#CBD2D9] mt-0.5">{cardDef.subtitle}</p>
+                <p className={`text-sm mt-0.5 ${panelSubCls}`}>{cardDef.subtitle}</p>
               </div>
               <button
                 type="button"
@@ -1721,29 +2160,37 @@ export function CardInspectorModal({
                   onClose();
                 }}
                 aria-label="Cerrar inspector"
-                className="hidden lg:flex min-h-[40px] min-w-[40px] items-center justify-center chamfer-sm p-2 border border-[#3B414D] text-[#CBD2D9] hover:text-[#FFE600] hover:border-[#FFE600] cursor-pointer transition-colors"
+                className={`hidden lg:flex min-h-[40px] min-w-[40px] items-center justify-center chamfer-sm p-2 border cursor-pointer transition-colors ${
+                  isLightPanel
+                    ? 'border-[#CBD5E1] text-[#334155] hover:text-[#0F172A] hover:border-[#0F172A] bg-white'
+                    : 'border-[#3B414D] text-[#CBD2D9] hover:text-[#FFE600] hover:border-[#FFE600]'
+                }`}
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="border-t border-[#2A2F3A] pt-4 space-y-3">
-              <p className="text-sm text-[#9AA3AF] leading-relaxed">
+            <div className={`border-t ${panelDividerCls} pt-4 space-y-3`}>
+              <p className={`text-sm leading-relaxed ${panelMutedCls}`}>
                 {cardDef.lore}
               </p>
 
               {cardDef.quote && (
                 <blockquote
                   data-testid="card-description-quote"
-                  className="border-l-2 border-[#F59E0B] bg-white/[0.03] px-3.5 py-2.5 space-y-1.5"
+                  className={`border px-3.5 py-2.5 space-y-1.5 ${
+                    isLightPanel
+                      ? 'border-[#CBD5E1] bg-[#F1F5F9]/85'
+                      : 'border-[#334155]/70 bg-white/[0.03]'
+                  }`}
                 >
-                  <p className="text-xs italic text-[#CBD2D9] leading-relaxed">
+                  <p className={`text-xs italic leading-relaxed ${panelSubCls}`}>
                     “
                     {cardDef.quote.text
                       .split(/(\*\*[^*]+\*\*)/g)
                       .map((part, idx) =>
                         part.startsWith('**') && part.endsWith('**') ? (
-                          <strong key={idx} className="font-semibold text-white not-italic">
+                          <strong key={idx} className={`font-semibold not-italic ${panelTextCls}`}>
                             {part.slice(2, -2)}
                           </strong>
                         ) : (
@@ -1753,7 +2200,7 @@ export function CardInspectorModal({
                     ”
                   </p>
                   {cardDef.quote.attribution && (
-                    <footer className="text-[11px] font-mono-num text-[#FBBF24]">
+                    <footer className={`text-[11px] font-mono-num ${isLightPanel ? 'text-[#B45309]' : 'text-[#FBBF24]'}`}>
                       — {cardDef.quote.attribution}
                     </footer>
                   )}
@@ -1766,7 +2213,9 @@ export function CardInspectorModal({
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="card-description-link"
-                  className="inline-flex items-center gap-1.5 text-xs font-mono-num text-[#FFE600] hover:text-white underline underline-offset-4 transition-colors"
+                  className={`inline-flex items-center gap-1.5 text-xs font-mono-num underline underline-offset-4 transition-colors ${
+                    isLightPanel ? 'text-[#0284C7] hover:text-[#0F172A]' : 'text-[#FFE600] hover:text-white'
+                  }`}
                 >
                   <span>{cardDef.descriptionLink.label}</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1795,43 +2244,71 @@ export function CardInspectorModal({
                 return (
                   <div
                     data-testid="prodigious-inspector-signals"
-                    className="relative overflow-hidden border border-[#67E8F9]/35 bg-[#0D111A]"
+                    className={`relative overflow-hidden border ${
+                      isLightPanel
+                        ? 'border-[#CBD5E1] bg-gradient-to-br from-[#FFFFFF] via-[#F8FAFC] to-[#F5F3FF]'
+                        : 'border-[#67E8F9]/30 bg-[#0D1221]'
+                    }`}
                   >
                     <div
                       aria-hidden="true"
-                      className="h-[2px] w-full bg-gradient-to-r from-[#38BDF8] via-[#C084FC] via-[#F472B6] to-[#FACC15]"
+                      className="h-[2.5px] w-full"
+                      style={{ backgroundImage: prismRibbonGradient }}
                     />
                     <div className="p-3.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-mono-num text-[11px] font-bold uppercase tracking-[0.1em] text-transparent bg-clip-text bg-gradient-to-r from-[#67E8F9] via-[#E879F9] to-[#FDE047]">
-                          <Sparkles className="w-3.5 h-3.5 text-[#67E8F9] shrink-0" aria-hidden="true" />
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-mono-num text-[11px] font-bold uppercase tracking-[0.08em] ${
+                            isLightPanel
+                              ? 'text-[#0F172A]'
+                              : 'text-transparent bg-clip-text bg-gradient-to-r from-[#67E8F9] via-[#E879F9] to-[#FDE047]'
+                          }`}
+                        >
+                          <Sparkles
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isLightPanel ? 'text-[#7C3AED]' : 'text-[#67E8F9]'
+                            }`}
+                            aria-hidden="true"
+                          />
                           <span>Edición Prodigiosa · Lenticular Única</span>
                         </span>
-                        <span className="font-mono-num text-[10px] text-[#67E8F9]/80">
-                          ✦ SINGULAR
+                        <span
+                          className={`font-mono-num text-[10px] font-semibold ${
+                            isLightPanel ? 'text-[#BE185D]' : 'text-[#67E8F9]/85'
+                          }`}
+                        >
+                          Singular
                         </span>
                       </div>
 
-                      <p className="text-xs text-[#CBD2D9] leading-relaxed">
+                      <p className={`text-xs leading-relaxed ${panelSubCls}`}>
                         Pieza del <strong>Libro Prodigioso</strong> sin categoría, serie ni acabado alternativo: el arte exclusivo de esta edición solo existe en <strong>Lenticular 3D</strong>.
                       </p>
 
                       {typeof achievementTarget === 'number' ? (
-                        <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
-                          <span className="text-[#94A3B8]">
+                        <div
+                          className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num ${
+                            isLightPanel ? 'border-[#E2E8F0]' : 'border-white/10'
+                          }`}
+                        >
+                          <span className={panelMutedCls}>
                             Condición:{' '}
-                            <strong className="text-white">Conseguir {achievementTarget} logros</strong>
+                            <strong className={panelTextCls}>Conseguir {achievementTarget} logros</strong>
                           </span>
-                          <span className="text-[#67E8F9]">Sin fusión requerida</span>
+                          <span className={panelAccentCls}>Sin fusión requerida</span>
                         </div>
                       ) : (
                         materialText && (
-                          <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
-                            <span className="text-[#94A3B8]">
+                          <div
+                            className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num ${
+                              isLightPanel ? 'border-[#E2E8F0]' : 'border-white/10'
+                            }`}
+                          >
+                            <span className={panelMutedCls}>
                               Material válido:{' '}
-                              <strong className="text-white">{materialText}</strong>
+                              <strong className={panelTextCls}>{materialText}</strong>
                             </span>
-                            <span className="text-[#67E8F9]">Fusión: {requiredCopies}× copias</span>
+                            <span className={panelAccentCls}>Fusión: {requiredCopies}× copias</span>
                           </div>
                         )
                       )}
@@ -1842,18 +2319,18 @@ export function CardInspectorModal({
             </div>
 
             {/* Finish Metadata */}
-            <div className="border-t border-[#2A2F3A] pt-4 space-y-2">
+            <div className={`border-t ${panelDividerCls} pt-4 space-y-2`}>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#9AA3AF]">Acabado</span>
-                <span className="font-medium text-white">
+                <span className={panelMutedCls}>Acabado</span>
+                <span className={`font-medium ${panelTextCls}`}>
                   {isFinishLockedMystery
                     ? '???'
                     : `${finishSpec.name} (${finishSpec.englishName})`}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#9AA3AF]">Categoría</span>
-                <span className="text-[#FFE600] font-mono-num">
+                <span className={panelMutedCls}>Categoría</span>
+                <span className={`${panelHighlightCls} font-mono-num font-semibold`}>
                   {isFinishLockedMystery ? 'Edición Limitada · ???' : finishSpec.tier}
                 </span>
               </div>
@@ -1862,10 +2339,10 @@ export function CardInspectorModal({
                   className="flex items-center justify-between text-xs"
                   data-testid="inspector-favorite-rarity"
                 >
-                  <span className="text-[#9AA3AF]">Rareza predilecta</span>
+                  <span className={panelMutedCls}>Rareza predilecta</span>
                   <span
                     className={`font-medium ${
-                      activeFinishId === cardDef.defaultFinishId ? 'text-[#FFE600]' : 'text-white'
+                      activeFinishId === cardDef.defaultFinishId ? panelHighlightCls : panelTextCls
                     }`}
                   >
                     {FINISH_MAP[cardDef.defaultFinishId].name}
@@ -1874,20 +2351,20 @@ export function CardInspectorModal({
                 </div>
               )}
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[#9AA3AF]">Valor de mercado</span>
-                <span className="font-mono-num text-white">
+                <span className={panelMutedCls}>Valor de mercado</span>
+                <span className={`font-mono-num font-medium ${panelTextCls}`}>
                   {isFinishLockedMystery ? '???' : finishSpec.sellValue} monedas
                 </span>
               </div>
               {pulledAt && (
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#9AA3AF]">Fecha de apertura</span>
-                  <span className="font-mono-num text-white">
+                  <span className={panelMutedCls}>Fecha de apertura</span>
+                  <span className={`font-mono-num ${panelTextCls}`}>
                     {new Date(pulledAt).toLocaleDateString('es-ES')}
                   </span>
                 </div>
               )}
-              <p className="text-xs text-[#9AA3AF] pt-1 leading-relaxed">
+              <p className={`text-xs pt-1 leading-relaxed ${panelMutedCls}`}>
                 {isFinishLockedMystery ? lockedFinishHint : finishSpec.description}
               </p>
               {activeFinishId === 'lenticular' && (() => {
@@ -1905,28 +2382,52 @@ export function CardInspectorModal({
                 return (
                   <div className="pt-2 space-y-1.5" data-testid="lenticular-phase-readout">
                     <div className="flex items-center justify-between text-[11px] font-mono-num">
-                      <span className="text-[#67E8F9]">Fase óptica activa</span>
-                      <span className="text-white font-semibold truncate max-w-[60%] text-right">{activeLabel}</span>
+                      <span className={`${panelAccentCls} font-medium`}>Fase óptica activa</span>
+                      <span className={`${panelTextCls} font-semibold truncate max-w-[60%] text-right`}>{activeLabel}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-center">
                       <button
                         type="button"
                         onClick={() => handleJumpLenticularPhase(-1)}
-                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wL > 0.35 ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'}`}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
+                          wL > 0.35
+                            ? isLightPanel
+                              ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] font-semibold'
+                              : 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]'
+                            : isLightPanel
+                            ? 'border-[#CBD5E1] text-[#475569] hover:border-[#0284C7] hover:text-[#0F172A]'
+                            : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'
+                        }`}
                       >
                         Flip ← {Math.round(wL * 100)}%
                       </button>
                       <button
                         type="button"
                         onClick={() => handleJumpLenticularPhase(0)}
-                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wC > 0.35 ? 'border-white/80 bg-white/15 text-white' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-white/50 hover:text-white'}`}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
+                          wC > 0.35
+                            ? isLightPanel
+                              ? 'border-[#7C3AED] bg-[#EDE9FE] text-[#5B21B6] font-semibold'
+                              : 'border-white/80 bg-white/15 text-white'
+                            : isLightPanel
+                            ? 'border-[#CBD5E1] text-[#475569] hover:border-[#7C3AED] hover:text-[#0F172A]'
+                            : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-white/50 hover:text-white'
+                        }`}
                       >
                         3D {Math.round(wC * 100)}%
                       </button>
                       <button
                         type="button"
                         onClick={() => handleJumpLenticularPhase(1)}
-                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${wR > 0.35 ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]' : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'}`}
+                        className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
+                          wR > 0.35
+                            ? isLightPanel
+                              ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] font-semibold'
+                              : 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]'
+                            : isLightPanel
+                            ? 'border-[#CBD5E1] text-[#475569] hover:border-[#0284C7] hover:text-[#0F172A]'
+                            : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'
+                        }`}
                       >
                         Flip → {Math.round(wR * 100)}%
                       </button>
@@ -1935,7 +2436,7 @@ export function CardInspectorModal({
                 );
               })()}
               {activeFinishId === 'thermochromic' && (
-                <p className="text-xs text-[#FDBA74] pt-1 leading-relaxed">
+                <p className={`text-xs pt-1 leading-relaxed ${isLightPanel ? 'text-[#C2410C]' : 'text-[#FDBA74]'}`}>
                   Desliza el dedo o cursor sobre la carta para trazar calor con inercia térmica o activa «Calor táctil» para revelar toda la lámina líquida.
                 </p>
               )}
@@ -1944,10 +2445,10 @@ export function CardInspectorModal({
             {/* Artist / Contribution Metadata */}
             {cardDef.artists && cardDef.artists.length > 0 && (
               <div
-                className="border-t border-[#2A2F3A] pt-4 space-y-2"
+                className={`border-t ${panelDividerCls} pt-4 space-y-2`}
                 data-testid="inspector-artist-credits"
               >
-                <div className="text-[11px] font-mono-num uppercase tracking-[0.08em] text-[#9AA3AF]">
+                <div className={`text-[11px] font-mono-num uppercase tracking-[0.08em] ${panelMutedCls}`}>
                   {cardDef.artists.length > 1 ? 'Artistas y contribuciones' : 'Artista'}
                 </div>
                 <div className="space-y-1.5">
@@ -1957,9 +2458,9 @@ export function CardInspectorModal({
                       className="flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <span className="font-medium text-white break-words">{artist.name}</span>
+                        <span className={`font-medium break-words ${panelTextCls}`}>{artist.name}</span>
                         {(cardDef.artists.length > 1 || !artist.profileUrl) && artist.role && (
-                          <span className="block text-[11px] text-[#9AA3AF]">{artist.role}</span>
+                          <span className={`block text-[11px] ${panelMutedCls}`}>{artist.role}</span>
                         )}
                       </div>
                       {artist.profileUrl ? (
@@ -1967,13 +2468,15 @@ export function CardInspectorModal({
                           href={artist.profileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-mono-num text-[#FFE600] hover:text-white underline underline-offset-4 shrink-0"
+                          className={`inline-flex items-center gap-1 text-[11px] font-mono-num underline underline-offset-4 shrink-0 ${
+                            isLightPanel ? 'text-[#0284C7] hover:text-[#0F172A]' : 'text-[#FFE600] hover:text-white'
+                          }`}
                         >
                           <span>Perfil</span>
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       ) : (
-                        <span className="text-[11px] font-mono-num text-[#9AA3AF] shrink-0">
+                        <span className={`text-[11px] font-mono-num shrink-0 ${panelMutedCls}`}>
                           Autor de Folio
                         </span>
                       )}

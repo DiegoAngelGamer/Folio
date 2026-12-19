@@ -279,7 +279,13 @@ export interface AchievementDef {
     | 'daglatroFullHouseMadWins'
     | 'daglatroHighCardWins'
     | 'daglatroFlushWins'
-    | 'daglatroPairWins';
+    | 'daglatroPairWins'
+    | 'highTierCardsCount'
+    | 'estimatedValue'
+    | 'daglatroSmileyAcquired'
+    | 'daglatroSmileyWins'
+    | 'daglatroBrokeWins'
+    | 'daglatroMaxJokersHeld';
 }
 
 export interface DaglatroAchievementStats {
@@ -303,6 +309,10 @@ export interface DaglatroAchievementStats {
   highCardWins: number;
   flushWins: number;
   pairWins: number;
+  smileyFaceAcquired?: number;
+  smileyFaceWins?: number;
+  brokeWins?: number;
+  maxJokersHeld?: number;
 }
 
 export interface TradeCardSnapshot {

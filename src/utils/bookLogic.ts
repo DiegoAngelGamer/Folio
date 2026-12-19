@@ -65,13 +65,42 @@ export function migrateAlbumSlots(
   return next;
 }
 
+const cardsByCardIdCache = new WeakMap<
+  OwnedCardInstance[],
+  Map<string, OwnedCardInstance[]>
+>();
+
+function getIndexedCardsByCardId(
+  cards: OwnedCardInstance[]
+): Map<string, OwnedCardInstance[]> {
+  const cached = cardsByCardIdCache.get(cards);
+  if (cached) return cached;
+
+  const map = new Map<string, OwnedCardInstance[]>();
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    let bucket = map.get(c.cardId);
+    if (!bucket) {
+      bucket = [c];
+      map.set(c.cardId, bucket);
+    } else {
+      bucket.push(c);
+    }
+  }
+  for (const bucket of map.values()) {
+    if (bucket.length > 1) {
+      bucket.sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order);
+    }
+  }
+  cardsByCardIdCache.set(cards, map);
+  return map;
+}
+
 function getOwnedCopiesForCard(
   cardId: string,
   cards: OwnedCardInstance[]
 ): OwnedCardInstance[] {
-  return cards
-    .filter((c) => c.cardId === cardId)
-    .sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order);
+  return getIndexedCardsByCardId(cards).get(cardId) ?? [];
 }
 
 export function getBookSlotView(
