@@ -6,6 +6,7 @@ import {
   Heart,
   Layers,
   Lock,
+  MessageCircle,
   Star,
   Trash2,
   X,
@@ -26,6 +27,8 @@ interface FriendProfileModalProps {
   friend: FriendRecord | null;
   onClose: () => void;
   onInviteToTrade: (friend: FriendRecord) => void;
+  onOpenChat?: (friend: FriendRecord) => void;
+  unreadCount?: number;
   onRemoveFriend: (playerId: string) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
 }
@@ -34,6 +37,8 @@ export function FriendProfileModal({
   friend,
   onClose,
   onInviteToTrade,
+  onOpenChat,
+  unreadCount = 0,
   onRemoveFriend,
   onInspectCard,
 }: FriendProfileModalProps) {
@@ -258,6 +263,25 @@ export function FriendProfileModal({
 
               {/* Actions */}
               <div className="flex sm:flex-col items-center justify-center gap-2 shrink-0">
+                {onOpenChat && (
+                  <TacticalButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      soundEngine.playUiSwitch('select');
+                      onOpenChat(friend);
+                    }}
+                    data-testid="friend-profile-chat-btn"
+                    className="w-full"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      Chatear{unreadCount > 0 ? ` (${unreadCount > 99 ? '99+' : unreadCount})` : ''}
+                    </span>
+                  </TacticalButton>
+                )}
+
                 <TacticalButton
                   type="button"
                   variant={friend.online ? 'hazard' : 'outline'}

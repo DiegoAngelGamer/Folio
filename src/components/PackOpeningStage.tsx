@@ -22,7 +22,6 @@ import {
   isChristmasEventActive,
   isEventPack,
   isMultiPackUnlocked,
-  isSeriesPack,
   MULTI_PACK_COOLDOWN_MS,
   MULTI_PACK_COUNT,
   NORMAL_PACK_COOLDOWN_MS,
@@ -32,6 +31,11 @@ import {
   type MultiPackRollOutcome,
 } from '../utils/gameLogic';
 import { loadPackCooldownUntil, savePackCooldownUntil } from '../services/storageService';
+import {
+  buildPackCatalogGroups,
+  PACK_CATALOG_TABS,
+  type PackCatalogFilterId,
+} from '../utils/packCatalog';
 import {
   clamp01,
   computeCardSwipePhysics,
@@ -833,7 +837,7 @@ export function PackOpeningStage({
   christmasFocusNonce = 0,
 }: PackOpeningStageProps) {
   const [selectedPackId, setSelectedPackId] = useState<PackTypeId>('standard');
-  const [packCategoryFilter, setPackCategoryFilter] = useState<'all' | 'base' | 'series' | 'event'>('all');
+  const [packCategoryFilter, setPackCategoryFilter] = useState<PackCatalogFilterId>('all');
   const [bannerTilt, setBannerTilt] = useState<{ rx: number; ry: number; lx: number } | null>(null);
   const [selectPanelMode, setSelectPanelMode] = useState<'none' | 'preview' | 'details'>('none');
 
@@ -1993,22 +1997,7 @@ export function PackOpeningStage({
 
       {/* STAGE 1: ENDFIELD HEADHUNTING BANNER PACK SELECTION */}
       {stage === 'select' && (() => {
-        const basePacks = PACKS.filter((p) => !isSeriesPack(p.id));
-        const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id));
-        const eventPacks = EVENT_PACKS;
-        const visibleGroups = (
-          packCategoryFilter === 'base'
-            ? [{ id: 'base', code: '01', title: 'Colección Base', packs: basePacks }]
-            : packCategoryFilter === 'series'
-            ? [{ id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks }]
-            : packCategoryFilter === 'event'
-            ? [{ id: 'event', code: '03', title: 'Evento de Temporada', packs: eventPacks }]
-            : [
-                { id: 'event', code: '03', title: 'Evento Navideño', packs: eventPacks },
-                { id: 'base', code: '01', title: 'Colección Base', packs: basePacks },
-                { id: 'series', code: '02', title: 'Series Especiales', packs: seriesPacks },
-              ]
-        );
+        const visibleGroups = buildPackCatalogGroups(ALL_PACKS, packCategoryFilter);
         const visiblePackCount = visibleGroups.reduce((acc, g) => acc + g.packs.length, 0);
 
         return (
@@ -2156,14 +2145,7 @@ export function PackOpeningStage({
                   </div>
 
                   <div className="grid grid-cols-4 gap-1 p-0.5 bg-[#E6EAF0] dark:bg-[#1A202B] chamfer-sm">
-                    {(
-                      [
-                        { id: 'all', label: 'Todos' },
-                        { id: 'base', label: 'Base' },
-                        { id: 'series', label: 'Series' },
-                        { id: 'event', label: 'Evento' },
-                      ] as const
-                    ).map((tab) => {
+                    {PACK_CATALOG_TABS.map((tab) => {
                       const active = packCategoryFilter === tab.id;
                       const isEventTab = tab.id === 'event';
                       return (
@@ -2175,7 +2157,9 @@ export function PackOpeningStage({
                             setPackCategoryFilter(tab.id);
                           }}
                           data-testid={`pack-filter-${tab.id}`}
-                          className={`chamfer-sm min-h-[38px] sm:min-h-0 py-1.5 sm:py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`chamfer-sm min-h-[34px] sm:min-h-0 py-1.5 sm:py-1 px-1 text-[10.5px] font-medium leading-tight transition-colors cursor-pointer whitespace-nowrap truncate ${
+                            tab.colSpan === 2 ? 'col-span-2' : ''
+                          } ${
                             active
                               ? isEventTab
                                 ? 'bg-[#064E3B] text-[#FDE68A] font-semibold border border-[#10B981]/50'

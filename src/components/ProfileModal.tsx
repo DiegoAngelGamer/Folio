@@ -12,6 +12,7 @@ import {
   Heart,
   Layers,
   Lock,
+  MessageCircle,
   Move,
   RotateCcw,
   RotateCw,
@@ -88,6 +89,9 @@ interface ProfileModalProps {
   onRemoveFriend?: (playerId: string) => void;
   onOpenFriendProfile?: (friend: FriendRecord) => void;
   onInviteFriendToTrade?: (friend: FriendRecord) => void;
+  onOpenChatWithFriend?: (friend?: FriendRecord) => void;
+  unreadByFriend?: Record<string, number>;
+  totalUnreadChat?: number;
   onClearSocialFeedback?: () => void;
   onUpdateProfile: (next: PlayerProfileState) => void;
   onToggleFavorite: (instanceId: string) => void;
@@ -118,6 +122,9 @@ export function ProfileModal({
   onRemoveFriend,
   onOpenFriendProfile,
   onInviteFriendToTrade,
+  onOpenChatWithFriend,
+  unreadByFriend = {},
+  totalUnreadChat = 0,
   onClearSocialFeedback,
   onUpdateProfile,
   onToggleFavorite,
@@ -504,7 +511,12 @@ export function ProfileModal({
       id: 'friends',
       label: 'Amigos',
       icon: Users,
-      pill: onlineFriendsCount > 0 ? String(onlineFriendsCount) : undefined,
+      pill:
+        totalUnreadChat > 0
+          ? String(totalUnreadChat)
+          : onlineFriendsCount > 0
+          ? String(onlineFriendsCount)
+          : undefined,
     },
     { id: 'badges', label: 'Insignias', icon: Award },
     { id: 'avatar', label: 'Foto de perfil', icon: Camera },
@@ -1244,6 +1256,25 @@ export function ProfileModal({
                       ({onlineFriendsCount} en línea · {friends.length} total)
                     </span>
                   </div>
+                  {onOpenChatWithFriend && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiSwitch('tab');
+                        onOpenChatWithFriend();
+                      }}
+                      data-testid="friends-tab-open-chat-btn"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 chamfer-sm bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] text-[11px] font-bold hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Abrir chat</span>
+                      {totalUnreadChat > 0 && (
+                        <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#E11D48] text-white font-mono-num text-[9.5px] leading-none">
+                          {totalUnreadChat > 99 ? '99+' : totalUnreadChat}
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 {friends.length === 0 ? (
@@ -1335,7 +1366,7 @@ export function ProfileModal({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 pt-2 border-t border-[#E2E8F0] dark:border-white/10">
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2E8F0] dark:border-white/10">
                             <button
                               type="button"
                               onClick={() => {
@@ -1347,6 +1378,28 @@ export function ProfileModal({
                               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Ver perfil</span>
                             </button>
+
+                            {onOpenChatWithFriend && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playUiSwitch('select');
+                                  onOpenChatWithFriend(friend);
+                                }}
+                                data-testid={`friend-chat-btn-${friend.playerId}`}
+                                className="relative flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 chamfer-sm bg-[#111316] dark:bg-[#1E2636] text-white border border-[#111316] dark:border-[#3A4863] hover:border-[#FFE600] hover:text-[#FFE600] text-[11px] font-semibold cursor-pointer transition-colors"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Chat</span>
+                                {(unreadByFriend[friend.playerId] ?? 0) > 0 && (
+                                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#E11D48] text-white font-mono-num text-[9.5px] leading-none">
+                                    {(unreadByFriend[friend.playerId] ?? 0) > 99
+                                      ? '99+'
+                                      : unreadByFriend[friend.playerId]}
+                                  </span>
+                                )}
+                              </button>
+                            )}
 
                             <button
                               type="button"

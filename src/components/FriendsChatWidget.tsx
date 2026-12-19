@@ -1,0 +1,834 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  Eye,
+  MessageCircle,
+  Search,
+  Send,
+  Sparkles,
+  User,
+  X,
+} from 'lucide-react';
+import { CARD_MAP } from '../data/catalog';
+import { FINISH_MAP } from '../data/finishes';
+import type { OwnedCardInstance } from '../types/cards';
+import type { SocialConnectionStatus } from '../hooks/useSocialPresence';
+import {
+  MAX_CHAT_TEXT_LEN,
+  formatLastSeenLabel,
+  type ChatMessagePayload,
+  type FriendRecord,
+  type PublicProfileSummary,
+} from '../utils/socialLogic';
+import { soundEngine } from '../utils/soundEngine';
+import { CollectibleCard } from './CollectibleCard';
+import { ProfileAvatarCrop } from './ProfileAvatarCrop';
+import { ResilientImage } from './ResilientImage';
+
+interface ChatPeerEntry {
+  playerId: string;
+  username: string;
+  online: boolean;
+  lastSeenAt: number;
+  avatarCard: OwnedCardInstance | null;
+  avatarConfig: PublicProfileSummary['avatar'];
+  friendRecord: FriendRecord | null;
+  unreadCount: number;
+  lastMessage: ChatMessagePayload | null;
+}
+
+interface FriendsChatWidgetProps {
+  visible: boolean;
+  open: boolean;
+  bubbleHidden: boolean;
+  activeFriendId: string | null;
+  myPlayerId: string;
+  socialStatus: SocialConnectionStatus;
+  friends: FriendRecord[];
+  chatByFriend: Record<string, ChatMessagePayload[]>;
+  unreadByFriend: Record<string, number>;
+  totalUnread: number;
+  ownedCards: OwnedCardInstance[];
+  onToggleOpen: () => void;
+  onHideBubble: () => void;
+  onSelectFriend: (friendId: string | null) => void;
+  onSendMessage: (
+    friendId: string,
+    text: string,
+    card?: OwnedCardInstance | null
+  ) => Promise<ChatMessagePayload | null>;
+  onOpenFriendProfile?: (friend: FriendRecord) => void;
+  onInviteFriendToTrade?: (friend: FriendRecord) => void;
+  onOpenFriendsMenu?: () => void;
+}
+
+function formatMsgTime(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatPeerPreview(msg: ChatMessagePayload | null): string {
+  if (!msg) return 'Sin mensajes todavía';
+  if (msg.card && msg.text) {
+    const title = CARD_MAP[msg.card.cardId]?.title ?? 'Carta';
+    return `${msg.text} · [${title}]`;
+  }
+  if (msg.card) {
+    const title = CARD_MAP[msg.card.cardId]?.title ?? 'Carta';
+    return `Compartió: ${title}`;
+  }
+  return msg.text;
+}
+
+export function FriendsChatWidget({
+  visible,
+  open,
+  bubbleHidden,
+  activeFriendId,
+  myPlayerId,
+  socialStatus,
+  friends,
+  chatByFriend,
+  unreadByFriend,
+  totalUnread,
+  ownedCards,
+  onToggleOpen,
+  onHideBubble,
+  onSelectFriend,
+  onSendMessage,
+  onOpenFriendProfile,
+  onInviteFriendToTrade,
+  onOpenFriendsMenu,
+}: FriendsChatWidgetProps) {
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [cardSearch, setCardSearch] = useState('');
+  const [selectedCard, setSelectedCard] = useState<OwnedCardInstance | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  // Build unified peer list from friends + any sender with stored messages
+  const peers = useMemo<ChatPeerEntry[]>(() => {
+    const map = new Map<string, ChatPeerEntry>();
+
+    for (const f of friends) {
+      const history = chatByFriend[f.playerId] ?? [];
+      const lastMessage = history.length > 0 ? history[history.length - 1] : null;
+      const rawAvatar = f.profile.avatar?.card ?? null;
+      const avatarCard =
+        rawAvatar && CARD_MAP[rawAvatar.cardId] && FINISH_MAP[rawAvatar.finishId]
+          ? rawAvatar
+          : null;
+      map.set(f.playerId, {
+        playerId: f.playerId,
+        username: f.profile.username,
+        online: f.online,
+        lastSeenAt: f.lastSeenAt,
+        avatarCard,
+        avatarConfig: avatarCard ? f.profile.avatar : null,
+        friendRecord: f,
+        unreadCount: unreadByFriend[f.playerId] ?? 0,
+        lastMessage,
+      });
+    }
+
+    for (const [peerId, history] of Object.entries(chatByFriend)) {
+      if (map.has(peerId) || history.length === 0) continue;
+      const lastMessage = history[history.length - 1];
+      const latestWithSummary = [...history]
+        .reverse()
+        .find((m) => m.fromId === peerId && m.senderSummary);
+      const summary = latestWithSummary?.senderSummary;
+      const rawAvatar = summary?.avatar?.card ?? null;
+      const avatarCard =
+        rawAvatar && CARD_MAP[rawAvatar.cardId] && FINISH_MAP[rawAvatar.finishId]
+          ? rawAvatar
+          : null;
+      map.set(peerId, {
+        playerId: peerId,
+        username: summary?.username ?? peerId,
+        online: false,
+        lastSeenAt: lastMessage.createdAt,
+        avatarCard,
+        avatarConfig: avatarCard ? summary?.avatar ?? null : null,
+        friendRecord: null,
+        unreadCount: unreadByFriend[peerId] ?? 0,
+        lastMessage,
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.unreadCount !== b.unreadCount) return b.unreadCount - a.unreadCount;
+      const aTime = a.lastMessage?.createdAt ?? 0;
+      const bTime = b.lastMessage?.createdAt ?? 0;
+      if (aTime !== bTime) return bTime - aTime;
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return a.username.localeCompare(b.username, 'es');
+    });
+  }, [friends, chatByFriend, unreadByFriend]);
+
+  const activePeer = useMemo(
+    () => (activeFriendId ? peers.find((p) => p.playerId === activeFriendId) ?? null : null),
+    [activeFriendId, peers]
+  );
+
+  const activeMessages = useMemo(
+    () => (activeFriendId ? chatByFriend[activeFriendId] ?? [] : []),
+    [activeFriendId, chatByFriend]
+  );
+
+  // Reset picker & error when switching conversations or closing
+  useEffect(() => {
+    setSendError('');
+    setPickerOpen(false);
+    setCardSearch('');
+    setSelectedCard(null);
+  }, [activeFriendId, open]);
+
+  // Auto-scroll to bottom when messages change
+  useEffect(() => {
+    if (!open || !activeFriendId) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [open, activeFriendId, activeMessages.length]);
+
+  useEffect(() => {
+    if (pickerOpen) {
+      window.setTimeout(() => searchRef.current?.focus(), 30);
+    }
+  }, [pickerOpen]);
+
+  // Filter collection cards for searchable admire-only picker
+  const filteredCards = useMemo(() => {
+    const q = cardSearch.trim().toLowerCase().replace(/^#/, '');
+    const results: OwnedCardInstance[] = [];
+    for (let i = ownedCards.length - 1; i >= 0; i--) {
+      const inst = ownedCards[i];
+      const def = CARD_MAP[inst.cardId];
+      const fin = FINISH_MAP[inst.finishId];
+      if (!def || !fin) continue;
+      if (q) {
+        const serialStr = String(inst.serial);
+        const paddedSerial = serialStr.padStart(4, '0');
+        const haystack = `${def.title} ${def.series} ${def.subtitle ?? ''} ${fin.name} ${serialStr} ${paddedSerial}`.toLowerCase();
+        if (!haystack.includes(q)) continue;
+      }
+      results.push(inst);
+      if (results.length >= 48) break;
+    }
+    return results;
+  }, [ownedCards, cardSearch]);
+
+  if (!visible) return null;
+  if (!open && bubbleHidden) return null;
+
+  const isOnlineNetwork = socialStatus === 'online';
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!activeFriendId || sending) return;
+    const cleanText = draft.trim().slice(0, MAX_CHAT_TEXT_LEN);
+    if (!cleanText && !selectedCard) return;
+    if (!isOnlineNetwork) {
+      setSendError('Conectando con la red de amigos. Espera un momento.');
+      return;
+    }
+
+    setSending(true);
+    setSendError('');
+    try {
+      const sent = await onSendMessage(activeFriendId, cleanText, selectedCard);
+      if (!sent) {
+        setSendError('No se pudo enviar el mensaje. Revisa tu conexión.');
+        return;
+      }
+      soundEngine.playUiSwitch('select');
+      setDraft('');
+      setSelectedCard(null);
+      setPickerOpen(false);
+      inputRef.current?.focus();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Collapsed floating chat bubble (bottom-right, closable)
+  if (!open) {
+    return (
+      <div
+        className="fixed bottom-4 right-4 z-[54] flex items-start"
+        data-testid="friends-chat-bubble-wrap"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiSwitch('tab');
+            onToggleOpen();
+          }}
+          aria-label={
+            totalUnread > 0
+              ? `Abrir chat de amigos (${totalUnread} sin leer)`
+              : 'Abrir chat de amigos'
+          }
+          data-testid="friends-chat-bubble-btn"
+          className="group relative w-14 h-14 rounded-full bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-2 border-[#FFE600] dark:border-[#111316] shadow-[0_12px_30px_rgba(0,0,0,0.42)] hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
+        >
+          <MessageCircle className="w-6 h-6" aria-hidden="true" />
+          {/* Network dot */}
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#111316] dark:border-[#FFE600] ${
+              isOnlineNetwork ? 'bg-[#22C55E]' : 'bg-[#94A3B8]'
+            }`}
+          />
+          {/* Unread counter */}
+          {totalUnread > 0 && (
+            <span
+              data-testid="friends-chat-unread-badge"
+              className="absolute -top-1 -left-1 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#E11D48] text-white border-2 border-white dark:border-[#111316] font-mono-num text-[11px] font-bold flex items-center justify-center shadow"
+            >
+              {totalUnread > 99 ? '99+' : totalUnread}
+            </span>
+          )}
+        </button>
+
+        {/* Subtle close/hide button for the bubble */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            soundEngine.playUiSwitch('toggle');
+            onHideBubble();
+          }}
+          title="Ocultar burbuja de chat (puedes abrirla desde Amigos)"
+          aria-label="Ocultar burbuja de chat"
+          data-testid="friends-chat-bubble-close-btn"
+          className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#FFFFFF] dark:bg-[#1E2532] text-[#334155] dark:text-[#E2E8F0] border border-[#111316] dark:border-[#475569] hover:bg-[#E11D48] hover:text-white hover:border-[#E11D48] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  // Expanded floating chat panel
+  return (
+    <aside
+      aria-label="Chat de amigos"
+      data-testid="friends-chat-panel"
+      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[54] w-[calc(100vw-24px)] sm:w-[378px] h-[min(548px,calc(100dvh-88px))] bg-[#F7F8FA] dark:bg-[#0F141E] text-[#111316] dark:text-[#F1F5F9] border-2 border-[#111316] dark:border-[#334155] shadow-[0_24px_64px_rgba(0,0,0,0.52)] chamfer-md flex flex-col overflow-hidden"
+    >
+      {/* Top accent stripe */}
+      <div
+        aria-hidden="true"
+        className="h-1 w-full bg-gradient-to-r from-[#FFE600] via-[#22C55E] to-[#111316] dark:to-[#334155] shrink-0"
+      />
+
+      {/* Header */}
+      <header className="shrink-0 px-3 py-2.5 bg-[#111316] text-white flex items-center gap-2 border-b border-white/10">
+        {activePeer ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiSwitch('tab');
+                onSelectFriend(null);
+              }}
+              aria-label="Volver a la lista de chats"
+              className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-[#FFE600] hover:text-[#111316] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <div className="relative shrink-0">
+              <ProfileAvatarCrop
+                avatar={activePeer.avatarConfig?.config ?? null}
+                card={activePeer.avatarCard}
+                username={activePeer.username}
+                sizeClass="w-8 h-8"
+              />
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#111316] ${
+                  activePeer.online ? 'bg-[#22C55E]' : 'bg-[#64748B]'
+                }`}
+              />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-sm font-bold leading-tight truncate">
+                {activePeer.username}
+              </div>
+              <div
+                className={`font-mono-num text-[10px] leading-tight truncate ${
+                  activePeer.online ? 'text-[#86EFAC]' : 'text-[#94A3B8]'
+                }`}
+              >
+                {formatLastSeenLabel(activePeer.online, activePeer.lastSeenAt)}
+              </div>
+            </div>
+
+            {activePeer.friendRecord && onOpenFriendProfile && (
+              <button
+                type="button"
+                title="Ver perfil"
+                aria-label={`Ver perfil de ${activePeer.username}`}
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  onOpenFriendProfile(activePeer.friendRecord!);
+                }}
+                className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {activePeer.friendRecord && onInviteFriendToTrade && (
+              <button
+                type="button"
+                title={
+                  activePeer.online
+                    ? 'Invitar a intercambio'
+                    : 'Solo puedes invitar si está en línea'
+                }
+                aria-label={`Invitar a intercambio a ${activePeer.username}`}
+                disabled={!activePeer.online}
+                onClick={() => {
+                  soundEngine.playUiSwitch('select');
+                  onInviteFriendToTrade(activePeer.friendRecord!);
+                }}
+                className={`w-7 h-7 chamfer-sm flex items-center justify-center transition-colors shrink-0 ${
+                  activePeer.online
+                    ? 'bg-[#FFE600] text-[#111316] hover:brightness-105 cursor-pointer'
+                    : 'bg-white/5 text-[#64748B] cursor-not-allowed'
+                }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <span
+              aria-hidden="true"
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                isOnlineNetwork ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-sm font-bold leading-tight truncate">
+                Chat de amigos
+              </div>
+              <div className="font-mono-num text-[10px] text-[#94A3B8] leading-tight truncate">
+                {isOnlineNetwork
+                  ? 'Red activa · Cartas solo para admirar'
+                  : 'Conectando a la red de amigos…'}
+              </div>
+            </div>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiSwitch('tab');
+            onToggleOpen();
+          }}
+          title="Minimizar a burbuja"
+          aria-label="Minimizar chat"
+          data-testid="friends-chat-minimize-btn"
+          className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <span className="block w-3 h-0.5 bg-white" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiSwitch('toggle');
+            onHideBubble();
+          }}
+          title="Cerrar chat"
+          aria-label="Cerrar chat"
+          data-testid="friends-chat-close-btn"
+          className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-[#E11D48] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </header>
+
+      {/* Body */}
+      {!activePeer ? (
+        <div className="flex-1 min-h-0 overflow-y-auto tactical-scroll p-2.5 space-y-1.5">
+          {peers.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-6 py-8 gap-3">
+              <div className="w-12 h-12 rounded-full bg-[#E2E8F0] dark:bg-[#1A2232] flex items-center justify-center text-[#64748B]">
+                <User className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-display text-sm font-bold">Sin amigos añadidos aún</p>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                  Agrega a alguien usando su clave <span className="font-mono-num">FL-XXXX-XXXX</span> en el menú de Amigos para chatear y mostrar cartas.
+                </p>
+              </div>
+              {onOpenFriendsMenu && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiSwitch('select');
+                    onOpenFriendsMenu();
+                  }}
+                  className="px-3.5 py-1.5 chamfer-sm bg-[#FFE600] text-[#111316] border border-[#111316] text-xs font-bold hover:brightness-105 cursor-pointer"
+                >
+                  Ir a Amigos
+                </button>
+              )}
+            </div>
+          ) : (
+            peers.map((peer) => (
+              <button
+                key={peer.playerId}
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiSwitch('select');
+                  onSelectFriend(peer.playerId);
+                }}
+                data-testid={`friends-chat-peer-${peer.playerId}`}
+                className="w-full text-left p-2.5 chamfer-sm bg-white dark:bg-[#151C29] border border-[#DCE2EA] dark:border-[#242E40] hover:border-[#111316] dark:hover:border-[#FFE600] flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <div className="relative shrink-0">
+                  <ProfileAvatarCrop
+                    avatar={peer.avatarConfig?.config ?? null}
+                    card={peer.avatarCard}
+                    username={peer.username}
+                    sizeClass="w-10 h-10"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#151C29] ${
+                      peer.online ? 'bg-[#22C55E]' : 'bg-[#64748B]'
+                    }`}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold truncate">
+                      {peer.username}
+                    </span>
+                    {peer.lastMessage && (
+                      <span className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                        {formatMsgTime(peer.lastMessage.createdAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <span className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
+                      {formatPeerPreview(peer.lastMessage)}
+                    </span>
+                    {peer.unreadCount > 0 && (
+                      <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#E11D48] text-white font-mono-num text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {peer.unreadCount > 99 ? '99+' : peer.unreadCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          {/* Messages */}
+          <div
+            className="flex-1 min-h-0 overflow-y-auto tactical-scroll p-3 space-y-2.5"
+            data-testid="friends-chat-messages"
+          >
+            {activeMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-5 py-6 gap-2 text-[#64748B] dark:text-[#94A3B8]">
+                <MessageCircle className="w-8 h-8 opacity-45" aria-hidden="true" />
+                <p className="text-xs leading-relaxed">
+                  Envía un saludo a <span className="font-semibold text-[#111316] dark:text-white">{activePeer.username}</span> o comparte una carta de tu colección para admirarla juntos.
+                </p>
+                <p className="text-[10px] font-mono-num opacity-80">
+                  Las cartas enviadas por chat son solo vista previa y no se transfieren.
+                </p>
+              </div>
+            ) : (
+              activeMessages.map((msg, idx) => {
+                const isMine = msg.fromId === myPlayerId;
+                const cardDef = msg.card ? CARD_MAP[msg.card.cardId] : null;
+                const finishSpec = msg.card ? FINISH_MAP[msg.card.finishId] : null;
+                const validCard = msg.card && cardDef && finishSpec ? msg.card : null;
+                const enableLiveCardShader = idx >= activeMessages.length - 6;
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                  >
+                    <div
+                      className={`max-w-[85%] chamfer-sm px-3 py-2 space-y-2 border ${
+                        isMine
+                          ? 'bg-[#111316] text-white border-[#111316] dark:bg-[#FFE600] dark:text-[#111316] dark:border-[#FFE600]'
+                          : 'bg-white text-[#111316] border-[#DCE2EA] dark:bg-[#172030] dark:text-[#F1F5F9] dark:border-[#2B374D]'
+                      }`}
+                    >
+                      {validCard && cardDef && finishSpec && (
+                        <div className="flex flex-col items-center gap-1.5 pt-0.5">
+                          <div className="w-[152px] select-none" data-testid="chat-admire-card">
+                            <CollectibleCard
+                              card={cardDef}
+                              finishId={validCard.finishId}
+                              serial={validCard.serial}
+                              interactiveTilt
+                              enableWebGL={enableLiveCardShader}
+                              resolutionScale={0.75}
+                              fluidSize
+                              size="sm"
+                            />
+                          </div>
+                          <div className="w-full text-center">
+                            <div className="font-display text-xs font-bold leading-tight truncate">
+                              {cardDef.title}
+                            </div>
+                            <div
+                              className={`font-mono-num text-[9.5px] leading-tight mt-0.5 ${
+                                isMine
+                                  ? 'text-[#FFE600] dark:text-[#334155]'
+                                  : 'text-[#64748B] dark:text-[#94A3B8]'
+                              }`}
+                            >
+                              {finishSpec.name} · #{String(validCard.serial).padStart(4, '0')}
+                            </div>
+                            <div
+                              className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 chamfer-sm text-[9px] font-mono-num uppercase tracking-wide ${
+                                isMine
+                                  ? 'bg-white/10 text-[#CBD5E1] dark:bg-black/10 dark:text-[#111316]'
+                                  : 'bg-[#F1F5F9] text-[#475569] dark:bg-white/10 dark:text-[#CBD5E1]'
+                              }`}
+                            >
+                              <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                              <span>Solo para admirar</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {msg.text && (
+                        <p className="text-[13px] leading-snug break-words whitespace-pre-wrap">
+                          {msg.text}
+                        </p>
+                      )}
+                    </div>
+                    <span className="mt-0.5 px-1 font-mono-num text-[9.5px] text-[#64748B] dark:text-[#94A3B8]">
+                      {formatMsgTime(msg.createdAt)}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Searchable Card Picker Overlay */}
+          {pickerOpen && (
+            <div
+              data-testid="friends-chat-card-picker"
+              className="absolute inset-x-0 bottom-0 max-h-[82%] bg-white dark:bg-[#121826] border-t-2 border-[#111316] dark:border-[#FFE600] shadow-[0_-16px_40px_rgba(0,0,0,0.35)] flex flex-col z-10"
+            >
+              <div className="px-3 py-2 border-b border-[#DCE2EA] dark:border-[#242E40] flex items-center justify-between gap-2 bg-[#F7F8FA] dark:bg-[#0D121D]">
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-bold">
+                    Mostrar carta de tu colección
+                  </div>
+                  <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                    Solo para admirar · No se transfiere (usa Intercambio)
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(false)}
+                  aria-label="Cerrar selector de cartas"
+                  className="w-6 h-6 chamfer-sm hover:bg-[#E2E8F0] dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="px-3 py-2 border-b border-[#E2E8F0] dark:border-[#20293B]">
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={cardSearch}
+                    onChange={(e) => setCardSearch(e.target.value)}
+                    placeholder="Buscar por nombre, serie, acabado o #serie..."
+                    data-testid="friends-chat-card-search"
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs chamfer-sm bg-[#F1F5F9] dark:bg-[#1B2436] border border-[#CBD5E1] dark:border-[#334155] focus:outline-none focus:border-[#111316] dark:focus:border-[#FFE600]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto tactical-scroll p-2 space-y-1">
+                {filteredCards.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    No se encontraron cartas con esa búsqueda.
+                  </p>
+                ) : (
+                  filteredCards.map((inst) => {
+                    const def = CARD_MAP[inst.cardId];
+                    const fin = FINISH_MAP[inst.finishId];
+                    if (!def || !fin) return null;
+                    const isPicked = selectedCard?.instanceId === inst.instanceId;
+                    return (
+                      <button
+                        key={inst.instanceId}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playCardSnap();
+                          setSelectedCard(inst);
+                          setPickerOpen(false);
+                          inputRef.current?.focus();
+                        }}
+                        data-testid={`friends-chat-pick-${inst.instanceId}`}
+                        className={`w-full text-left p-1.5 chamfer-sm border flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          isPicked
+                            ? 'bg-[#FFE600]/20 border-[#111316] dark:border-[#FFE600]'
+                            : 'bg-[#F8FAFC] dark:bg-[#161E2E] border-transparent hover:border-[#94A3B8] dark:hover:border-[#FFE600]/60'
+                        }`}
+                      >
+                        <div
+                          className="w-9 h-12 rounded-[3px] overflow-hidden shrink-0 border border-[#CBD5E1] dark:border-[#334155] bg-[#1E293B]"
+                          style={{ borderColor: fin.edgeColor }}
+                        >
+                          {def.imageUrl ? (
+                            <ResilientImage
+                              src={def.imageUrl}
+                              alt={def.title}
+                              quality="preview"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div
+                              className="w-full h-full flex items-center justify-center text-[8px] font-mono-num text-white/70"
+                              style={{ backgroundColor: fin.edgeColor }}
+                            >
+                              {def.setNumber}
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-display text-xs font-bold truncate">
+                            {def.title}
+                          </div>
+                          <div className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                            {def.series} · {fin.name}
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-semibold text-[#475569] dark:text-[#CBD5E1] shrink-0 pr-1">
+                          #{String(inst.serial).padStart(4, '0')}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Attached Card Preview Strip */}
+          {selectedCard && CARD_MAP[selectedCard.cardId] && FINISH_MAP[selectedCard.finishId] && (
+            <div className="shrink-0 px-3 py-1.5 bg-[#FEF9C3] dark:bg-[#29240C] border-t border-[#EAB308]/60 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-[#A16207] dark:text-[#FACC15] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold truncate text-[#111316] dark:text-[#FEF08A]">
+                    {CARD_MAP[selectedCard.cardId].title} · {FINISH_MAP[selectedCard.finishId].name}
+                  </div>
+                  <div className="text-[9.5px] font-mono-num text-[#854D0E] dark:text-[#FDE047]/80">
+                    #{String(selectedCard.serial).padStart(4, '0')} · Solo para admirar (no se transfiere)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCard(null)}
+                aria-label="Quitar carta adjunta"
+                className="w-5 h-5 chamfer-sm hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {sendError && (
+            <div className="shrink-0 px-3 py-1 bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[11px] font-medium border-t border-rose-500/30">
+              {sendError}
+            </div>
+          )}
+
+          {/* Composer */}
+          <form
+            onSubmit={(e) => void handleSubmit(e)}
+            className="shrink-0 p-2 bg-white dark:bg-[#111723] border-t border-[#DCE2EA] dark:border-[#242E40] flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiSwitch('tab');
+                setPickerOpen((prev) => !prev);
+              }}
+              title="Compartir carta de tu colección (solo para admirar)"
+              aria-label="Adjuntar carta de tu colección"
+              data-testid="friends-chat-attach-card-btn"
+              className={`h-9 px-2.5 chamfer-sm border text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
+                pickerOpen || selectedCard
+                  ? 'bg-[#FFE600] text-[#111316] border-[#111316]'
+                  : 'bg-[#F1F5F9] dark:bg-[#1C2434] text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#334155] hover:border-[#111316] dark:hover:border-[#FFE600]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xs:inline">Carta</span>
+            </button>
+
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              maxLength={MAX_CHAT_TEXT_LEN}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={
+                isOnlineNetwork ? 'Escribe un mensaje...' : 'Esperando conexión...'
+              }
+              data-testid="friends-chat-input"
+              className="flex-1 min-w-0 h-9 px-2.5 text-xs chamfer-sm bg-[#F1F5F9] dark:bg-[#1A2232] border border-[#CBD5E1] dark:border-[#334155] focus:outline-none focus:border-[#111316] dark:focus:border-[#FFE600]"
+            />
+
+            <button
+              type="submit"
+              disabled={sending || (!draft.trim() && !selectedCard)}
+              aria-label="Enviar mensaje"
+              data-testid="friends-chat-send-btn"
+              className={`w-9 h-9 chamfer-sm flex items-center justify-center transition-colors shrink-0 ${
+                !sending && (draft.trim() || selectedCard)
+                  ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] hover:brightness-110 cursor-pointer'
+                  : 'bg-[#E2E8F0] dark:bg-[#1E2532] text-[#94A3B8] cursor-not-allowed'
+              }`}
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </form>
+        </div>
+      )}
+    </aside>
+  );
+}

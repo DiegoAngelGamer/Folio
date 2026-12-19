@@ -1569,6 +1569,55 @@ class SoundEngine {
     this.playWavUrl(aceptarWavUrl, 0.92);
   }
 
+  /**
+   * Subtle, crisp two-harmonic "plink" chime for incoming friends chat messages.
+   */
+  playChatPlink() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.42, 0.14);
+
+    // Primary waterdrop / glassy plink (D6 -> A6 shimmer)
+    const notes = [
+      { freq: 1174.66, start: 0, dur: 0.16, peak: 0.24 },
+      { freq: 1760.0, start: 0.055, dur: 0.22, peak: 0.16 },
+    ];
+    for (const note of notes) {
+      const t0 = now + note.start;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq * 0.96, t0);
+      osc.frequency.exponentialRampToValueAtTime(note.freq, t0 + 0.018);
+
+      const overtone = ctx.createOscillator();
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(note.freq * 2, t0);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0005, t0);
+      gain.gain.linearRampToValueAtTime(note.peak, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t0 + note.dur);
+
+      const ovGain = ctx.createGain();
+      ovGain.gain.setValueAtTime(0.0005, t0);
+      ovGain.gain.linearRampToValueAtTime(note.peak * 0.22, t0 + 0.006);
+      ovGain.gain.exponentialRampToValueAtTime(0.0005, t0 + note.dur * 0.55);
+
+      osc.connect(gain);
+      overtone.connect(ovGain);
+      gain.connect(out);
+      ovGain.connect(out);
+
+      osc.start(t0);
+      overtone.start(t0);
+      osc.stop(t0 + note.dur + 0.02);
+      overtone.stop(t0 + note.dur * 0.6 + 0.02);
+    }
+  }
+
   playBalatroCardReveal(tier: RarityTier) {
     if (this.muted) return;
     const key = getBalatroRevealSoundKey(tier, this.balatroFoilRoundRobin);

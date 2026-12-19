@@ -16,6 +16,19 @@ export const MAX_PUBLIC_SHOWCASE_ITEMS = 12;
 export const MAX_PUBLIC_SHOWCASE_STICKERS = 24;
 export const MAX_PUBLIC_BADGES = 5;
 export const MAX_PUBLIC_STATS = 24;
+export const MAX_CHAT_TEXT_LEN = 360;
+export const MAX_CHAT_HISTORY_PER_FRIEND = 60;
+export const MAX_CHAT_FRIENDS_STORED = 40;
+
+export interface ChatMessagePayload {
+  id: string;
+  fromId: string;
+  toId: string;
+  text: string;
+  card: OwnedCardInstance | null;
+  createdAt: number;
+  senderSummary?: PublicProfileSummary;
+}
 
 export interface PublicProfileStatEntry {
   key: ProfileStatKey;
@@ -183,7 +196,7 @@ export function formatLastSeenLabel(online: boolean, lastSeenAt: number, now = D
   return `Desconectado · hace ${diffDays} días`;
 }
 
-function sanitizeCardSnapshot(raw: unknown): OwnedCardInstance | null {
+export function sanitizeCardSnapshot(raw: unknown): OwnedCardInstance | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const instanceId = typeof obj.instanceId === 'string' && SAFE_ID_REGEX.test(obj.instanceId)
@@ -680,3 +693,105 @@ export function updateFriendPresenceInList(
   };
   return sortFriendsByPresence(next);
 }
+
+/**
+ * Validates and sanitizes an incoming or persisted chat message.
+ * Shared cards are strictly snapshots for admiring only — never ownership transfers.
+ */
+export function sanitizeChatMessage(raw: unknown): ChatMessagePayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && SAFE_ID_REGEX.test(obj.id) ? obj.id : '';
+  const fromId = normalizeFriendCode(typeof obj.fromId === 'string' ? obj.fromId : '');
+  const toId = normalizeFriendCode(typeof obj.toId === 'string' ? obj.toId : '');
+  if (!id || !fromId || !toId || fromId === toId) return null;
+
+  const text = cleanText(obj.text, MAX_CHAT_TEXT_LEN).trim();
+  const card = obj.card ? sanitizeCardSnapshot(obj.card) : null;
+  // Reject empty messages that have neither text nor a valid shared card snapshot
+  if (!text && !card) return null;
+
+  const rawTs = typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+    ? Math.floor(obj.createdAt)
+    : Date.now();
+  const maxFuture = Date.now() + 5 * 60_000;
+  const createdAt = Math.min(maxFuture, Math.max(0, rawTs));
+
+  const senderSummary = obj.senderSummary
+    ? sanitizePublicProfileSummary(obj.senderSummary) ?? undefined
+    : undefined;
+
+  return {
+    id,
+    fromId,
+    toId,
+    text,
+    card,
+    createdAt,
+    ...(senderSummary ? { senderSummary } : {}),
+  };
+}
+
+/**
+ * Appends a chat message into a friend's history list, deduplicating by message ID,
+ * keeping chronological order, and capping length to MAX_CHAT_HISTORY_PER_FRIEND.
+ */
+export function appendChatMessage(
+  history: Record<string, ChatMessagePayload[]>,
+  peerId: string,
+  message: ChatMessagePayload
+): Record<string, ChatMessagePayload[]> {
+  const cleanPeer = normalizeFriendCode(peerId);
+  if (!cleanPeer) return history;
+  const current = history[cleanPeer] ?? [];
+  if (current.some((m) => m.id === message.id)) {
+    return history;
+  }
+  const merged = [...current, message]
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-MAX_CHAT_HISTORY_PER_FRIEND);
+
+  const next: Record<string, ChatMessagePayload[]> = {
+    ...history,
+    [cleanPeer]: merged,
+  };
+
+  // Cap number of stored friend conversations by keeping the most recently active ones
+  const keys = Object.keys(next);
+  if (keys.length > MAX_CHAT_FRIENDS_STORED) {
+    keys.sort((a, b) => {
+      const aLast = next[a][next[a].length - 1]?.createdAt ?? 0;
+      const bLast = next[b][next[b].length - 1]?.createdAt ?? 0;
+      return bLast - aLast;
+    });
+    for (const staleKey of keys.slice(MAX_CHAT_FRIENDS_STORED)) {
+      delete next[staleKey];
+    }
+  }
+  return next;
+}
+
+export function sanitizeChatHistoryMap(raw: unknown): Record<string, ChatMessagePayload[]> {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const out: Record<string, ChatMessagePayload[]> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    const peerId = normalizeFriendCode(key);
+    if (!peerId || !Array.isArray(value)) continue;
+    const seen = new Set<string>();
+    const cleanList: ChatMessagePayload[] = [];
+    for (const entry of value.slice(-(MAX_CHAT_HISTORY_PER_FRIEND * 2))) {
+      const msg = sanitizeChatMessage(entry);
+      if (msg && !seen.has(msg.id)) {
+        seen.add(msg.id);
+        cleanList.push(msg);
+      }
+    }
+    if (cleanList.length > 0) {
+      cleanList.sort((a, b) => a.createdAt - b.createdAt);
+      out[peerId] = cleanList.slice(-MAX_CHAT_HISTORY_PER_FRIEND);
+    }
+  }
+  return out;
+}
+

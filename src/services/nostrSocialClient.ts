@@ -4,14 +4,18 @@ import {
   isInviteExpired,
   isValidFriendCode,
   normalizeFriendCode,
+  sanitizeCardSnapshot,
+  sanitizeChatMessage,
   sanitizePublicProfileSnapshot,
   sanitizePublicProfileSummary,
   SOCIAL_INVITE_TTL_MS,
+  type ChatMessagePayload,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
   type PublicProfileSummary,
   type TradeInvitePayload,
 } from '../utils/socialLogic';
+import type { OwnedCardInstance } from '../types/cards';
 import { normalizeRoomCode } from '../utils/tradeRoomLogic';
 
 export type SocialTransportStatus = 'idle' | 'connecting' | 'online' | 'offline' | 'unsupported';
@@ -96,12 +100,18 @@ interface TradeInviteResponseWirePayload {
   accepted: boolean;
 }
 
+interface ChatMessageWirePayload {
+  type: 'chat_message';
+  message: ChatMessagePayload;
+}
+
 type SignalPayload =
   | PresencePayload
   | PresenceProbePayload
   | FriendNoticeWirePayload
   | TradeInviteWirePayload
-  | TradeInviteResponseWirePayload;
+  | TradeInviteResponseWirePayload
+  | ChatMessageWirePayload;
 
 export interface NostrSocialCallbacks {
   onStatusChange: (status: SocialTransportStatus) => void;
@@ -116,6 +126,7 @@ export interface NostrSocialCallbacks {
     roomCode: string;
     status: 'sent' | 'offline' | 'accepted' | 'declined';
   }) => void;
+  onChatMessage?: (message: ChatMessagePayload) => void;
 }
 
 interface RelayEntry {
@@ -311,7 +322,7 @@ export class NostrSocialClient {
     return true;
   }
 
-  private checkSenderRateLimit(senderKey: string): boolean {
+  private checkSenderRateLimit(senderKey: string, maxCount = SENDER_RATE_MAX_NOTICES): boolean {
     const now = Date.now();
     const entry = this.senderRateMap.get(senderKey);
     if (!entry || now - entry.windowStart > SENDER_RATE_WINDOW_MS) {
@@ -319,7 +330,7 @@ export class NostrSocialClient {
       return true;
     }
     entry.count += 1;
-    return entry.count <= SENDER_RATE_MAX_NOTICES;
+    return entry.count <= maxCount;
   }
 
   async start(
@@ -738,6 +749,40 @@ export class NostrSocialClient {
     );
   }
 
+  async sendChatMessage(
+    targetCode: string,
+    rawText: string,
+    card?: OwnedCardInstance | null
+  ): Promise<ChatMessagePayload | null> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot) return null;
+    const cleanSnap = sanitizePublicProfileSnapshot(this.snapshot);
+    if (!cleanSnap) return null;
+
+    const cleanCard = card ? sanitizeCardSnapshot(card) : null;
+    const candidate = sanitizeChatMessage({
+      id: randomId('msg'),
+      fromId: this.playerId,
+      toId: cleanTarget,
+      text: rawText,
+      card: cleanCard,
+      createdAt: Date.now(),
+      senderSummary: extractPublicProfileSummary(cleanSnap),
+    });
+    if (!candidate) return null;
+
+    const payload: ChatMessageWirePayload = {
+      type: 'chat_message',
+      message: candidate,
+    };
+    const ok = await this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', inboxTopic(cleanTarget)]],
+      payload
+    );
+    return ok ? candidate : null;
+  }
+
   private handleRelayMessage(raw: string) {
     if (!raw || raw.length > MAX_NOSTR_CONTENT_BYTES + 4096) return;
     let frame: unknown;
@@ -914,6 +959,29 @@ export class NostrSocialClient {
           roomCode,
           status: msg.accepted ? 'accepted' : 'declined',
         });
+        return;
+      }
+
+      if (msg.type === 'chat_message') {
+        const cleanMsg = sanitizeChatMessage(msg.message);
+        if (!cleanMsg) return;
+        if (cleanMsg.toId !== this.playerId || cleanMsg.fromId === this.playerId) return;
+        if (cleanMsg.senderSummary && cleanMsg.senderSummary.playerId !== cleanMsg.fromId) return;
+
+        // Prevent spoofing from a different pubkey if we already pinned the friend's pubkey
+        const knownOwner = this.friendOwnerPubkey.get(cleanMsg.fromId);
+        if (knownOwner && evt.pubkey !== knownOwner) return;
+        if (!knownOwner) {
+          this.friendOwnerPubkey.set(cleanMsg.fromId, evt.pubkey);
+        }
+
+        if (!this.checkSenderRateLimit(`chat:${cleanMsg.fromId}`, 12)) return;
+
+        // Receiving a live chat message also proves the sender is currently online
+        this.friendLastHeartbeat.set(cleanMsg.fromId, Date.now());
+        this.friendOnlineState.set(cleanMsg.fromId, true);
+        this.callbacks.onFriendPresence(cleanMsg.fromId, true, Date.now());
+        this.callbacks.onChatMessage?.(cleanMsg);
       }
     }
   }

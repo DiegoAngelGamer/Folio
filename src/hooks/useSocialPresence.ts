@@ -6,17 +6,25 @@ import {
 import {
   getOrCreateSocialAuthSecret,
   loadCachedSocialFriends,
+  loadChatHistory,
   saveCachedSocialFriends,
+  saveChatHistory,
 } from '../services/storageService';
+import { CARD_MAP } from '../data/catalog';
+import { FINISH_MAP } from '../data/finishes';
+import type { OwnedCardInstance } from '../types/cards';
 import {
+  appendChatMessage,
   isInviteExpired,
   isValidFriendCode,
   normalizeFriendCode,
   removeFriendRecord,
+  sanitizeChatHistoryMap,
   sanitizePublicProfileSnapshot,
   sortFriendsByPresence,
   updateFriendPresenceInList,
   upsertFriendRecord,
+  type ChatMessagePayload,
   type FriendRecord,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
@@ -39,6 +47,7 @@ interface UseSocialPresenceOptions {
     status: 'sent' | 'offline' | 'accepted' | 'declined';
   }) => void;
   onFriendAddedByOther?: (notice: IncomingFriendNotice) => void;
+  onChatMessageReceived?: (message: ChatMessagePayload, isConversationActive: boolean) => void;
 }
 
 function hydrateCachedFriends(): FriendRecord[] {
@@ -66,6 +75,7 @@ export function useSocialPresence({
   onTradeInviteReceived,
   onTradeInviteStatus,
   onFriendAddedByOther,
+  onChatMessageReceived,
 }: UseSocialPresenceOptions) {
   const authSecretRef = useRef<string>(getOrCreateSocialAuthSecret());
   const clientRef = useRef<NostrSocialClient | null>(null);
@@ -78,11 +88,13 @@ export function useSocialPresence({
     onTradeInviteReceived,
     onTradeInviteStatus,
     onFriendAddedByOther,
+    onChatMessageReceived,
   });
   callbacksRef.current = {
     onTradeInviteReceived,
     onTradeInviteStatus,
     onFriendAddedByOther,
+    onChatMessageReceived,
   };
 
   const [status, setStatus] = useState<SocialConnectionStatus>(
@@ -94,12 +106,21 @@ export function useSocialPresence({
 
   const [incomingInvites, setIncomingInvites] = useState<TradeInvitePayload[]>([]);
   const [friendNotices, setFriendNotices] = useState<IncomingFriendNotice[]>([]);
+  const [chatByFriend, setChatByFriend] = useState<Record<string, ChatMessagePayload[]>>(() =>
+    sanitizeChatHistoryMap(loadChatHistory<ChatMessagePayload>())
+  );
+  const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({});
+  const activeChatFriendIdRef = useRef<string | null>(null);
   const [lastError, setLastError] = useState<string>('');
   const [lastSuccess, setLastSuccess] = useState<string>('');
   const [isAddingFriend, setIsAddingFriend] = useState<boolean>(false);
 
   const persistFriends = useCallback((next: FriendRecord[]) => {
     saveCachedSocialFriends(next.map((f) => ({ ...f, online: false })));
+  }, []);
+
+  const persistChat = useCallback((next: Record<string, ChatMessagePayload[]>) => {
+    saveChatHistory(next);
   }, []);
 
   // Connect to the universal serverless Nostr social network (works across AI Studio Dev, Shared, GitHub Pages, localhost)
@@ -158,6 +179,37 @@ export function useSocialPresence({
       onTradeInviteStatus: (ev) => {
         callbacksRef.current.onTradeInviteStatus?.(ev);
       },
+      onChatMessage: (rawMessage) => {
+        // Verify any attached card snapshot references an existing card & finish before displaying
+        const validCard =
+          rawMessage.card &&
+          CARD_MAP[rawMessage.card.cardId] &&
+          FINISH_MAP[rawMessage.card.finishId]
+            ? rawMessage.card
+            : null;
+        const message: ChatMessagePayload = {
+          ...rawMessage,
+          card: validCard,
+        };
+        if (!message.text && !message.card) return;
+
+        const peerId = message.fromId;
+        setChatByFriend((prev) => {
+          const next = appendChatMessage(prev, peerId, message);
+          if (next === prev) return prev;
+          persistChat(next);
+          return next;
+        });
+
+        const isActive = activeChatFriendIdRef.current === peerId;
+        if (!isActive) {
+          setUnreadByFriend((prev) => ({
+            ...prev,
+            [peerId]: (prev[peerId] ?? 0) + 1,
+          }));
+        }
+        callbacksRef.current.onChatMessageReceived?.(message, isActive);
+      },
     });
 
     clientRef.current = client;
@@ -174,7 +226,7 @@ export function useSocialPresence({
         clientRef.current = null;
       }
     };
-  }, [enabled, persistFriends]);
+  }, [enabled, persistFriends, persistChat]);
 
   // Keep presence subscriptions synced when friends list changes
   const friendIdsKey = friends.map((f) => f.playerId).sort().join(',');
@@ -362,11 +414,64 @@ export function useSocialPresence({
     setLastSuccess('');
   }, []);
 
+  const setActiveChatFriendId = useCallback((friendId: string | null) => {
+    const clean = friendId ? normalizeFriendCode(friendId) || null : null;
+    activeChatFriendIdRef.current = clean;
+    if (clean) {
+      setUnreadByFriend((prev) => {
+        if (!prev[clean]) return prev;
+        const next = { ...prev };
+        delete next[clean];
+        return next;
+      });
+    }
+  }, []);
+
+  const markChatRead = useCallback((friendId: string) => {
+    const clean = normalizeFriendCode(friendId);
+    if (!clean) return;
+    setUnreadByFriend((prev) => {
+      if (!prev[clean]) return prev;
+      const next = { ...prev };
+      delete next[clean];
+      return next;
+    });
+  }, []);
+
+  const sendChatMessage = useCallback(
+    async (
+      targetCode: string,
+      text: string,
+      card?: OwnedCardInstance | null
+    ): Promise<ChatMessagePayload | null> => {
+      const cleanTarget = normalizeFriendCode(targetCode);
+      const client = clientRef.current;
+      if (!cleanTarget || !client || status !== 'online') return null;
+
+      const sent = await client.sendChatMessage(cleanTarget, text, card);
+      if (!sent) return null;
+
+      setChatByFriend((prev) => {
+        const next = appendChatMessage(prev, cleanTarget, sent);
+        if (next === prev) return prev;
+        persistChat(next);
+        return next;
+      });
+      return sent;
+    },
+    [status, persistChat]
+  );
+
+  const totalUnreadChat = Object.values(unreadByFriend).reduce((sum, n) => sum + n, 0);
+
   return {
     status,
     friends,
     incomingInvites,
     friendNotices,
+    chatByFriend,
+    unreadByFriend,
+    totalUnreadChat,
     lastError,
     lastSuccess,
     isAddingFriend,
@@ -376,6 +481,9 @@ export function useSocialPresence({
     refreshFriendProfile,
     sendTradeInvite,
     respondTradeInvite,
+    sendChatMessage,
+    markChatRead,
+    setActiveChatFriendId,
     dismissFriendNotice,
     clearFeedback,
   };

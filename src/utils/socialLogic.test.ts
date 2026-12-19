@@ -2,16 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDefaultPlayerProfile } from './profileLogic';
 import { createDefaultShowcaseConfig } from './showcaseLogic';
+import { ALL_PACKS } from '../data/finishes';
 import {
+  buildPackCatalogGroups,
+  getPackCatalogCategory,
+  PACK_CATALOG_GROUPS,
+} from './packCatalog';
+import {
+  appendChatMessage,
   buildPublicProfileSnapshot,
   formatLastSeenLabel,
   isInviteExpired,
   isValidFriendCode,
+  MAX_CHAT_HISTORY_PER_FRIEND,
+  MAX_CHAT_TEXT_LEN,
   normalizeFriendCode,
+  sanitizeChatHistoryMap,
+  sanitizeChatMessage,
   sanitizePublicProfileSnapshot,
   sortFriendsByPresence,
   updateFriendPresenceInList,
   upsertFriendRecord,
+  type ChatMessagePayload,
   type FriendRecord,
 } from './socialLogic';
 
@@ -188,3 +200,105 @@ test('presence sorting, upsert, and last seen labels work cleanly', () => {
     true
   );
 });
+
+test('sanitizeChatMessage validates text, control chars, self-send, and admire-only card snapshots', () => {
+  // Rejects empty text without card
+  assert.equal(
+    sanitizeChatMessage({ id: 'm1', fromId: 'FL-AAAA-2222', toId: 'FL-BBBB-3333', text: '   ' }),
+    null
+  );
+  // Rejects self-send
+  assert.equal(
+    sanitizeChatMessage({ id: 'm2', fromId: 'FL-AAAA-2222', toId: 'FL-AAAA-2222', text: 'hi' }),
+    null
+  );
+  // Strips control chars and caps length
+  const longClean = sanitizeChatMessage({
+    id: 'msg_1',
+    fromId: 'fl aaa2 2222'.replace('aaa2', 'aaaa'),
+    toId: 'FL-BBBB-3333',
+    text: `Hola\u0000\u0007 ${'x'.repeat(MAX_CHAT_TEXT_LEN + 50)}`,
+    createdAt: 1000,
+  });
+  assert.ok(longClean);
+  assert.equal(longClean.text.length, MAX_CHAT_TEXT_LEN);
+  assert.equal(longClean.text.includes('\u0000'), false);
+
+  // Accepts card-only message for admiring
+  const cardOnly = sanitizeChatMessage({
+    id: 'msg_card',
+    fromId: 'FL-AAAA-2222',
+    toId: 'FL-BBBB-3333',
+    text: '',
+    card: {
+      instanceId: 'inst_123',
+      cardId: 'base-001',
+      finishId: 'holo',
+      serial: 42,
+      pulledAt: '2026-01-01T00:00:00.000Z',
+    },
+    createdAt: 2000,
+  });
+  assert.ok(cardOnly);
+  assert.equal(cardOnly.card?.serial, 42);
+  assert.equal(cardOnly.text, '');
+});
+
+test('appendChatMessage deduplicates and caps history per friend', () => {
+  let history: Record<string, ChatMessagePayload[]> = {};
+  for (let i = 0; i < MAX_CHAT_HISTORY_PER_FRIEND + 15; i++) {
+    history = appendChatMessage(history, 'FL-BBBB-3333', {
+      id: `msg_${i}`,
+      fromId: 'FL-AAAA-2222',
+      toId: 'FL-BBBB-3333',
+      text: `msg ${i}`,
+      card: null,
+      createdAt: 1000 + i,
+    });
+  }
+  assert.equal(history['FL-BBBB-3333'].length, MAX_CHAT_HISTORY_PER_FRIEND);
+  assert.equal(history['FL-BBBB-3333'][0].id, 'msg_15');
+
+  // Dedup check
+  const dup = appendChatMessage(history, 'FL-BBBB-3333', {
+    id: 'msg_20',
+    fromId: 'FL-AAAA-2222',
+    toId: 'FL-BBBB-3333',
+    text: 'duplicate',
+    card: null,
+    createdAt: 999999,
+  });
+  assert.equal(dup, history);
+
+  const sanitizedMap = sanitizeChatHistoryMap({
+    'fl-bbbb-3333': [...history['FL-BBBB-3333'], { bad: true }],
+    invalid: [{ id: 'x', fromId: 'FL-AAAA-2222', toId: 'FL-BBBB-3333', text: 'no' }],
+  });
+  assert.deepEqual(Object.keys(sanitizedMap), ['FL-BBBB-3333']);
+  assert.equal(sanitizedMap['FL-BBBB-3333'].length, MAX_CHAT_HISTORY_PER_FRIEND);
+});
+
+test('packCatalog categorizes every pack into non-empty groups and moves VTubers out of Base', () => {
+  assert.notEqual(getPackCatalogCategory('vtubers'), 'base');
+  assert.equal(getPackCatalogCategory('vtubers'), 'creators');
+  assert.equal(getPackCatalogCategory('standard'), 'base');
+  assert.equal(getPackCatalogCategory('collector'), 'base');
+  assert.equal(getPackCatalogCategory('navideno'), 'event');
+  assert.equal(getPackCatalogCategory('pokemon'), 'cards');
+  assert.equal(getPackCatalogCategory('balatro'), 'cards');
+  assert.equal(getPackCatalogCategory('aegis'), 'games');
+  assert.equal(getPackCatalogCategory('ddlc'), 'novels');
+
+  const allGroups = buildPackCatalogGroups(ALL_PACKS, 'all');
+  assert.equal(allGroups.length, PACK_CATALOG_GROUPS.length);
+  for (const g of allGroups) {
+    assert.ok(g.packs.length > 0, `Category ${g.id} should not be empty`);
+  }
+  const totalInGroups = allGroups.reduce((acc, g) => acc + g.packs.length, 0);
+  assert.equal(totalInGroups, ALL_PACKS.length);
+
+  const baseGroups = buildPackCatalogGroups(ALL_PACKS, 'base');
+  const baseIds = baseGroups.flatMap((g) => g.packs.map((p) => p.id));
+  assert.equal(baseIds.includes('vtubers'), false);
+});
+

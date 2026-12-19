@@ -36,6 +36,7 @@ const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
 const PACK_COOLDOWN_UNTIL_KEY = 'folio_pack_cooldown_until_v1';
 const SOCIAL_AUTH_SECRET_KEY = 'folio_social_auth_secret_v1';
 const SOCIAL_FRIENDS_CACHE_KEY = 'folio_social_friends_v1';
+const SOCIAL_CHAT_KEY = 'folio_social_chat_v1';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -168,6 +169,27 @@ export function loadCachedSocialFriends<T>(): T[] {
 export function saveCachedSocialFriends<T>(friends: T[]): void {
   try {
     localStorage.setItem(SOCIAL_FRIENDS_CACHE_KEY, JSON.stringify(friends));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadChatHistory<T>(): Record<string, T[]> {
+  try {
+    const raw = localStorage.getItem(SOCIAL_CHAT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, T[]>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveChatHistory<T>(history: Record<string, T[]>): void {
+  try {
+    localStorage.setItem(SOCIAL_CHAT_KEY, JSON.stringify(history));
   } catch {
     // Ignore storage issues
   }
@@ -577,6 +599,7 @@ export function clearAllLocalData(): void {
     localStorage.removeItem('folio_performance_mode_v1');
     localStorage.removeItem(SOCIAL_AUTH_SECRET_KEY);
     localStorage.removeItem(SOCIAL_FRIENDS_CACHE_KEY);
+    localStorage.removeItem(SOCIAL_CHAT_KEY);
   } catch {
     // Ignore storage issues
   }

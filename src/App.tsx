@@ -167,6 +167,7 @@ import {
 } from './components/ChristmasTokenEventUI';
 import { CreditsModal } from './components/CreditsModal';
 import { FriendProfileModal } from './components/FriendProfileModal';
+import { FriendsChatWidget } from './components/FriendsChatWidget';
 import { ProfileAvatarCrop } from './components/ProfileAvatarCrop';
 import { ProfileModal, type ProfileTab } from './components/ProfileModal';
 import { TradeInviteToast } from './components/TradeInviteToast';
@@ -298,6 +299,9 @@ function FolioStudioApp() {
   const [saveLoadOpen, setSaveLoadOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('profile');
   const [viewingFriendId, setViewingFriendId] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatBubbleHidden, setChatBubbleHidden] = useState(false);
+  const [activeChatFriendId, setActiveChatFriendId] = useState<string | null>(null);
   const [pendingTradeInviteTarget, setPendingTradeInviteTarget] = useState<{
     friend: FriendRecord;
     nonce: number;
@@ -1159,7 +1163,40 @@ function FolioStudioApp() {
       soundEngine.playCardSnap();
       showToast(`${notice.from.username} te ha agregado como amigo.`);
     },
+    onChatMessageReceived: (message, isConversationActive) => {
+      if (!isConversationActive) {
+        soundEngine.playChatPlink();
+        const senderName =
+          message.senderSummary?.username || message.fromId;
+        showToast(
+          message.card && !message.text
+            ? `${senderName} te mostró una carta en el chat.`
+            : `Mensaje de ${senderName}`
+        );
+      }
+    },
   });
+
+  // Track active open conversation so unread counters and "plink" sounds behave accurately
+  useEffect(() => {
+    social.setActiveChatFriendId(chatOpen ? activeChatFriendId : null);
+  }, [chatOpen, activeChatFriendId, social.setActiveChatFriendId]);
+
+  const handleOpenChatWithFriend = useCallback((friend?: FriendRecord) => {
+    setViewingFriendId(null);
+    setSaveLoadOpen(false);
+    setChatBubbleHidden(false);
+    setChatOpen(true);
+    if (friend) {
+      setActiveChatFriendId(friend.playerId);
+    }
+  }, []);
+
+  const handleOpenFriendsMenuFromChat = useCallback(() => {
+    setChatOpen(false);
+    setProfileInitialTab('friends');
+    setSaveLoadOpen(true);
+  }, []);
 
   const existingFriendIds = useMemo(
     () => new Set(social.friends.map((f) => f.playerId)),
@@ -3406,6 +3443,9 @@ function FolioStudioApp() {
             onRemoveFriend={social.removeFriend}
             onOpenFriendProfile={handleOpenFriendProfile}
             onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
+            onOpenChatWithFriend={handleOpenChatWithFriend}
+            unreadByFriend={social.unreadByFriend}
+            totalUnreadChat={social.totalUnreadChat}
             onClearSocialFeedback={social.clearFeedback}
             onUpdateProfile={handleUpdateProfile}
             onToggleFavorite={handleToggleFavorite}
@@ -3429,6 +3469,8 @@ function FolioStudioApp() {
             friend={viewingFriend}
             onClose={() => setViewingFriendId(null)}
             onInviteToTrade={handleLaunchInviteTradeWithFriend}
+            onOpenChat={handleOpenChatWithFriend}
+            unreadCount={social.unreadByFriend[viewingFriend.playerId] ?? 0}
             onRemoveFriend={social.removeFriend}
             onInspectCard={(card) => setInspectingCard(card)}
           />
@@ -3443,6 +3485,34 @@ function FolioStudioApp() {
           onDeclineInvite={handleDeclineIncomingTradeInvite}
           onAddFriendBack={handleAddFriendBackFromNotice}
           onDismissNotice={social.dismissFriendNotice}
+        />
+
+        {/* Floating Friends Chat Bubble & Drawer */}
+        <FriendsChatWidget
+          visible={entered && !isPackOpening && !isTokenCelebrating}
+          open={chatOpen}
+          bubbleHidden={chatBubbleHidden}
+          activeFriendId={activeChatFriendId}
+          myPlayerId={currentProfile.playerId}
+          socialStatus={social.status}
+          friends={social.friends}
+          chatByFriend={social.chatByFriend}
+          unreadByFriend={social.unreadByFriend}
+          totalUnread={social.totalUnreadChat}
+          ownedCards={state.cards}
+          onToggleOpen={() => {
+            setChatBubbleHidden(false);
+            setChatOpen((prev) => !prev);
+          }}
+          onHideBubble={() => {
+            setChatOpen(false);
+            setChatBubbleHidden(true);
+          }}
+          onSelectFriend={(fid) => setActiveChatFriendId(fid)}
+          onSendMessage={social.sendChatMessage}
+          onOpenFriendProfile={handleOpenFriendProfile}
+          onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
+          onOpenFriendsMenu={handleOpenFriendsMenuFromChat}
         />
 
         {/* Manual Christmas Token Pullout Animation (via "xmastoken" code) */}
