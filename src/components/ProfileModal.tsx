@@ -1133,8 +1133,8 @@ export function ProfileModal({
                         : socialStatus === 'connecting'
                           ? 'Conectando a la red de amigos...'
                           : socialStatus === 'unsupported'
-                            ? 'Modo local (sin servidor en línea)'
-                            : 'Reconectando al servidor social...'}
+                            ? 'Red no disponible en este navegador'
+                            : 'Reconectando con la red de amigos...'}
                     </span>
                   </div>
                   <h3 className="font-display text-base sm:text-lg font-bold text-white">

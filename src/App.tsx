@@ -1194,7 +1194,7 @@ function FolioStudioApp() {
     (friend: FriendRecord, roomCode: string) => {
       const sent = social.sendTradeInvite(friend.playerId, roomCode);
       if (!sent) {
-        showToast('No hay conexión con el servidor social para enviar la invitación.');
+        showToast('No hay conexión con la red de amigos para enviar la invitación.');
       }
     },
     [social, showToast]

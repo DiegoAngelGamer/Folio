@@ -13,6 +13,7 @@
     "resolve-artists": "node scripts/resolve-safebooru-artists.mjs"
   },
   "dependencies": {
+    "@noble/secp256k1": "^3.3.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",

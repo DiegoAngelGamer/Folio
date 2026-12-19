@@ -1,0 +1,1015 @@
+import { schnorr } from '@noble/secp256k1';
+import {
+  extractPublicProfileSummary,
+  isInviteExpired,
+  isValidFriendCode,
+  normalizeFriendCode,
+  sanitizePublicProfileSnapshot,
+  sanitizePublicProfileSummary,
+  SOCIAL_INVITE_TTL_MS,
+  type IncomingFriendNotice,
+  type PublicProfileSnapshot,
+  type PublicProfileSummary,
+  type TradeInvitePayload,
+} from '../utils/socialLogic';
+import { normalizeRoomCode } from '../utils/tradeRoomLogic';
+
+export type SocialTransportStatus = 'idle' | 'connecting' | 'online' | 'offline' | 'unsupported';
+
+export const VERIFIED_SOCIAL_NOSTR_RELAYS = [
+  'wss://relay.guggero.org',
+  'wss://relay.snort.social',
+  'wss://relay.primal.net',
+  'wss://relay.damus.io',
+  'wss://nostrelay.circum.space',
+  'wss://nostr.sathoarder.com',
+  'wss://soloco.nl',
+  'wss://nostr.hifish.org',
+] as const;
+
+const KIND_PROFILE_SNAPSHOT = 30078;
+const KIND_EPHEMERAL_SIGNAL = 27777;
+
+const MAX_NOSTR_CONTENT_BYTES = 120_000;
+const MAX_SEEN_EVENTS = 2500;
+const HEARTBEAT_INTERVAL_MS = 20_000;
+const PRESENCE_STALE_MS = 55_000;
+const PRESENCE_SWEEP_MS = 8_000;
+const PROFILE_LOOKUP_TIMEOUT_MS = 3_600;
+const SENDER_RATE_WINDOW_MS = 10_000;
+const SENDER_RATE_MAX_NOTICES = 6;
+const HEX64_RE = /^[a-f0-9]{64}$/;
+const HEX128_RE = /^[a-f0-9]{128}$/;
+
+const textEncoder = new TextEncoder();
+
+interface NostrEvent {
+  id: string;
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+  sig: string;
+}
+
+interface NostrKeypair {
+  secretKey: Uint8Array;
+  pubkey: string;
+}
+
+interface PresencePayload {
+  type: 'presence';
+  playerId: string;
+  online: boolean;
+  lastSeenAt: number;
+  profileUpdatedAt?: number;
+}
+
+interface PresenceProbePayload {
+  type: 'presence_probe';
+  fromId: string;
+}
+
+interface FriendNoticeWirePayload {
+  type: 'friend_added_you';
+  noticeId: string;
+  from: PublicProfileSummary;
+  createdAt: number;
+}
+
+interface TradeInviteWirePayload {
+  type: 'trade_invite';
+  inviteId: string;
+  roomCode: string;
+  from: PublicProfileSummary;
+  createdAt: number;
+  expiresAt: number;
+}
+
+interface TradeInviteResponseWirePayload {
+  type: 'trade_invite_response';
+  inviteId: string;
+  targetCode: string;
+  targetName: string;
+  roomCode: string;
+  accepted: boolean;
+}
+
+type SignalPayload =
+  | PresencePayload
+  | PresenceProbePayload
+  | FriendNoticeWirePayload
+  | TradeInviteWirePayload
+  | TradeInviteResponseWirePayload;
+
+export interface NostrSocialCallbacks {
+  onStatusChange: (status: SocialTransportStatus) => void;
+  onFriendPresence: (playerId: string, online: boolean, lastSeenAt: number, profileUpdatedAt?: number) => void;
+  onFriendProfile: (playerId: string, profile: PublicProfileSnapshot, onlineHint?: boolean) => void;
+  onIncomingFriendNotice: (notice: IncomingFriendNotice) => void;
+  onTradeInviteReceived: (invite: TradeInvitePayload) => void;
+  onTradeInviteStatus: (event: {
+    inviteId: string;
+    targetCode: string;
+    targetName: string;
+    roomCode: string;
+    status: 'sent' | 'offline' | 'accepted' | 'declined';
+  }) => void;
+}
+
+interface RelayEntry {
+  url: string;
+  ws: WebSocket | null;
+  open: boolean;
+  reconnectAttempt: number;
+  reconnectTimer: number;
+  disposed: boolean;
+}
+
+interface PendingProfileLookup {
+  subId: string;
+  targetCode: string;
+  resolve: (result: { profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null) => void;
+  best: { profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null;
+  timer: number;
+  eoseCount: number;
+}
+
+function toHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function fromHex(hex: string): Uint8Array {
+  const len = hex.length / 2;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function nowSec(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+function profileDTag(playerId: string): string {
+  return `folio-p1-${playerId}`;
+}
+
+function presenceTopic(playerId: string): string {
+  return `folio-pr1-${playerId}`;
+}
+
+function inboxTopic(playerId: string): string {
+  return `folio-in1-${playerId}`;
+}
+
+function randomId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+function hasValidEventShape(raw: unknown): raw is NostrEvent {
+  if (!raw || typeof raw !== 'object') return false;
+  const evt = raw as Record<string, unknown>;
+  if (typeof evt.id !== 'string' || !HEX64_RE.test(evt.id)) return false;
+  if (typeof evt.pubkey !== 'string' || !HEX64_RE.test(evt.pubkey)) return false;
+  if (typeof evt.sig !== 'string' || !HEX128_RE.test(evt.sig)) return false;
+  if (typeof evt.kind !== 'number' || !Number.isInteger(evt.kind)) return false;
+  if (typeof evt.created_at !== 'number' || !Number.isFinite(evt.created_at)) return false;
+  if (typeof evt.content !== 'string') return false;
+  if (evt.content.length > MAX_NOSTR_CONTENT_BYTES) return false;
+  if (!Array.isArray(evt.tags)) return false;
+  return true;
+}
+
+async function computeEventIdHex(evt: {
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+}): Promise<string> {
+  const serialized = JSON.stringify([0, evt.pubkey, evt.created_at, evt.kind, evt.tags, evt.content]);
+  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(serialized));
+  return toHex(new Uint8Array(digest));
+}
+
+async function verifyEventAuthenticity(evt: NostrEvent): Promise<boolean> {
+  try {
+    const expectedId = await computeEventIdHex(evt);
+    if (expectedId !== evt.id) return false;
+    return await schnorr.verifyAsync(fromHex(evt.sig), fromHex(evt.id), fromHex(evt.pubkey));
+  } catch {
+    return false;
+  }
+}
+
+async function deriveDeterministicKeypair(authSecret: string): Promise<NostrKeypair> {
+  try {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      textEncoder.encode(`folio-social-nostr-v1:${authSecret}`)
+    );
+    const secretKey = new Uint8Array(digest);
+    const publicKey = schnorr.getPublicKey(secretKey);
+    return { secretKey, pubkey: toHex(publicKey) };
+  } catch {
+    const { secretKey, publicKey } = schnorr.keygen();
+    return { secretKey, pubkey: toHex(publicKey) };
+  }
+}
+
+function getTagValue(tags: string[][], key: string): string | null {
+  for (const tag of tags) {
+    if (Array.isArray(tag) && tag[0] === key && typeof tag[1] === 'string') {
+      return tag[1];
+    }
+  }
+  return null;
+}
+
+function sanitizeText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+}
+
+export class NostrSocialClient {
+  private readonly callbacks: NostrSocialCallbacks;
+  private readonly relayUrls: readonly string[];
+  private readonly relays: RelayEntry[] = [];
+  private readonly seenEventIds = new Set<string>();
+  private readonly seenEventOrder: string[] = [];
+  private readonly friendLastHeartbeat = new Map<string, number>();
+  private readonly friendOnlineState = new Map<string, boolean>();
+  private readonly friendOwnerPubkey = new Map<string, string>();
+  private readonly friendProfileCreatedAt = new Map<string, number>();
+  private readonly senderRateMap = new Map<string, { count: number; windowStart: number }>();
+  private readonly pendingLookups = new Map<string, PendingProfileLookup>();
+
+  private playerId = '';
+  private authSecret = '';
+  private keypair: NostrKeypair | null = null;
+  private snapshot: PublicProfileSnapshot | null = null;
+  private friendIds: string[] = [];
+  private started = false;
+  private disposed = false;
+  private status: SocialTransportStatus = 'idle';
+  private heartbeatTimer = 0;
+  private sweepTimer = 0;
+  private lastPublishedProfileJson = '';
+  private lookupSeq = 0;
+
+  private readonly onVisibilityChange = () => {
+    if (this.disposed || document.hidden) return;
+    this.reconnectClosedRelays();
+    void this.publishPresence(true);
+    this.probeAllFriends();
+  };
+
+  private readonly onPageHide = () => {
+    if (this.disposed || !this.playerId) return;
+    void this.publishPresence(false);
+  };
+
+  constructor(callbacks: NostrSocialCallbacks, relayUrls: readonly string[] = VERIFIED_SOCIAL_NOSTR_RELAYS) {
+    this.callbacks = callbacks;
+    this.relayUrls = relayUrls;
+  }
+
+  private setStatus(next: SocialTransportStatus) {
+    if (this.status === next) return;
+    this.status = next;
+    this.callbacks.onStatusChange(next);
+  }
+
+  private updateAggregateStatus() {
+    if (this.disposed) return;
+    const openCount = this.relays.filter((r) => r.open).length;
+    if (openCount > 0) {
+      this.setStatus('online');
+    } else if (this.relays.some((r) => r.ws && r.ws.readyState === WebSocket.CONNECTING)) {
+      this.setStatus('connecting');
+    } else {
+      this.setStatus('offline');
+    }
+  }
+
+  private rememberEventId(id: string): boolean {
+    if (this.seenEventIds.has(id)) return false;
+    this.seenEventIds.add(id);
+    this.seenEventOrder.push(id);
+    if (this.seenEventOrder.length > MAX_SEEN_EVENTS) {
+      const oldest = this.seenEventOrder.shift();
+      if (oldest) this.seenEventIds.delete(oldest);
+    }
+    return true;
+  }
+
+  private checkSenderRateLimit(senderKey: string): boolean {
+    const now = Date.now();
+    const entry = this.senderRateMap.get(senderKey);
+    if (!entry || now - entry.windowStart > SENDER_RATE_WINDOW_MS) {
+      this.senderRateMap.set(senderKey, { count: 1, windowStart: now });
+      return true;
+    }
+    entry.count += 1;
+    return entry.count <= SENDER_RATE_MAX_NOTICES;
+  }
+
+  async start(
+    playerId: string,
+    authSecret: string,
+    snapshot: PublicProfileSnapshot,
+    friendIds: string[]
+  ): Promise<void> {
+    if (this.disposed) return;
+    const cleanId = normalizeFriendCode(playerId);
+    if (!cleanId) return;
+
+    this.playerId = cleanId;
+    this.authSecret = authSecret;
+    this.snapshot = snapshot;
+    this.friendIds = Array.from(
+      new Set(friendIds.map((id) => normalizeFriendCode(id)).filter((id) => id && id !== cleanId))
+    );
+
+    if (typeof WebSocket === 'undefined') {
+      this.setStatus('unsupported');
+      return;
+    }
+
+    if (this.started) {
+      this.syncFriendSubscriptions();
+      return;
+    }
+
+    this.started = true;
+    this.setStatus('connecting');
+    this.keypair = await deriveDeterministicKeypair(this.authSecret);
+    if (this.disposed) return;
+
+    for (const url of this.relayUrls) {
+      const entry: RelayEntry = {
+        url,
+        ws: null,
+        open: false,
+        reconnectAttempt: 0,
+        reconnectTimer: 0,
+        disposed: false,
+      };
+      this.relays.push(entry);
+      this.connectRelay(entry);
+    }
+
+    if (this.heartbeatTimer) window.clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = window.setInterval(() => {
+      if (!this.disposed) {
+        void this.publishPresence(true);
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    if (this.sweepTimer) window.clearInterval(this.sweepTimer);
+    this.sweepTimer = window.setInterval(() => {
+      this.sweepStaleFriends();
+    }, PRESENCE_SWEEP_MS);
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this.onPageHide);
+      window.addEventListener('beforeunload', this.onPageHide);
+    }
+  }
+
+  private connectRelay(entry: RelayEntry) {
+    if (this.disposed || entry.disposed) return;
+    if (entry.ws && (entry.ws.readyState === WebSocket.OPEN || entry.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(entry.url);
+    } catch {
+      this.scheduleRelayReconnect(entry);
+      return;
+    }
+
+    entry.ws = ws;
+    this.updateAggregateStatus();
+
+    ws.addEventListener('open', () => {
+      if (this.disposed || entry.disposed || entry.ws !== ws) {
+        ws.close();
+        return;
+      }
+      entry.open = true;
+      entry.reconnectAttempt = 0;
+      this.updateAggregateStatus();
+      this.subscribeOnRelay(entry);
+
+      // Re-send any active on-demand profile lookup to newly opened relays
+      for (const lookup of this.pendingLookups.values()) {
+        this.sendToRelay(entry, [
+          'REQ',
+          lookup.subId,
+          { kinds: [KIND_PROFILE_SNAPSHOT], '#d': [profileDTag(lookup.targetCode)], limit: 5 },
+        ]);
+      }
+
+      // Immediately announce presence & profile on connect
+      if (this.snapshot) {
+        void this.publishProfileSnapshot(this.snapshot, false);
+      }
+      void this.publishPresence(true);
+      this.probeAllFriends();
+    });
+
+    ws.addEventListener('message', (event) => {
+      if (this.disposed || entry.disposed || entry.ws !== ws) return;
+      this.handleRelayMessage(String(event.data));
+    });
+
+    ws.addEventListener('close', () => {
+      if (entry.ws === ws) {
+        entry.ws = null;
+      }
+      entry.open = false;
+      this.updateAggregateStatus();
+      this.scheduleRelayReconnect(entry);
+    });
+
+    ws.addEventListener('error', () => {
+      // Close handler schedules backoff reconnect
+    });
+  }
+
+  private reconnectClosedRelays() {
+    for (const entry of this.relays) {
+      if (entry.disposed) continue;
+      if (!entry.ws || entry.ws.readyState === WebSocket.CLOSED) {
+        if (entry.reconnectTimer) {
+          window.clearTimeout(entry.reconnectTimer);
+          entry.reconnectTimer = 0;
+        }
+        entry.reconnectAttempt = 0;
+        this.connectRelay(entry);
+      }
+    }
+  }
+
+  private scheduleRelayReconnect(entry: RelayEntry) {
+    if (this.disposed || entry.disposed) return;
+    if (entry.reconnectTimer) window.clearTimeout(entry.reconnectTimer);
+    const delay = Math.min(30_000, 2000 * Math.pow(1.6, entry.reconnectAttempt));
+    entry.reconnectAttempt += 1;
+    entry.reconnectTimer = window.setTimeout(() => {
+      entry.reconnectTimer = 0;
+      this.connectRelay(entry);
+    }, delay);
+  }
+
+  private sendToRelay(entry: RelayEntry, frame: unknown): boolean {
+    if (!entry.ws || entry.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      entry.ws.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private broadcastFrame(frame: unknown): number {
+    let sentCount = 0;
+    for (const entry of this.relays) {
+      if (entry.open && this.sendToRelay(entry, frame)) {
+        sentCount += 1;
+      }
+    }
+    return sentCount;
+  }
+
+  private subscribeOnRelay(entry: RelayEntry) {
+    if (!this.playerId || !entry.open) return;
+    const since = Math.max(0, nowSec() - 45);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-inbox',
+      { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': [inboxTopic(this.playerId)], since },
+    ]);
+    // Also listen to our own presence topic to receive presence_probe pings from friends
+    const watchTopics = [
+      presenceTopic(this.playerId),
+      ...this.friendIds.slice(0, 100).map((id) => presenceTopic(id)),
+    ];
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-presence',
+      { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': watchTopics, since },
+    ]);
+  }
+
+  private syncFriendSubscriptions() {
+    if (!this.playerId) return;
+    const since = Math.max(0, nowSec() - 45);
+    const watchTopics = [
+      presenceTopic(this.playerId),
+      ...this.friendIds.slice(0, 100).map((id) => presenceTopic(id)),
+    ];
+    for (const entry of this.relays) {
+      if (!entry.open) continue;
+      this.sendToRelay(entry, ['CLOSE', 'folio-presence']);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-presence',
+        { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': watchTopics, since },
+      ]);
+    }
+  }
+
+  updateFriendIds(friendIds: string[]) {
+    const clean = Array.from(
+      new Set(friendIds.map((id) => normalizeFriendCode(id)).filter((id) => id && id !== this.playerId))
+    );
+    const prevKey = this.friendIds.join(',');
+    const nextKey = clean.join(',');
+    if (prevKey === nextKey) return;
+    const added = clean.filter((id) => !this.friendIds.includes(id));
+    this.friendIds = clean;
+    this.syncFriendSubscriptions();
+    for (const id of added) {
+      void this.probeFriendPresence(id);
+    }
+  }
+
+  private async signAndBroadcastEvent(
+    kind: number,
+    tags: string[][],
+    contentObj: unknown,
+    allowWhileDisposed = false
+  ): Promise<boolean> {
+    if ((this.disposed && !allowWhileDisposed) || !this.keypair) return false;
+    const content = JSON.stringify(contentObj);
+    if (textEncoder.encode(content).byteLength > MAX_NOSTR_CONTENT_BYTES) return false;
+
+    const unsigned = {
+      kind,
+      tags,
+      created_at: nowSec(),
+      content,
+      pubkey: this.keypair.pubkey,
+    };
+    const id = await computeEventIdHex(unsigned);
+    const sig = toHex(await schnorr.signAsync(fromHex(id), this.keypair.secretKey));
+    const evt: NostrEvent = { ...unsigned, id, sig };
+    this.rememberEventId(id);
+    return this.broadcastFrame(['EVENT', evt]) > 0;
+  }
+
+  async publishProfileSnapshot(snapshot: PublicProfileSnapshot, force = false): Promise<boolean> {
+    this.snapshot = snapshot;
+    const pid = normalizeFriendCode(snapshot.playerId);
+    if (!pid || !this.keypair) return false;
+    const clean = sanitizePublicProfileSnapshot(snapshot);
+    if (!clean) return false;
+    const jsonKey = JSON.stringify({ ...clean, updatedAt: 0 });
+    if (!force && jsonKey === this.lastPublishedProfileJson) {
+      return true;
+    }
+    const ok = await this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [['d', profileDTag(pid)]],
+      clean
+    );
+    if (ok) {
+      this.lastPublishedProfileJson = jsonKey;
+    }
+    return ok;
+  }
+
+  async publishPresence(online: boolean, allowWhileDisposed = false): Promise<boolean> {
+    if (!this.playerId || !this.keypair) return false;
+    const payload: PresencePayload = {
+      type: 'presence',
+      playerId: this.playerId,
+      online,
+      lastSeenAt: Date.now(),
+      profileUpdatedAt: this.snapshot?.updatedAt ?? 0,
+    };
+    return this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', presenceTopic(this.playerId)]],
+      payload,
+      allowWhileDisposed
+    );
+  }
+
+  async probeFriendPresence(friendId: string): Promise<void> {
+    const target = normalizeFriendCode(friendId);
+    if (!target || target === this.playerId) return;
+    const payload: PresenceProbePayload = {
+      type: 'presence_probe',
+      fromId: this.playerId,
+    };
+    await this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', presenceTopic(target)]],
+      payload
+    );
+  }
+
+  probeAllFriends() {
+    for (const id of this.friendIds.slice(0, 40)) {
+      void this.probeFriendPresence(id);
+    }
+  }
+
+  async lookupProfile(
+    rawTargetCode: string
+  ): Promise<{ profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null> {
+    const targetCode = normalizeFriendCode(rawTargetCode);
+    if (!targetCode || !isValidFriendCode(targetCode)) return null;
+
+    const subId = `fp_${++this.lookupSeq}`;
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingLookups.get(subId);
+        if (!current) return;
+        this.pendingLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        resolve(current.best);
+      };
+
+      const timer = window.setTimeout(finish, PROFILE_LOOKUP_TIMEOUT_MS);
+      const pending: PendingProfileLookup = {
+        subId,
+        targetCode,
+        resolve,
+        best: null,
+        timer,
+        eoseCount: 0,
+      };
+      this.pendingLookups.set(subId, pending);
+
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#d': [profileDTag(targetCode)], limit: 5 },
+      ]);
+      if (sent === 0) {
+        finish();
+      }
+    });
+  }
+
+  async sendFriendAddedNotice(targetCode: string): Promise<boolean> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot) return false;
+    const cleanSnap = sanitizePublicProfileSnapshot(this.snapshot);
+    if (!cleanSnap) return false;
+    const payload: FriendNoticeWirePayload = {
+      type: 'friend_added_you',
+      noticeId: randomId('fadd'),
+      from: extractPublicProfileSummary(cleanSnap),
+      createdAt: Date.now(),
+    };
+    return this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', inboxTopic(cleanTarget)]],
+      payload
+    );
+  }
+
+  async sendTradeInvite(targetCode: string, rawRoomCode: string): Promise<string | null> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    const cleanRoom = normalizeRoomCode(rawRoomCode);
+    if (!cleanTarget || cleanTarget === this.playerId || cleanRoom.length < 4 || !this.snapshot) {
+      return null;
+    }
+    const cleanSnap = sanitizePublicProfileSnapshot(this.snapshot);
+    if (!cleanSnap) return null;
+    const now = Date.now();
+    const inviteId = randomId('inv');
+    const payload: TradeInviteWirePayload = {
+      type: 'trade_invite',
+      inviteId,
+      roomCode: cleanRoom,
+      from: extractPublicProfileSummary(cleanSnap),
+      createdAt: now,
+      expiresAt: now + SOCIAL_INVITE_TTL_MS,
+    };
+    const ok = await this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', inboxTopic(cleanTarget)]],
+      payload
+    );
+    return ok ? inviteId : null;
+  }
+
+  async respondTradeInvite(
+    inviteId: string,
+    targetCode: string,
+    rawRoomCode: string,
+    accepted: boolean
+  ): Promise<boolean> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    const cleanRoom = normalizeRoomCode(rawRoomCode);
+    if (!cleanTarget || !inviteId || cleanRoom.length < 4) return false;
+    const payload: TradeInviteResponseWirePayload = {
+      type: 'trade_invite_response',
+      inviteId: sanitizeText(inviteId, 64),
+      targetCode: this.playerId,
+      targetName: sanitizeText(this.snapshot?.username || 'Coleccionista', 24) || 'Coleccionista',
+      roomCode: cleanRoom,
+      accepted: Boolean(accepted),
+    };
+    return this.signAndBroadcastEvent(
+      KIND_EPHEMERAL_SIGNAL,
+      [['t', inboxTopic(cleanTarget)]],
+      payload
+    );
+  }
+
+  private handleRelayMessage(raw: string) {
+    if (!raw || raw.length > MAX_NOSTR_CONTENT_BYTES + 4096) return;
+    let frame: unknown;
+    try {
+      frame = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(frame)) return;
+    const kind = frame[0];
+
+    if (kind === 'EOSE' && typeof frame[1] === 'string') {
+      const lookup = this.pendingLookups.get(frame[1]);
+      if (lookup) {
+        lookup.eoseCount += 1;
+        if (lookup.best) {
+          this.pendingLookups.delete(lookup.subId);
+          window.clearTimeout(lookup.timer);
+          this.broadcastFrame(['CLOSE', lookup.subId]);
+          lookup.resolve(lookup.best);
+        } else if (lookup.eoseCount >= Math.max(2, Math.ceil(this.relays.filter((r) => r.open).length * 0.6))) {
+          this.pendingLookups.delete(lookup.subId);
+          window.clearTimeout(lookup.timer);
+          this.broadcastFrame(['CLOSE', lookup.subId]);
+          lookup.resolve(null);
+        }
+      }
+      return;
+    }
+
+    if (kind !== 'EVENT' || typeof frame[1] !== 'string') return;
+    const subId = frame[1];
+    const rawEvt = frame[2];
+    if (!hasValidEventShape(rawEvt)) return;
+
+    if (subId.startsWith('fp_')) {
+      void this.handleProfileLookupEvent(subId, rawEvt);
+      return;
+    }
+
+    if (!this.rememberEventId(rawEvt.id)) return;
+    if (rawEvt.kind !== KIND_EPHEMERAL_SIGNAL) return;
+
+    void this.handleSignalEvent(subId, rawEvt);
+  }
+
+  private async handleProfileLookupEvent(subId: string, evt: NostrEvent) {
+    const lookup = this.pendingLookups.get(subId);
+    if (!lookup || evt.kind !== KIND_PROFILE_SNAPSHOT) return;
+    const dTag = getTagValue(evt.tags, 'd');
+    if (dTag !== profileDTag(lookup.targetCode)) return;
+    if (!(await verifyEventAuthenticity(evt))) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(evt.content);
+    } catch {
+      return;
+    }
+    const clean = sanitizePublicProfileSnapshot(parsed);
+    if (!clean || clean.playerId !== lookup.targetCode) return;
+
+    const knownOwner = this.friendOwnerPubkey.get(clean.playerId);
+    if (knownOwner && evt.pubkey !== knownOwner) return;
+
+    if (!lookup.best || evt.created_at > lookup.best.createdAt) {
+      lookup.best = { profile: clean, createdAt: evt.created_at, pubkey: evt.pubkey };
+    }
+  }
+
+  private async handleSignalEvent(subId: string, evt: NostrEvent) {
+    if (evt.pubkey === this.keypair?.pubkey) return;
+    if (!(await verifyEventAuthenticity(evt))) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(evt.content);
+    } catch {
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object') return;
+    const msg = parsed as Partial<SignalPayload>;
+
+    if (subId === 'folio-presence') {
+      const topic = getTagValue(evt.tags, 't') || '';
+      if (msg.type === 'presence_probe') {
+        if (topic === presenceTopic(this.playerId)) {
+          if (this.checkSenderRateLimit(`probe:${evt.pubkey}`)) {
+            void this.publishPresence(true);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'presence') {
+        const fid = normalizeFriendCode(typeof msg.playerId === 'string' ? msg.playerId : '');
+        if (!fid || fid === this.playerId || topic !== presenceTopic(fid)) return;
+
+        const knownOwner = this.friendOwnerPubkey.get(fid);
+        if (knownOwner && evt.pubkey !== knownOwner) return;
+        if (!knownOwner) {
+          this.friendOwnerPubkey.set(fid, evt.pubkey);
+        }
+
+        const isOnline = Boolean(msg.online);
+        const lastSeenAt = Number.isFinite(msg.lastSeenAt) ? Number(msg.lastSeenAt) : Date.now();
+        if (isOnline) {
+          this.friendLastHeartbeat.set(fid, Date.now());
+          this.friendOnlineState.set(fid, true);
+        } else {
+          this.friendOnlineState.set(fid, false);
+        }
+
+        const profileUpdatedAt =
+          typeof msg.profileUpdatedAt === 'number' && Number.isFinite(msg.profileUpdatedAt)
+            ? msg.profileUpdatedAt
+            : undefined;
+        this.callbacks.onFriendPresence(fid, isOnline, lastSeenAt, profileUpdatedAt);
+
+        const prevKnownTs = this.friendProfileCreatedAt.get(fid) ?? 0;
+        if (isOnline && profileUpdatedAt && profileUpdatedAt > prevKnownTs) {
+          this.friendProfileCreatedAt.set(fid, profileUpdatedAt);
+          void this.refreshFriendProfile(fid);
+        }
+      }
+      return;
+    }
+
+    if (subId === 'folio-inbox') {
+      const topic = getTagValue(evt.tags, 't') || '';
+      if (topic !== inboxTopic(this.playerId)) return;
+
+      if (msg.type === 'friend_added_you') {
+        const summary = sanitizePublicProfileSummary(msg.from);
+        if (!summary || summary.playerId === this.playerId) return;
+        if (!this.checkSenderRateLimit(`notice:${summary.playerId}`)) return;
+        this.callbacks.onIncomingFriendNotice({
+          noticeId: sanitizeText(msg.noticeId, 64) || randomId('fadd'),
+          from: summary,
+          createdAt: Number.isFinite(msg.createdAt) ? Number(msg.createdAt) : Date.now(),
+        });
+        return;
+      }
+
+      if (msg.type === 'trade_invite') {
+        const summary = sanitizePublicProfileSummary(msg.from);
+        const roomCode = normalizeRoomCode(typeof msg.roomCode === 'string' ? msg.roomCode : '');
+        if (!summary || summary.playerId === this.playerId || roomCode.length < 4) return;
+        if (!this.checkSenderRateLimit(`invite:${summary.playerId}`)) return;
+        const invite: TradeInvitePayload = {
+          inviteId: sanitizeText(msg.inviteId, 64) || randomId('inv'),
+          roomCode,
+          from: summary,
+          createdAt: Number.isFinite(msg.createdAt) ? Number(msg.createdAt) : Date.now(),
+          expiresAt: Number.isFinite(msg.expiresAt)
+            ? Number(msg.expiresAt)
+            : Date.now() + SOCIAL_INVITE_TTL_MS,
+        };
+        if (isInviteExpired(invite)) return;
+        this.callbacks.onTradeInviteReceived(invite);
+        return;
+      }
+
+      if (msg.type === 'trade_invite_response') {
+        const targetCode = normalizeFriendCode(
+          typeof msg.targetCode === 'string' ? msg.targetCode : ''
+        );
+        const roomCode = normalizeRoomCode(typeof msg.roomCode === 'string' ? msg.roomCode : '');
+        if (!targetCode || roomCode.length < 4) return;
+        this.callbacks.onTradeInviteStatus({
+          inviteId: sanitizeText(msg.inviteId, 64),
+          targetCode,
+          targetName: sanitizeText(msg.targetName, 24) || 'Coleccionista',
+          roomCode,
+          status: msg.accepted ? 'accepted' : 'declined',
+        });
+      }
+    }
+  }
+
+  async refreshFriendProfile(friendId: string): Promise<PublicProfileSnapshot | null> {
+    const cleanId = normalizeFriendCode(friendId);
+    if (!cleanId) return null;
+    const found = await this.lookupProfile(cleanId);
+    if (!found) return null;
+    const existingOwner = this.friendOwnerPubkey.get(cleanId);
+    if (!existingOwner) {
+      this.friendOwnerPubkey.set(cleanId, found.pubkey);
+    }
+    this.friendProfileCreatedAt.set(cleanId, found.profile.updatedAt);
+    const isOnline = Boolean(this.friendOnlineState.get(cleanId));
+    this.callbacks.onFriendProfile(cleanId, found.profile, isOnline);
+    return found.profile;
+  }
+
+  isFriendOnline(friendId: string): boolean {
+    const cleanId = normalizeFriendCode(friendId);
+    return Boolean(cleanId && this.friendOnlineState.get(cleanId));
+  }
+
+  private sweepStaleFriends() {
+    const now = Date.now();
+    for (const fid of this.friendIds) {
+      if (!this.friendOnlineState.get(fid)) continue;
+      const last = this.friendLastHeartbeat.get(fid) ?? 0;
+      if (now - last > PRESENCE_STALE_MS) {
+        this.friendOnlineState.set(fid, false);
+        this.callbacks.onFriendPresence(fid, false, last || now);
+      }
+    }
+  }
+
+  destroy() {
+    if (this.disposed) return;
+    const shouldSendGoodbye = Boolean(this.playerId && this.status === 'online' && this.keypair);
+    this.disposed = true;
+    if (this.heartbeatTimer) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = 0;
+    }
+    if (this.sweepTimer) {
+      window.clearInterval(this.sweepTimer);
+      this.sweepTimer = 0;
+    }
+    for (const lookup of this.pendingLookups.values()) {
+      window.clearTimeout(lookup.timer);
+      lookup.resolve(null);
+    }
+    this.pendingLookups.clear();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('beforeunload', this.onPageHide);
+    }
+
+    const closeAllRelays = () => {
+      for (const entry of this.relays) {
+        entry.disposed = true;
+        if (entry.reconnectTimer) {
+          window.clearTimeout(entry.reconnectTimer);
+          entry.reconnectTimer = 0;
+        }
+        try {
+          entry.ws?.close();
+        } catch {
+          // Ignore close errors
+        }
+        entry.ws = null;
+        entry.open = false;
+      }
+      this.relays.length = 0;
+    };
+
+    if (shouldSendGoodbye) {
+      let closed = false;
+      const finishClose = () => {
+        if (closed) return;
+        closed = true;
+        closeAllRelays();
+      };
+      const safetyTimer = setTimeout(finishClose, 250);
+      void this.publishPresence(false, true).finally(() => {
+        setTimeout(() => {
+          clearTimeout(safetyTimer);
+          finishClose();
+        }, 60);
+      });
+      return;
+    }
+
+    closeAllRelays();
+  }
+}

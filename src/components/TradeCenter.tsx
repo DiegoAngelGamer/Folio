@@ -163,7 +163,7 @@ export function TradeCenter({
     }
 
     awaitingInviteFriendRef.current = target;
-    void createRoom();
+    void createRoom(undefined, { preferP2P: true });
   }, [pendingInviteTarget, room, createRoom, onInviteFriendToRoom, onPendingInviteConsumed]);
 
   // Once the newly created room is ready, dispatch the live invite to the waiting friend
@@ -186,7 +186,7 @@ export function TradeCenter({
     const code = pendingJoinRoomCode.code;
     onPendingJoinConsumed?.();
     setJoinCodeInput(code);
-    void joinRoom(code);
+    void joinRoom(code, undefined, { preferP2P: true });
   }, [pendingJoinRoomCode, joinRoom, onPendingJoinConsumed]);
 
   useEffect(() => {
@@ -586,7 +586,7 @@ export function TradeCenter({
                     onClick={() => {
                       soundEngine.playUiSwitch('select');
                       awaitingInviteFriendRef.current = friend;
-                      void createRoom();
+                      void createRoom(undefined, { preferP2P: true });
                     }}
                     className="inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 chamfer-sm bg-white dark:bg-[#151B27] border border-[#CBD5E1] dark:border-[#2E384A] hover:border-[#111316] dark:hover:border-[#FFE600] transition-colors cursor-pointer disabled:opacity-60"
                   >

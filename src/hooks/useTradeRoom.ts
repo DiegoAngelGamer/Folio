@@ -299,15 +299,21 @@ export function useTradeRoom() {
   );
 
   const createRoom = useCallback(
-    async (nameOverride?: string) => {
+    async (nameOverride?: string, options?: { preferP2P?: boolean }) => {
       setErrorMessage('');
       setClosedNotice('');
       pendingJoinRef.current = null;
-      if (!activeCodeRef.current && transportModeRef.current !== initialMode) {
+      const targetMode: TradeTransportMode = options?.preferP2P ? 'p2p' : initialMode;
+      if (!activeCodeRef.current && transportModeRef.current !== targetMode) {
         if (transportModeRef.current === 'p2p') {
           void p2pRef.current?.leaveRoom();
+        } else if (wsRef.current) {
+          intentionalCloseRef.current = true;
+          clearReconnectTimer();
+          wsRef.current.close();
+          wsRef.current = null;
         }
-        switchTransportMode(initialMode);
+        switchTransportMode(targetMode);
       }
       const finalName = (nameOverride ?? displayNameRef.current).trim() || 'Coleccionista';
       setDisplayName(finalName);
@@ -321,7 +327,7 @@ export function useTradeRoom() {
   );
 
   const joinRoom = useCallback(
-    async (rawCode: string, nameOverride?: string) => {
+    async (rawCode: string, nameOverride?: string, options?: { preferP2P?: boolean }) => {
       const cleanCode = normalizeRoomCode(rawCode);
       if (cleanCode.length < 4) {
         setErrorMessage('Introduce un código de sala válido.');
@@ -329,11 +335,17 @@ export function useTradeRoom() {
       }
       setErrorMessage('');
       setClosedNotice('');
-      if (!activeCodeRef.current && transportModeRef.current !== initialMode) {
+      const targetMode: TradeTransportMode = options?.preferP2P ? 'p2p' : initialMode;
+      if (!activeCodeRef.current && transportModeRef.current !== targetMode) {
         if (transportModeRef.current === 'p2p') {
           void p2pRef.current?.leaveRoom();
+        } else if (wsRef.current) {
+          intentionalCloseRef.current = true;
+          clearReconnectTimer();
+          wsRef.current.close();
+          wsRef.current = null;
         }
-        switchTransportMode(initialMode);
+        switchTransportMode(targetMode);
       }
       const finalName = (nameOverride ?? displayNameRef.current).trim() || 'Coleccionista';
       setDisplayName(finalName);
