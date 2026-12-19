@@ -460,6 +460,232 @@ function paintMatematicasFront(canvas: HTMLCanvasElement, pack: PackSpec) {
   ctx.restore();
 }
 
+function paintVtubersFront(canvas: HTMLCanvasElement, pack: PackSpec) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w / 2;
+  const cy = h * 0.52;
+
+  // Deep cyber-idol violet/indigo radial backdrop
+  const bg = ctx.createRadialGradient(cx, cy - 42, 32, cx, cy, h * 0.74);
+  bg.addColorStop(0, '#581C87');
+  bg.addColorStop(0.36, '#3B0764');
+  bg.addColorStop(0.72, '#170B33');
+  bg.addColorStop(1, '#090612');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal stage spotlight beams (magenta & cyan)
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const beamA = ctx.createLinearGradient(0, 180, cx + 180, cy + 200);
+  beamA.addColorStop(0, 'rgba(236, 72, 153, 0.24)');
+  beamA.addColorStop(1, 'rgba(236, 72, 153, 0)');
+  ctx.fillStyle = beamA;
+  ctx.beginPath();
+  ctx.moveTo(0, 220);
+  ctx.lineTo(140, 220);
+  ctx.lineTo(w, h - 100);
+  ctx.lineTo(cx - 120, h - 100);
+  ctx.closePath();
+  ctx.fill();
+
+  const beamB = ctx.createLinearGradient(w, 180, cx - 180, cy + 200);
+  beamB.addColorStop(0, 'rgba(34, 211, 238, 0.22)');
+  beamB.addColorStop(1, 'rgba(34, 211, 238, 0)');
+  ctx.fillStyle = beamB;
+  ctx.beginPath();
+  ctx.moveTo(w, 220);
+  ctx.lineTo(w - 140, 220);
+  ctx.lineTo(cx + 120, h - 100);
+  ctx.lineTo(0, h - 100);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle synthwave perspective grid on lower backdrop
+  ctx.save();
+  ctx.strokeStyle = 'rgba(236, 72, 153, 0.14)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 8; i++) {
+    const gy = cy + 88 + i * i * 7.2;
+    if (gy > h - 96) break;
+    ctx.beginPath();
+    ctx.moveTo(36, gy);
+    ctx.lineTo(w - 36, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Outer dual neon border (magenta + cyan inner)
+  ctx.save();
+  ctx.strokeStyle = '#EC4899';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(36, 260, w - 72, h - 376);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(48, 272, w - 96, h - 400);
+  ctx.restore();
+
+  // Concentric broadcast rings & central microphone/idol emblem
+  const emblemY = cy - 52;
+  ctx.save();
+  [184, 144, 108].forEach((r, idx) => {
+    ctx.beginPath();
+    ctx.arc(cx, emblemY, r, 0, Math.PI * 2);
+    ctx.strokeStyle =
+      idx === 0
+        ? 'rgba(56, 189, 248, 0.42)'
+        : idx === 1
+        ? 'rgba(236, 72, 153, 0.56)'
+        : 'rgba(244, 244, 245, 0.28)';
+    ctx.lineWidth = idx === 1 ? 2.4 : 1.5;
+    ctx.setLineDash(idx === 1 ? [10, 8] : []);
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Audio equalizer arcs flanking the emblem
+  for (let side of [-1, 1]) {
+    const heights = [26, 48, 72, 42, 22];
+    heights.forEach((bh, idx) => {
+      const bx = cx + side * (116 + idx * 18);
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(56, 189, 248, 0.72)' : 'rgba(236, 72, 153, 0.72)';
+      ctx.fillRect(bx - 4, emblemY - bh / 2, 8, bh);
+    });
+  }
+
+  // Central neon medallion
+  ctx.fillStyle = 'rgba(15, 7, 30, 0.9)';
+  ctx.beginPath();
+  ctx.arc(cx, emblemY, 82, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Stylized vector microphone glyph inside medallion
+  ctx.fillStyle = '#FDF2F8';
+  ctx.strokeStyle = '#EC4899';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(cx - 22, emblemY - 46, 44, 62, 22);
+  ctx.fill();
+  ctx.stroke();
+
+  // Mic stand arc & base
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, emblemY - 4, 36, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx, emblemY + 32);
+  ctx.lineTo(cx, emblemY + 50);
+  ctx.moveTo(cx - 22, emblemY + 50);
+  ctx.lineTo(cx + 22, emblemY + 50);
+  ctx.stroke();
+
+  // Decorative four-point idol sparkles
+  const stars = [
+    [cx - 178, emblemY - 118, 22, 6, '#38BDF8'],
+    [cx + 186, emblemY - 98, 26, 7, '#EC4899'],
+    [cx - 144, emblemY + 124, 16, 4, '#FDE047'],
+    [cx + 158, emblemY + 114, 18, 5, '#67E8F9'],
+  ] as const;
+  for (const [sx, sy, outR, inR, color] of stars) {
+    ctx.fillStyle = color;
+    drawFourPointStar(ctx, sx, sy, outR, inR);
+    ctx.fill();
+  }
+
+  // LIVE pill badge above typography
+  ctx.fillStyle = '#E11D48';
+  ctx.beginPath();
+  ctx.roundRect(cx - 56, cy + 92, 112, 30, 15);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 16px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('● ON AIR', cx, cy + 113);
+  ctx.restore();
+
+  // Top & Bottom serrated crimp foil bands
+  for (const [yStart, bandH] of [
+    [0, 96],
+    [h - 92, 92],
+  ] as const) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, yStart, w, bandH);
+    for (let x = 0; x < w; x += 10) {
+      ctx.fillStyle = x % 20 === 0 ? 'rgba(236,72,153,0.22)' : 'rgba(56,189,248,0.18)';
+      ctx.fillRect(x, yStart, 4, bandH);
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.fillRect(x + 4, yStart, 3, bandH);
+    }
+    ctx.restore();
+  }
+
+  // Tear perforation zone (y = 230px -> UV y = 0.80)
+  ctx.save();
+  ctx.fillStyle = 'rgba(12, 6, 28, 0.48)';
+  ctx.fillRect(0, 96, w, 134);
+
+  ctx.fillStyle = '#EC4899';
+  ctx.beginPath();
+  ctx.moveTo(0, 222);
+  ctx.lineTo(22, 230);
+  ctx.lineTo(0, 238);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w, 222);
+  ctx.lineTo(w - 22, 230);
+  ctx.lineTo(w, 238);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(56,189,248,0.88)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(28, 230);
+  ctx.lineTo(w - 28, 230);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#E0F2FE';
+  ctx.font = '600 21px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('«  RASGAR SOBRE VTUBERS  »', cx, 174);
+  ctx.restore();
+
+  // Pack Typography
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#67E8F9';
+  ctx.font = '600 20px "IBM Plex Mono", monospace';
+  ctx.fillText('FOLIO · COLECCIÓN BASE · VTUBERS', cx, cy + 168);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 54px "Archivo", sans-serif';
+  ctx.fillText(pack.name, cx, cy + 234);
+
+  ctx.fillStyle = '#FBCFE8';
+  ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${pack.cardCount} cartas · Neuroverso, Iconos & Hololive`, cx, cy + 282);
+
+  ctx.fillStyle = '#EC4899';
+  ctx.font = '600 18px "IBM Plex Mono", monospace';
+  ctx.fillText('EXCLUSIVO · 22 TALENTOS EN EDICIÓN RARA+', cx, h - 142);
+  ctx.restore();
+}
+
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -722,6 +948,10 @@ function paintPackFrontCanvas(canvas: HTMLCanvasElement, pack: PackSpec) {
   }
   if (pack.id === 'matematicas') {
     paintMatematicasFront(canvas, pack);
+    return;
+  }
+  if (pack.id === 'vtubers') {
+    paintVtubersFront(canvas, pack);
     return;
   }
   if (pack.id === 'navideno' || pack.id === 'navideno-poke-balatro') {
@@ -1011,11 +1241,13 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'rgba(250,204,21,0.42)'
       : pack.id === 'matematicas'
       ? 'rgba(245,158,11,0.42)'
+      : pack.id === 'vtubers'
+      ? 'rgba(236,72,153,0.48)'
       : isNavPack
       ? 'rgba(250,204,21,0.48)'
       : 'rgba(255,255,255,0.18)';
   ctx.lineWidth =
-    pack.id === 'balatro' || pack.id === 'matematicas' || isNavPack ? 3 : 2;
+    pack.id === 'balatro' || pack.id === 'matematicas' || pack.id === 'vtubers' || isNavPack ? 3 : 2;
   ctx.strokeRect(52, 136, w - 104, h - 272);
 
   ctx.fillStyle =
@@ -1023,6 +1255,8 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? '#FDE047'
       : pack.id === 'matematicas'
       ? '#FCD34D'
+      : pack.id === 'vtubers'
+      ? '#67E8F9'
       : isNavPack
       ? '#FDE68A'
       : 'rgba(255,255,255,0.72)';
@@ -1032,6 +1266,8 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'BLIND · JIMBO ARCHIVE'
       : pack.id === 'matematicas'
       ? 'ARCHIVO · Q.E.D. 60'
+      : pack.id === 'vtubers'
+      ? 'ON AIR · ARCHIVO VTB 21'
       : isNavPack
       ? 'EVENTO · 18 DIC – 6 ENE'
       : 'REVERSO DE SOBRE',
@@ -1044,6 +1280,8 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'ANTE 8 · 150'
       : pack.id === 'matematicas'
       ? 'ANÁLISIS · 2026'
+      : pack.id === 'vtubers'
+      ? 'LIVE · 2026'
       : pack.id === 'navideno-poke-balatro'
       ? 'PKM & BALATRO'
       : pack.id === 'navideno'
@@ -1061,6 +1299,8 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
       ? 'Baraja de 150 Comodines Balatro'
       : pack.id === 'matematicas'
       ? 'Archivo Base Vectorial y Maestros'
+      : pack.id === 'vtubers'
+      ? 'Archivo Exclusivo VTubers (22)'
       : pack.id === 'navideno-poke-balatro'
       ? 'Edición Navideña · PKM & Balatro'
       : pack.id === 'navideno'
@@ -1088,6 +1328,14 @@ export function renderPackBackCanvas(pack: PackSpec): HTMLCanvasElement {
           'de resolución al hacer zoom (ε, ∀, ∃, ∂, ∞)',
           'y 22 figuras clave de Álgebra, Cálculo, EDO,',
           'Topología y el Panteón Universal lenticular.',
+        ]
+      : pack.id === 'vtubers'
+      ? [
+          '5 cartas 100% exclusivas del Sobre VTubers',
+          '(también disponibles en el Sobre Navideño).',
+          'Incluye Neuroverso, Ironmouse, Kizuna AI,',
+          'Chibidoki, Mina Aoyama, Hololive JP',
+          'y Hololive Myth con arte de Safebooru.',
         ]
       : pack.id === 'navideno-poke-balatro'
       ? [

@@ -20,6 +20,7 @@ import {
   POKEMON_PIKACHU_COSTUME_IDS,
   PRODIGIOUS_CARDS,
   UMAMUSUME_CARDS,
+  VTUBERS_CARDS,
   WARFRAME_CARDS,
   XENOBLADE3_CARDS,
   XENOBLADE_CARDS,
@@ -741,6 +742,7 @@ export function isSeriesPack(packType: PackTypeId): boolean {
     packType !== 'standard' &&
     packType !== 'collector' &&
     packType !== 'matematicas' &&
+    packType !== 'vtubers' &&
     !isEventPack(packType)
   );
 }
@@ -828,6 +830,21 @@ export function pickCardForFinish(
     return pickMatematicasForFinish(finishId, excludeBase, rng);
   }
 
+  // Exclusive VTubers pack rule:
+  // - 100% of drops in 'vtubers' pack are VTuber cards (including the Neuro & Evil concert prodigious lenticular).
+  // - VTuber cards NEVER drop from any other pack EXCEPT the Christmas universal pack ('navideno').
+  if (packType === 'vtubers') {
+    if (finishId === 'lenticular') {
+      const vtProdigious = PRODIGIOUS_CARDS.filter(
+        (c) => !c.prodigiousExcludeFromPacks && getEffectivePackSeries(c) === 'VTubers'
+      );
+      if (vtProdigious.length > 0 && rng() < 0.18) {
+        return vtProdigious[Math.floor(rng() * vtProdigious.length)];
+      }
+    }
+    return pickFromPool(VTUBERS_CARDS, finishId, rng);
+  }
+
   // Exclusive Balatro pack rule:
   // - 100% of drops in 'balatro' pack are Balatro Jokers (no Archivo Base or other franchises).
   // - Balatro Jokers NEVER drop from any other pack.
@@ -856,7 +873,8 @@ export function pickCardForFinish(
         isSpecialLenticularCandidate(c) &&
         getEffectivePackSeries(c) !== 'Pokémon' &&
         getEffectivePackSeries(c) !== 'Balatro' &&
-        getEffectivePackSeries(c) !== 'Matemáticas'
+        getEffectivePackSeries(c) !== 'Matemáticas' &&
+        getEffectivePackSeries(c) !== 'VTubers'
     );
     const specialDdlc = specialPool.filter((c) => getEffectivePackSeries(c) === 'DDLC');
     const specialXb = specialPool.filter((c) => getEffectivePackSeries(c) === 'Xenoblade');
@@ -1493,6 +1511,7 @@ export interface CollectionStats {
   bioshockCount: number;
   warframeCount: number;
   matematicasCount: number;
+  vtubersCount: number;
   hasUmaSpeedLegend: boolean;
   hasPatientA: boolean;
   fiveFranchiseCount: number;
@@ -1525,6 +1544,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const bioshockSet = new Set<string>();
   const warframeSet = new Set<string>();
   const matematicasSet = new Set<string>();
+  const vtubersSet = new Set<string>();
   const prodigiousSet = new Set<string>();
   const favoriteSet = new Set<string>();
   const copyCountsByCard = new Map<string, number>();
@@ -1581,6 +1601,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       warframeSet.add(item.cardId);
     } else if (def?.series === 'Matemáticas') {
       matematicasSet.add(item.cardId);
+    } else if (def?.series === 'VTubers') {
+      vtubersSet.add(item.cardId);
     }
     if (def && item.finishId === def.defaultFinishId) {
       favoriteSet.add(item.cardId);
@@ -1636,6 +1658,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     bioshockCount: bioshockSet.size,
     warframeCount: warframeSet.size,
     matematicasCount: matematicasSet.size,
+    vtubersCount: vtubersSet.size,
     hasUmaSpeedLegend,
     hasPatientA,
     fiveFranchiseCount,
@@ -1700,6 +1723,8 @@ export function getAchievementProgress(
       return stats.warframeCount;
     case 'matematicasCount':
       return stats.matematicasCount;
+    case 'vtubersCount':
+      return stats.vtubersCount;
     case 'pokemonCount':
       return stats.pokemonCount;
     case 'balatroCount':
@@ -1739,7 +1764,74 @@ export function getAchievementProgress(
     case 'albumFilled':
       return Object.values(state.albumSlots).filter(Boolean).length;
     case 'showcaseCount':
-      return state.showcaseSlots.length;
+      return Math.max(
+        state.showcaseSlots.length,
+        state.showcaseConfig?.items.length ?? 0
+      );
+    case 'profileUsernameCustom': {
+      if (state.unlockedAchievements.includes('ach-profile-username')) return 1;
+      const name = (state.profile?.username ?? '').trim();
+      return name.length > 0 && name !== 'Coleccionista' ? 1 : 0;
+    }
+    case 'profileBioSet': {
+      if (state.unlockedAchievements.includes('ach-profile-bio')) return 1;
+      return (state.profile?.bio ?? '').trim().length > 0 ? 1 : 0;
+    }
+    case 'profileAvatarSet': {
+      if (state.unlockedAchievements.includes('ach-profile-avatar')) return 1;
+      return state.profile?.avatar ? 1 : 0;
+    }
+    case 'showcaseDecorated': {
+      if (state.unlockedAchievements.includes('ach-showcase-first-decor')) return 1;
+      const cfg = state.showcaseConfig;
+      if (!cfg) return 0;
+      const hasCustomMode = cfg.mode !== 'gallery';
+      const hasCustomTheme = cfg.theme !== 'obsidian-vault';
+      const hasCustomPedestal = cfg.pedestal !== 'endfield';
+      const hasStickers = cfg.stickers.length > 0;
+      const hasCustomPlaque =
+        (cfg.plaqueTitle.trim() !== '' && cfg.plaqueTitle.trim() !== 'Mi Vitrina de Colección') ||
+        cfg.plaqueSubtitle.trim() !== '';
+      const hasCustomLight =
+        cfg.lighting.color !== 'neutral' ||
+        cfg.lighting.lightsOff ||
+        Math.abs(cfg.lighting.x - 50) > 8 ||
+        Math.abs(cfg.lighting.y - 18) > 8 ||
+        Math.abs(cfg.lighting.intensity - 70) > 12;
+      const hasCustomCardStyling = cfg.items.some(
+        (it) =>
+          it.caseStyle !== 'onetouch' ||
+          it.fastener !== 'none' ||
+          Math.abs(it.rotate) > 1 ||
+          Boolean(it.caption?.trim())
+      );
+      return hasCustomMode ||
+        hasCustomTheme ||
+        hasCustomPedestal ||
+        hasStickers ||
+        hasCustomPlaque ||
+        hasCustomLight ||
+        hasCustomCardStyling
+        ? 1
+        : 0;
+    }
+    case 'showcaseStickerCount': {
+      const floor = state.unlockedAchievements.includes('ach-showcase-stickers') ? 3 : 0;
+      return Math.max(floor, state.showcaseConfig?.stickers.length ?? 0);
+    }
+    case 'showcaseThemeCustomized': {
+      if (state.unlockedAchievements.includes('ach-showcase-master')) return 1;
+      const cfg = state.showcaseConfig;
+      if (!cfg) return 0;
+      const hasEnoughCards = cfg.items.length >= 4;
+      const hasDecor = cfg.stickers.length >= 2;
+      const hasStyle =
+        cfg.theme !== 'obsidian-vault' ||
+        cfg.mode === 'corkboard' ||
+        cfg.lighting.color !== 'neutral' ||
+        cfg.pedestal !== 'endfield';
+      return hasEnoughCards && hasDecor && hasStyle ? 1 : 0;
+    }
     case 'duplicatesSold':
       return state.duplicatesSold;
     case 'tradesCompleted':
@@ -2087,7 +2179,13 @@ export function getAchievementCategory(ach: { id: string; metric: string }): Ach
     ach.metric === 'dailyStreak' ||
     ach.metric === 'expeditionsCompleted' ||
     ach.metric === 'fusionsCompleted' ||
-    ach.metric === 'prodigiousFusionsCompleted'
+    ach.metric === 'prodigiousFusionsCompleted' ||
+    ach.metric === 'profileUsernameCustom' ||
+    ach.metric === 'profileBioSet' ||
+    ach.metric === 'profileAvatarSet' ||
+    ach.metric === 'showcaseDecorated' ||
+    ach.metric === 'showcaseStickerCount' ||
+    ach.metric === 'showcaseThemeCustomized'
   ) {
     return 'archivo';
   }
@@ -2236,5 +2334,6 @@ export function createInitialCollectorState(): CollectorState {
     marketLockedKeys: [],
     seenFeatureUnlocks: [],
     daglatroStats: createEmptyDaglatroStats(),
+    favoriteCardInstanceIds: [],
   };
 }

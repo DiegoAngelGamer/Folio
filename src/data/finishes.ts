@@ -431,6 +431,17 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 2.1,
   },
   {
+    id: 'vtubers',
+    name: 'Sobre VTubers',
+    subtitle: '5 cartas · 100% exclusivas VTubers (Neuroverso, Iconos y Hololive)',
+    cost: 360,
+    cardCount: 5,
+    foilColor: '#3B0764',
+    accentHex: '#EC4899',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
     id: 'aegis',
     name: 'Sobre Égida',
     subtitle: '5 cartas · Alta probabilidad Xenoblade y 1 Ultra Rara+ segura',

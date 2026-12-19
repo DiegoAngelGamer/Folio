@@ -70,6 +70,7 @@ import {
   MATEMATICAS_SCIENTIST_CARDS,
   MATEMATICAS_UNIVERSAL_IDS,
 } from '../data/matematicasCatalog';
+import { VTUBERS_BOOK_SERIES, VTUBERS_CARD_IDS, VTUBERS_CARDS } from '../data/vtubersCatalog';
 import { getMathSymbolVectorScene, isMathVectorMotif } from './mathVectorSymbols';
 import { evaluateBookCompletionRewards } from './bookLogic';
 import {
@@ -192,6 +193,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
       'prod-jm2',
       'prod-juan-bosco',
       'prod-uma-eishin-flash',
+      'prod-neuro-evil-concert',
     ]
   );
 
@@ -978,12 +980,13 @@ test('computeCollectionStats separates Cartas de Pokémon from Cartas únicas an
 
 test('last card of every Series pack is NEVER from Archivo Base while Base packs remain eligible', () => {
   assert.deepEqual(
-    PACKS.slice(0, 3).map((p) => p.id),
-    ['standard', 'collector', 'matematicas']
+    PACKS.slice(0, 4).map((p) => p.id),
+    ['standard', 'collector', 'matematicas', 'vtubers']
   );
   assert.equal(isSeriesPack('matematicas'), false);
+  assert.equal(isSeriesPack('vtubers'), false);
   const basePacks = PACKS.filter((p) => !isSeriesPack(p.id)).map((p) => p.id);
-  assert.deepEqual(basePacks, ['standard', 'collector', 'matematicas']);
+  assert.deepEqual(basePacks, ['standard', 'collector', 'matematicas', 'vtubers']);
 
   const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
   assert.deepEqual(
@@ -2129,6 +2132,148 @@ test('Juan Bosco García Gutiérrez prodigious lenticular precedes Eishin Flash,
   assert.equal(step.rightChanged, true);
   assert.equal(step.state.useRightAlt, true);
   assert.equal(step.state.useLeftAlt, true);
+});
+
+test('VTubers base pack drops exclusively VTubers, never leaks into other packs except navideno, and tracks stats/achievements/book rewards', () => {
+  assert.equal(VTUBERS_CARDS.length, 22);
+  const idSet = new Set(VTUBERS_CARD_IDS);
+  assert.equal(idSet.size, 22);
+  const setNumSet = new Set(VTUBERS_CARDS.map((c) => c.setNumber));
+  assert.equal(setNumSet.size, 22);
+
+  for (const card of VTUBERS_CARDS) {
+    assert.equal(card.series, 'VTubers');
+    assert.equal(card.bookSeries, 'vtubers');
+    assert.ok(card.imageUrl && card.imageUrl.startsWith('https://safebooru.org/'));
+    assert.ok(card.artists.length >= 1);
+  }
+
+  // Updated artworks, finishes & Ironmouse E edition
+  assert.equal(CARD_MAP['vt-usada-pekora']?.imageUrl, 'https://safebooru.org/images/1121/6b4cea78440cee9a7fb1e9bc24e9b93d64277d9a.jpg');
+  assert.equal(CARD_MAP['vt-shirakami-fubuki']?.imageUrl, 'https://safebooru.org/images/348/076d0623401cc2f714cc5357ff8a3111625dda49.jpg');
+  assert.equal(CARD_MAP['vt-chibidoki']?.imageUrl, 'https://safebooru.org/images/569/bab7607bb226bced426596aa08ae0dd7e430d673.jpg');
+  assert.equal(CARD_MAP['vt-chibidoki']?.defaultFinishId, 'etched');
+  assert.equal(CARD_MAP['vt-ironmouse']?.imageUrl, 'https://safebooru.org/images/4432/b038c4b54d29e093893073f78e4fe5e3597d50d6.jpg');
+  assert.equal(CARD_MAP['vt-kizuna-ai']?.imageUrl, 'https://safebooru.org/images/2082/9353a4cc89b12cde10d770b4857e769dc9ad5e8f.jpg');
+  assert.equal(CARD_MAP['vt-kizuna-ai']?.defaultFinishId, 'starlight');
+  assert.equal(CARD_MAP['vt-neuro-sama']?.imageUrl, 'https://safebooru.org/images/581/e558cefc3c5ea82d0af026779670d89927f07f3a.jpg');
+  assert.equal(CARD_MAP['vt-evil-neuro']?.imageUrl, 'https://safebooru.org/images/3930/2bf13d2d0398cdc8ee4a30b2099361016c82a6e1.jpg');
+  assert.equal(CARD_MAP['vt-vedal']?.imageUrl, 'https://safebooru.org/images/327/8d50b1a78f805e71c56ce86e3c5ef76eb7e62016.jpg');
+  assert.equal(CARD_MAP['vt-ironmouse-e']?.imageUrl, 'https://safebooru.org/images/344/1864dedb850f0d9a84db024d0c471fc0e5e17d19.jpg?7302164');
+  assert.equal(CARD_MAP['vt-takanashi-kiara']?.imageUrl, 'https://safebooru.org/images/3650/57751420e1b14ac89411f0f7e9d57f18ac664225.png');
+  assert.equal(CARD_MAP['vt-gawr-gura']?.imageUrl, 'https://safebooru.org/images/3909/496c852f6e39aac50ae2d491652e1931a0af8b93.png?6947313');
+  assert.equal(CARD_MAP['vt-mori-calliope']?.imageUrl, 'https://safebooru.org/images/3924/2fb2159dcc1e416919afee82593a11a0898bb0d8.jpg');
+
+  // Book series covers all 22 unique cards with no duplicates
+  const bookCardIds = VTUBERS_BOOK_SERIES.categories.flatMap((cat) => cat.cardIds);
+  assert.equal(bookCardIds.length, 22);
+  assert.equal(new Set(bookCardIds).size, 22);
+
+  let seed = 424242;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // 1) Sobre VTubers drops ONLY VTuber cards (including lenticular)
+  const seenVtuberIds = new Set<string>();
+  for (let i = 0; i < 120; i++) {
+    const cards = rollPack('vtubers', rng);
+    assert.equal(cards.length, 5);
+    for (const c of cards) {
+      assert.ok(idSet.has(c.cardId), `Unexpected non-VTuber card ${c.cardId} inside Sobre VTubers`);
+      seenVtuberIds.add(c.cardId);
+    }
+  }
+  assert.ok(seenVtuberIds.size >= 18, `Expected broad coverage of VTubers, saw ${seenVtuberIds.size}`);
+
+  for (let i = 0; i < 80; i++) {
+    const lent = pickCardForFinish('lenticular', 'vtubers', rng);
+    assert.ok(
+      idSet.has(lent.id) || lent.id === 'prod-neuro-evil-concert',
+      `Expected lenticular in Sobre VTubers to be VTuber or Neuro & Evil prodigious, got ${lent.id}`
+    );
+  }
+
+  // 2) NO other pack (except 'navideno') ever leaks a VTuber card, including lenticular
+  const nonVtuberPacks = ALL_PACKS.map((p) => p.id).filter(
+    (id) => id !== 'vtubers' && id !== 'navideno'
+  );
+  for (const packId of nonVtuberPacks) {
+    for (let i = 0; i < 120; i++) {
+      const cards = rollPack(packId, rng);
+      for (const c of cards) {
+        assert.ok(
+          !idSet.has(c.cardId) && c.cardId !== 'prod-neuro-evil-concert',
+          `VTuber card ${c.cardId} leaked into disallowed pack ${packId}`
+        );
+      }
+    }
+    for (let i = 0; i < 80; i++) {
+      const lent = pickCardForFinish('lenticular', packId, rng);
+      assert.ok(
+        !idSet.has(lent.id) && lent.id !== 'prod-neuro-evil-concert',
+        `Lenticular VTuber card ${lent.id} leaked into disallowed pack ${packId}`
+      );
+    }
+  }
+
+  // 3) Christmas universal pack ('navideno') DOES include VTuber cards
+  let navidenoVtuberHits = 0;
+  for (let i = 0; i < 400; i++) {
+    const cards = rollPack('navideno', rng);
+    for (const c of cards) {
+      if (idSet.has(c.cardId)) navidenoVtuberHits += 1;
+    }
+  }
+  assert.ok(navidenoVtuberHits > 0, 'Expected Sobre Navideño to include VTuber cards');
+
+  // 4) Stats, achievements, and book completion rewards
+  const allInstances = VTUBERS_CARDS.map((card) =>
+    createCardInstance(card.id, card.defaultFinishId, rng)
+  );
+  const stats = computeCollectionStats(allInstances);
+  assert.equal(stats.vtubersCount, 22);
+
+  const st = {
+    ...createInitialCollectorState(),
+    cards: allInstances,
+    albumSlots: Object.fromEntries(allInstances.map((inst) => [inst.cardId, inst.instanceId])),
+  };
+  const unlocked = evaluateNewAchievements(st);
+  assert.ok(unlocked.includes('ach-vtubers-5'));
+  assert.ok(unlocked.includes('ach-vtubers-12'));
+  assert.ok(unlocked.includes('ach-vtubers-all'));
+
+  const bookEval = evaluateBookCompletionRewards([VTUBERS_BOOK_SERIES], allInstances, st.albumSlots, []);
+  assert.equal(bookEval.completedCategoryTitles.length, 4);
+  assert.deepEqual(bookEval.completedSeriesTitles, ['VTubers']);
+  assert.ok(bookEval.totalCoins > 0);
+});
+
+test('Neuro & Evil Live Concert prodigious lenticular uses exact Imgur main art and split Safebooru concert crops', () => {
+  const card = CARD_MAP['prod-neuro-evil-concert'];
+  assert.ok(card);
+  assert.equal(card.setNumber, 'PRD-12');
+  assert.equal(card.series, 'Prodigioso');
+  assert.equal(card.defaultFinishId, 'lenticular');
+  assert.equal(card.isProdigious, true);
+  assert.equal(card.imageUrl, 'https://i.imgur.com/X67EbLg.png');
+  assert.equal(
+    card.lenticularPhaseUrls?.left,
+    'https://safebooru.org/images/4432/020261e5c92e467b0e76fa3838419e5d36aba647.jpg'
+  );
+  assert.equal(
+    card.lenticularPhaseUrls?.right,
+    'https://safebooru.org/images/4432/020261e5c92e467b0e76fa3838419e5d36aba647.jpg'
+  );
+  assert.notEqual(
+    card.lenticularPhaseUrls?.leftPosition,
+    card.lenticularPhaseUrls?.rightPosition
+  );
+  assert.deepEqual(card.prodigiousSourceCardIds, ['vt-neuro-sama', 'vt-evil-neuro']);
+  assert.equal(isSpecialLenticularCandidate(card), true);
+  assert.ok(card.artists.length >= 2);
 });
 
 

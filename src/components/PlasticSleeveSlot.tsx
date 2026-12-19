@@ -40,6 +40,9 @@ export function PlasticSleeveSlot({
   );
   const insertTimerRef = useRef<number>(0);
   const articleRef = useRef<HTMLElement>(null);
+  const onElevateChangeRef = useRef(onElevateChange);
+  onElevateChangeRef.current = onElevateChange;
+  const prevElevatedRef = useRef(false);
 
   useEffect(() => {
     if (nearViewport) return;
@@ -86,9 +89,11 @@ export function PlasticSleeveSlot({
       if (insertTimerRef.current) {
         window.clearTimeout(insertTimerRef.current);
       }
-      onElevateChange?.(card.id, false);
+      if (prevElevatedRef.current) {
+        prevElevatedRef.current = false;
+        onElevateChangeRef.current?.(card.id, false);
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id]);
 
   const triggerAsmrPlacement = (instanceId: string) => {
@@ -146,8 +151,10 @@ export function PlasticSleeveSlot({
   const isElevated = isPulledOut || isMenuOpen;
 
   useEffect(() => {
-    onElevateChange?.(card.id, isElevated);
-  }, [card.id, isElevated, onElevateChange]);
+    if (prevElevatedRef.current === isElevated) return;
+    prevElevatedRef.current = isElevated;
+    onElevateChangeRef.current?.(card.id, isElevated);
+  }, [card.id, isElevated]);
 
   useEffect(() => {
     if (!isMenuOpen) return;

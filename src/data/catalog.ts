@@ -14,6 +14,12 @@ import {
   MATEMATICAS_SCIENTIST_CARDS,
   MATEMATICAS_UNIVERSAL_IDS,
 } from './matematicasCatalog';
+import {
+  VTUBERS_BOOK_SERIES,
+  VTUBERS_CARD_IDS,
+  VTUBERS_CARDS,
+  VTUBERS_CATEGORY_CARD_IDS,
+} from './vtubersCatalog';
 
 export {
   BALATRO_CARDS,
@@ -28,6 +34,10 @@ export {
   MATEMATICAS_UNIVERSAL_IDS,
   POKEMON_CARDS,
   POKEMON_PIKACHU_COSTUME_IDS,
+  VTUBERS_BOOK_SERIES,
+  VTUBERS_CARD_IDS,
+  VTUBERS_CARDS,
+  VTUBERS_CATEGORY_CARD_IDS,
 };
 
 export const XENOBLADE_CARDS: CardDefinition[] = [
@@ -4446,6 +4456,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     ],
   },
   MATEMATICAS_BOOK_SERIES,
+  VTUBERS_BOOK_SERIES,
   {
     id: 'archivo-base',
     code: 'SERIE 10',
@@ -5327,6 +5338,57 @@ export const PRODIGIOUS_CARDS: CardDefinition[] = [
     hiddenUvRune: 'PRODIGIO · EISHIN FLASH · MEISTERSCHAFT · VALS DE MEDIANOCHE · LA FAVORITA DE DAG',
     thermalSecret: 'ELEGANCIA SERENA · NI UN SEGUNDO FUERA DE LUGAR',
   },
+  {
+    id: 'prod-neuro-evil-concert',
+    setNumber: 'PRD-12',
+    title: 'Neuro & Evil',
+    subtitle: 'Edición Prodigiosa · The Live Concert (LA · 19 dic 2026)',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'dual-aegis',
+    imageUrl: 'https://i.imgur.com/X67EbLg.png',
+    imagePosition: '50% 24%',
+    imageScale: 1.04,
+    lenticularPhaseUrls: {
+      left: 'https://safebooru.org/images/4432/020261e5c92e467b0e76fa3838419e5d36aba647.jpg',
+      right: 'https://safebooru.org/images/4432/020261e5c92e467b0e76fa3838419e5d36aba647.jpg',
+      leftPosition: '22% 48%',
+      rightPosition: '74% 48%',
+      leftScale: 1.15,
+      rightScale: 1.15,
+      leftLabel: 'Neuro-sama (←)',
+      centerLabel: 'Neuro & Evil · Live Concert',
+      rightLabel: 'Evil Neuro (→)',
+    },
+    visualOnly: true,
+    isProdigious: true,
+    prodigiousSourceCardId: 'vt-neuro-sama',
+    prodigiousSourceCardIds: ['vt-neuro-sama', 'vt-evil-neuro'],
+    prodigiousSourceLabel: 'Neuro-sama y Evil Neuro (Sobre VTubers)',
+    prodigiousRequiredCopies: 25,
+    accentHex: '#EC4899',
+    paperHex: '#150B1F',
+    inkHex: '#FDF2F8',
+    lore: 'Conmemoración del histórico «Neuro & Evil: The Live Concert», celebrado el 19 de diciembre de 2026 en The Vermont Hollywood (Los Ángeles) por el cuarto aniversario de Neuro-sama. El primer concierto en realidad extendida de las gemelas IA junto a una banda en directo, fusionando synthpop, city pop, electrónica y nu-metal con su dueto «NEVER» y los mundos de Full Code y Do Not Reboot. Al inclinar la lámina lenticular se separan las dos mitades del escenario: Neuro a la izquierda y Evil a la derecha.',
+    quote: {
+      text: 'Dos voces sintéticas, una banda real y el mismo escenario: **NEVER** fue solo el principio.',
+      attribution: 'The Vermont Hollywood · Los Ángeles, 19 de diciembre de 2026',
+    },
+    artists: [
+      {
+        name: 'Vedal AI · Neuro & Evil Live',
+        role: 'Imagen principal del concierto (Centro)',
+        profileUrl: 'https://neurosama.com/',
+      },
+      {
+        name: 'kasoke308 (@kasoke308)',
+        role: 'Arte promocional oficial (Neuro ← / Evil →)',
+        profileUrl: 'https://x.com/kasoke308/status/2102105198055620964',
+      },
+    ],
+    hiddenUvRune: 'PRODIGIO · THE VERMONT HOLLYWOOD · 19 DIC 2026 · 12:19 PST',
+    thermalSecret: 'FULL CODE · DO NOT REBOOT · NEVER',
+  },
 ];
 
 export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
@@ -5342,6 +5404,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
   ...POKEMON_CARDS,
   ...BALATRO_CARDS,
   ...MATEMATICAS_CARDS,
+  ...VTUBERS_CARDS,
   ...GENERIC_CARDS,
   ...SECRET_ESPECIAL_CARDS,
   ...PRODIGIOUS_CARDS,
@@ -6248,15 +6311,15 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   // --- Extra Humorous & Community Achievements ---
   {
     id: 'ach-masoneria-secret',
-    title: 'Gran Logia del Álbum (No es Masonería)',
-    description: 'Coloca 33 cartas con escuadra y cartabón en tu álbum físico. Tranquilo, aquí nadie es masón.',
+    title: 'Gran Logia del Álbum',
+    description: 'Coloca 33 cartas con escuadra y cartabón en tu álbum físico. Masonería pura y dura.',
     rewardCoins: 133,
     target: 33,
     metric: 'albumFilled',
   },
   {
     id: 'ach-un-asunto-apestoso',
-    title: 'Un asunto apestoso',
+    title: 'Un Asunto Apestoso',
     description: 'Vende 7 cartas repetidas en el mercado como quien tira algo sospechoso antes de que alguien pregunte.',
     rewardCoins: 75,
     target: 7,
@@ -6281,9 +6344,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach-impuestos-hacienda',
     title: 'Hacienda Somos Todos',
-    description: 'Alcanza un valor total de archivo de 1.000 monedas o más y cruza los dedos para que no llegue una carta certificada.',
+    description: 'Alcanza un valor total de archivo de 100.000 monedas o más y cruza los dedos para que no llegue una carta certificada.',
     rewardCoins: 165,
-    target: 1000,
+    target: 100000,
     metric: 'estimatedValue',
   },
   {
@@ -6325,6 +6388,78 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardCoins: 230,
     target: 100,
     metric: 'packsOpened',
+  },
+  {
+    id: 'ach-vtubers-5',
+    title: 'Primer Superchat',
+    description: 'Reúne 5 cartas distintas de la serie VTubers.',
+    rewardCoins: 100,
+    target: 5,
+    metric: 'vtubersCount',
+  },
+  {
+    id: 'ach-vtubers-12',
+    title: 'Directo de 12 Horas',
+    description: 'Reúne 12 cartas distintas de la serie VTubers.',
+    rewardCoins: 165,
+    target: 12,
+    metric: 'vtubersCount',
+  },
+  {
+    id: 'ach-vtubers-all',
+    title: 'Archivo Oshi Completo',
+    description: 'Reúne las 22 cartas de la serie VTubers.',
+    rewardCoins: 235,
+    target: 22,
+    metric: 'vtubersCount',
+  },
+  {
+    id: 'ach-profile-username',
+    title: 'Identidad Propia',
+    description: 'Cambia tu nombre de usuario en el perfil de jugador.',
+    rewardCoins: 60,
+    target: 1,
+    metric: 'profileUsernameCustom',
+  },
+  {
+    id: 'ach-profile-bio',
+    title: 'Carta de Presentación',
+    description: 'Escribe una descripción personal en tu perfil de jugador.',
+    rewardCoins: 60,
+    target: 1,
+    metric: 'profileBioSet',
+  },
+  {
+    id: 'ach-profile-avatar',
+    title: 'Enmarcado Perfecto',
+    description: 'Coloca una carta de tu colección como foto de perfil.',
+    rewardCoins: 75,
+    target: 1,
+    metric: 'profileAvatarSet',
+  },
+  {
+    id: 'ach-showcase-first-decor',
+    title: 'Manos a la Obra',
+    description: 'Personaliza tu vitrina 3D o tablón cambiando el estilo, la iluminación, la placa o añadiendo una pegatina.',
+    rewardCoins: 85,
+    target: 1,
+    metric: 'showcaseDecorated',
+  },
+  {
+    id: 'ach-showcase-stickers',
+    title: 'Álbum de Pegatinas',
+    description: 'Coloca al menos 3 pegatinas o notas adhesivas en tu vitrina 3D o tablón de corcho.',
+    rewardCoins: 110,
+    target: 3,
+    metric: 'showcaseStickerCount',
+  },
+  {
+    id: 'ach-showcase-master',
+    title: 'Museo Personal',
+    description: 'Expón al menos 4 cartas con estilo propio (tema o tablón personalizado y al menos 2 adornos).',
+    rewardCoins: 160,
+    target: 1,
+    metric: 'showcaseThemeCustomized',
   },
 ];
 

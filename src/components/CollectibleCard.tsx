@@ -61,6 +61,7 @@ const SIZE_CLASSES: Record<NonNullable<CollectibleCardProps['size']>, string> = 
 };
 
 const HOVER_MAX_TILT_DEG = 26;
+const DEFAULT_PAN_OFFSET = { x: 0, y: 0 };
 
 export const CollectibleCard = memo(function CollectibleCard({
   card,
@@ -79,7 +80,7 @@ export const CollectibleCard = memo(function CollectibleCard({
   enableWebGL = false,
   resolutionScale = 1,
   zoom = 1,
-  panOffset = { x: 0, y: 0 },
+  panOffset = DEFAULT_PAN_OFFSET,
   inspectorStageSize = null,
   baseCardHeight = 363,
   highResArtwork = false,
@@ -140,6 +141,14 @@ export const CollectibleCard = memo(function CollectibleCard({
 
   const handleRequestRenderReady = useCallback((fn: (() => void) | null) => {
     holoRequestRenderRef.current = fn;
+  }, []);
+
+  const handleCardArtReady = useCallback((ready: boolean) => {
+    if (ready) setArtReady(true);
+  }, []);
+
+  const handleWebglError = useCallback(() => {
+    setWebglFailed(true);
   }, []);
 
   const imageQuality: CardImageQuality = allowHdArtwork ? 'hd' : 'preview';
@@ -804,7 +813,7 @@ export const CollectibleCard = memo(function CollectibleCard({
               liveOpticsRef={liveOpticsRef}
               onRequestRenderReady={handleRequestRenderReady}
               onReadyStateChange={setArtReady}
-              onWebglError={() => setWebglFailed(true)}
+              onWebglError={handleWebglError}
             />
           ) : (
             <canvas
@@ -849,9 +858,7 @@ export const CollectibleCard = memo(function CollectibleCard({
                     finishId={finishId}
                     tiltY={tiltY}
                     lightsOff={lightsOffActive}
-                    onReadyChange={(ready) => {
-                      if (ready) setArtReady(true);
-                    }}
+                    onReadyChange={handleCardArtReady}
                   />
                   {card.frameTheme && (
                     <Xenoblade3Frame

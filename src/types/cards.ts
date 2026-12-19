@@ -73,6 +73,7 @@ export type BookSeriesId =
   | 'pokemon'
   | 'balatro'
   | 'matematicas'
+  | 'vtubers'
   | 'archivo-base'
   | 'especial';
 
@@ -109,7 +110,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'VTubers' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -179,7 +180,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro' | 'matematicas' | 'navideno' | 'navideno-poke-balatro';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'pokemon' | 'balatro' | 'matematicas' | 'vtubers' | 'navideno' | 'navideno-poke-balatro';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -241,6 +242,7 @@ export interface AchievementDef {
     | 'pokemonCount'
     | 'balatroCount'
     | 'matematicasCount'
+    | 'vtubersCount'
     | 'balatroLegendaryCount'
     | 'balatroUnlocked'
     | 'pokemonPikachuCount'
@@ -303,7 +305,13 @@ export interface AchievementDef {
     | 'daglatroFiveOfAKindPlayed'
     | 'daglatroFlushHousePlayed'
     | 'daglatroFlushFivePlayed'
-    | 'daglatroAllSecretHandsPlayed';
+    | 'daglatroAllSecretHandsPlayed'
+    | 'profileUsernameCustom'
+    | 'profileBioSet'
+    | 'profileAvatarSet'
+    | 'showcaseDecorated'
+    | 'showcaseStickerCount'
+    | 'showcaseThemeCustomized';
 }
 
 export interface DaglatroAchievementStats {
@@ -345,6 +353,154 @@ export interface TradeCardSnapshot {
 }
 export type ShowcaseCaseType = 'toploader' | 'onetouch';
 
+export type ShowcaseMode = 'gallery' | 'corkboard';
+
+export type ShowcaseThemeId =
+  | 'cork-oak'
+  | 'linen-cream'
+  | 'endfield-slate'
+  | 'velvet-museum'
+  | 'obsidian-vault'
+  | 'blueprint-draft';
+
+export type ShowcaseCaseStyle =
+  | 'onetouch'
+  | 'toploader'
+  | 'gold-frame'
+  | 'acrylic-float'
+  | 'bare';
+
+export type ShowcaseFastenerStyle =
+  | 'pin-red'
+  | 'pin-gold'
+  | 'pin-yellow'
+  | 'pin-silver'
+  | 'washi-yellow'
+  | 'washi-pink'
+  | 'washi-mint'
+  | 'washi-grid'
+  | 'clip-brass'
+  | 'corners-black'
+  | 'none';
+
+export type ShowcasePedestalStyle =
+  | 'brass'
+  | 'acrylic'
+  | 'walnut'
+  | 'endfield'
+  | 'marble';
+
+export type ShowcaseLightColorId =
+  | 'neutral'
+  | 'warm'
+  | 'gold'
+  | 'cool'
+  | 'rose'
+  | 'uv';
+
+export type ShowcaseNoteColorId = 'butter' | 'blush' | 'mint' | 'sky' | 'lilac';
+
+export interface ShowcaseCardItem {
+  instanceId: string;
+  caseStyle: ShowcaseCaseStyle;
+  fastener: ShowcaseFastenerStyle;
+  x: number; // 0..100 percentage across board (corkboard mode)
+  y: number; // 0..100 percentage down board (corkboard mode)
+  rotate: number; // -25..25 deg
+  scale: number; // 0.65..1.4
+  tiltX: number; // -24..24 deg
+  tiltY: number; // -24..24 deg
+  zIndex: number;
+  caption?: string;
+}
+
+export interface ShowcaseStickerItem {
+  id: string;
+  stickerId: string; // preset id or 'note'
+  x: number; // 0..100
+  y: number; // 0..100
+  rotate: number; // -35..35
+  scale: number; // 0.5..1.8
+  zIndex: number;
+  text?: string;
+  color?: ShowcaseNoteColorId;
+}
+
+export interface ShowcaseLightingConfig {
+  x: number; // 0..100
+  y: number; // 0..100
+  color: ShowcaseLightColorId;
+  intensity: number; // 0..100
+  lightsOff: boolean;
+}
+
+export interface ShowcaseBoardConfig {
+  mode: ShowcaseMode;
+  theme: ShowcaseThemeId;
+  pedestal: ShowcasePedestalStyle;
+  plaqueTitle: string;
+  plaqueSubtitle: string;
+  showPlaque: boolean;
+  globalTiltX: number; // -22..22
+  globalTiltY: number; // -22..22
+  showStrings: boolean;
+  snapToGrid: boolean;
+  lighting: ShowcaseLightingConfig;
+  items: ShowcaseCardItem[];
+  stickers: ShowcaseStickerItem[];
+}
+
+export type ProfileStatKey =
+  | 'uniqueCards'
+  | 'totalCards'
+  | 'packsOpened'
+  | 'coins'
+  | 'achievements'
+  | 'expeditions'
+  | 'normalBookPct'
+  | 'pokemonBookPct'
+  | 'finishesDiscovered'
+  | 'optimalCards'
+  | 'mythicCount'
+  | 'duplicatesSold'
+  | 'daglatroRunsPlayed'
+  | 'daglatroRunsWon'
+  | 'daglatroBestScore'
+  | 'daglatroHighestAnte';
+
+export interface ProfileAvatarConfig {
+  instanceId: string;
+  cardId: string;
+  finishId: FinishId;
+  tiltX: number;
+  tiltY: number;
+  rotateZ: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+export interface ProfileVisibilitySettings {
+  showBio: boolean;
+  showFeaturedCard: boolean;
+  showFavorites: boolean;
+  showShowcase: boolean;
+  showBadges?: boolean;
+  visibleStats: Record<ProfileStatKey, boolean>;
+}
+
+export interface PlayerProfileState {
+  playerId: string;
+  username: string;
+  bio: string;
+  createdAt: string;
+  avatar: ProfileAvatarConfig | null;
+  featuredCardInstanceId: string | null;
+  equippedBadgeIds?: string[];
+  developerBadgeUnlocked?: boolean;
+  visibility: ProfileVisibilitySettings;
+}
+
 export interface CollectorState {
   coins: number;
   packsOpened: number;
@@ -355,7 +511,8 @@ export interface CollectorState {
   lastDailyClaim: string;
   cards: OwnedCardInstance[];
   albumSlots: Record<string, string>; // key "0".."44" -> instanceId
-  showcaseSlots: string[]; // encoded as `${instanceId}:${caseType}` max 6
+  showcaseSlots: string[]; // encoded as `${instanceId}:${caseType}` synced with showcaseConfig
+  showcaseConfig?: ShowcaseBoardConfig;
   unlockedAchievements: string[];
   claimedAchievements: string[];
   claimedBookRewards: string[];
@@ -385,4 +542,6 @@ export interface CollectorState {
   marketLockedKeys?: string[];
   seenFeatureUnlocks?: string[];
   daglatroStats?: DaglatroAchievementStats;
+  profile?: PlayerProfileState;
+  favoriteCardInstanceIds?: string[];
 }

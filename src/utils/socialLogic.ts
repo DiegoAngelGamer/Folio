@@ -1,0 +1,682 @@
+import type {
+  FinishId,
+  OwnedCardInstance,
+  PlayerProfileState,
+  ProfileAvatarConfig,
+  ProfileStatKey,
+  ShowcaseBoardConfig,
+  ShowcaseCardItem,
+  ShowcaseStickerItem,
+} from '../types/cards';
+
+export const SOCIAL_INVITE_TTL_MS = 90_000;
+export const MAX_SOCIAL_FRIENDS = 100;
+export const MAX_PUBLIC_FAVORITES = 20;
+export const MAX_PUBLIC_SHOWCASE_ITEMS = 12;
+export const MAX_PUBLIC_SHOWCASE_STICKERS = 24;
+export const MAX_PUBLIC_BADGES = 5;
+export const MAX_PUBLIC_STATS = 24;
+
+export interface PublicProfileStatEntry {
+  key: ProfileStatKey;
+  label: string;
+  value: string;
+  masked: boolean;
+}
+
+export interface PublicAvatarSnapshot {
+  config: ProfileAvatarConfig;
+  card: OwnedCardInstance;
+}
+
+export interface PublicShowcaseSnapshot {
+  config: ShowcaseBoardConfig;
+  cards: OwnedCardInstance[];
+}
+
+export interface PublicProfileSnapshot {
+  playerId: string;
+  username: string;
+  createdAt: string;
+  updatedAt: number;
+  avatar: PublicAvatarSnapshot | null;
+  showBadges: boolean;
+  equippedBadgeIds: string[];
+  showBio: boolean;
+  bio: string;
+  showFeaturedCard: boolean;
+  featuredCard: OwnedCardInstance | null;
+  showFavorites: boolean;
+  favoriteCards: OwnedCardInstance[];
+  showShowcase: boolean;
+  showcase: PublicShowcaseSnapshot | null;
+  stats: PublicProfileStatEntry[];
+}
+
+export interface PublicProfileSummary {
+  playerId: string;
+  username: string;
+  avatar: PublicAvatarSnapshot | null;
+  equippedBadgeIds: string[];
+  showBadges: boolean;
+}
+
+export interface FriendRecord {
+  playerId: string;
+  online: boolean;
+  lastSeenAt: number;
+  addedAt: number;
+  profile: PublicProfileSnapshot;
+}
+
+export interface TradeInvitePayload {
+  inviteId: string;
+  roomCode: string;
+  from: PublicProfileSummary;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface IncomingFriendNotice {
+  noticeId: string;
+  from: PublicProfileSummary;
+  createdAt: number;
+}
+
+const FRIEND_CODE_REGEX = /^FL-[A-Z2-9]{4}-[A-Z2-9]{4}$/;
+const SAFE_ID_REGEX = /^[a-zA-Z0-9._:-]{1,96}$/;
+const VALID_STAT_KEYS = new Set<string>([
+  'uniqueCards',
+  'totalCards',
+  'packsOpened',
+  'coins',
+  'achievements',
+  'expeditions',
+  'normalBookPct',
+  'pokemonBookPct',
+  'finishesDiscovered',
+  'optimalCards',
+  'mythicCount',
+  'duplicatesSold',
+  'daglatroRunsPlayed',
+  'daglatroRunsWon',
+  'daglatroBestScore',
+  'daglatroHighestAnte',
+]);
+const VALID_SHOWCASE_MODES = new Set(['gallery', 'corkboard']);
+const VALID_SHOWCASE_THEMES = new Set([
+  'cork-oak',
+  'linen-cream',
+  'endfield-slate',
+  'velvet-museum',
+  'obsidian-vault',
+  'blueprint-draft',
+]);
+const VALID_PEDESTALS = new Set(['brass', 'acrylic', 'walnut', 'endfield', 'marble']);
+const VALID_CASE_STYLES = new Set(['onetouch', 'toploader', 'gold-frame', 'acrylic-float', 'bare']);
+const VALID_FASTENERS = new Set([
+  'pin-red',
+  'pin-gold',
+  'pin-yellow',
+  'pin-silver',
+  'washi-yellow',
+  'washi-pink',
+  'washi-mint',
+  'washi-grid',
+  'clip-brass',
+  'corners-black',
+  'none',
+]);
+const VALID_LIGHT_COLORS = new Set(['neutral', 'warm', 'gold', 'cool', 'rose', 'uv']);
+const VALID_NOTE_COLORS = new Set(['butter', 'blush', 'mint', 'sky', 'lilac']);
+
+function clampNum(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function cleanText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, maxLen);
+}
+
+/**
+ * Normalizes user-entered friend codes like "fl abcd efgh", "FLABCDEFGH", or "fl-abcd-efgh"
+ * into canonical "FL-ABCD-EFGH" format. Returns empty string if input does not contain a valid code shape.
+ */
+export function normalizeFriendCode(raw: string): string {
+  const stripped = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (stripped.length === 10 && stripped.startsWith('FL')) {
+    const body = stripped.slice(2);
+    const candidate = `FL-${body.slice(0, 4)}-${body.slice(4, 8)}`;
+    return FRIEND_CODE_REGEX.test(candidate) ? candidate : '';
+  }
+  if (stripped.length === 8) {
+    const candidate = `FL-${stripped.slice(0, 4)}-${stripped.slice(4, 8)}`;
+    return FRIEND_CODE_REGEX.test(candidate) ? candidate : '';
+  }
+  return '';
+}
+
+export function isValidFriendCode(code: string): boolean {
+  return FRIEND_CODE_REGEX.test(String(code || '').trim().toUpperCase());
+}
+
+export function formatFriendCodeDisplay(code: string): string {
+  return normalizeFriendCode(code) || String(code || '').trim().toUpperCase();
+}
+
+export function formatLastSeenLabel(online: boolean, lastSeenAt: number, now = Date.now()): string {
+  if (online) return 'En línea';
+  if (!Number.isFinite(lastSeenAt) || lastSeenAt <= 0) return 'Desconectado';
+  const diffSec = Math.max(0, Math.floor((now - lastSeenAt) / 1000));
+  if (diffSec < 60) return 'Desconectado · hace un momento';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Desconectado · hace ${diffMin} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `Desconectado · hace ${diffHours} h`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'Desconectado · ayer';
+  return `Desconectado · hace ${diffDays} días`;
+}
+
+function sanitizeCardSnapshot(raw: unknown): OwnedCardInstance | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const instanceId = typeof obj.instanceId === 'string' && SAFE_ID_REGEX.test(obj.instanceId)
+    ? obj.instanceId
+    : '';
+  const cardId = typeof obj.cardId === 'string' && SAFE_ID_REGEX.test(obj.cardId)
+    ? obj.cardId
+    : '';
+  const finishId = typeof obj.finishId === 'string' && SAFE_ID_REGEX.test(obj.finishId)
+    ? (obj.finishId as FinishId)
+    : ('' as FinishId);
+  if (!instanceId || !cardId || !finishId) return null;
+  const serial = Math.floor(clampNum(obj.serial, 1, 9_999_999, 1));
+  const pulledAt = cleanText(obj.pulledAt, 40);
+  return { instanceId, cardId, finishId, serial, pulledAt };
+}
+
+function sanitizeAvatarSnapshot(raw: unknown): PublicAvatarSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const card = sanitizeCardSnapshot(obj.card);
+  const cfgRaw = obj.config && typeof obj.config === 'object' ? (obj.config as Record<string, unknown>) : null;
+  if (!card || !cfgRaw) return null;
+  const config: ProfileAvatarConfig = {
+    instanceId: card.instanceId,
+    cardId: card.cardId,
+    finishId: card.finishId,
+    tiltX: Math.round(clampNum(cfgRaw.tiltX, -28, 28, 0) * 10) / 10,
+    tiltY: Math.round(clampNum(cfgRaw.tiltY, -28, 28, 0) * 10) / 10,
+    rotateZ: Math.round(clampNum(cfgRaw.rotateZ, -20, 20, 0) * 10) / 10,
+    zoom: Math.round(clampNum(cfgRaw.zoom, 1, 2.8, 1.35) * 100) / 100,
+    panX: Math.round(clampNum(cfgRaw.panX, -50, 50, 0) * 10) / 10,
+    panY: Math.round(clampNum(cfgRaw.panY, -50, 50, 0) * 10) / 10,
+  };
+  return { config, card };
+}
+
+function sanitizeShowcaseItem(raw: unknown): ShowcaseCardItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const instanceId = typeof obj.instanceId === 'string' && SAFE_ID_REGEX.test(obj.instanceId)
+    ? obj.instanceId
+    : '';
+  if (!instanceId) return null;
+  const caseStyle = typeof obj.caseStyle === 'string' && VALID_CASE_STYLES.has(obj.caseStyle)
+    ? (obj.caseStyle as ShowcaseCardItem['caseStyle'])
+    : 'onetouch';
+  const fastener = typeof obj.fastener === 'string' && VALID_FASTENERS.has(obj.fastener)
+    ? (obj.fastener as ShowcaseCardItem['fastener'])
+    : 'none';
+  return {
+    instanceId,
+    caseStyle,
+    fastener,
+    x: clampNum(obj.x, 0, 100, 50),
+    y: clampNum(obj.y, 0, 100, 50),
+    rotate: clampNum(obj.rotate, -25, 25, 0),
+    scale: clampNum(obj.scale, 0.65, 1.4, 1),
+    tiltX: clampNum(obj.tiltX, -24, 24, 0),
+    tiltY: clampNum(obj.tiltY, -24, 24, 0),
+    zIndex: Math.floor(clampNum(obj.zIndex, 0, 100, 1)),
+    caption: cleanText(obj.caption, 60) || undefined,
+  };
+}
+
+function sanitizeShowcaseSticker(raw: unknown): ShowcaseStickerItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && SAFE_ID_REGEX.test(obj.id) ? obj.id : '';
+  const stickerId = typeof obj.stickerId === 'string' && SAFE_ID_REGEX.test(obj.stickerId)
+    ? obj.stickerId
+    : '';
+  if (!id || !stickerId) return null;
+  const color = typeof obj.color === 'string' && VALID_NOTE_COLORS.has(obj.color)
+    ? (obj.color as ShowcaseStickerItem['color'])
+    : undefined;
+  return {
+    id,
+    stickerId,
+    x: clampNum(obj.x, 0, 100, 50),
+    y: clampNum(obj.y, 0, 100, 50),
+    rotate: clampNum(obj.rotate, -35, 35, 0),
+    scale: clampNum(obj.scale, 0.5, 1.8, 1),
+    zIndex: Math.floor(clampNum(obj.zIndex, 0, 100, 1)),
+    text: cleanText(obj.text, 120) || undefined,
+    color,
+  };
+}
+
+function sanitizeShowcaseSnapshot(raw: unknown): PublicShowcaseSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const cfgRaw = obj.config && typeof obj.config === 'object' ? (obj.config as Record<string, unknown>) : null;
+  if (!cfgRaw) return null;
+
+  const cards: OwnedCardInstance[] = [];
+  const seenCardIds = new Set<string>();
+  if (Array.isArray(obj.cards)) {
+    for (const entry of obj.cards.slice(0, MAX_PUBLIC_SHOWCASE_ITEMS)) {
+      const snap = sanitizeCardSnapshot(entry);
+      if (snap && !seenCardIds.has(snap.instanceId)) {
+        seenCardIds.add(snap.instanceId);
+        cards.push(snap);
+      }
+    }
+  }
+
+  const items: ShowcaseCardItem[] = [];
+  if (Array.isArray(cfgRaw.items)) {
+    for (const entry of cfgRaw.items.slice(0, MAX_PUBLIC_SHOWCASE_ITEMS)) {
+      const item = sanitizeShowcaseItem(entry);
+      if (item && seenCardIds.has(item.instanceId)) {
+        items.push(item);
+      }
+    }
+  }
+
+  const stickers: ShowcaseStickerItem[] = [];
+  if (Array.isArray(cfgRaw.stickers)) {
+    for (const entry of cfgRaw.stickers.slice(0, MAX_PUBLIC_SHOWCASE_STICKERS)) {
+      const st = sanitizeShowcaseSticker(entry);
+      if (st) stickers.push(st);
+    }
+  }
+
+  const lightingRaw =
+    cfgRaw.lighting && typeof cfgRaw.lighting === 'object'
+      ? (cfgRaw.lighting as Record<string, unknown>)
+      : {};
+
+  const config: ShowcaseBoardConfig = {
+    mode: typeof cfgRaw.mode === 'string' && VALID_SHOWCASE_MODES.has(cfgRaw.mode)
+      ? (cfgRaw.mode as ShowcaseBoardConfig['mode'])
+      : 'gallery',
+    theme: typeof cfgRaw.theme === 'string' && VALID_SHOWCASE_THEMES.has(cfgRaw.theme)
+      ? (cfgRaw.theme as ShowcaseBoardConfig['theme'])
+      : 'endfield-slate',
+    pedestal: typeof cfgRaw.pedestal === 'string' && VALID_PEDESTALS.has(cfgRaw.pedestal)
+      ? (cfgRaw.pedestal as ShowcaseBoardConfig['pedestal'])
+      : 'endfield',
+    plaqueTitle: cleanText(cfgRaw.plaqueTitle, 60),
+    plaqueSubtitle: cleanText(cfgRaw.plaqueSubtitle, 80),
+    showPlaque: Boolean(cfgRaw.showPlaque),
+    globalTiltX: clampNum(cfgRaw.globalTiltX, -22, 22, 0),
+    globalTiltY: clampNum(cfgRaw.globalTiltY, -22, 22, 0),
+    showStrings: Boolean(cfgRaw.showStrings),
+    snapToGrid: Boolean(cfgRaw.snapToGrid),
+    lighting: {
+      x: clampNum(lightingRaw.x, 0, 100, 50),
+      y: clampNum(lightingRaw.y, 0, 100, 30),
+      color: typeof lightingRaw.color === 'string' && VALID_LIGHT_COLORS.has(lightingRaw.color)
+        ? (lightingRaw.color as ShowcaseBoardConfig['lighting']['color'])
+        : 'neutral',
+      intensity: clampNum(lightingRaw.intensity, 0, 100, 50),
+      lightsOff: Boolean(lightingRaw.lightsOff),
+    },
+    items,
+    stickers,
+  };
+
+  return { config, cards };
+}
+
+export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const playerId = normalizeFriendCode(typeof obj.playerId === 'string' ? obj.playerId : '');
+  if (!playerId) return null;
+
+  const username = cleanText(obj.username, 24).trim() || 'Coleccionista';
+  const createdAt = cleanText(obj.createdAt, 40) || new Date().toISOString();
+  const updatedAt = Number.isFinite(obj.updatedAt) ? Math.floor(obj.updatedAt as number) : Date.now();
+  const avatar = sanitizeAvatarSnapshot(obj.avatar);
+
+  const showBadges = obj.showBadges !== false;
+  const equippedBadgeIds = showBadges && Array.isArray(obj.equippedBadgeIds)
+    ? Array.from(
+        new Set(
+          obj.equippedBadgeIds
+            .filter((id): id is string => typeof id === 'string' && SAFE_ID_REGEX.test(id))
+        )
+      ).slice(0, MAX_PUBLIC_BADGES)
+    : [];
+
+  const showBio = Boolean(obj.showBio);
+  const bio = showBio ? cleanText(obj.bio, 200) : '';
+
+  const showFeaturedCard = Boolean(obj.showFeaturedCard);
+  const featuredCard = showFeaturedCard ? sanitizeCardSnapshot(obj.featuredCard) : null;
+
+  const showFavorites = Boolean(obj.showFavorites);
+  const favoriteCards: OwnedCardInstance[] = [];
+  if (showFavorites && Array.isArray(obj.favoriteCards)) {
+    const seenFav = new Set<string>();
+    for (const entry of obj.favoriteCards.slice(0, MAX_PUBLIC_FAVORITES)) {
+      const snap = sanitizeCardSnapshot(entry);
+      if (snap && !seenFav.has(snap.instanceId)) {
+        seenFav.add(snap.instanceId);
+        favoriteCards.push(snap);
+      }
+    }
+  }
+
+  const showShowcase = Boolean(obj.showShowcase);
+  const showcase = showShowcase ? sanitizeShowcaseSnapshot(obj.showcase) : null;
+
+  const stats: PublicProfileStatEntry[] = [];
+  if (Array.isArray(obj.stats)) {
+    const seenKeys = new Set<string>();
+    for (const rawStat of obj.stats.slice(0, MAX_PUBLIC_STATS)) {
+      if (!rawStat || typeof rawStat !== 'object') continue;
+      const sObj = rawStat as Record<string, unknown>;
+      const key = typeof sObj.key === 'string' && VALID_STAT_KEYS.has(sObj.key)
+        ? (sObj.key as ProfileStatKey)
+        : null;
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const masked = Boolean(sObj.masked);
+      stats.push({
+        key,
+        label: masked ? '???' : cleanText(sObj.label, 40),
+        value: masked ? '???' : cleanText(sObj.value, 32),
+        masked,
+      });
+    }
+  }
+
+  return {
+    playerId,
+    username,
+    createdAt,
+    updatedAt,
+    avatar,
+    showBadges,
+    equippedBadgeIds,
+    showBio,
+    bio,
+    showFeaturedCard,
+    featuredCard,
+    showFavorites,
+    favoriteCards,
+    showShowcase,
+    showcase,
+    stats,
+  };
+}
+
+export function extractPublicProfileSummary(
+  snapshot: PublicProfileSnapshot
+): PublicProfileSummary {
+  return {
+    playerId: snapshot.playerId,
+    username: snapshot.username,
+    avatar: snapshot.avatar,
+    equippedBadgeIds: snapshot.showBadges ? snapshot.equippedBadgeIds : [],
+    showBadges: snapshot.showBadges,
+  };
+}
+
+export function sanitizePublicProfileSummary(raw: unknown): PublicProfileSummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const playerId = normalizeFriendCode(typeof obj.playerId === 'string' ? obj.playerId : '');
+  if (!playerId) return null;
+  const showBadges = obj.showBadges !== false;
+  return {
+    playerId,
+    username: cleanText(obj.username, 24).trim() || 'Coleccionista',
+    avatar: sanitizeAvatarSnapshot(obj.avatar),
+    showBadges,
+    equippedBadgeIds: showBadges && Array.isArray(obj.equippedBadgeIds)
+      ? Array.from(
+          new Set(
+            obj.equippedBadgeIds.filter(
+              (id): id is string => typeof id === 'string' && SAFE_ID_REGEX.test(id)
+            )
+          )
+        ).slice(0, MAX_PUBLIC_BADGES)
+      : [],
+  };
+}
+
+export interface BuildPublicProfileSnapshotInput {
+  profile: PlayerProfileState;
+  cards: OwnedCardInstance[];
+  avatarCard: OwnedCardInstance | null;
+  favoriteCardInstanceIds: string[];
+  showcaseConfig: ShowcaseBoardConfig;
+  unlockedBadgeIds: Set<string>;
+  statEntries: PublicProfileStatEntry[];
+  now?: number;
+}
+
+/**
+ * Serializes a collector's profile into a visibility-filtered public snapshot.
+ * Private/disabled sections and hidden stats are omitted before leaving the client.
+ */
+export function buildPublicProfileSnapshot(
+  input: BuildPublicProfileSnapshotInput
+): PublicProfileSnapshot {
+  const {
+    profile,
+    cards,
+    avatarCard,
+    favoriteCardInstanceIds,
+    showcaseConfig,
+    unlockedBadgeIds,
+    statEntries,
+    now = Date.now(),
+  } = input;
+
+  const cardById = new Map<string, OwnedCardInstance>();
+  for (const c of cards) {
+    cardById.set(c.instanceId, c);
+  }
+
+  const showBadges = profile.visibility.showBadges !== false;
+  const equippedBadgeIds = showBadges
+    ? (Array.isArray(profile.equippedBadgeIds) ? profile.equippedBadgeIds : [])
+        .filter((id) => unlockedBadgeIds.has(id))
+        .slice(0, MAX_PUBLIC_BADGES)
+    : [];
+
+  const showBio = Boolean(profile.visibility.showBio);
+  const showFeaturedCard = Boolean(profile.visibility.showFeaturedCard);
+  const featuredCard =
+    showFeaturedCard && profile.featuredCardInstanceId
+      ? cardById.get(profile.featuredCardInstanceId) ?? null
+      : null;
+
+  const showFavorites = Boolean(profile.visibility.showFavorites);
+  const favoriteCards: OwnedCardInstance[] = [];
+  if (showFavorites) {
+    const seen = new Set<string>();
+    for (const id of favoriteCardInstanceIds) {
+      if (seen.has(id)) continue;
+      const inst = cardById.get(id);
+      if (inst) {
+        seen.add(id);
+        favoriteCards.push(inst);
+        if (favoriteCards.length >= MAX_PUBLIC_FAVORITES) break;
+      }
+    }
+  }
+
+  const showShowcase = Boolean(profile.visibility.showShowcase);
+  let showcase: PublicShowcaseSnapshot | null = null;
+  if (showShowcase) {
+    const items = showcaseConfig.items.slice(0, MAX_PUBLIC_SHOWCASE_ITEMS);
+    const refCards: OwnedCardInstance[] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      const inst = cardById.get(item.instanceId);
+      if (inst && !seen.has(inst.instanceId)) {
+        seen.add(inst.instanceId);
+        refCards.push(inst);
+      }
+    }
+    showcase = {
+      config: {
+        ...showcaseConfig,
+        items: items.filter((item) => seen.has(item.instanceId)),
+        stickers: showcaseConfig.stickers.slice(0, MAX_PUBLIC_SHOWCASE_STICKERS),
+      },
+      cards: refCards,
+    };
+  }
+
+  const visibleStats = statEntries
+    .filter((entry) => Boolean(profile.visibility.visibleStats[entry.key]))
+    .slice(0, MAX_PUBLIC_STATS)
+    .map((entry) => ({
+      key: entry.key,
+      label: entry.masked ? '???' : entry.label,
+      value: entry.masked ? '???' : entry.value,
+      masked: entry.masked,
+    }));
+
+  const rawSnapshot: PublicProfileSnapshot = {
+    playerId: normalizeFriendCode(profile.playerId) || profile.playerId,
+    username: profile.username,
+    createdAt: profile.createdAt,
+    updatedAt: now,
+    avatar:
+      profile.avatar && avatarCard
+        ? {
+            config: {
+              ...profile.avatar,
+              instanceId: avatarCard.instanceId,
+              cardId: avatarCard.cardId,
+              finishId: avatarCard.finishId,
+            },
+            card: avatarCard,
+          }
+        : null,
+    showBadges,
+    equippedBadgeIds,
+    showBio,
+    bio: showBio ? profile.bio : '',
+    showFeaturedCard,
+    featuredCard,
+    showFavorites,
+    favoriteCards,
+    showShowcase,
+    showcase,
+    stats: visibleStats,
+  };
+
+  return sanitizePublicProfileSnapshot(rawSnapshot) ?? rawSnapshot;
+}
+
+export function sortFriendsByPresence(friends: FriendRecord[]): FriendRecord[] {
+  return [...friends].sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    if (a.online && b.online) {
+      return a.profile.username.localeCompare(b.profile.username, 'es');
+    }
+    if (a.lastSeenAt !== b.lastSeenAt) return b.lastSeenAt - a.lastSeenAt;
+    return a.profile.username.localeCompare(b.profile.username, 'es');
+  });
+}
+
+export function resolveSocialWsUrl(
+  locationLike: { protocol: string; host: string },
+  configuredTradeWsUrl?: string
+): string {
+  const custom = configuredTradeWsUrl?.trim();
+  if (custom) {
+    try {
+      const parsed = new URL(custom);
+      parsed.pathname = parsed.pathname.replace(/\/ws\/trade\/?$/i, '/ws/social');
+      if (!parsed.pathname.endsWith('/ws/social')) {
+        parsed.pathname = '/ws/social';
+      }
+      return parsed.toString();
+    } catch {
+      // Fallback to same-origin
+    }
+  }
+  const proto = locationLike.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${locationLike.host}/ws/social`;
+}
+
+export function canUseSocialWs(hostname: string, configuredTradeWsUrl?: string): boolean {
+  if (configuredTradeWsUrl && configuredTradeWsUrl.trim().length > 0) {
+    return true;
+  }
+  const normalized = (hostname || '').trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '[::1]' ||
+    normalized.endsWith('.run.app')
+  );
+}
+
+export function isInviteExpired(invite: TradeInvitePayload, now = Date.now()): boolean {
+  return !Number.isFinite(invite.expiresAt) || now >= invite.expiresAt;
+}
+
+export function upsertFriendRecord(list: FriendRecord[], incoming: FriendRecord): FriendRecord[] {
+  const idx = list.findIndex((f) => f.playerId === incoming.playerId);
+  if (idx === -1) {
+    return sortFriendsByPresence([...list, incoming]);
+  }
+  const next = [...list];
+  next[idx] = {
+    ...next[idx],
+    ...incoming,
+    addedAt: next[idx].addedAt || incoming.addedAt,
+  };
+  return sortFriendsByPresence(next);
+}
+
+export function removeFriendRecord(list: FriendRecord[], playerId: string): FriendRecord[] {
+  const normalized = normalizeFriendCode(playerId) || playerId;
+  return list.filter((f) => f.playerId !== normalized);
+}
+
+export function updateFriendPresenceInList(
+  list: FriendRecord[],
+  playerId: string,
+  online: boolean,
+  lastSeenAt: number
+): FriendRecord[] {
+  const normalized = normalizeFriendCode(playerId) || playerId;
+  const idx = list.findIndex((f) => f.playerId === normalized);
+  if (idx === -1) return list;
+  const next = [...list];
+  next[idx] = {
+    ...next[idx],
+    online,
+    lastSeenAt,
+  };
+  return sortFriendsByPresence(next);
+}

@@ -24,15 +24,18 @@ import {
   type FullGameSavePayload,
 } from '../utils/saveCodec';
 import { CHRISTMAS_TOKEN_IMAGE_URL } from '../utils/gameLogic';
+import { isSecretDevBadgeCode } from '../utils/badgeLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { TacticalButton } from './TacticalUI';
 
 interface SaveLoadModalProps {
   open: boolean;
+  embedded?: boolean;
   onCaptureSaveData: () => FullGameSavePayload;
   onRestoreSaveData: (payload: FullGameSavePayload) => void;
   onActivateGoldenEvent?: () => void;
   onActivateChristmasTokenEvent?: () => void;
+  onActivateDevBadge?: () => void;
   onResetAllData: () => void;
   onClose: () => void;
 }
@@ -41,10 +44,12 @@ type ModalTab = 'save' | 'load';
 
 export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   open,
+  embedded = false,
   onCaptureSaveData,
   onRestoreSaveData,
   onActivateGoldenEvent,
   onActivateChristmasTokenEvent,
+  onActivateDevBadge,
   onResetAllData,
   onClose,
 }) => {
@@ -67,6 +72,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [decodedPreview, setDecodedPreview] = useState<FullGameSavePayload | null>(null);
   const [goldenCodeVerified, setGoldenCodeVerified] = useState(false);
   const [xmasTokenCodeVerified, setXmasTokenCodeVerified] = useState(false);
+  const [devBadgeCodeVerified, setDevBadgeCodeVerified] = useState(false);
   const [importError, setImportError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -146,7 +152,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   }, [open, onCaptureSaveData]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || embedded) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (confirmStep > 0) {
@@ -221,8 +227,14 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setDecodedPreview(null);
     setGoldenCodeVerified(false);
     setXmasTokenCodeVerified(false);
+    setDevBadgeCodeVerified(false);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretDevBadgeCode(importText)) {
+      setDevBadgeCodeVerified(true);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     if (isSecretChristmasTokenCode(importText)) {
@@ -258,6 +270,13 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const handleRestoreConfirmed = async () => {
+    if (devBadgeCodeVerified || isSecretDevBadgeCode(importText)) {
+      soundEngine.playTradeCompleted();
+      onActivateDevBadge?.();
+      setDevBadgeCodeVerified(false);
+      setImportText('');
+      return;
+    }
     if (xmasTokenCodeVerified || isSecretChristmasTokenCode(importText)) {
       onActivateChristmasTokenEvent?.();
       onClose();
@@ -321,46 +340,45 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       ? Math.max(0, Math.round((1 - exportResult.compressedBytes / liveJsonByteEstimate) * 100))
       : 0;
 
-  return (
+  const innerContent = (
+    <>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="save-load-modal-title"
-      data-testid="save-load-modal"
-      onClick={onClose}
+      className={
+        embedded
+          ? 'w-full bg-[#FAFAFC] dark:bg-[#131720] text-[#111316] dark:text-[#F1F5F9] flex flex-col overflow-hidden'
+          : 'w-full max-w-3xl max-h-[90vh] bg-[#FAFAFC] dark:bg-[#131720] text-[#111316] dark:text-[#F1F5F9] border-2 border-[#111316] dark:border-[#333C4D] shadow-2xl flex flex-col overflow-hidden'
+      }
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] bg-[#FAFAFC] dark:bg-[#131720] text-[#111316] dark:text-[#F1F5F9] border-2 border-[#111316] dark:border-[#333C4D] shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
-        <header className="px-5 py-4 border-b border-[#DCE1E7] dark:border-[#262E3D] bg-[#F1F3F6] dark:bg-[#0D1017] flex items-center justify-between gap-4 shrink-0">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
-              <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#525866] dark:text-[#94A3B8]">
-                Archivo Cifrado · Sin Pérdidas · AES-256-GCM
-              </p>
+        {!embedded && (
+          <header className="px-5 py-4 border-b border-[#DCE1E7] dark:border-[#262E3D] bg-[#F1F3F6] dark:bg-[#0D1017] flex items-center justify-between gap-4 shrink-0">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
+                <p className="text-[11px] font-mono-num uppercase tracking-[0.12em] text-[#525866] dark:text-[#94A3B8]">
+                  Archivo Cifrado · Sin Pérdidas · AES-256-GCM
+                </p>
+              </div>
+              <h2
+                id="save-load-modal-title"
+                className="font-display text-xl sm:text-2xl font-bold tracking-tight mt-0.5"
+              >
+                Guardar y Cargar Partida
+              </h2>
             </div>
-            <h2
-              id="save-load-modal-title"
-              className="font-display text-xl sm:text-2xl font-bold tracking-tight mt-0.5"
-            >
-              Guardar y Cargar Partida
-            </h2>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar gestor de partida"
-            data-testid="save-load-close-btn"
-            className="w-9 h-9 border border-[#111316] dark:border-[#333C4D] bg-white dark:bg-[#1A202C] hover:bg-[#FFE600] hover:text-[#111316] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </header>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar gestor de partida"
+              data-testid="save-load-close-btn"
+              className="w-9 h-9 border border-[#111316] dark:border-[#333C4D] bg-white dark:bg-[#1A202C] hover:bg-[#FFE600] hover:text-[#111316] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </header>
+        )}
 
         {/* Sub-nav Tabs */}
         <div className="px-5 pt-3 border-b border-[#DCE1E7] dark:border-[#262E3D] bg-[#F7F8FA] dark:bg-[#11151D] flex items-center gap-2 shrink-0">
@@ -669,15 +687,31 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onClick={handleRestoreConfirmed}
                   data-testid="save-restore-btn"
                 >
-                  {xmasTokenCodeVerified
-                    ? 'Activar Christmas Token'
-                    : goldenCodeVerified
-                      ? 'Activar Fiebre del Oro'
-                      : decodedPreview
-                        ? 'Confirmar y restaurar partida'
-                        : 'Cargar partida'}
+                  {devBadgeCodeVerified
+                    ? 'Activar insignia DEV'
+                    : xmasTokenCodeVerified
+                      ? 'Activar Christmas Token'
+                      : goldenCodeVerified
+                        ? 'Activar Fiebre del Oro'
+                        : decodedPreview
+                          ? 'Confirmar y restaurar partida'
+                          : 'Cargar partida'}
                 </TacticalButton>
               </div>
+
+              {devBadgeCodeVerified && (
+                <div
+                  className="border border-[#FFE600] bg-[#11151D] text-[#FFE600] p-4 space-y-1"
+                  data-testid="save-devbadge-code-preview"
+                >
+                  <p className="text-xs font-mono-num font-bold uppercase tracking-wider">
+                    CÓDIGO VERIFICADO · INSIGNIA DE DESARROLLADOR
+                  </p>
+                  <p className="text-xs text-[#E2E8F0]">
+                    Pulsa &quot;Activar insignia DEV&quot; para añadirla a tu perfil y equiparla junto a tu nombre.
+                  </p>
+                </div>
+              )}
 
               {xmasTokenCodeVerified && (
                 <div
@@ -878,6 +912,23 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return innerContent;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="save-load-modal-title"
+      data-testid="save-load-modal"
+      onClick={onClose}
+    >
+      {innerContent}
     </div>
   );
 };

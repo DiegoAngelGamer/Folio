@@ -25,9 +25,11 @@ import type {
   TradeCardSnapshot,
 } from '../types/cards';
 import { getPinnedInstanceIds } from '../utils/gameLogic';
+import type { FriendRecord } from '../utils/socialLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { formatTradeOfferSummary, MAX_TRADE_TABLE_CARDS } from '../utils/tradeRoomLogic';
 import { CollectibleCard } from './CollectibleCard';
+import { ProfileAvatarCrop } from './ProfileAvatarCrop';
 import {
   ChamferPanel,
   DiamondPips,
@@ -40,6 +42,12 @@ interface TradeCenterProps {
   state: CollectorState;
   balatroUnlocked?: boolean;
   deployedCardIds?: Set<string>;
+  friends?: FriendRecord[];
+  pendingInviteTarget?: { friend: FriendRecord; nonce: number } | null;
+  onPendingInviteConsumed?: () => void;
+  pendingJoinRoomCode?: { code: string; nonce: number } | null;
+  onPendingJoinConsumed?: () => void;
+  onInviteFriendToRoom?: (friend: FriendRecord, roomCode: string) => void;
   onCompleteTradeSwap: (
     givenCards: OwnedCardInstance[],
     receivedCards: OwnedCardInstance[]
@@ -84,6 +92,12 @@ export function TradeCenter({
   state,
   balatroUnlocked = false,
   deployedCardIds,
+  friends = [],
+  pendingInviteTarget = null,
+  onPendingInviteConsumed,
+  pendingJoinRoomCode = null,
+  onPendingJoinConsumed,
+  onInviteFriendToRoom,
   onCompleteTradeSwap,
   onInspectCard,
   onOpenHelp,
@@ -112,6 +126,7 @@ export function TradeCenter({
   const [copiedCode, setCopiedCode] = useState(false);
   const [selectorFilter, setSelectorFilter] = useState<(typeof SELECTOR_FILTERS)[number]>('Todas');
   const [selectorSearch, setSelectorSearch] = useState('');
+  const [invitedFriendIdsInRoom, setInvitedFriendIdsInRoom] = useState<string[]>([]);
   const [completedSwapSummary, setCompletedSwapSummary] = useState<{
     tradeId: string;
     given: OwnedCardInstance[];
@@ -120,6 +135,59 @@ export function TradeCenter({
 
   const lastConfirmAudioKeyRef = useRef<string>('');
   const processedTradeIdsRef = useRef<Set<string>>(new Set());
+  const awaitingInviteFriendRef = useRef<FriendRecord | null>(null);
+  const lastInviteNonceRef = useRef<number>(0);
+  const lastJoinNonceRef = useRef<number>(0);
+
+  const onlineFriends = useMemo(() => friends.filter((f) => f.online), [friends]);
+
+  useEffect(() => {
+    setInvitedFriendIdsInRoom([]);
+  }, [room?.code]);
+
+  // Auto-create room & invite friend when launched from Amigos / FriendProfileModal
+  useEffect(() => {
+    if (!pendingInviteTarget || pendingInviteTarget.nonce === lastInviteNonceRef.current) {
+      return;
+    }
+    lastInviteNonceRef.current = pendingInviteTarget.nonce;
+    const target = pendingInviteTarget.friend;
+    onPendingInviteConsumed?.();
+
+    if (room && !room.guest?.connected) {
+      onInviteFriendToRoom?.(target, room.code);
+      setInvitedFriendIdsInRoom((prev) =>
+        prev.includes(target.playerId) ? prev : [...prev, target.playerId]
+      );
+      return;
+    }
+
+    awaitingInviteFriendRef.current = target;
+    void createRoom();
+  }, [pendingInviteTarget, room, createRoom, onInviteFriendToRoom, onPendingInviteConsumed]);
+
+  // Once the newly created room is ready, dispatch the live invite to the waiting friend
+  useEffect(() => {
+    const target = awaitingInviteFriendRef.current;
+    if (!target || !room?.code) return;
+    awaitingInviteFriendRef.current = null;
+    onInviteFriendToRoom?.(target, room.code);
+    setInvitedFriendIdsInRoom((prev) =>
+      prev.includes(target.playerId) ? prev : [...prev, target.playerId]
+    );
+  }, [room?.code, onInviteFriendToRoom]);
+
+  // Auto-join room when accepting a live trade invitation notification
+  useEffect(() => {
+    if (!pendingJoinRoomCode || pendingJoinRoomCode.nonce === lastJoinNonceRef.current) {
+      return;
+    }
+    lastJoinNonceRef.current = pendingJoinRoomCode.nonce;
+    const code = pendingJoinRoomCode.code;
+    onPendingJoinConsumed?.();
+    setJoinCodeInput(code);
+    void joinRoom(code);
+  }, [pendingJoinRoomCode, joinRoom, onPendingJoinConsumed]);
 
   useEffect(() => {
     soundEngine.preloadTradeSounds();
@@ -493,6 +561,63 @@ export function TradeCenter({
             </form>
           </ChamferPanel>
         </div>
+
+        {onlineFriends.length > 0 && onInviteFriendToRoom && (
+          <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2 border-b border-[#DCE2EA] dark:border-[#283244] pb-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+              <h3 className="font-display text-sm font-bold text-[#111316] dark:text-[#F8FAFC]">
+                Amigos en línea ({onlineFriends.length})
+              </h3>
+              <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                · Pulsa para abrir una sala e invitarle al instante
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {onlineFriends.map((friend) => {
+                const rawAv = friend.profile.avatar?.card ?? null;
+                const avCard =
+                  rawAv && CARD_MAP[rawAv.cardId] && FINISH_MAP[rawAv.finishId] ? rawAv : null;
+                return (
+                  <button
+                    key={friend.playerId}
+                    type="button"
+                    disabled={socketStatus === 'connecting'}
+                    onClick={() => {
+                      soundEngine.playUiSwitch('select');
+                      awaitingInviteFriendRef.current = friend;
+                      void createRoom();
+                    }}
+                    className="inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 chamfer-sm bg-white dark:bg-[#151B27] border border-[#CBD5E1] dark:border-[#2E384A] hover:border-[#111316] dark:hover:border-[#FFE600] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="relative shrink-0">
+                      <ProfileAvatarCrop
+                        avatar={friend.profile.avatar?.config ?? null}
+                        card={avCard}
+                        username={friend.profile.username}
+                        sizeClass="w-8 h-8"
+                        shape="circle"
+                        compact
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border border-white dark:border-[#151B27]"
+                      />
+                    </span>
+                    <span className="text-left min-w-0">
+                      <span className="block font-display text-xs font-bold truncate max-w-[8.5rem]">
+                        {friend.profile.username}
+                      </span>
+                      <span className="block font-mono-num text-[9px] text-emerald-700 dark:text-[#4ADE80]">
+                        Invitar →
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </ChamferPanel>
+        )}
       </section>
     );
   }
@@ -567,6 +692,57 @@ export function TradeCenter({
             </TacticalButton>
           </div>
         </div>
+
+        {!partnerConnected && onlineFriends.length > 0 && onInviteFriendToRoom && (
+          <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+            <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#94A3B8] mr-1">
+              Invitar amigo en línea:
+            </span>
+            {onlineFriends.map((friend) => {
+              const invited = invitedFriendIdsInRoom.includes(friend.playerId);
+              const rawAv = friend.profile.avatar?.card ?? null;
+              const avCard =
+                rawAv && CARD_MAP[rawAv.cardId] && FINISH_MAP[rawAv.finishId] ? rawAv : null;
+              return (
+                <button
+                  key={friend.playerId}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCardSnap();
+                    onInviteFriendToRoom(friend, room.code);
+                    setInvitedFriendIdsInRoom((prev) =>
+                      prev.includes(friend.playerId) ? prev : [...prev, friend.playerId]
+                    );
+                  }}
+                  className={`inline-flex items-center gap-2 pl-1 pr-2.5 py-1 chamfer-sm border text-[11px] font-semibold transition-colors cursor-pointer ${
+                    invited
+                      ? 'bg-[#22C55E]/20 border-[#22C55E]/60 text-[#86EFAC]'
+                      : 'bg-white/5 border-white/20 text-white hover:border-[#FFE600]'
+                  }`}
+                >
+                  <span className="relative shrink-0">
+                    <ProfileAvatarCrop
+                      avatar={friend.profile.avatar?.config ?? null}
+                      card={avCard}
+                      username={friend.profile.username}
+                      sizeClass="w-6 h-6"
+                      shape="circle"
+                      compact
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#22C55E] border border-[#1D2026]"
+                    />
+                  </span>
+                  <span>{friend.profile.username}</span>
+                  <span className="font-mono-num text-[9px] text-[#FFE600]">
+                    {invited ? '✓ Enviada' : 'Invitar'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </ChamferPanel>
 
       {errorMessage && (

@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle, Layers, Lock, Search, Spade, Sparkles, Sun, X, Zap } from 'lucide-react';
+import { BookOpen, Check, Filter, HelpCircle, Layers, Lock, Spade, Sparkles, X, Zap } from 'lucide-react';
 import { BALATRO_BOOK_SERIES, CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
-import type { BookSeriesSpec, OwnedCardInstance, ShowcaseCaseType } from '../types/cards';
+import type { BookSeriesSpec, OwnedCardInstance, ShowcaseBoardConfig } from '../types/cards';
 import {
   BOOK_CATEGORY_REWARDS,
   BOOK_SERIES_REWARDS,
@@ -13,19 +13,23 @@ import {
   getSeriesRewardKey,
   isCategoryAllOptimal,
 } from '../utils/bookLogic';
+import { ensureShowcaseConfig, syncShowcaseSlotsFromConfig } from '../utils/showcaseLogic';
 import { soundEngine } from '../utils/soundEngine';
-import { BookScrollRail } from './BookScrollRail';
-import { CollectibleCard } from './CollectibleCard';
+import { BookScrollRail, getSeriesIcon } from './BookScrollRail';
 import { PlasticSleeveSlot } from './PlasticSleeveSlot';
-import { ChamferPanel, RegistrationMarks, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
+import { ShowcaseStudio } from './ShowcaseStudio';
+import { ChamferPanel, RegistrationMarks, TacticalButton, TacticalSectionHeader } from './TacticalUI';
 
 interface AlbumAndShowcaseProps {
   cards: OwnedCardInstance[];
   albumSlots: Record<string, string>;
   showcaseSlots: string[];
+  showcaseConfig?: ShowcaseBoardConfig;
   claimedBookRewards: string[];
+  initialMode?: 'album' | 'showcase';
   onUpdateAlbumSlots: (nextSlots: Record<string, string>) => void;
   onUpdateShowcaseSlots: (nextShowcase: string[]) => void;
+  onUpdateShowcaseConfig?: (nextConfig: ShowcaseBoardConfig) => void;
   onInspectCard: (card: OwnedCardInstance) => void;
   onOpenHelp?: () => void;
   balatroUnlocked?: boolean;
@@ -35,24 +39,26 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
   cards,
   albumSlots,
   showcaseSlots,
+  showcaseConfig,
   claimedBookRewards,
+  initialMode = 'album',
   onUpdateAlbumSlots,
   onUpdateShowcaseSlots,
+  onUpdateShowcaseConfig,
   onInspectCard,
   onOpenHelp,
   balatroUnlocked = false,
 }: AlbumAndShowcaseProps) {
-  const [mode, setMode] = useState<'album' | 'showcase'>('album');
+  const [mode, setMode] = useState<'album' | 'showcase'>(initialMode);
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
   const [activeBook, setActiveBook] = useState<'normal' | 'pokemon' | 'balatro' | 'prodigious'>('normal');
   const [bookOpeningNonce, setBookOpeningNonce] = useState(0);
   const [openingCoverKind, setOpeningCoverKind] = useState<'normal' | 'pokemon' | 'balatro' | 'prodigious' | null>(null);
   const openingTimerRef = useRef<number>(0);
   const [bookFilter, setBookFilter] = useState<'all' | 'ready'>('all');
-  const [addingToShowcase, setAddingToShowcase] = useState(false);
-  const [showcaseSearch, setShowcaseSearch] = useState('');
-  const [selectedCaseType, setSelectedCaseType] = useState<ShowcaseCaseType>('onetouch');
-  const [shelfLightX, setShelfLightX] = useState(50);
-  const [lightsOff, setLightsOff] = useState(false);
+  const [filteredSeriesIds, setFilteredSeriesIds] = useState<string[]>([]);
   const [elevatedSlot, setElevatedSlot] = useState<{
     seriesId: string;
     categoryId: string;
@@ -71,6 +77,7 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
       soundEngine.playCardSnap();
     }
     setActiveBook(targetBook);
+    setFilteredSeriesIds([]);
     setElevatedSlot(null);
     setBookOpeningNonce((n) => n + 1);
     setOpeningCoverKind(targetBook);
@@ -174,56 +181,21 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
       ? balatroBookStats
       : normalBookStats;
 
-  const showcaseEntries = useMemo(
-    () =>
-      showcaseSlots
-        .filter((entry): entry is string => typeof entry === 'string' && entry.includes(':'))
-        .map((entry) => {
-          const [instanceId, caseType] = entry.split(':');
-          const instance = cardById.get(instanceId);
-          if (!instance) return null;
-          return {
-            instance,
-            caseType: (caseType === 'toploader' ? 'toploader' : 'onetouch') as ShowcaseCaseType,
-          };
-        })
-        .filter((x): x is { instance: OwnedCardInstance; caseType: ShowcaseCaseType } => x !== null),
-    [showcaseSlots, cardById]
+  const resolvedShowcaseConfig = useMemo(
+    () => ensureShowcaseConfig({ showcaseConfig, showcaseSlots, cards }),
+    [showcaseConfig, showcaseSlots, cards]
   );
 
-  const showcaseIds = useMemo(
-    () => new Set(showcaseEntries.map((e) => e.instance.instanceId)),
-    [showcaseEntries]
+  const handleChangeShowcaseConfig = useCallback(
+    (nextConfig: ShowcaseBoardConfig) => {
+      if (onUpdateShowcaseConfig) {
+        onUpdateShowcaseConfig(nextConfig);
+      } else {
+        onUpdateShowcaseSlots(syncShowcaseSlotsFromConfig(nextConfig));
+      }
+    },
+    [onUpdateShowcaseConfig, onUpdateShowcaseSlots]
   );
-
-  const availableForShowcase = useMemo(
-    () =>
-      cards
-        .filter((c) => !showcaseIds.has(c.instanceId))
-        .sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order),
-    [cards, showcaseIds]
-  );
-
-  const filteredAvailableForShowcase = useMemo(() => {
-    const q = showcaseSearch.trim().toLowerCase();
-    if (!q) return availableForShowcase;
-    return availableForShowcase.filter((item) => {
-      const def = CARD_MAP[item.cardId];
-      if (!def) return false;
-      const finishName = FINISH_MAP[item.finishId]?.name ?? '';
-      const serialStr = `#${String(item.serial).padStart(4, '0')}`;
-      return (
-        def.title.toLowerCase().includes(q) ||
-        def.id.toLowerCase().includes(q) ||
-        def.setNumber.toLowerCase().includes(q) ||
-        def.series.toLowerCase().includes(q) ||
-        (def.bookCategory ?? '').toLowerCase().includes(q) ||
-        (def.artists?.some((a) => a.name.toLowerCase().includes(q)) ?? false) ||
-        finishName.toLowerCase().includes(q) ||
-        serialStr.includes(q)
-      );
-    });
-  }, [availableForShowcase, showcaseSearch]);
 
   const handlePlaceInBook = (cardId: string, instanceId: string) => {
     onUpdateAlbumSlots({
@@ -238,36 +210,38 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
     onUpdateAlbumSlots(next);
   };
 
-  const scrollToSection = (elementId: string) => {
+  const scrollToSection = useCallback((elementId: string) => {
     const el = document.getElementById(elementId);
     if (el) {
       soundEngine.playPageTurn();
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  };
+  }, []);
 
-  const addShowcaseCard = (instanceId: string) => {
-    if (showcaseEntries.length >= 6) return;
-    soundEngine.playAlbumPlace();
-    onUpdateShowcaseSlots([...showcaseSlots, `${instanceId}:${selectedCaseType}`]);
-    setAddingToShowcase(false);
-  };
+  const handleGoToSeries = useCallback(
+    (seriesId: string) => {
+      if (filteredSeriesIds.length > 0 && !filteredSeriesIds.includes(seriesId)) {
+        setFilteredSeriesIds([]);
+      }
+      window.requestAnimationFrame(() => {
+        scrollToSection(`series-${seriesId}`);
+      });
+    },
+    [filteredSeriesIds, scrollToSection]
+  );
 
-  const removeShowcaseCard = (instanceId: string) => {
-    soundEngine.playCardSlide();
-    onUpdateShowcaseSlots(showcaseSlots.filter((e) => !e.startsWith(`${instanceId}:`)));
-  };
-
-  const toggleCaseType = (instanceId: string) => {
+  const handleToggleFilterSeries = useCallback((seriesId: string) => {
     soundEngine.playCardSnap();
-    onUpdateShowcaseSlots(
-      showcaseSlots.map((entry) => {
-        const [id, ct] = entry.split(':');
-        if (id !== instanceId) return entry;
-        return `${id}:${ct === 'onetouch' ? 'toploader' : 'onetouch'}`;
-      })
+    setFilteredSeriesIds((prev) =>
+      prev.includes(seriesId) ? prev.filter((id) => id !== seriesId) : [...prev, seriesId]
     );
-  };
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    soundEngine.playPageTurn();
+    setFilteredSeriesIds([]);
+    setBookFilter('all');
+  }, []);
 
   return (
     <section className="space-y-8">
@@ -746,6 +720,14 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
                     : activeBook === 'pokemon'
                     ? pokemonBookStats
                     : normalBookStats;
+                const activeFilteredSeries =
+                  filteredSeriesIds.length > 0
+                    ? targetSeriesList.filter((s) => filteredSeriesIds.includes(s.id))
+                    : [];
+                const renderedSeriesList: BookSeriesSpec[] =
+                  activeFilteredSeries.length > 0 ? activeFilteredSeries : targetSeriesList;
+                const hasAnyActiveFilter =
+                  activeFilteredSeries.length > 0 || bookFilter === 'ready';
                 return (
                 /* Series Chapters (Ordered Vertical Scroll) + Sticky Endfield Right Progress Rail */
                 <div
@@ -759,7 +741,7 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
                   }
                 >
                   <div className="flex-1 min-w-0 space-y-14 relative">
-                    {targetSeriesList.map((series) => {
+                    {renderedSeriesList.map((series) => {
                       const summary = getBookSeriesSummary(series, cards, albumSlots);
                       const pct = summary.total > 0 ? Math.round((summary.placed / summary.total) * 100) : 0;
                       const isSeriesElevated = elevatedSlot?.seriesId === series.id;
@@ -1015,6 +997,54 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
                         </p>
                       </ChamferPanel>
                     )}
+                    {hasAnyActiveFilter && (
+                      <div
+                        data-testid="applied-filters-bar"
+                        className="sticky bottom-3 z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-3 chamfer-md border-2 border-[#111316] dark:border-[#FFE600]/80 bg-[#FFFFFF]/95 dark:bg-[#111622]/95 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#334155] dark:text-[#FFE600] shrink-0">
+                            <Filter className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Filtros aplicados</span>
+                          </span>
+                          {bookFilter === 'ready' && (
+                            <button
+                              type="button"
+                              onClick={() => setBookFilter('all')}
+                              className="inline-flex items-center gap-1 px-2 py-1 chamfer-sm border border-[#111316]/25 dark:border-[#FFE600]/50 bg-[#FEFCE8] dark:bg-[#2B230B] text-[#111316] dark:text-[#FFE600] text-[11px] font-semibold hover:opacity-85 cursor-pointer"
+                            >
+                              <span>Por colocar (!)</span>
+                              <X className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          )}
+                          {activeFilteredSeries.map((s) => {
+                            const Icon = getSeriesIcon(s.id);
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                data-testid={`applied-filter-chip-${s.id}`}
+                                onClick={() => handleToggleFilterSeries(s.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 chamfer-sm border border-[#111316] bg-[#FFE600] text-[#111316] text-[11px] font-bold hover:brightness-95 cursor-pointer"
+                              >
+                                <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>{s.title.replace(/^Serie\s+/i, '')}</span>
+                                <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="clear-all-filters-btn"
+                          onClick={handleClearFilters}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 chamfer-sm border border-[#111316] dark:border-[#FFE600] bg-[#111316] text-[#FFE600] dark:bg-[#FFE600] dark:text-[#111316] font-mono-num text-[10px] font-bold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                          <span>Quitar filtros</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <BookScrollRail
@@ -1022,6 +1052,10 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
                     cards={cards}
                     albumSlots={albumSlots}
                     bookFilter={bookFilter}
+                    filteredSeriesIds={filteredSeriesIds}
+                    onGoToSeries={handleGoToSeries}
+                    onToggleFilterSeries={handleToggleFilterSeries}
+                    onClearFilters={handleClearFilters}
                     onJumpTo={scrollToSection}
                   />
                 </div>
@@ -1156,226 +1190,14 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
         </div>
       )}
 
-      {/* MODE B: 3D SHOWCASE SHELF */}
+      {/* MODE B: REVAMPED 3D SHOWCASE & CRAFT CORKBOARD STUDIO */}
       {mode === 'showcase' && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-xs text-[#525866] dark:text-[#9AA3AF]">
-                <span>Foco ambiental</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  value={shelfLightX}
-                  onChange={(e) => setShelfLightX(Number(e.target.value))}
-                  className="w-28 accent-[#111316] dark:accent-[#FFE600]"
-                />
-              </label>
-              <TacticalButton
-                type="button"
-                variant={lightsOff ? 'hazard' : 'outline'}
-                size="sm"
-                onClick={() => setLightsOff((v) => !v)}
-              >
-                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{lightsOff ? 'Encender sala' : 'Apagar la luz'}</span>
-              </TacticalButton>
-            </div>
-
-            <TacticalButton
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setAddingToShowcase((v) => !v)}
-              disabled={showcaseEntries.length >= 6}
-              data-testid="add-showcase-btn"
-            >
-              {showcaseEntries.length >= 6 ? 'Vitrina completa (6/6)' : 'Añadir pieza a vitrina'}
-            </TacticalButton>
-          </div>
-
-          {addingToShowcase && (
-            <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3">
-                <h3 className="font-display text-base font-semibold text-[#111316] dark:text-[#F8FAFC]">
-                  Elegir carta y carcasa protectora
-                </h3>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCaseType('onetouch')}
-                    className={`chamfer-sm px-3 py-1 text-xs border cursor-pointer transition-colors ${
-                      selectedCaseType === 'onetouch'
-                        ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600]'
-                        : 'bg-white dark:bg-[#1D222C] text-[#525866] dark:text-[#CBD2D9] border-[#CBD2D9] dark:border-[#343D4B]'
-                    }`}
-                  >
-                    Carcasa magnética (One-Touch)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCaseType('toploader')}
-                    className={`chamfer-sm px-3 py-1 text-xs border cursor-pointer transition-colors ${
-                      selectedCaseType === 'toploader'
-                        ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600]'
-                        : 'bg-white dark:bg-[#1D222C] text-[#525866] dark:text-[#CBD2D9] border-[#CBD2D9] dark:border-[#343D4B]'
-                    }`}
-                  >
-                    Funda rígida (Toploader)
-                  </button>
-                </div>
-              </div>
-              {availableForShowcase.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="chamfer-sm flex items-center gap-2 border border-[#CBD2D9] dark:border-[#343D4B] bg-[#F7F8FA] dark:bg-[#11151C] px-3 py-2 flex-1 min-w-[220px] max-w-md focus-within:border-[#111316] dark:focus-within:border-[#FFE600] transition-colors">
-                    <Search className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
-                    <input
-                      type="text"
-                      value={showcaseSearch}
-                      onChange={(e) => setShowcaseSearch(e.target.value)}
-                      placeholder="Buscar por nombre, serie, código, artista, acabado o #serie..."
-                      aria-label="Buscar cartas para la vitrina 3D"
-                      data-testid="showcase-search-input"
-                      className="w-full bg-transparent text-sm text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
-                    />
-                    {showcaseSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setShowcaseSearch('')}
-                        aria-label="Limpiar búsqueda"
-                        className="text-[#6B7280] hover:text-[#111316] dark:hover:text-[#FFE600] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  <span className="font-mono-num text-[11px] text-[#525866] dark:text-[#9AA3AF]">
-                    {filteredAvailableForShowcase.length} / {availableForShowcase.length} disponibles
-                  </span>
-                </div>
-              )}
-              {availableForShowcase.length === 0 ? (
-                <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">No hay más cartas disponibles fuera de la vitrina.</p>
-              ) : filteredAvailableForShowcase.length === 0 ? (
-                <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">
-                  No hay cartas que coincidan con &ldquo;{showcaseSearch.trim()}&rdquo;.
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 max-h-[340px] overflow-y-auto tactical-scroll pr-1">
-                  {filteredAvailableForShowcase.map((item) => {
-                    const def = CARD_MAP[item.cardId];
-                    if (!def) return null;
-                    return (
-                      <button
-                        key={item.instanceId}
-                        type="button"
-                        onClick={() => addShowcaseCard(item.instanceId)}
-                        className="chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1D222C] p-2.5 text-left hover:border-[#111316] dark:hover:border-[#FFE600] hover:bg-[#F7F8FA] dark:hover:bg-[#252C38] cursor-pointer transition-colors"
-                      >
-                        <p className="text-xs font-medium text-[#111316] dark:text-[#F8FAFC] truncate">{def.title}</p>
-                        <p className="text-[11px] text-[#525866] dark:text-[#9AA3AF] truncate">{FINISH_MAP[item.finishId].name}</p>
-                        <p className="font-mono-num text-[10px] text-[#7C8491] dark:text-[#9AA3AF]">
-                          #{String(item.serial).padStart(4, '0')}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </ChamferPanel>
-          )}
-
-          {/* Architectural Display Desk */}
-          <div
-            className={`chamfer-lg border border-[#3B414D] p-6 sm:p-10 transition-colors duration-300 relative overflow-hidden ${
-              lightsOff ? 'bg-[#090A0D]' : 'bg-[#1A1D23]'
-            }`}
-            style={{
-              backgroundImage: lightsOff
-                ? 'none'
-                : `radial-gradient(ellipse at ${shelfLightX}% 15%, rgba(255,255,255,0.12) 0%, transparent 62%)`,
-            }}
-            data-testid="showcase-shelf"
-          >
-            <RegistrationMarks tone="light" />
-            <div className="pb-6 border-b border-white/10 mb-8 flex items-center gap-4">
-              <TacticalOrnamentStrip tone="light" pips={showcaseEntries.length} totalPips={6} className="flex-1" />
-              <span className="font-mono-num text-[11px] text-[#FFE600] shrink-0">
-                {showcaseEntries.length}/6
-              </span>
-            </div>
-            {showcaseEntries.length === 0 ? (
-              <div className="py-16 text-center text-white/65 text-sm">
-                Tu vitrina está vacía. Añade cartas para exponerlas en fundas rígidas o carcasas magnéticas.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-10 place-items-center">
-                {showcaseEntries.map(({ instance, caseType }) => {
-                  const def = CARD_MAP[instance.cardId];
-                  if (!def) return null;
-                  const isOneTouch = caseType === 'onetouch';
-                  return (
-                    <div key={instance.instanceId} className="flex flex-col items-center">
-                      {/* Protective Case Shell */}
-                      <div
-                        className={`relative p-2.5 transition-transform duration-200 ${
-                          isOneTouch
-                            ? 'bg-white/10 border-2 border-white/30 shadow-2xl'
-                            : 'bg-white/5 border border-sky-200/40 shadow-xl'
-                        }`}
-                      >
-                        {/* Magnetic Brass/Steel Rivet on One-Touch */}
-                        {isOneTouch ? (
-                          <div
-                            aria-hidden="true"
-                            className="mx-auto mb-1.5 w-3.5 h-3.5 rounded-full bg-gradient-to-br from-[#FDE68A] to-[#B45309] border border-white/50"
-                          />
-                        ) : (
-                          <div
-                            aria-hidden="true"
-                            className="mx-auto mb-1.5 w-16 h-1 bg-sky-100/40"
-                          />
-                        )}
-
-                        <CollectibleCard
-                          card={def}
-                          finishId={instance.finishId}
-                          serial={instance.serial}
-                          pulledAt={instance.pulledAt}
-                          size="md"
-                          lightsOffActive={lightsOff}
-                          externalTilt={{ x: 6, y: (shelfLightX - 50) * 0.2 }}
-                          onClick={() => onInspectCard(instance)}
-                        />
-                      </div>
-
-                      {/* Acrylic / Brass Display Stand Pedestal */}
-                      <div className="w-40 h-3 bg-gradient-to-b from-[#3F3F46] to-[#18181B] border-x border-b border-white/20" />
-                      <div className="mt-2.5 flex items-center gap-3 text-[11px] text-white/75">
-                        <button
-                          type="button"
-                          onClick={() => toggleCaseType(instance.instanceId)}
-                          className="underline underline-offset-4 hover:text-white"
-                        >
-                          {isOneTouch ? 'One-Touch' : 'Toploader'}
-                        </button>
-                        <span aria-hidden="true">·</span>
-                        <button
-                          type="button"
-                          onClick={() => removeShowcaseCard(instance.instanceId)}
-                          className="text-white/55 hover:text-white"
-                        >
-                          Retirar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        <ShowcaseStudio
+          config={resolvedShowcaseConfig}
+          cards={cards}
+          onChangeConfig={handleChangeShowcaseConfig}
+          onInspectCard={onInspectCard}
+        />
       )}
     </section>
   );

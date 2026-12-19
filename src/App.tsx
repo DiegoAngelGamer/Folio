@@ -16,6 +16,7 @@ import {
   captureAllGameSaveData,
   clearAllLocalData,
   loadChristmasEventModalSeen,
+  loadDaglatroProfile,
   loadExpeditionState,
   loadGoldenEventEndsAt,
   loadGoldenEventExtensions,
@@ -24,6 +25,7 @@ import {
   loadSeenAlerts,
   loadSeenHelpSections,
   loadThemeMode,
+  loadTradeDisplayName,
   saveChristmasEventModalSeen,
   restoreAllGameSaveData,
   saveExpeditionState,
@@ -34,6 +36,7 @@ import {
   saveSeenAlerts,
   saveSeenHelpSections,
   saveThemeMode,
+  saveTradeDisplayName,
   type SeenAlertsState,
   type ThemeMode,
 } from './services/storageService';
@@ -44,6 +47,7 @@ import type {
   OwnedCardInstance,
   PackSpec,
   PackTokenDrop,
+  PlayerProfileState,
 } from './types/cards';
 import {
   acknowledgeAlertIds,
@@ -58,7 +62,10 @@ import {
   BOOK_CATEGORY_REWARDS,
   BOOK_SERIES_REWARDS,
   evaluateBookCompletionRewards,
+  getAlbumOptimalSummary,
 } from './utils/bookLogic';
+import { createDefaultDaglatroProfile } from './utils/daglatroEngine';
+import { ensurePlayerProfile, resolveAvatarCard } from './utils/profileLogic';
 import {
   CHRISTMAS_TOKEN_IMAGE_URL,
   computeCollectionStats,
@@ -93,6 +100,7 @@ import {
   toggleMarketLockKey,
   type GoldenEventExtensionResult,
 } from './utils/gameLogic';
+import { syncShowcaseSlotsFromConfig } from './utils/showcaseLogic';
 import {
   computeDaglatroStatsFromTransition,
   type DaglatroRunState,
@@ -158,7 +166,19 @@ import {
   SantaEventCountdownBanner,
 } from './components/ChristmasTokenEventUI';
 import { CreditsModal } from './components/CreditsModal';
-import { SaveLoadModal } from './components/SaveLoadModal';
+import { FriendProfileModal } from './components/FriendProfileModal';
+import { ProfileAvatarCrop } from './components/ProfileAvatarCrop';
+import { ProfileModal, type ProfileTab } from './components/ProfileModal';
+import { TradeInviteToast } from './components/TradeInviteToast';
+import { useSocialPresence } from './hooks/useSocialPresence';
+import { getUnlockedBadgeIds } from './utils/badgeLogic';
+import { buildProfileStatEntry, hasPlayedDaglatro, PROFILE_STAT_DEFS } from './utils/profileLogic';
+import { ensureShowcaseConfig } from './utils/showcaseLogic';
+import {
+  buildPublicProfileSnapshot,
+  type FriendRecord,
+  type TradeInvitePayload,
+} from './utils/socialLogic';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip } from './components/TacticalUI';
 
 function lazyWithRetry<T extends ComponentType<any>>(
@@ -246,6 +266,7 @@ function FolioStudioApp() {
     return new URLSearchParams(window.location.search).get('autostart') === '1';
   });
   const [activeNav, setActiveNav] = useState<NavSection>('packs');
+  const [albumInitialMode, setAlbumInitialMode] = useState<'album' | 'showcase'>('album');
   const [collectionTabKey, setCollectionTabKey] = useState<'cards' | 'wildcard' | 'stats'>('cards');
   const [muted, setMuted] = useState(false);
   const [christmasMusicEnabled, setChristmasMusicEnabled] = useState(false);
@@ -275,6 +296,17 @@ function FolioStudioApp() {
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [saveLoadOpen, setSaveLoadOpen] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('profile');
+  const [viewingFriendId, setViewingFriendId] = useState<string | null>(null);
+  const [pendingTradeInviteTarget, setPendingTradeInviteTarget] = useState<{
+    friend: FriendRecord;
+    nonce: number;
+  } | null>(null);
+  const [pendingTradeJoinCode, setPendingTradeJoinCode] = useState<{
+    code: string;
+    nonce: number;
+  } | null>(null);
+  const tradeActionNonceRef = useRef(0);
   const [resetEpoch, setResetEpoch] = useState(0);
   const [pendingHiddenRefund, setPendingHiddenRefund] = useState(0);
   const [isPackOpening, setIsPackOpening] = useState(false);
@@ -1058,6 +1090,183 @@ function FolioStudioApp() {
   }, [pendingSantaTrigger, entered, isPackOpening, isTokenCelebrating, isJimboOpen, activateSantaEvent]);
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
+  const currentProfile = useMemo(
+    () => ensurePlayerProfile(state.profile, loadTradeDisplayName()),
+    [state.profile]
+  );
+  const headerAvatarCard = useMemo(
+    () => resolveAvatarCard(currentProfile, state.cards),
+    [currentProfile, state.cards]
+  );
+  const favoriteInstanceIdSet = useMemo(
+    () => new Set(state.favoriteCardInstanceIds ?? []),
+    [state.favoriteCardInstanceIds]
+  );
+  const albumOptimalSummary = useMemo(
+    () => getAlbumOptimalSummary(BOOK_SERIES, state.cards, state.albumSlots),
+    [state.cards, state.albumSlots]
+  );
+  const liveDaglatroProfile = useMemo(
+    () => loadDaglatroProfile(() => createDefaultDaglatroProfile()),
+    // Re-read from storage when opening the Profile modal or resetting
+    [saveLoadOpen, resetEpoch, state.daglatroStats]
+  );
+
+  const publicProfileSnapshot = useMemo(() => {
+    const daglatroPlayed = hasPlayedDaglatro(liveDaglatroProfile, state);
+    const statEntries = PROFILE_STAT_DEFS.map((def) =>
+      buildProfileStatEntry(
+        def.key,
+        state,
+        stats,
+        liveDaglatroProfile,
+        daglatroPlayed,
+        albumOptimalSummary.optimalCardCount
+      )
+    );
+    return buildPublicProfileSnapshot({
+      profile: currentProfile,
+      cards: state.cards,
+      avatarCard: headerAvatarCard,
+      favoriteCardInstanceIds: state.favoriteCardInstanceIds ?? [],
+      showcaseConfig: ensureShowcaseConfig(state),
+      unlockedBadgeIds: getUnlockedBadgeIds(state, currentProfile),
+      statEntries,
+    });
+  }, [currentProfile, state, stats, liveDaglatroProfile, albumOptimalSummary.optimalCardCount, headerAvatarCard]);
+
+  const social = useSocialPresence({
+    enabled: entered,
+    playerId: currentProfile.playerId,
+    snapshot: publicProfileSnapshot,
+    onTradeInviteReceived: (invite) => {
+      soundEngine.playTradeConfirmPrompt();
+      showToast(`Invitación de intercambio de ${invite.from.username}`);
+    },
+    onTradeInviteStatus: (ev) => {
+      if (ev.status === 'sent') {
+        showToast(`Invitación enviada a ${ev.targetName}`);
+      } else if (ev.status === 'offline') {
+        showToast(`${ev.targetName} está desconectado ahora mismo.`);
+      } else if (ev.status === 'accepted') {
+        soundEngine.playCardSnap();
+        showToast(`${ev.targetName} ha aceptado tu invitación y se está uniendo.`);
+      } else if (ev.status === 'declined') {
+        showToast(`${ev.targetName} ha rechazado la invitación de intercambio.`);
+      }
+    },
+    onFriendAddedByOther: (notice) => {
+      soundEngine.playCardSnap();
+      showToast(`${notice.from.username} te ha agregado como amigo.`);
+    },
+  });
+
+  const existingFriendIds = useMemo(
+    () => new Set(social.friends.map((f) => f.playerId)),
+    [social.friends]
+  );
+
+  const viewingFriend = useMemo(
+    () =>
+      viewingFriendId
+        ? social.friends.find((f) => f.playerId === viewingFriendId) ?? null
+        : null,
+    [viewingFriendId, social.friends]
+  );
+
+  const handleOpenFriendProfile = useCallback(
+    (friend: FriendRecord) => {
+      setViewingFriendId(friend.playerId);
+      social.refreshFriendProfile(friend.playerId);
+    },
+    [social]
+  );
+
+  const handleLaunchInviteTradeWithFriend = useCallback((friend: FriendRecord) => {
+    setViewingFriendId(null);
+    setSaveLoadOpen(false);
+    setActiveNav('trade');
+    tradeActionNonceRef.current += 1;
+    setPendingTradeInviteTarget({ friend, nonce: tradeActionNonceRef.current });
+  }, []);
+
+  const handleInviteFriendToExistingRoom = useCallback(
+    (friend: FriendRecord, roomCode: string) => {
+      const sent = social.sendTradeInvite(friend.playerId, roomCode);
+      if (!sent) {
+        showToast('No hay conexión con el servidor social para enviar la invitación.');
+      }
+    },
+    [social, showToast]
+  );
+
+  const handleAcceptIncomingTradeInvite = useCallback(
+    (invite: TradeInvitePayload) => {
+      social.respondTradeInvite(invite, true);
+      setViewingFriendId(null);
+      setSaveLoadOpen(false);
+      setActiveNav('trade');
+      tradeActionNonceRef.current += 1;
+      setPendingTradeJoinCode({ code: invite.roomCode, nonce: tradeActionNonceRef.current });
+    },
+    [social]
+  );
+
+  const handleDeclineIncomingTradeInvite = useCallback(
+    (invite: TradeInvitePayload) => {
+      social.respondTradeInvite(invite, false);
+    },
+    [social]
+  );
+
+  const handleAddFriendBackFromNotice = useCallback(
+    (playerId: string, noticeId: string) => {
+      social.addFriend(playerId);
+      social.dismissFriendNotice(noticeId);
+    },
+    [social]
+  );
+
+  // Ensure every player receives and persists a unique Player ID automatically on first entry
+  useEffect(() => {
+    if (!state.profile || !state.profile.playerId) {
+      const initialized = ensurePlayerProfile(state.profile, loadTradeDisplayName());
+      commitState((prev) => ({
+        ...prev,
+        profile: prev.profile?.playerId ? prev.profile : initialized,
+      }));
+    }
+  }, [state.profile, commitState]);
+
+  const handleUpdateProfile = useCallback(
+    (nextProfile: PlayerProfileState) => {
+      if (nextProfile.username) {
+        saveTradeDisplayName(nextProfile.username);
+      }
+      commitState((prev) => ({
+        ...prev,
+        profile: nextProfile,
+      }));
+    },
+    [commitState]
+  );
+
+  const handleToggleFavorite = useCallback(
+    (instanceId: string) => {
+      commitState((prev) => {
+        const current = prev.favoriteCardInstanceIds ?? [];
+        const exists = current.includes(instanceId);
+        return {
+          ...prev,
+          favoriteCardInstanceIds: exists
+            ? current.filter((id) => id !== instanceId)
+            : [instanceId, ...current],
+        };
+      });
+    },
+    [commitState]
+  );
+
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
   const arenaUnlocked = useMemo(() => isPokemonArenaUnlocked(state.cards), [state.cards]);
   const isBalatroRevealed = useMemo(() => isBalatroContentUnlocked(state), [state]);
@@ -1098,7 +1307,7 @@ function FolioStudioApp() {
     hasInspectingCard: Boolean(inspectingCard),
     wildcardOpen,
     creditsOpen,
-    saveLoadOpen,
+    saveLoadOpen: saveLoadOpen || Boolean(viewingFriendId),
     hasActiveHelpSection: activeHelpSection !== null || goldenAnnouncementOpen,
     isTutorialFullscreen,
     isDaglatroMusicPromptPending,
@@ -1936,6 +2145,20 @@ function FolioStudioApp() {
     [openSectionHelp]
   );
 
+  const wildcardInstance = useMemo<OwnedCardInstance | null>(
+    () =>
+      wildcardOpen
+        ? {
+            instanceId: 'wildcard',
+            cardId: WILDCARD_CARD.id,
+            finishId: wildcardFinish,
+            serial: FINISH_MAP[wildcardFinish].order,
+            pulledAt: new Date().toISOString(),
+          }
+        : null,
+    [wildcardOpen, wildcardFinish]
+  );
+
   const cardInspectorModal =
     wildcardOpen || inspectingCard ? (
       <Suspense
@@ -1949,20 +2172,12 @@ function FolioStudioApp() {
         }
       >
         <CardInspectorModal
-          instance={
-            wildcardOpen
-              ? {
-                  instanceId: 'wildcard',
-                  cardId: WILDCARD_CARD.id,
-                  finishId: wildcardFinish,
-                  serial: FINISH_MAP[wildcardFinish].order,
-                  pulledAt: new Date().toISOString(),
-                }
-              : inspectingCard
-          }
+          instance={wildcardInstance ?? inspectingCard}
           isWildcardMode={wildcardOpen}
           ownedCardIds={ownedCardIds}
           ownedFinishIds={ownedFinishIds}
+          isFavorite={Boolean(inspectingCard && favoriteInstanceIdSet.has(inspectingCard.instanceId))}
+          onToggleFavorite={handleToggleFavorite}
           onChangeWildcardFinish={(fid) => setWildcardFinish(fid)}
           onWildcardFinishTested={handleWildcardFinishTested}
           onDeepInspect={handleDeepInspect}
@@ -2487,18 +2702,44 @@ function FolioStudioApp() {
               >
                 Créditos
               </TacticalButton>
-              <TacticalButton
+              <button
                 type="button"
-                variant="hazard"
-                size="sm"
                 onClick={() => {
                   soundEngine.playUiSwitch('tab');
+                  setProfileInitialTab('profile');
                   setSaveLoadOpen(true);
                 }}
-                data-testid="header-save-load-btn"
+                data-testid="header-profile-btn"
+                title={`Abrir perfil de ${currentProfile.username} (${currentProfile.playerId})`}
+                className="relative group inline-flex items-center gap-2 pl-1 pr-2.5 py-1 chamfer-sm border border-[#111316] dark:border-[#FFE600]/80 bg-[#111316] text-white dark:bg-[#161D29] hover:border-[#FFE600] hover:bg-[#1D2433] transition-colors cursor-pointer shrink-0"
               >
-                Partida
-              </TacticalButton>
+                <span className="relative shrink-0">
+                  <ProfileAvatarCrop
+                    avatar={currentProfile.avatar}
+                    card={headerAvatarCard}
+                    username={currentProfile.username}
+                    sizeClass="w-7 h-7"
+                    shape="circle"
+                    compact
+                    className="border border-[#FFE600]"
+                  />
+                  {social.status === 'online' && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border border-[#111316]"
+                    />
+                  )}
+                </span>
+                <span className="font-display text-xs font-bold tracking-wide max-w-[6.5rem] truncate text-[#FFE600]">
+                  {currentProfile.username}
+                </span>
+                {(social.incomingInvites.length > 0 || social.friendNotices.length > 0) && (
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse shrink-0"
+                  />
+                )}
+              </button>
             </div>
           </div>
 
@@ -2891,13 +3132,22 @@ function FolioStudioApp() {
                 cards={state.cards}
                 albumSlots={state.albumSlots}
                 showcaseSlots={state.showcaseSlots}
+                showcaseConfig={state.showcaseConfig}
                 claimedBookRewards={state.claimedBookRewards}
+                initialMode={albumInitialMode}
                 balatroUnlocked={isBalatroRevealed}
                 onUpdateAlbumSlots={(nextSlots) =>
                   commitState((prev) => ({ ...prev, albumSlots: nextSlots }))
                 }
                 onUpdateShowcaseSlots={(nextShowcase) =>
                   commitState((prev) => ({ ...prev, showcaseSlots: nextShowcase }))
+                }
+                onUpdateShowcaseConfig={(nextConfig) =>
+                  commitState((prev) => ({
+                    ...prev,
+                    showcaseConfig: nextConfig,
+                    showcaseSlots: syncShowcaseSlotsFromConfig(nextConfig),
+                  }))
                 }
                 onInspectCard={(card) => {
                   setWildcardOpen(false);
@@ -3027,6 +3277,12 @@ function FolioStudioApp() {
                 state={state}
                 balatroUnlocked={isBalatroRevealed}
                 deployedCardIds={deployedCardIds}
+                friends={social.friends}
+                pendingInviteTarget={pendingTradeInviteTarget}
+                onPendingInviteConsumed={() => setPendingTradeInviteTarget(null)}
+                pendingJoinRoomCode={pendingTradeJoinCode}
+                onPendingJoinConsumed={() => setPendingTradeJoinCode(null)}
+                onInviteFriendToRoom={handleInviteFriendToExistingRoom}
                 onCompleteTradeSwap={handleCompleteTradeSwap}
                 onInspectCard={(card) => {
                   setWildcardOpen(false);
@@ -3131,18 +3387,63 @@ function FolioStudioApp() {
           />
         )}
 
-        {/* Save / Load & Danger Reset Modal */}
+        {/* Player Profile Modal (contains Profile dossier, Friends, Badges, Avatar Studio, Settings, and embedded Partida Save/Load) */}
         {saveLoadOpen && (
-          <SaveLoadModal
+          <ProfileModal
             open={saveLoadOpen}
+            initialTab={profileInitialTab}
+            collector={state}
+            profile={currentProfile}
+            stats={stats}
+            optimalCardsCount={albumOptimalSummary.optimalCardCount}
+            daglatroProfile={liveDaglatroProfile}
+            socialStatus={social.status}
+            friends={social.friends}
+            isAddingFriend={social.isAddingFriend}
+            socialError={social.lastError}
+            socialSuccess={social.lastSuccess}
+            onAddFriend={social.addFriend}
+            onRemoveFriend={social.removeFriend}
+            onOpenFriendProfile={handleOpenFriendProfile}
+            onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
+            onClearSocialFeedback={social.clearFeedback}
+            onUpdateProfile={handleUpdateProfile}
+            onToggleFavorite={handleToggleFavorite}
+            onInspectCard={(card) => setInspectingCard(card)}
             onCaptureSaveData={handleCaptureSaveData}
             onRestoreSaveData={handleRestoreSaveData}
             onActivateGoldenEvent={activateGoldenEvent}
             onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
             onResetAllData={handleResetAllData}
+            onOpenShowcase={() => {
+              setAlbumInitialMode('showcase');
+              setActiveNav('album');
+            }}
             onClose={() => setSaveLoadOpen(false)}
           />
         )}
+
+        {/* Friend Public Profile Viewer */}
+        {viewingFriend && (
+          <FriendProfileModal
+            friend={viewingFriend}
+            onClose={() => setViewingFriendId(null)}
+            onInviteToTrade={handleLaunchInviteTradeWithFriend}
+            onRemoveFriend={social.removeFriend}
+            onInspectCard={(card) => setInspectingCard(card)}
+          />
+        )}
+
+        {/* Live Trade Invitation & Friend Notices Toast */}
+        <TradeInviteToast
+          invites={social.incomingInvites}
+          friendNotices={social.friendNotices}
+          existingFriendIds={existingFriendIds}
+          onAcceptInvite={handleAcceptIncomingTradeInvite}
+          onDeclineInvite={handleDeclineIncomingTradeInvite}
+          onAddFriendBack={handleAddFriendBackFromNotice}
+          onDismissNotice={social.dismissFriendNotice}
+        />
 
         {/* Manual Christmas Token Pullout Animation (via "xmastoken" code) */}
         {manualChristmasTokenReveal && (

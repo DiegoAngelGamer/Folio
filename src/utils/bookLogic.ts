@@ -20,6 +20,7 @@ export interface BookSeriesSummary {
   ready: number;
   ownedUnique: number;
   optimal: number;
+  optimalReplace: number;
 }
 
 export function isMaxRarityCard(card: CardDefinition): boolean {
@@ -33,6 +34,14 @@ export function isOptimalFinishForCard(
   card: Pick<CardDefinition, 'defaultFinishId'>
 ): boolean {
   return finishId === card.defaultFinishId || finishId === 'lenticular';
+}
+
+export function hasOptimalReplacementAvailable(slot: BookSlotView): boolean {
+  return (
+    slot.status === 'placed' &&
+    !slot.isOptimalPlaced &&
+    slot.availableCopies.some((copy) => isOptimalFinishForCard(copy.finishId, slot.card))
+  );
 }
 
 /**
@@ -201,6 +210,7 @@ export function getBookSeriesSummary(
   let ready = 0;
   let ownedUnique = 0;
   let optimal = 0;
+  let optimalReplace = 0;
 
   for (const cat of series.categories) {
     for (const cardId of cat.cardIds) {
@@ -213,6 +223,8 @@ export function getBookSeriesSummary(
         ownedUnique += 1;
         if (view.isOptimalPlaced) {
           optimal += 1;
+        } else if (hasOptimalReplacementAvailable(view)) {
+          optimalReplace += 1;
         }
       } else if (view.status === 'ready') {
         ready += 1;
@@ -221,7 +233,7 @@ export function getBookSeriesSummary(
     }
   }
 
-  return { total, placed, ready, ownedUnique, optimal };
+  return { total, placed, ready, ownedUnique, optimal, optimalReplace };
 }
 
 export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
@@ -283,6 +295,10 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'math-edo-vectorial': 360,
   'math-geometria-topologia': 380,
   'math-universales': 600,
+  'vt-neuroverso': 380,
+  'vt-iconos': 340,
+  'vt-hololive-jp': 420,
+  'vt-hololive-myth': 400,
 };
 
 export const BOOK_SERIES_REWARDS: Record<string, number> = {
@@ -300,6 +316,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   balatro: 3600,
   'archivo-base': 1200,
   especial: 500,
+  vtubers: 1200,
 };
 
 export function getCategoryRewardKey(categoryId: string): string {

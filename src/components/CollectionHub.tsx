@@ -253,6 +253,7 @@ export const CollectionHub = memo(function CollectionHub({
       { label: 'BioShock', owned: stats.bioshockCount, total: totalCatalogBySeries.get('BioShock') ?? 0 },
       { label: 'Warframe', owned: stats.warframeCount, total: totalCatalogBySeries.get('Warframe') ?? 0 },
       { label: 'Matemáticas', owned: stats.matematicasCount, total: totalCatalogBySeries.get('Matemáticas') ?? 0 },
+      { label: 'VTubers', owned: stats.vtubersCount, total: totalCatalogBySeries.get('VTubers') ?? 0 },
       { label: 'Pokémon', owned: stats.pokemonCount, total: stats.totalPokemonCatalogCards },
       ...(isBalatroUnlocked
         ? [{ label: 'Balatro', owned: stats.balatroCount, total: stats.totalBalatroCatalogCards }]
@@ -978,7 +979,7 @@ export const CollectionHub = memo(function CollectionHub({
                 <ChamferPanel variant="slate" cut="sm" innerClassName="p-3 space-y-0.5">
                   <p className="text-[#525866] dark:text-[#9AA3AF]">En vitrina</p>
                   <p className="font-mono-num text-base font-semibold text-[#111316] dark:text-[#F8FAFC]">
-                    {state.showcaseSlots.length} / 6
+                    {state.showcaseSlots.length} / 8
                   </p>
                 </ChamferPanel>
                 <ChamferPanel variant="slate" cut="sm" innerClassName="p-3 space-y-0.5">

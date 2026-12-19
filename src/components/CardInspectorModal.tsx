@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Eye,
   Flame,
+  Heart,
   Lightbulb,
   Maximize2,
   Minimize2,
@@ -55,6 +56,8 @@ interface CardInspectorModalProps {
   ownedCardIds?: Set<string>;
   ownedFinishIds?: Set<string>;
   onClose: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (instanceId: string) => void;
   onChangeWildcardFinish?: (finishId: FinishId) => void;
   onWildcardFinishTested?: (finishId: FinishId) => void;
   onDeepInspect?: () => void;
@@ -71,6 +74,8 @@ export function CardInspectorModal({
   ownedCardIds,
   ownedFinishIds,
   onClose,
+  isFavorite = false,
+  onToggleFavorite,
   onChangeWildcardFinish,
   onWildcardFinishTested,
   onDeepInspect,
@@ -481,6 +486,9 @@ export function CardInspectorModal({
     setQuoteIndex(0);
   }, [sessionKey, previewCardId]);
 
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+
   useEffect(() => {
     if (!sessionKey) return;
     const el = stageRef.current;
@@ -490,16 +498,15 @@ export function CardInspectorModal({
       e.stopPropagation();
       const normalizedDelta =
         e.deltaMode === 1 ? e.deltaY * 28 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
-      setZoom((prev) => {
-        const nextZoom = computeWheelZoomStep(prev, normalizedDelta);
-        if (
-          nextZoom >= 4.5 &&
-          (Math.abs(panOffsetRef.current.x) > 0.04 || Math.abs(panOffsetRef.current.y) > 0.04)
-        ) {
-          onDeepInspect?.();
-        }
-        return nextZoom;
-      });
+      const nextZoom = computeWheelZoomStep(zoomRef.current, normalizedDelta);
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+      if (
+        nextZoom >= 4.5 &&
+        (Math.abs(panOffsetRef.current.x) > 0.04 || Math.abs(panOffsetRef.current.y) > 0.04)
+      ) {
+        onDeepInspect?.();
+      }
     };
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => el.removeEventListener('wheel', handleWheel);
@@ -982,6 +989,7 @@ export function CardInspectorModal({
     pokemon: 'Pokémon',
     balatro: 'Balatro',
     matematicas: 'Matemáticas',
+    vtubers: 'VTubers',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };
@@ -1796,6 +1804,31 @@ export function CardInspectorModal({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {!isWildcardMode && instance && onToggleFavorite && (
+                    <button
+                      type="button"
+                      data-testid="inspector-favorite-btn-mobile"
+                      aria-pressed={isFavorite}
+                      aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+                      onClick={() => {
+                        haptics.tap();
+                        soundEngine.playCardSnap();
+                        onToggleFavorite(instance.instanceId);
+                      }}
+                      className={`lg:hidden w-10 h-10 rounded-full flex items-center justify-center border transition-all cursor-pointer shrink-0 ${
+                        isFavorite
+                          ? 'bg-[#F43F5E] border-[#F43F5E] text-white shadow-[0_0_14px_rgba(244,63,94,0.55)] scale-105'
+                          : isProdigiousLightStage
+                          ? 'bg-white/90 border-[#CBD5E1] text-[#334155] hover:border-[#F43F5E] hover:text-[#F43F5E]'
+                          : 'bg-[#272D38] border-white/15 text-[#CBD2D9] hover:border-[#F43F5E] hover:text-[#F43F5E]'
+                      }`}
+                    >
+                      <Heart
+                        className={`w-4.5 h-4.5 ${isFavorite ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
                   {isMobile && isFullscreen && (
                     <button
                       type="button"
@@ -2408,21 +2441,49 @@ export function CardInspectorModal({
                 </h2>
                 <p className={`text-sm mt-0.5 ${panelSubCls}`}>{cardDef.subtitle}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.dismiss();
-                  onClose();
-                }}
-                aria-label="Cerrar inspector"
-                className={`hidden lg:flex min-h-[40px] min-w-[40px] items-center justify-center chamfer-sm p-2 border cursor-pointer transition-colors ${
-                  isLightPanel
-                    ? 'border-[#CBD5E1] text-[#334155] hover:text-[#0F172A] hover:border-[#0F172A] bg-white'
-                    : 'border-[#3B414D] text-[#CBD2D9] hover:text-[#FFE600] hover:border-[#FFE600]'
-                }`}
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {!isWildcardMode && instance && onToggleFavorite && (
+                  <button
+                    type="button"
+                    data-testid="inspector-favorite-btn"
+                    aria-pressed={isFavorite}
+                    aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+                    title={isFavorite ? 'Quitar de tus cartas favoritas' : 'Marcar como carta favorita'}
+                    onClick={() => {
+                      haptics.tap();
+                      soundEngine.playCardSnap();
+                      onToggleFavorite(instance.instanceId);
+                    }}
+                    className={`hidden lg:flex w-10 h-10 rounded-full items-center justify-center border transition-all cursor-pointer shrink-0 ${
+                      isFavorite
+                        ? 'bg-[#F43F5E] border-[#F43F5E] text-white shadow-[0_0_16px_rgba(244,63,94,0.55)] scale-105'
+                        : isLightPanel
+                        ? 'bg-white border-[#CBD5E1] text-[#475569] hover:border-[#F43F5E] hover:text-[#F43F5E]'
+                        : 'bg-[#1D222D] border-[#3B414D] text-[#CBD2D9] hover:border-[#F43F5E] hover:text-[#F43F5E]'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-4.5 h-4.5 transition-transform ${isFavorite ? 'fill-current scale-110' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.dismiss();
+                    onClose();
+                  }}
+                  aria-label="Cerrar inspector"
+                  className={`hidden lg:flex min-h-[40px] min-w-[40px] items-center justify-center chamfer-sm p-2 border cursor-pointer transition-colors ${
+                    isLightPanel
+                      ? 'border-[#CBD5E1] text-[#334155] hover:text-[#0F172A] hover:border-[#0F172A] bg-white'
+                      : 'border-[#3B414D] text-[#CBD2D9] hover:text-[#FFE600] hover:border-[#FFE600]'
+                  }`}
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div className={`border-t ${panelDividerCls} pt-4 space-y-3`}>

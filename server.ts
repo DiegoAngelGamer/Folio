@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { attachArenaWebSocketServer } from './server/arenaRoomHub';
+import { attachSocialWebSocketServer } from './server/socialHub';
 import { attachTradeWebSocketServer } from './server/tradeRoomHub';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -342,6 +343,9 @@ async function startServer() {
     httpServer.on('upgrade', handler);
   });
   attachArenaWebSocketServer((handler) => {
+    httpServer.on('upgrade', handler);
+  });
+  attachSocialWebSocketServer((handler) => {
     httpServer.on('upgrade', handler);
   });
 

@@ -23,6 +23,7 @@ import {
   setManualPerformanceModeEnabled,
 } from '../utils/hardwareAcceleration';
 import type { FullGameSavePayload } from '../utils/saveCodec';
+import { normalizeShowcaseConfig } from '../utils/showcaseLogic';
 
 const LOCAL_STATE_KEY = 'folio_collector_state_v1';
 const THEME_MODE_KEY = 'folio_theme_mode_v1';
@@ -33,6 +34,8 @@ const CHRISTMAS_EVENT_MODAL_SEEN_KEY = 'folio_christmas_event_seen_v1';
 const TRADE_NAME_KEY = 'folio_trade_display_name_v1';
 const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
 const PACK_COOLDOWN_UNTIL_KEY = 'folio_pack_cooldown_until_v1';
+const SOCIAL_AUTH_SECRET_KEY = 'folio_social_auth_secret_v1';
+const SOCIAL_FRIENDS_CACHE_KEY = 'folio_social_friends_v1';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -126,6 +129,45 @@ export function loadTradeDisplayName(): string {
 export function saveTradeDisplayName(name: string): void {
   try {
     localStorage.setItem(TRADE_NAME_KEY, name.trim().slice(0, 32) || 'Coleccionista');
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function getOrCreateSocialAuthSecret(): string {
+  try {
+    const existing = localStorage.getItem(SOCIAL_AUTH_SECRET_KEY);
+    if (existing && existing.length >= 16) return existing;
+    const bytes = new Uint8Array(18);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) {
+        bytes[i] = Math.floor(Math.random() * 256);
+      }
+    }
+    const secret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(SOCIAL_AUTH_SECRET_KEY, secret);
+    return secret;
+  } catch {
+    return `sec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+  }
+}
+
+export function loadCachedSocialFriends<T>(): T[] {
+  try {
+    const raw = localStorage.getItem(SOCIAL_FRIENDS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedSocialFriends<T>(friends: T[]): void {
+  try {
+    localStorage.setItem(SOCIAL_FRIENDS_CACHE_KEY, JSON.stringify(friends));
   } catch {
     // Ignore storage issues
   }
@@ -276,6 +318,10 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
     showcaseSlots: Array.isArray(parsed.showcaseSlots)
       ? parsed.showcaseSlots.filter((s): s is string => typeof s === 'string' && s.length > 0)
       : fallback.showcaseSlots,
+    showcaseConfig:
+      parsed.showcaseConfig && typeof parsed.showcaseConfig === 'object'
+        ? normalizeShowcaseConfig(parsed.showcaseConfig, Array.isArray(parsed.showcaseSlots) ? parsed.showcaseSlots : fallback.showcaseSlots)
+        : undefined,
     unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
       ? Array.from(new Set(parsed.unlockedAchievements.map(String)))
       : [],
@@ -529,6 +575,8 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(PACK_COOLDOWN_UNTIL_KEY);
     localStorage.removeItem('folio_daglatro_music_v1');
     localStorage.removeItem('folio_performance_mode_v1');
+    localStorage.removeItem(SOCIAL_AUTH_SECRET_KEY);
+    localStorage.removeItem(SOCIAL_FRIENDS_CACHE_KEY);
   } catch {
     // Ignore storage issues
   }

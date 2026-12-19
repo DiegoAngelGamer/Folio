@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CardDefinition, FinishId } from '../types/cards';
 import {
   getLoadedCardImageSrc,
@@ -28,6 +28,9 @@ export function CardArt({
   lightsOff = false,
   onReadyChange,
 }: CardArtProps) {
+  const onReadyChangeRef = useRef(onReadyChange);
+  onReadyChangeRef.current = onReadyChange;
+
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
     card.imageUrl ? getLoadedCardImageSrc(card.imageUrl) : null
   );
@@ -48,7 +51,7 @@ export function CardArt({
       setResolvedSrc(null);
       setImgLoaded(true);
       setCorsFallback(false);
-      onReadyChange?.(true);
+      onReadyChangeRef.current?.(true);
       return;
     }
 
@@ -58,7 +61,7 @@ export function CardArt({
     setImgLoaded(readyNow);
     setCorsFallback(false);
     if (readyNow) {
-      onReadyChange?.(true);
+      onReadyChangeRef.current?.(true);
     }
 
     return loadCardImage(
@@ -67,13 +70,13 @@ export function CardArt({
         setResolvedSrc(img.src);
         setImgLoaded(true);
         setCorsFallback(false);
-        onReadyChange?.(true);
+        onReadyChangeRef.current?.(true);
       },
       () => {
         setCorsFallback(true);
       }
     );
-  }, [card.id, card.imageUrl, retryEpoch, onReadyChange]);
+  }, [card.id, card.imageUrl, retryEpoch]);
 
   const isSolidGold = finishId === 'oro-macizo';
   const isCryoBlock = finishId === 'bajo-cero';

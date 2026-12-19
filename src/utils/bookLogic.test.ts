@@ -8,6 +8,7 @@ import {
   MATEMATICAS_SCIENTIST_CARDS,
   POKEMON_CARDS,
   PRODIGIOUS_CARDS,
+  VTUBERS_CARDS,
 } from '../data/catalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
@@ -647,7 +648,11 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
   assert.equal(
     illustratedCards.length,
-    181 + POKEMON_CARDS.length + BALATRO_CARDS.length + MATEMATICAS_SCIENTIST_CARDS.length
+    181 +
+      POKEMON_CARDS.length +
+      BALATRO_CARDS.length +
+      MATEMATICAS_SCIENTIST_CARDS.length +
+      VTUBERS_CARDS.length
   );
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);

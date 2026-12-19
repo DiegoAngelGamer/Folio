@@ -4,6 +4,7 @@ import {
   BALATRO_CARDS,
   BOOK_SERIES,
   PRODIGIOUS_CARDS,
+  VTUBERS_CARD_IDS,
   WILDCARD_CARD,
 } from '../data/catalog';
 import {
@@ -167,12 +168,20 @@ const NEWLY_DISAMBIGUATED_CARD_IDS = [
   'prod-uma-eishin-flash',
   'prod-juan-bosco',
 ];
-const DISAMBIGUATED_CARD_ID_SET = new Set(NEWLY_DISAMBIGUATED_CARD_IDS);
+const DISAMBIGUATED_CARD_ID_SET = new Set([
+  ...NEWLY_DISAMBIGUATED_CARD_IDS,
+  ...VTUBERS_CARD_IDS,
+  'prod-neuro-evil-concert',
+  'vt-ironmouse-e',
+]);
 const CATALOG_CARD_IDS: string[] = Array.from(
   new Set([
     ...ALL_COLLECTIBLE_CARDS.filter((c) => !DISAMBIGUATED_CARD_ID_SET.has(c.id)).map((c) => c.id),
     WILDCARD_CARD.id,
     ...NEWLY_DISAMBIGUATED_CARD_IDS,
+    ...VTUBERS_CARD_IDS.filter((id) => id !== 'vt-ironmouse-e'),
+    'prod-neuro-evil-concert',
+    'vt-ironmouse-e',
   ])
 );
 const CATALOG_CARD_INDEX = new Map<string, number>(CATALOG_CARD_IDS.map((id, i) => [id, i]));
@@ -195,6 +204,7 @@ const CANONICAL_PACK_IDS: PackTypeId[] = [
   'matematicas',
   'navideno',
   'navideno-poke-balatro',
+  'vtubers',
 ];
 const PACK_IDS: PackTypeId[] = Array.from(
   new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...ALL_PACKS.map((p) => p.id)])

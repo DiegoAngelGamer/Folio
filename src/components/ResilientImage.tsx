@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ImgHTMLAttributes } from 'react';
+import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 'react';
 import {
   getLoadedCardImageSrc,
   getResilientImageCandidates,
@@ -25,6 +25,8 @@ export function ResilientImage({
 }: ResilientImageProps) {
   const [candIndex, setCandIndex] = useState(0);
   const [retryEpoch, setRetryEpoch] = useState(0);
+  const onAllFailedRef = useRef(onAllFailed);
+  onAllFailedRef.current = onAllFailed;
 
   const candidates = useMemo(() => {
     if (!src) return [];
@@ -49,13 +51,13 @@ export function ResilientImage({
 
   useEffect(() => {
     if (!src || candidates.length === 0 || candIndex < candidates.length) return;
-    onAllFailed?.();
+    onAllFailedRef.current?.();
     const timer = window.setTimeout(() => {
       setCandIndex(0);
       setRetryEpoch((n) => n + 1);
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [src, candidates.length, candIndex, onAllFailed]);
+  }, [src, candidates.length, candIndex]);
 
   const activeSrc = candidates[candIndex];
   if (!activeSrc) return null;

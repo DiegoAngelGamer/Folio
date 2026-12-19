@@ -733,6 +733,7 @@ const PACK_FEATURED_IDS: Record<PackTypeId, string[]> = {
   pokemon: ['pk-charizard-151', 'pk-umbreon-vmax', 'pk-pika-mario', 'pk-rayquaza-v', 'pk-primarina-eevee-grove', 'pk-groudon-paradox'],
   balatro: ['bal-001-joker', 'bal-123-blueprint', 'bal-138-brainstorm', 'bal-150-perkeo', 'bal-147-triboulet', 'bal-061-cavendish'],
   matematicas: ['math-euler', 'math-gauss', 'math-hilbert', 'math-epsilon', 'math-partial', 'math-galois-person'],
+  vtubers: ['vt-ironmouse', 'vt-neuro-sama', 'vt-gawr-gura', 'vt-hoshimachi-suisei', 'vt-evil-neuro', 'vt-houshou-marine'],
   navideno: ['xb-pneuma', 'hsr-castorice', 'uma-kitasan-black', 'ddlc-monika-e', 'math-euler', 'aa-phoenix'],
   'navideno-poke-balatro': ['pk-charizard-151', 'bal-123-blueprint', 'pk-umbreon-vmax', 'bal-138-brainstorm', 'pk-pika-mario', 'bal-150-perkeo'],
 };
@@ -1749,7 +1750,8 @@ export function PackOpeningStage({
         selectedPack.id === 'warframe' ||
         selectedPack.id === 'pokemon' ||
         selectedPack.id === 'balatro' ||
-        selectedPack.id === 'matematicas'
+        selectedPack.id === 'matematicas' ||
+        selectedPack.id === 'vtubers'
       ? 4
       : selectedPack.id === 'collector'
       ? 3
@@ -2236,7 +2238,8 @@ export function PackOpeningStage({
                                 pack.id === 'warframe' ||
                                 pack.id === 'pokemon' ||
                                 pack.id === 'balatro' ||
-                                pack.id === 'matematicas'
+                                pack.id === 'matematicas' ||
+                                pack.id === 'vtubers'
                               ? 4
                               : pack.id === 'collector'
                               ? 3
