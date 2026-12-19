@@ -1177,6 +1177,9 @@ test('DAGlatro achievements include serious and playful milestones (including Fu
       wheelNopes: 3,
       royalFlushPlayed: 1,
       secretHandsPlayed: 1,
+      fiveOfAKindPlayed: 1,
+      flushHousePlayed: 1,
+      flushFivePlayed: 1,
       noDiscardBossWins: 1,
       thinDeckWins: 1,
       crossoverJokerWins: 1,
@@ -1194,6 +1197,10 @@ test('DAGlatro achievements include serious and playful milestones (including Fu
   for (const ach of dagAchs) {
     assert.ok(unlocked.includes(ach.id), `Expected ${ach.id} to unlock when stats meet targets`);
   }
+  assert.ok(unlocked.includes('ach-daglatro-five-of-a-kind'));
+  assert.ok(unlocked.includes('ach-daglatro-flush-house'));
+  assert.ok(unlocked.includes('ach-daglatro-flush-five'));
+  assert.ok(unlocked.includes('ach-daglatro-all-secret-hands'));
 });
 
 test('Pirate Token Golden Event triggers every 5 tokens, forces 100% Oro Macizo drops at 100-coin pack cost, and keeps Oro Macizo secret until owned', () => {

@@ -3626,3 +3626,86 @@ html.sw-render-mode .xmas-ambient-mote {
   }
 }
 
+/* ==========================================================================
+   DAGLATRO KINETIC DECK CAROUSEL — WIND & TURBO LAUNCH EFFECTS
+   ========================================================================== */
+
+@keyframes carousel-wind-streak-left {
+  0% {
+    transform: translateX(120%) scaleX(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(-140%) scaleX(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes carousel-wind-streak-right {
+  0% {
+    transform: translateX(-120%) scaleX(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(140%) scaleX(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes carousel-turbo-shake {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  20% { transform: translate(-2px, 1px) rotate(-0.35deg); }
+  40% { transform: translate(2.5px, -1px) rotate(0.4deg); }
+  60% { transform: translate(-2px, -1.5px) rotate(-0.25deg); }
+  80% { transform: translate(1.5px, 1.5px) rotate(0.3deg); }
+}
+
+@keyframes carousel-land-pop {
+  0% { transform: scale(0.9) rotate(-2deg); }
+  55% { transform: scale(1.07) rotate(1deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes lenticular-card-shimmer {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.animate-carousel-wind-left {
+  animation: carousel-wind-streak-left var(--dur, 0.34s) linear var(--delay, 0s) infinite;
+}
+
+.animate-carousel-wind-right {
+  animation: carousel-wind-streak-right var(--dur, 0.34s) linear var(--delay, 0s) infinite;
+}
+
+.animate-carousel-turbo-shake {
+  animation: carousel-turbo-shake 0.16s ease-in-out infinite;
+}
+
+.animate-carousel-land-pop {
+  animation: carousel-land-pop 0.42s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+}
+
+.animate-lenticular-card-shimmer {
+  background-size: 260% 260%;
+  animation: lenticular-card-shimmer 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-carousel-wind-left,
+  .animate-carousel-wind-right,
+  .animate-carousel-turbo-shake,
+  .animate-carousel-land-pop,
+  .animate-lenticular-card-shimmer {
+    animation: none !important;
+  }
+}
+
+

@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ANTE_BASE_CHIPS,
+  ANTE_BASE_CHIPS_GREEN,
+  ANTE_BASE_CHIPS_PURPLE,
   BOOSTER_PACK_SPECS,
   BOSS_BLINDS,
+  computeNewUnlocksBetween,
+  DAGLATRO_DECK_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
   getAnyJokerSpec,
+  getDeckUnlockDescription,
+  getUnlockedStakesForDeck,
+  isDeckUnlocked,
+  isStakeUnlockedForDeck,
   JOKER_MAP,
   JOKER_SPECS,
   PLANET_CARDS,
@@ -15,6 +23,7 @@ import {
   SEAL_SPECS,
   SKIP_TAG_SPECS,
   SPECTRAL_CARDS,
+  STAKE_SPECS,
   TAROT_CARDS,
   VOUCHERS,
   type Rank,
@@ -3569,4 +3578,203 @@ test('All 15 classic Balatro Decks apply faithful wiki effects and survive save 
   const sanitized = sanitizeDaglatroRun(plasmaRun);
   assert.equal(sanitized?.deckId, 'plasma');
 });
+
+test('Deck unlock conditions, all 8 Balatro Stakes, Joker Stickers, unlock diffs, and secret poker hand stats work end-to-end', () => {
+  const rng = () => 0.42;
+
+  assert.equal(STAKE_SPECS.length, 8);
+
+  // Initial unlock context: standard + red unlocked; discovery & win-based locked; secret decks show "Es un misterio"
+  const emptyCtx = { discoveredCount: 0, deckWins: {} };
+  assert.equal(isDeckUnlocked('standard', emptyCtx), true);
+  assert.equal(isDeckUnlocked('red', emptyCtx), true);
+  assert.equal(isDeckUnlocked('blue', emptyCtx), false);
+  assert.equal(isDeckUnlocked('nebula', emptyCtx), false);
+  assert.equal(getDeckUnlockDescription('nebula', emptyCtx), 'Es un misterio');
+  assert.equal(getDeckUnlockDescription('magic', emptyCtx), 'Gana una partida con Red Deck en cualquier Stake.');
+  assert.equal(isDeckUnlocked('erratic', emptyCtx), false);
+  assert.equal(getDeckUnlockDescription('erratic', emptyCtx), 'Es un misterio');
+
+  // Discovery unlocks: 20 -> blue, 50 -> yellow, 75 -> green, 100 -> black
+  const disc20 = { discoveredCount: 20, deckWins: {} };
+  assert.equal(isDeckUnlocked('blue', disc20), true);
+  assert.equal(isDeckUnlocked('yellow', disc20), false);
+  assert.notEqual(getDeckUnlockDescription('nebula', disc20), 'Es un misterio'); // prereq blue is now unlocked!
+
+  const disc100 = { discoveredCount: 100, deckWins: {} };
+  assert.equal(isDeckUnlocked('black', disc100), true);
+
+  // Per-deck Stake unlocking + win_deck + win_stake unlocks
+  const afterRedWhiteWin = { discoveredCount: 20, deckWins: { red: ['white' as const] } };
+  assert.equal(isDeckUnlocked('magic', afterRedWhiteWin), true);
+  assert.deepEqual(getUnlockedStakesForDeck('red', afterRedWhiteWin.deckWins), ['white', 'red']);
+  assert.equal(isStakeUnlockedForDeck('blue', 'red', afterRedWhiteWin.deckWins), false);
+  const unlocks = computeNewUnlocksBetween(emptyCtx, afterRedWhiteWin, 'red');
+  assert.ok(unlocks.some((u) => u.kind === 'deck' && u.id === 'blue'));
+  assert.ok(unlocks.some((u) => u.kind === 'deck' && u.id === 'magic'));
+  assert.ok(unlocks.some((u) => u.kind === 'stake' && u.id === 'red:red'));
+
+  // Red Stake+: Small Blind gives $0
+  const redStakeRun = createNewRun(rng, 'normal', 'standard', 'red');
+  assert.equal(getBlindPreview(redStakeRun).reward, 0);
+
+  // Green Stake scaling vs Purple Stake scaling
+  const greenStakeRun = createNewRun(rng, 'normal', 'standard', 'green');
+  greenStakeRun.ante = 4;
+  assert.equal(getBlindPreview(greenStakeRun).targetScore, ANTE_BASE_CHIPS_GREEN[3]);
+
+  const purpleStakeRun = createNewRun(rng, 'normal', 'standard', 'purple');
+  purpleStakeRun.ante = 4;
+  assert.equal(getBlindPreview(purpleStakeRun).targetScore, ANTE_BASE_CHIPS_PURPLE[3]);
+
+  // Blue Stake+: -1 discard per round
+  const blueStakeRun = createNewRun(rng, 'normal', 'standard', 'blue');
+  assert.equal(blueStakeRun.discardsPerRound, 2);
+
+  // Eternal sticker blocks sellJoker and Ankh/Hex/Ceremonial Dagger/Madness destruction
+  const eternalRun = createNewRun(rng, 'normal', 'standard', 'black');
+  const eternalJk = createActiveJoker(eternalRun, 'bal-001-joker', rng, 'base', { eternal: true });
+  const normalJk = createActiveJoker(eternalRun, 'bal-002-greedy-joker', rng, 'base');
+  const daggerJk = createActiveJoker(eternalRun, 'bal-021-ceremonial-dagger', rng, 'base');
+  eternalRun.jokers = [daggerJk, eternalJk, normalJk];
+
+  const sellBlocked = sellJoker(eternalRun, eternalJk.instanceId, rng);
+  assert.equal(sellBlocked.ok, false);
+  assert.match(sellBlocked.message, /Eternal/);
+
+  const startedEternal = startBlind(eternalRun, rng);
+  assert.ok(startedEternal.jokers.some((j) => j.instanceId === eternalJk.instanceId), 'Eternal joker must survive Ceremonial Dagger');
+
+  // Perishable sticker decrements each round and disables at 0
+  const perishRun = createNewRun(rng, 'normal', 'standard', 'orange');
+  const perishJk = createActiveJoker(perishRun, 'bal-001-joker', rng, 'base', { perishableRoundsLeft: 1 });
+  perishRun.jokers = [perishJk];
+  const perishStarted = startBlind(perishRun, rng);
+  perishStarted.targetScore = 10;
+  perishStarted.hand = [card('pa', 'Spades', 14)];
+  const perishWin = playHand(perishStarted, ['pa'], rng);
+  assert.equal(perishWin.run.jokers[0].perishableRoundsLeft, 0);
+  assert.equal(perishWin.run.jokers[0].disabledForHand, true);
+
+  // Rental sticker deducts $3 at end of round and sells for $1
+  const rentalRun = createNewRun(rng, 'normal', 'standard', 'gold');
+  const rentalJk = createActiveJoker(rentalRun, 'bal-001-joker', rng, 'base', { rental: true });
+  rentalRun.jokers = [rentalJk];
+  const rentalStarted = startBlind(rentalRun, rng);
+  rentalStarted.targetScore = 10;
+  rentalStarted.hand = [card('ra', 'Hearts', 14)];
+  const rentalWin = playHand(rentalStarted, ['ra'], rng);
+  assert.ok(
+    rentalWin.run.cashOut?.jokerPayouts.some((p) => p.name.includes('Rental') && p.amount === -3),
+    'Rental joker must deduct $3 at end of round'
+  );
+
+  // Save/load sanitizer preserves stakeId & stickers
+  const comboSan = sanitizeDaglatroRun({
+    ...eternalRun,
+    jokers: [
+      createActiveJoker(eternalRun, 'bal-001-joker', rng, 'base', {
+        eternal: true,
+        rental: true,
+        perishableRoundsLeft: 0,
+      }),
+    ],
+  });
+  assert.equal(comboSan?.stakeId, 'black');
+  assert.equal(comboSan?.jokers[0].eternal, true);
+  assert.equal(comboSan?.jokers[0].rental, true);
+  assert.equal(comboSan?.jokers[0].perishableRoundsLeft, 0);
+  assert.equal(comboSan?.jokers[0].disabledForHand, true);
+
+  // Secret poker hands achievement stats tracking
+  const prevR = createNewRun(rng, 'normal', 'standard', 'white');
+  const afterFive = { ...prevR, totalHandsPlayed: 1, lastPlayedHandName: 'Five of a Kind' as const };
+  const afterFlushHouse = { ...afterFive, totalHandsPlayed: 2, lastPlayedHandName: 'Flush House' as const };
+  const afterFlushFive = { ...afterFlushHouse, totalHandsPlayed: 3, lastPlayedHandName: 'Flush Five' as const };
+
+  let stats = createEmptyDaglatroStats();
+  stats = computeDaglatroStatsFromTransition(stats, prevR, afterFive);
+  stats = computeDaglatroStatsFromTransition(stats, afterFive, afterFlushHouse);
+  stats = computeDaglatroStatsFromTransition(stats, afterFlushHouse, afterFlushFive);
+  assert.equal(stats.fiveOfAKindPlayed, 1);
+  assert.equal(stats.flushHousePlayed, 1);
+  assert.equal(stats.flushFivePlayed, 1);
+  assert.equal(stats.secretHandsPlayed, 3);
+});
+
+test('Folio-exclusive decks (Baraja Folio & Baraja Lenticular) and Lenticular edition mechanics', () => {
+  const rng = makeSeededRng(20261219);
+
+  // Metadata: both Folio decks are marked folioOnly
+  const folioSpec = DAGLATRO_DECK_MAP.folio;
+  const lentSpec = DAGLATRO_DECK_MAP.lenticular;
+  assert.equal(folioSpec.folioOnly, true);
+  assert.equal(lentSpec.folioOnly, true);
+  assert.equal(DAGLATRO_DECK_MAP.standard.folioOnly, undefined);
+
+  // Edition spec: jokerOnly +1 slot & retrigger right joker
+  assert.equal(EDITION_SPECS.lenticular.jokerOnly, true);
+  assert.match(EDITION_SPECS.lenticular.effectEs, /\+1 hueco/i);
+  assert.match(EDITION_SPECS.lenticular.effectEs, /derecha/i);
+
+  // Baraja Folio starts with 1 random unlocked Folio joker from the provided pool
+  const umaId = UMAMUSUME_JOKER_SPECS[0].id;
+  const wfId = WARFRAME_JOKER_SPECS[0].id;
+  const folioRun = createNewRun(rng, 'folio', 'folio', 'white', [umaId, wfId]);
+  assert.equal(folioRun.jokers.length, 1);
+  assert.ok(
+    folioRun.jokers[0].jokerId === umaId || folioRun.jokers[0].jokerId === wfId,
+    `Expected starter joker in unlocked Folio pool, got ${folioRun.jokers[0].jokerId}`
+  );
+
+  // Baraja Folio falls back to any standard Folio joker when unlocked pool is empty
+  const fallbackFolioRun = createNewRun(rng, 'folio', 'folio', 'white', []);
+  assert.equal(fallbackFolioRun.jokers.length, 1);
+
+  // Natural Lenticular edition ONLY rolls when allowLenticular=true (Baraja Lenticular)
+  assert.equal(rollNaturalJokerEdition(() => 0.005, true, 1, false), 'polychrome');
+  assert.equal(rollNaturalJokerEdition(() => 0.005, true, 1, true), 'lenticular');
+  assert.equal(rollNaturalJokerEdition(() => 0.001, true, 1, true), 'negative');
+
+  // Lenticular edition grants +1 Joker slot capacity and retriggers the Joker right of it once
+  const r = createNewRun(rng, 'folio', 'lenticular', 'white');
+  r.phase = 'playing';
+  r.handsLeft = 4;
+  r.targetScore = 100;
+  const leftLent = createActiveJoker(r, 'bal-001-joker', rng, 'lenticular'); // +4 Mult + retriggers right
+  const rightJoker = createActiveJoker(r, 'bal-001-joker', rng, 'base'); // +4 Mult (should trigger TWICE!)
+  r.jokers = [leftLent, rightJoker];
+  assert.equal(getJokerSlotLimit(r.jokers, r.vouchers, r.deckId), 6); // 5 base + 1 lenticular
+
+  r.hand = [card('a1', 'Spades', 14)]; // High Card: 5C + 11C(A) = 16C, 1M base
+  const played = playHand(r, ['a1'], rng);
+  // Mult = 1 (base) + 4 (leftLent) + 4 (rightJoker #1) + 4 (rightJoker #2 retrigger) = 13M
+  assert.equal(played.handScore, 16 * 13);
+  assert.ok(
+    played.events.some(
+      (ev) => ev.editionTrigger === 'lenticular' && ev.targetId === leftLent.instanceId
+    ),
+    'Expected Lenticular editionTrigger event on left joker'
+  );
+
+  // 22 de Marzo keeps guaranteed Lenticular edition (+1 slot + retrigger right) AND its clean 22 base effect
+  const mRun = createNewRun(rng, 'folio', 'standard', 'white');
+  mRun.phase = 'playing';
+  mRun.handsLeft = 4;
+  mRun.targetScore = 10000;
+  const march = createActiveJoker(mRun, 'prod-22-de-marzo', rng);
+  const buddy = createActiveJoker(mRun, 'bal-001-joker', rng, 'base'); // +4M x 2 = +8M
+  assert.equal(march.edition, 'lenticular');
+  mRun.jokers = [march, buddy];
+  assert.equal(getJokerSlotLimit(mRun.jokers, mRun.vouchers, mRun.deckId), 6);
+  mRun.hand = [card('m1', 'Hearts', 10), card('m2', 'Clubs', 10), card('m3', 'Spades', 2)]; // sum=22, pair of 10s, one 2
+  const mPlay = playHand(mRun, ['m1', 'm2', 'm3'], rng);
+  // Chips = 10(Pair) + 10 + 10 + 22(two) = 52C
+  // Mult = 2(Pair) + 22(sum=22) + 4(buddy #1) + 4(buddy #2 retriggered by Lenticular) = 32M
+  assert.equal(mPlay.run.money, mRun.money + 22);
+  assert.equal(mPlay.run.jokers[0].bonusMult, 22);
+  assert.equal(mPlay.handScore, 52 * 32);
+});
+
+
 

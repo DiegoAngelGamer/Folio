@@ -1967,6 +1967,32 @@ export function getAchievementProgress(
         state.unlockedAchievements.includes('ach-daglatro-joker-hoarder') ? 6 : 0,
         state.daglatroStats?.maxJokersHeld ?? 0
       );
+    case 'daglatroFiveOfAKindPlayed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-five-of-a-kind') ? 1 : 0,
+        state.daglatroStats?.fiveOfAKindPlayed ?? 0
+      );
+    case 'daglatroFlushHousePlayed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-flush-house') ? 1 : 0,
+        state.daglatroStats?.flushHousePlayed ?? 0
+      );
+    case 'daglatroFlushFivePlayed':
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-flush-five') ? 1 : 0,
+        state.daglatroStats?.flushFivePlayed ?? 0
+      );
+    case 'daglatroAllSecretHandsPlayed': {
+      const ds = state.daglatroStats;
+      const count =
+        ((ds?.fiveOfAKindPlayed ?? 0) > 0 ? 1 : 0) +
+        ((ds?.flushHousePlayed ?? 0) > 0 ? 1 : 0) +
+        ((ds?.flushFivePlayed ?? 0) > 0 ? 1 : 0);
+      return Math.max(
+        state.unlockedAchievements.includes('ach-daglatro-all-secret-hands') ? 3 : 0,
+        count
+      );
+    }
     default:
       return 0;
   }

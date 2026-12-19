@@ -2497,8 +2497,12 @@ class SoundEngine {
       this.playWavUrl(holo1OggUrl, 0.92);
       return;
     }
-    if (edition === 'polychrome' || edition === 'lenticular') {
+    if (edition === 'polychrome') {
       this.playWavUrl(polychrome1OggUrl, 0.94);
+      return;
+    }
+    if (edition === 'lenticular') {
+      this.playDaglatroLenticularEdition();
       return;
     }
     if (edition === 'ablaze') {
@@ -2506,6 +2510,134 @@ class SoundEngine {
       return;
     }
     this.playWavUrl(negativeOggUrl, 0.94);
+  }
+
+  playDaglatroLenticularEdition() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    // 1. Deep velvet optical sub-bloom
+    const subOut = this.createVoiceRouter(bus, 0.4, 0);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(146.83, now);
+    sub.frequency.exponentialRampToValueAtTime(73.42, now + 0.42);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.16, now + 0.018);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+    sub.connect(subGain);
+    subGain.connect(subOut);
+    sub.start(now);
+    sub.stop(now + 0.48);
+
+    // 2. Prismatic glass ribbon sweep (stereo filtered noise shimmer)
+    const sweepSrc = this.startNoiseBurst(bus, true, now, 0.42);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(720, now);
+    bp.frequency.exponentialRampToValueAtTime(4800, now + 0.16);
+    bp.frequency.exponentialRampToValueAtTime(1950, now + 0.39);
+    bp.Q.setValueAtTime(4.2, now);
+    const sweepGain = ctx.createGain();
+    sweepGain.gain.setValueAtTime(0.001, now);
+    sweepGain.gain.linearRampToValueAtTime(0.14, now + 0.05);
+    sweepGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.41);
+    const sweepOut = this.createVoiceRouter(bus, 0.48, 0.18);
+    sweepSrc.connect(bp);
+    bp.connect(sweepGain);
+    sweepGain.connect(sweepOut);
+
+    // 3. Three-phase lenticular chord arpeggio (Dmaj9#11 sparkle with detuned shimmer pairs)
+    const prismNotes = [
+      { freq: 587.33, delay: 0.0, dur: 0.46, pan: -0.35 },
+      { freq: 739.99, delay: 0.042, dur: 0.48, pan: 0.0 },
+      { freq: 880.0, delay: 0.084, dur: 0.5, pan: 0.35 },
+      { freq: 1108.73, delay: 0.125, dur: 0.54, pan: -0.22 },
+      { freq: 1479.98, delay: 0.165, dur: 0.62, pan: 0.25 },
+      { freq: 2217.46, delay: 0.21, dur: 0.52, pan: 0.0 },
+    ];
+    prismNotes.forEach(({ freq, delay, dur, pan }) => {
+      const t0 = now + delay;
+      const out = this.createVoiceRouter(bus, 0.42, pan);
+      const oscA = ctx.createOscillator();
+      oscA.type = 'triangle';
+      oscA.frequency.setValueAtTime(freq, t0);
+      oscA.detune.setValueAtTime(-6, t0);
+      oscA.detune.linearRampToValueAtTime(6, t0 + dur * 0.7);
+
+      const oscB = ctx.createOscillator();
+      oscB.type = 'sine';
+      oscB.frequency.setValueAtTime(freq * 2, t0);
+      oscB.detune.setValueAtTime(5, t0);
+
+      const gA = ctx.createGain();
+      gA.gain.setValueAtTime(0.0008, t0);
+      gA.gain.linearRampToValueAtTime(0.085, t0 + 0.012);
+      gA.gain.exponentialRampToValueAtTime(0.0007, t0 + dur);
+
+      const gB = ctx.createGain();
+      gB.gain.setValueAtTime(0.0005, t0);
+      gB.gain.linearRampToValueAtTime(0.036, t0 + 0.008);
+      gB.gain.exponentialRampToValueAtTime(0.0005, t0 + dur * 0.62);
+
+      oscA.connect(gA);
+      oscB.connect(gB);
+      gA.connect(out);
+      gB.connect(out);
+      oscA.start(t0);
+      oscB.start(t0);
+      oscA.stop(t0 + dur + 0.04);
+      oscB.stop(t0 + dur * 0.66 + 0.04);
+    });
+  }
+
+  playCarouselWhoosh(intensity = 1) {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const power = Math.max(0.4, Math.min(1.6, intensity));
+    const dur = 0.28 + power * 0.22;
+
+    const src = this.startNoiseBurst(bus, true, now, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(320 * power, now);
+    bp.frequency.exponentialRampToValueAtTime(2900 * Math.min(1.3, power), now + dur * 0.35);
+    bp.frequency.exponentialRampToValueAtTime(520, now + dur);
+    bp.Q.setValueAtTime(1.6 + power * 0.6, now);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(Math.min(0.24, 0.12 * power), now + dur * 0.22);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    const out = this.createVoiceRouter(bus, 0.5, 0);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+
+    // Subtle wind-whistle harmonic tail for turbo flicks
+    if (power >= 1.05) {
+      const whistle = ctx.createOscillator();
+      whistle.type = 'sine';
+      whistle.frequency.setValueAtTime(420, now);
+      whistle.frequency.exponentialRampToValueAtTime(980, now + dur * 0.45);
+      whistle.frequency.exponentialRampToValueAtTime(540, now + dur);
+      const wg = ctx.createGain();
+      wg.gain.setValueAtTime(0.0005, now);
+      wg.gain.linearRampToValueAtTime(0.045, now + dur * 0.25);
+      wg.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+      whistle.connect(wg);
+      wg.connect(out);
+      whistle.start(now);
+      whistle.stop(now + dur + 0.03);
+    }
   }
 
   private playAblazeIgnite() {

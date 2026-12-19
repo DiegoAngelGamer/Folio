@@ -1,12 +1,16 @@
 import {
   ALL_JOKER_SPECS,
   ANTE_BASE_CHIPS,
+  ANTE_BASE_CHIPS_GREEN,
+  ANTE_BASE_CHIPS_PURPLE,
   BIG_BLIND_ICON_URL,
   BOOSTER_PACK_MAP,
   BOOSTER_PACK_SPECS,
   BOSS_BLINDS,
   BOSS_BLIND_MAP,
   DAGLATRO_DECK_MAP,
+  getStakeOrder,
+  STAKE_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
   getAnyJokerSpec,
@@ -44,6 +48,7 @@ import {
   type SkipTagId,
   type SkipTagSpec,
   type SpectralId,
+  type StakeId,
   type Suit,
   type TarotId,
   type VoucherId,
@@ -106,6 +111,9 @@ export interface ActiveJoker {
   disabledForHand: boolean;
   faceDown: boolean;
   midasTriggeredThisRound: boolean;
+  eternal?: boolean;
+  perishableRoundsLeft?: number | null;
+  rental?: boolean;
 }
 
 export type ConsumableInstance =
@@ -142,6 +150,9 @@ export type ShopOfferItem =
       kind: 'joker';
       jokerId: string;
       edition?: CardEdition;
+      eternal?: boolean;
+      perishableRoundsLeft?: number | null;
+      rental?: boolean;
       cost: number;
       sold: boolean;
     }
@@ -182,7 +193,15 @@ export interface ShopPackSlot {
 }
 
 export type BoosterOption =
-  | { optionId: string; kind: 'joker'; jokerId: string; edition?: CardEdition }
+  | {
+      optionId: string;
+      kind: 'joker';
+      jokerId: string;
+      edition?: CardEdition;
+      eternal?: boolean;
+      perishableRoundsLeft?: number | null;
+      rental?: boolean;
+    }
   | { optionId: string; kind: 'planet'; planetId: PlanetId }
   | { optionId: string; kind: 'tarot'; tarotId: TarotId }
   | { optionId: string; kind: 'spectral'; spectralId: SpectralId }
@@ -290,6 +309,8 @@ export interface DaglatroProfileState {
   runsWon: number;
   bestScore: number;
   highestAnte: number;
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>;
+  highestStakeWon?: number;
 }
 
 export interface AnteBlindTagSlot {
@@ -307,6 +328,7 @@ export interface DaglatroRunState {
   runId: string;
   mode: DaglatroMode;
   deckId?: DaglatroDeckId;
+  stakeId?: StakeId;
   ante: number;
   blindType: BlindType;
   phase: DaglatroPhase;
@@ -388,6 +410,8 @@ export function createDefaultDaglatroProfile(): DaglatroProfileState {
     runsWon: 0,
     bestScore: 0,
     highestAnte: 1,
+    deckWins: {},
+    highestStakeWon: 0,
   };
 }
 
@@ -866,17 +890,29 @@ const ENDLESS_ANTE_BASE_CHIPS: readonly number[] = [
   860_000_000_000_000_000_000, // Ante 16
 ];
 
-export function getAnteBaseChips(ante: number): number {
+export function getAnteBaseChips(ante: number, stakeId?: StakeId): number {
   const safeAnte = Math.max(1, Math.floor(ante));
-  if (safeAnte <= ANTE_BASE_CHIPS.length) {
-    return ANTE_BASE_CHIPS[safeAnte - 1];
+  const stakeOrd = getStakeOrder(stakeId);
+  const table =
+    stakeOrd >= 6
+      ? ANTE_BASE_CHIPS_PURPLE
+      : stakeOrd >= 3
+      ? ANTE_BASE_CHIPS_GREEN
+      : ANTE_BASE_CHIPS;
+  if (safeAnte <= table.length) {
+    return table[safeAnte - 1];
   }
-  const endlessIdx = safeAnte - ANTE_BASE_CHIPS.length - 1;
+  const endlessIdx = safeAnte - table.length - 1;
+  const stakeEndlessMult = stakeOrd >= 6 ? 2.4 : stakeOrd >= 3 ? 1.6 : 1;
   if (endlessIdx < ENDLESS_ANTE_BASE_CHIPS.length) {
-    return ENDLESS_ANTE_BASE_CHIPS[endlessIdx];
+    return Math.round(ENDLESS_ANTE_BASE_CHIPS[endlessIdx] * stakeEndlessMult);
   }
   const extraSteps = endlessIdx - ENDLESS_ANTE_BASE_CHIPS.length + 1;
-  return Math.round(ENDLESS_ANTE_BASE_CHIPS[ENDLESS_ANTE_BASE_CHIPS.length - 1] * Math.pow(10, extraSteps * 4.2));
+  return Math.round(
+    ENDLESS_ANTE_BASE_CHIPS[ENDLESS_ANTE_BASE_CHIPS.length - 1] *
+      Math.pow(10, extraSteps * 4.2) *
+      stakeEndlessMult
+  );
 }
 
 export function getActiveBossSpec(run: Pick<DaglatroRunState, 'ante' | 'blindType' | 'anteBosses'>): BossBlindSpec | null {
@@ -886,17 +922,24 @@ export function getActiveBossSpec(run: Pick<DaglatroRunState, 'ante' | 'blindTyp
 }
 
 export function getBlindPreview(
-  run: Pick<DaglatroRunState, 'ante' | 'blindType' | 'anteBosses'> & { deckId?: DaglatroDeckId }
+  run: Pick<DaglatroRunState, 'ante' | 'blindType' | 'anteBosses'> & {
+    deckId?: DaglatroDeckId;
+    stakeId?: StakeId;
+  }
 ): BlindPreviewInfo {
   const plasmaMult = run.deckId === 'plasma' ? 2 : 1;
-  const baseChips = getAnteBaseChips(run.ante) * plasmaMult;
+  const baseChips = getAnteBaseChips(run.ante, run.stakeId) * plasmaMult;
+  const stakeOrd = getStakeOrder(run.stakeId);
   if (run.blindType === 'small') {
+    const noSmallReward = stakeOrd >= 2;
     return {
       blindType: 'small',
       name: 'Small Blind',
-      descriptionEs: 'Sin efecto de Jefe. Ideal para estabilizar economía y escalar Comodines.',
+      descriptionEs: noSmallReward
+        ? 'Red Stake+: Small Blind no otorga dinero de recompensa.'
+        : 'Sin efecto de Jefe. Ideal para estabilizar economía y escalar Comodines.',
       targetScore: baseChips,
-      reward: 3,
+      reward: noSmallReward ? 0 : 3,
       iconUrl: SMALL_BLIND_ICON_URL,
       accentHex: '#2563EB',
     };
@@ -1065,29 +1108,36 @@ export function getJokerSlotLimit(
   vouchers: readonly VoucherId[] = [],
   deckId: DaglatroDeckId = 'standard'
 ): number {
-  const negativeCount = jokers.filter((j) => (j.edition ?? 'base') === 'negative').length;
+  const bonusSlotEditions = jokers.filter((j) => {
+    const ed = j.edition ?? 'base';
+    return ed === 'negative' || ed === 'lenticular';
+  }).length;
   const antimatter = vouchers.includes('antimatter') ? 1 : 0;
   const deckBonus = deckId === 'black' ? 1 : deckId === 'painted' ? -1 : 0;
-  return Math.max(1, MAX_JOKER_SLOTS + negativeCount + antimatter + deckBonus);
+  return Math.max(1, MAX_JOKER_SLOTS + bonusSlotEditions + antimatter + deckBonus);
 }
 
 export function rollNaturalJokerEdition(
   rng: RngFn = Math.random,
   allowNegative = true,
-  rateMultiplier = 1
+  rateMultiplier = 1,
+  allowLenticular = false
 ): CardEdition {
   const roll = rng();
   // Exact Balatro Wiki natural weights: Negative 0.3%, Polychrome 0.3%*M, Holographic 1.4%*M, Foil 2.0%*M, plus subtle Ablaze 0.8%*M
+  // On Baraja Lenticular (allowLenticular=true), Lenticular appears naturally (1.5%*M)
   const neg = allowNegative ? 0.003 : 0;
+  const lent = allowLenticular ? 0.015 * rateMultiplier : 0;
   const poly = 0.003 * rateMultiplier;
   const holo = 0.014 * rateMultiplier;
   const ablaze = 0.008 * rateMultiplier;
   const foil = 0.02 * rateMultiplier;
   if (roll < neg) return 'negative';
-  if (roll < neg + poly) return 'polychrome';
-  if (roll < neg + poly + holo) return 'holographic';
-  if (roll < neg + poly + holo + ablaze) return 'ablaze';
-  if (roll < neg + poly + holo + ablaze + foil) return 'foil';
+  if (roll < neg + lent) return 'lenticular';
+  if (roll < neg + lent + poly) return 'polychrome';
+  if (roll < neg + lent + poly + holo) return 'holographic';
+  if (roll < neg + lent + poly + holo + ablaze) return 'ablaze';
+  if (roll < neg + lent + poly + holo + ablaze + foil) return 'foil';
   return 'base';
 }
 
@@ -1186,7 +1236,55 @@ export function rollWheelOfFortuneEdition(rng: RngFn = Math.random): 'foil' | 'h
   return 'polychrome';
 }
 
+export const ETERNAL_INELIGIBLE_JOKER_IDS = new Set<string>([
+  'bal-038-gros-michel',
+  'bal-061-cavendish',
+  'bal-050-ice-cream',
+  'bal-080-turtle-bean',
+  'bal-097-popcorn',
+  'bal-100-ramen',
+  'bal-102-seltzer',
+  'bal-077-luchador',
+  'bal-094-diet-cola',
+  'bal-107-mr-bones',
+  'bal-137-invisible-joker',
+  'hsr-acheron',
+  'hsr-the-herta',
+]);
+
+export interface JokerStickers {
+  eternal?: boolean;
+  perishableRoundsLeft?: number | null;
+  rental?: boolean;
+}
+
+export function rollJokerStickers(
+  stakeId: StakeId | undefined,
+  jokerId: string,
+  rng: RngFn = Math.random
+): JokerStickers {
+  const order = getStakeOrder(stakeId);
+  const stickers: JokerStickers = {};
+  if (order < 4) return stickers;
+  const canBeEternal = !ETERNAL_INELIGIBLE_JOKER_IDS.has(jokerId);
+  if (order >= 7) {
+    const r = rng();
+    if (r < 0.3 && canBeEternal) {
+      stickers.eternal = true;
+    } else if (r < 0.6) {
+      stickers.perishableRoundsLeft = 5;
+    }
+  } else if (order >= 4 && canBeEternal && rng() < 0.3) {
+    stickers.eternal = true;
+  }
+  if (order >= 8 && rng() < 0.3) {
+    stickers.rental = true;
+  }
+  return stickers;
+}
+
 export function getJokerEffectiveSellValue(joker: ActiveJoker): number {
+  if (joker.rental) return 1;
   const spec = getAnyJokerSpec(joker.jokerId);
   const baseCost = spec?.cost ?? 2;
   const totalBuyCost = baseCost + getJokerEditionExtraCost(joker.edition ?? 'base');
@@ -1236,7 +1334,8 @@ export function createActiveJoker(
   run: DaglatroRunState,
   jokerId: string,
   rng: RngFn = Math.random,
-  edition: CardEdition = 'base'
+  edition: CardEdition = 'base',
+  stickers?: JokerStickers
 ): ActiveJoker {
   const spec = getAnyJokerSpec(jokerId) ?? JOKER_SPECS[0];
   let bonusChips = 0;
@@ -1268,7 +1367,7 @@ export function createActiveJoker(
     edition = 'lenticular';
   }
 
-  return {
+  const created: ActiveJoker = {
     instanceId: nextRunUid(run, 'jk'),
     jokerId: spec.id,
     edition,
@@ -1282,10 +1381,16 @@ export function createActiveJoker(
     targetSuit: pickRandom(SUITS, rng),
     targetRank: pickRandom(RANKS, rng),
     targetHand: pickRandom(TO_DO_LIST_HAND_POOL, rng), // Avoid ultra-rare defaults on To Do List
-    disabledForHand: false,
+    disabledForHand: stickers?.perishableRoundsLeft === 0,
     faceDown: false,
     midasTriggeredThisRound: false,
   };
+  if (stickers?.eternal) created.eternal = true;
+  if (stickers?.perishableRoundsLeft !== undefined && stickers.perishableRoundsLeft !== null) {
+    created.perishableRoundsLeft = stickers.perishableRoundsLeft;
+  }
+  if (stickers?.rental) created.rental = true;
+  return created;
 }
 
 export function createConsumable(
@@ -1418,12 +1523,17 @@ function rollAnteTagsForAnte(
 export function createNewRun(
   rng: RngFn = Math.random,
   mode: DaglatroMode = 'normal',
-  deckId: DaglatroDeckId = 'standard'
+  deckId: DaglatroDeckId = 'standard',
+  stakeId: StakeId = 'white',
+  folioJokerIds?: string[]
 ): DaglatroRunState {
   const validDeckId: DaglatroDeckId = deckId in DAGLATRO_DECK_MAP ? deckId : 'standard';
+  const validStakeId: StakeId = stakeId in STAKE_MAP ? stakeId : 'white';
+  const stakeOrd = getStakeOrder(validStakeId);
   const deck = createDeckForId(validDeckId, rng);
   const startHands = validDeckId === 'blue' ? 5 : validDeckId === 'black' ? 3 : 4;
-  const startDiscards = validDeckId === 'red' ? 4 : 3;
+  const baseDiscards = validDeckId === 'red' ? 4 : 3;
+  const startDiscards = Math.max(0, baseDiscards - (stakeOrd >= 5 ? 1 : 0));
   const startMoney = validDeckId === 'yellow' ? 14 : 4;
   const startHandSize = validDeckId === 'painted' ? 10 : 8;
   const startVouchers: VoucherId[] =
@@ -1436,11 +1546,13 @@ export function createNewRun(
       : [];
   const deckSpec = DAGLATRO_DECK_MAP[validDeckId];
   const deckLabel = validDeckId !== 'standard' ? ` · ${deckSpec.name}` : '';
+  const stakeLabel = validStakeId !== 'white' ? ` · ${STAKE_MAP[validStakeId].name}` : '';
 
   const run: DaglatroRunState = {
     runId: `run_${Date.now().toString(36)}_${Math.floor(rng() * 1e6)}`,
     mode,
     deckId: validDeckId,
+    stakeId: validStakeId,
     ante: 1,
     blindType: 'small',
     phase: 'blind_select',
@@ -1455,7 +1567,7 @@ export function createNewRun(
     totalDiscardsUnused: 0,
     bossDisabled: false,
     verdantLeafSatisfied: false,
-    targetScore: ANTE_BASE_CHIPS[0] * (validDeckId === 'plasma' ? 2 : 1),
+    targetScore: getAnteBaseChips(1, validStakeId) * (validDeckId === 'plasma' ? 2 : 1),
     roundScore: 0,
     money: startMoney,
     handsPerRound: startHands,
@@ -1505,8 +1617,8 @@ export function createNewRun(
     bestHandScore: 0,
     statusBanner:
       mode === 'folio'
-        ? `Ante 1/8 · Elige Blind (Modo Folio)${deckLabel}`
-        : `Ante 1/8 · Elige Blind${deckLabel}`,
+        ? `Ante 1/8 · Elige Blind (Modo Folio)${deckLabel}${stakeLabel}`
+        : `Ante 1/8 · Elige Blind${deckLabel}${stakeLabel}`,
     nextUid: 100,
   };
 
@@ -1517,6 +1629,19 @@ export function createNewRun(
     );
   } else if (validDeckId === 'ghost') {
     run.consumables.push(createConsumable(run, 'spectral', 'hex'));
+  } else if (validDeckId === 'folio') {
+    const allFolioSpecs = ALL_JOKER_SPECS.filter(
+      (j) => (j.isUmamusume || j.isWarframe || j.isHonkai) && !j.isSecretSurprise
+    );
+    const unlockedSet = new Set(folioJokerIds ?? []);
+    const unlockedPool =
+      unlockedSet.size > 0 ? allFolioSpecs.filter((j) => unlockedSet.has(j.id)) : [];
+    const starterPool = unlockedPool.length > 0 ? unlockedPool : allFolioSpecs;
+    if (starterPool.length > 0) {
+      const picked = pickRandom(starterPool, rng);
+      const edition = picked.isPrime ? rollGuaranteedWarframePrimeEdition(rng) : 'base';
+      run.jokers.push(createActiveJoker(run, picked.id, rng, edition));
+    }
   }
 
   run.activeVoucherId = rollNextAnteVoucher(run, rng);
@@ -1571,7 +1696,7 @@ function drawCardsToHand(
 
 function updateCrimsonHeartAndCeruleanBell(run: DaglatroRunState, rng: RngFn, isStartOfRound: boolean): void {
   for (const j of run.jokers) {
-    j.disabledForHand = false;
+    j.disabledForHand = j.perishableRoundsLeft === 0;
   }
   const boss = getActiveBossSpec(run);
   if (!boss || run.bossDisabled) {
@@ -1630,7 +1755,7 @@ export function startBlind(prevRun: DaglatroRunState, rng: RngFn = Math.random):
   }
 
   for (const j of run.jokers) {
-    j.disabledForHand = false;
+    j.disabledForHand = j.perishableRoundsLeft === 0;
     j.faceDown = false;
     j.midasTriggeredThisRound = false;
     if (j.jokerId === 'hsr-robin') j.counter = 0;
@@ -1640,16 +1765,18 @@ export function startBlind(prevRun: DaglatroRunState, rng: RngFn = Math.random):
   const toDestroyIndexes = new Set<number>();
   for (let i = 0; i < run.jokers.length; i++) {
     const j = run.jokers[i];
-    if (toDestroyIndexes.has(i)) continue;
+    if (toDestroyIndexes.has(i) || j.disabledForHand) continue;
     const eff = getEffectiveJokerSpecId(run.jokers, i);
 
     if (eff === 'bal-021-ceremonial-dagger') {
       const rightIdx = i + 1;
       if (rightIdx < run.jokers.length && !toDestroyIndexes.has(rightIdx)) {
         const victim = run.jokers[rightIdx];
-        const added = getJokerEffectiveSellValue(victim) * 2;
-        j.bonusMult += added;
-        toDestroyIndexes.add(rightIdx);
+        if (!victim.eternal) {
+          const added = getJokerEffectiveSellValue(victim) * 2;
+          j.bonusMult += added;
+          toDestroyIndexes.add(rightIdx);
+        }
       }
     } else if (eff === 'bal-047-burglar') {
       run.handsLeft += 3;
@@ -1668,7 +1795,7 @@ export function startBlind(prevRun: DaglatroRunState, rng: RngFn = Math.random):
       j.xMult = Number((j.xMult + 0.5).toFixed(2));
       const candidates = run.jokers
         .map((_, idx) => idx)
-        .filter((idx) => idx !== i && !toDestroyIndexes.has(idx));
+        .filter((idx) => idx !== i && !toDestroyIndexes.has(idx) && !run.jokers[idx].eternal);
       if (candidates.length > 0) {
         toDestroyIndexes.add(pickRandom(candidates, rng));
       }
@@ -3563,11 +3690,19 @@ export function playHand(
 
     let phainonTrioApplied = false;
     const getLeftJokerRetriggers = (idx: number): number => {
-      if (!isFirstHandOfRound) return 0;
       let extra = 0;
-      for (let rIdx = idx + 1; rIdx < run.jokers.length; rIdx++) {
-        if (run.jokers[rIdx].disabledForHand) continue;
-        if (getEffectiveJokerSpecId(run.jokers, rIdx) === 'hsr-azuriel-acheron-nihilidad-e') {
+      if (isFirstHandOfRound) {
+        for (let rIdx = idx + 1; rIdx < run.jokers.length; rIdx++) {
+          if (run.jokers[rIdx].disabledForHand) continue;
+          if (getEffectiveJokerSpecId(run.jokers, rIdx) === 'hsr-azuriel-acheron-nihilidad-e') {
+            extra += 1;
+          }
+        }
+      }
+      // Lenticular edition: retriggers the Joker immediately to its right once
+      if (idx > 0) {
+        const leftJoker = run.jokers[idx - 1];
+        if (leftJoker && !leftJoker.disabledForHand && getJokerEdition(leftJoker) === 'lenticular') {
           extra += 1;
         }
       }
@@ -3659,51 +3794,16 @@ export function playHand(
             editionTrigger: 'ablaze',
           });
         } else if (ed === 'lenticular') {
-          const twosPlayed = playedCards.filter(
-            (c) => !isCardDebuffed(c, run) && getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === 2
-          ).length;
-          if (twosPlayed > 0) {
-            const addTwoChips = 22 * twosPlayed;
-            chips = Number(Math.max(0, chips + addTwoChips).toFixed(2));
+          const rightJoker = run.jokers[jIdx + 1];
+          if (rightJoker && !rightJoker.disabledForHand) {
+            const rightName = getAnyJokerSpec(rightJoker.jokerId)?.name ?? rightJoker.jokerId;
             events.push({
               id: `ev_${seq++}`,
               targetType: 'joker',
               targetId: joker.instanceId,
               label: `${ownName} · Lenticular`,
-              deltaText: `+${addTwoChips} Chips`,
-              tone: 'chips',
-              chipsAfter: chips,
-              multAfter: mult,
-              editionTrigger: 'lenticular',
-            });
-          }
-          if (playedNominalSum === 22) {
-            mult = Number(Math.max(0, mult + 22).toFixed(2));
-            if (!conservativeEstimate) {
-              joker.bonusMult += 22;
-              run.money += 22;
-            }
-            events.push({
-              id: `ev_${seq++}`,
-              targetType: 'joker',
-              targetId: joker.instanceId,
-              label: `${ownName} · Lenticular`,
-              deltaText: '+22M perm. · +$22',
-              tone: 'money',
-              chipsAfter: chips,
-              multAfter: mult,
-              editionTrigger: 'lenticular',
-            });
-          }
-          if (run.deck.length === 22) {
-            mult = Number((mult * 22).toFixed(2));
-            events.push({
-              id: `ev_${seq++}`,
-              targetType: 'joker',
-              targetId: joker.instanceId,
-              label: `${ownName} · Lenticular`,
-              deltaText: 'X22 Mult',
-              tone: 'xmult',
+              deltaText: `Reactiva ${rightName}`,
+              tone: 'rule',
               chipsAfter: chips,
               multAfter: mult,
               editionTrigger: 'lenticular',
@@ -4505,11 +4605,38 @@ export function playHand(
             applyXMult(j, displayName, 9);
           }
           break;
-        case 'prod-22-de-marzo':
+        case 'prod-22-de-marzo': {
+          const twosPlayed = playedCards.filter(
+            (c) => !isCardDebuffed(c, run) && getCardEnhancement(c) !== 'stone' && getEffectiveRank(c, run.jokers) === 2
+          ).length;
+          if (twosPlayed > 0) {
+            addFlatChips(j, displayName, 22 * twosPlayed);
+          }
           if (sourceJoker.bonusMult > 0) {
             addFlatMult(j, displayName, sourceJoker.bonusMult);
           }
+          if (playedNominalSum === 22) {
+            mult = Number(Math.max(0, mult + 22).toFixed(2));
+            if (!conservativeEstimate) {
+              sourceJoker.bonusMult += 22;
+              run.money += 22;
+            }
+            events.push({
+              id: `ev_${seq++}`,
+              targetType: 'joker',
+              targetId: j.instanceId,
+              label: displayName,
+              deltaText: '+22M perm. · +$22',
+              tone: 'money',
+              chipsAfter: chips,
+              multAfter: mult,
+            });
+          }
+          if (run.deck.length === 22) {
+            applyXMult(j, displayName, 22);
+          }
           break;
+        }
         }
       }
 
@@ -5130,7 +5257,18 @@ function finalizeBlindVictory(
 
   run.jokers.forEach((j, idx) => {
     j.faceDown = false;
-    j.disabledForHand = false;
+    const wasPerished = j.perishableRoundsLeft === 0;
+    if (j.perishableRoundsLeft !== undefined && j.perishableRoundsLeft !== null && j.perishableRoundsLeft > 0) {
+      j.perishableRoundsLeft -= 1;
+    }
+    j.disabledForHand = j.perishableRoundsLeft === 0;
+    if (j.rental) {
+      jokerPayouts.push({
+        name: `Rental (${getAnyJokerSpec(j.jokerId)?.name ?? 'Comodín'})`,
+        amount: -3,
+      });
+    }
+    if (wasPerished) return;
 
     if (j.jokerId === 'bal-038-gros-michel' && rollChance(1, 6, run.jokers, rng)) {
       destroyIndices.add(idx);
@@ -5191,7 +5329,12 @@ function finalizeBlindVictory(
       j.bonusChips += 3;
       j.bonusMult += 3;
     } else if (j.jokerId === 'prod-hsr-firefly') {
-      if (idx > 0 && !destroyIndices.has(idx - 1) && !retiredIndices.has(idx - 1)) {
+      if (
+        idx > 0 &&
+        !destroyIndices.has(idx - 1) &&
+        !retiredIndices.has(idx - 1) &&
+        !run.jokers[idx - 1].eternal
+      ) {
         destroyIndices.add(idx - 1);
         j.bonusChips = Number((j.bonusChips + 25).toFixed(2));
         j.bonusMult += 15;
@@ -5271,7 +5414,10 @@ function finalizeBlindVictory(
       const clone: ActiveJoker = {
         ...structuredClone(template),
         instanceId: nextRunUid(run, 'jk'),
-        edition: template.edition === 'negative' ? 'base' : template.edition ?? 'base',
+        edition:
+          template.edition === 'negative' || template.edition === 'lenticular'
+            ? 'base'
+            : template.edition ?? 'base',
       };
       run.jokers.push(clone);
     }
@@ -5712,16 +5858,30 @@ function generateSingleShopOffer(
   let roll = rng() * totalWeight;
   if (roll < jokerWeight && eligibleJokers.length > 0) {
     const picked = pickWeightedJokerByRarity(eligibleJokers, rng);
-    const edition = rollNaturalJokerEdition(rng, true, getEditionRateMultiplier(run));
+    const edition = rollNaturalJokerEdition(
+      rng,
+      true,
+      getEditionRateMultiplier(run),
+      run.deckId === 'lenticular'
+    );
+    const stickers = rollJokerStickers(run.stakeId, picked.id, rng);
     usedJokerIds.add(picked.id);
-    return {
+    const item: ShopOfferItem = {
       offerId: nextRunUid(run, 'offer'),
       kind: 'joker',
       jokerId: picked.id,
       edition,
-      cost: applyShopDiscount(picked.cost + getJokerEditionExtraCost(edition), run),
+      cost: stickers.rental
+        ? 1
+        : applyShopDiscount(picked.cost + getJokerEditionExtraCost(edition), run),
       sold: false,
     };
+    if (stickers.eternal) item.eternal = true;
+    if (stickers.perishableRoundsLeft !== undefined && stickers.perishableRoundsLeft !== null) {
+      item.perishableRoundsLeft = stickers.perishableRoundsLeft;
+    }
+    if (stickers.rental) item.rental = true;
+    return item;
   }
   roll -= jokerWeight;
 
@@ -5851,11 +6011,15 @@ function recalculateShopPrices(run: DaglatroRunState): void {
   for (const offer of run.shopOffers) {
     if (offer.sold) continue;
     if (offer.kind === 'joker') {
-      const spec = getAnyJokerSpec(offer.jokerId);
-      offer.cost = applyShopDiscount(
-        (spec?.cost ?? 4) + getJokerEditionExtraCost(offer.edition ?? 'base'),
-        run
-      );
+      if (offer.rental) {
+        offer.cost = 1;
+      } else {
+        const spec = getAnyJokerSpec(offer.jokerId);
+        offer.cost = applyShopDiscount(
+          (spec?.cost ?? 4) + getJokerEditionExtraCost(offer.edition ?? 'base'),
+          run
+        );
+      }
     } else if (offer.kind === 'planet') {
       offer.cost = getConsumableCost('planet', run.jokers, run.vouchers);
     } else if (offer.kind === 'tarot') {
@@ -5875,7 +6039,7 @@ function recalculateShopPrices(run: DaglatroRunState): void {
 export function getFireflyECandidateJokers(run: Pick<DaglatroRunState, 'jokers'>): ActiveJoker[] {
   const firstIdx = run.jokers.findIndex((j) => j.jokerId === 'hsr-firefly-e');
   if (firstIdx === -1) return [];
-  return run.jokers.filter((_, idx) => idx !== firstIdx);
+  return run.jokers.filter((j, idx) => idx !== firstIdx && !j.eternal);
 }
 
 export function resolveFireflyESacrifice(
@@ -6008,7 +6172,12 @@ export function enterShopFromCashOut(
             offerId: nextRunUid(run, 'offer'),
             kind: 'joker',
             jokerId: picked.id,
-            edition: rollNaturalJokerEdition(rng, true, getEditionRateMultiplier(run)),
+            edition: rollNaturalJokerEdition(
+              rng,
+              true,
+              getEditionRateMultiplier(run),
+              run.deckId === 'lenticular'
+            ),
             cost: 0,
             sold: false,
           });
@@ -6020,7 +6189,12 @@ export function enterShopFromCashOut(
             offerId: nextRunUid(run, 'offer'),
             kind: 'joker',
             jokerId: picked.id,
-            edition: rollNaturalJokerEdition(rng, true, getEditionRateMultiplier(run)),
+            edition: rollNaturalJokerEdition(
+              rng,
+              true,
+              getEditionRateMultiplier(run),
+              run.deckId === 'lenticular'
+            ),
             cost: 0,
             sold: false,
           });
@@ -6140,7 +6314,7 @@ export function buyShopOffer(
   if (offer.kind === 'joker') {
     const edition = offer.edition ?? 'base';
     const baseLimit = getJokerSlotLimit(run.jokers, run.vouchers, run.deckId);
-    const effectiveLimit = baseLimit + (edition === 'negative' ? 1 : 0);
+    const effectiveLimit = baseLimit + (edition === 'negative' || edition === 'lenticular' ? 1 : 0);
     if (run.jokers.length >= effectiveLimit) {
       return {
         run: prevRun,
@@ -6150,7 +6324,11 @@ export function buyShopOffer(
     }
     run.money -= offer.cost;
     offer.sold = true;
-    const jk = createActiveJoker(run, offer.jokerId, rng, edition);
+    const jk = createActiveJoker(run, offer.jokerId, rng, edition, {
+      eternal: offer.eternal,
+      perishableRoundsLeft: offer.perishableRoundsLeft,
+      rental: offer.rental,
+    });
     run.jokers.push(jk);
     // Immediately apply shop price modifiers (e.g. Astronomer makes Planets & Celestial packs $0 right away)
     recalculateShopPrices(run);
@@ -6657,7 +6835,7 @@ function openBoosterPackSpec(
           : pickWeightedFolioJoker(pool, rng);
       const edition = picked.isPrime
         ? rollGuaranteedWarframePrimeEdition(rng)
-        : rollNaturalJokerEdition(rng, true, rateMult);
+        : rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
       seenInPack.add(picked.id);
       options.push({
         optionId: nextRunUid(run, 'opt'),
@@ -6685,7 +6863,7 @@ function openBoosterPackSpec(
       }
       if (pool.length === 0) pool = unlockedHonkaiSpecs;
       const picked = pickWeightedFolioJoker(pool, rng);
-      const edition = rollNaturalJokerEdition(rng, true, rateMult);
+      const edition = rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
       seenInPack.add(picked.id);
       options.push({
         optionId: nextRunUid(run, 'opt'),
@@ -6711,7 +6889,7 @@ function openBoosterPackSpec(
           : pickWeightedFolioJoker(pool, rng);
       const edition = picked.isPrime
         ? rollGuaranteedWarframePrimeEdition(rng)
-        : rollNaturalJokerEdition(rng, true, rateMult);
+        : rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
       seenInPack.add(picked.id);
       options.push({
         optionId: nextRunUid(run, 'opt'),
@@ -6728,7 +6906,7 @@ function openBoosterPackSpec(
       }
       if (pool.length === 0) pool = unlockedUmaSpecs;
       const picked = pickWeightedFolioJoker(pool, rng);
-      const edition = rollNaturalJokerEdition(rng, true, rateMult);
+      const edition = rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
       seenInPack.add(picked.id);
       options.push({
         optionId: nextRunUid(run, 'opt'),
@@ -6742,14 +6920,21 @@ function openBoosterPackSpec(
       );
       if (pool.length === 0) pool = unlockedSpecs;
       const picked = pickRandom(pool, rng);
-      const edition = rollNaturalJokerEdition(rng, true, rateMult);
+      const edition = rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
+      const stickers = rollJokerStickers(run.stakeId, picked.id, rng);
       seenInPack.add(picked.id);
-      options.push({
+      const nextOpt: BoosterOption = {
         optionId: nextRunUid(run, 'opt'),
         kind: 'joker',
         jokerId: picked.id,
         edition,
-      });
+      };
+      if (stickers.eternal) nextOpt.eternal = true;
+      if (stickers.perishableRoundsLeft !== undefined && stickers.perishableRoundsLeft !== null) {
+        nextOpt.perishableRoundsLeft = stickers.perishableRoundsLeft;
+      }
+      if (stickers.rental) nextOpt.rental = true;
+      options.push(nextOpt);
     } else if (spec.kind === 'celestial') {
       const eligiblePlanets = getEligiblePlanetsForRun(run);
       const celestialPool = eligiblePlanets.length > 0 ? eligiblePlanets : PLANET_CARDS;
@@ -6963,7 +7148,7 @@ export function pickBoosterOption(
   if (opt.kind === 'joker') {
     const edition = opt.edition ?? 'base';
     const baseLimit = getJokerSlotLimit(run.jokers, run.vouchers, run.deckId);
-    const effectiveLimit = baseLimit + (edition === 'negative' ? 1 : 0);
+    const effectiveLimit = baseLimit + (edition === 'negative' || edition === 'lenticular' ? 1 : 0);
     if (run.jokers.length >= effectiveLimit) {
       return {
         run: prevRun,
@@ -6971,7 +7156,13 @@ export function pickBoosterOption(
         message: `Vende un Comodín primero (máx. ${baseLimit}).`,
       };
     }
-    run.jokers.push(createActiveJoker(run, opt.jokerId, rng, edition));
+    run.jokers.push(
+      createActiveJoker(run, opt.jokerId, rng, edition, {
+        eternal: opt.eternal,
+        perishableRoundsLeft: opt.perishableRoundsLeft,
+        rental: opt.rental,
+      })
+    );
   } else if (opt.kind === 'playing_card') {
     run.deck.push({ ...opt.card });
     onCardAddedToDeck(run);
@@ -7522,7 +7713,12 @@ function applyTarotEffectDetailed(
       if (run.jokers.length < getJokerSlotLimit(run.jokers, run.vouchers, run.deckId)) {
         const picked = getEligibleJokerForPoolCreation(run, discoveredJokerIds, rng);
         if (picked) {
-          const edition = rollNaturalJokerEdition(rng, false, getEditionRateMultiplier(run));
+          const edition = rollNaturalJokerEdition(
+            rng,
+            false,
+            getEditionRateMultiplier(run),
+            run.deckId === 'lenticular'
+          );
           run.jokers.push(createActiveJoker(run, picked.id, rng, edition));
           customBanner = `Judgement invocó a ${picked.name}`;
         } else {
@@ -7723,15 +7919,19 @@ function applySpectralEffectDetailed(
       if (run.jokers.length === 0) {
         return { run: prevRun, ok: false, message: 'Necesitas al menos 1 Comodín equipado.' };
       }
-      const prevCount = run.jokers.length;
       const chosen = pickRandom(run.jokers, rng);
       const clone: ActiveJoker = {
         ...structuredClone(chosen),
         instanceId: nextRunUid(run, 'jk'),
-        edition: chosen.edition === 'negative' ? 'base' : chosen.edition ?? 'base',
+        edition:
+          chosen.edition === 'negative' || chosen.edition === 'lenticular'
+            ? 'base'
+            : chosen.edition ?? 'base',
       };
-      run.jokers = [chosen, clone];
-      run.destroyedJokersCount += Math.max(0, prevCount - 1);
+      const survivors = run.jokers.filter((j) => j.instanceId === chosen.instanceId || j.eternal);
+      const destroyedCount = Math.max(0, run.jokers.length - survivors.length);
+      run.jokers = [...survivors, clone];
+      run.destroyedJokersCount += destroyedCount;
       notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `Ankh duplicó a ${getAnyJokerSpec(chosen.jokerId)?.name ?? 'Comodín'}`;
       return { run, ok: true, message: run.statusBanner };
@@ -7740,13 +7940,14 @@ function applySpectralEffectDetailed(
       if (run.jokers.length === 0) {
         return { run: prevRun, ok: false, message: 'Necesitas al menos 1 Comodín equipado.' };
       }
-      const prevCount = run.jokers.length;
       const basePool = run.jokers.filter((j) => getJokerEdition(j) === 'base');
       const pool = basePool.length > 0 ? basePool : run.jokers;
       const chosen = pickRandom(pool, rng);
       chosen.edition = 'polychrome';
-      run.jokers = [chosen];
-      run.destroyedJokersCount += Math.max(0, prevCount - 1);
+      const survivors = run.jokers.filter((j) => j.instanceId === chosen.instanceId || j.eternal);
+      const destroyedCount = Math.max(0, run.jokers.length - survivors.length);
+      run.jokers = survivors;
+      run.destroyedJokersCount += destroyedCount;
       notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `Hex volvió Polychrome a ${getAnyJokerSpec(chosen.jokerId)?.name ?? 'Comodín'}`;
       return { run, ok: true, message: run.statusBanner };
@@ -7783,7 +7984,12 @@ function applySpectralEffectDetailed(
       if (!picked) {
         return { run: prevRun, ok: false, message: 'No hay Comodines descubiertos disponibles.' };
       }
-      const edition = rollNaturalJokerEdition(rng, false, getEditionRateMultiplier(run));
+      const edition = rollNaturalJokerEdition(
+        rng,
+        false,
+        getEditionRateMultiplier(run),
+        run.deckId === 'lenticular'
+      );
       run.jokers.push(createActiveJoker(run, picked.id, rng, edition));
       notifyManhattanCafeConsumableUsed(run);
       run.statusBanner = `The Soul invocó al Legendario ${picked.name}`;
@@ -8089,6 +8295,9 @@ export function sellJoker(
 ): { run: DaglatroRunState; ok: boolean; message: string } {
   const idx = prevRun.jokers.findIndex((j) => j.instanceId === instanceId);
   if (idx === -1) return { run: prevRun, ok: false, message: 'Comodín no encontrado.' };
+  if (prevRun.jokers[idx].eternal) {
+    return { run: prevRun, ok: false, message: 'No puedes vender un Comodín Eternal.' };
+  }
 
   const run: DaglatroRunState = structuredClone(prevRun);
   const sold = run.jokers[idx];
@@ -8194,7 +8403,10 @@ export function sellJoker(
       const cloned: ActiveJoker = {
         ...structuredClone(template),
         instanceId: nextRunUid(run, 'jk'),
-        edition: template.edition === 'negative' ? 'base' : template.edition ?? 'base',
+        edition:
+          template.edition === 'negative' || template.edition === 'lenticular'
+            ? 'base'
+            : template.edition ?? 'base',
       };
       run.jokers.push(cloned);
     }
@@ -8564,7 +8776,11 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
     typeof saved.deckId === 'string' && saved.deckId in DAGLATRO_DECK_MAP
       ? (saved.deckId as DaglatroDeckId)
       : 'standard';
-  const base = createNewRun(() => 0.5, mode, deckId);
+  const stakeId: StakeId =
+    typeof saved.stakeId === 'string' && saved.stakeId in STAKE_MAP
+      ? (saved.stakeId as StakeId)
+      : 'white';
+  const base = createNewRun(() => 0.5, mode, deckId, stakeId);
 
   const anteBosses: Record<number, BossBlindId> = { ...base.anteBosses };
   if (saved.anteBosses && typeof saved.anteBosses === 'object') {
@@ -8621,6 +8837,12 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
       if (rawJ.edition !== undefined) {
         joker.edition = VALID_JOKER_EDITIONS.has(rawJ.edition) ? rawJ.edition : 'base';
       }
+      if (rawJ.eternal) joker.eternal = true;
+      if (typeof rawJ.perishableRoundsLeft === 'number' && Number.isFinite(rawJ.perishableRoundsLeft)) {
+        joker.perishableRoundsLeft = Math.max(0, Math.floor(rawJ.perishableRoundsLeft));
+        if (joker.perishableRoundsLeft === 0) joker.disabledForHand = true;
+      }
+      if (rawJ.rental) joker.rental = true;
       jokers.push(joker);
     }
   }
@@ -8669,6 +8891,11 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
         if (o.edition !== undefined) {
           item.edition = VALID_JOKER_EDITIONS.has(o.edition) ? o.edition : 'base';
         }
+        if (o.eternal) item.eternal = true;
+        if (typeof o.perishableRoundsLeft === 'number' && Number.isFinite(o.perishableRoundsLeft)) {
+          item.perishableRoundsLeft = Math.max(0, Math.floor(o.perishableRoundsLeft));
+        }
+        if (o.rental) item.rental = true;
         shopOffers.push(item);
       } else if (o.kind === 'planet' && typeof o.planetId === 'string' && o.planetId in PLANET_MAP) {
         shopOffers.push({ offerId, kind: 'planet', planetId: o.planetId, cost, sold });
@@ -8713,6 +8940,11 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
             if (opt.edition !== undefined) {
               nextOpt.edition = VALID_JOKER_EDITIONS.has(opt.edition) ? opt.edition : 'base';
             }
+            if (opt.eternal) nextOpt.eternal = true;
+            if (typeof opt.perishableRoundsLeft === 'number' && Number.isFinite(opt.perishableRoundsLeft)) {
+              nextOpt.perishableRoundsLeft = Math.max(0, Math.floor(opt.perishableRoundsLeft));
+            }
+            if (opt.rental) nextOpt.rental = true;
             options.push(nextOpt);
           } else if (opt.kind === 'planet' && typeof opt.planetId === 'string' && opt.planetId in PLANET_MAP) {
             options.push({ optionId, kind: 'planet', planetId: opt.planetId });
@@ -8834,6 +9066,7 @@ export function sanitizeDaglatroRun(raw: unknown): DaglatroRunState | null {
     runId: saved.runId,
     mode,
     deckId,
+    stakeId,
     ante: Math.max(1, Math.floor(safeFiniteNumber(saved.ante, 1))),
     blindType: typeof saved.blindType === 'string' && VALID_BLIND_TYPES.has(saved.blindType) ? saved.blindType : 'small',
     phase,
@@ -8931,6 +9164,9 @@ export function createEmptyDaglatroStats(): DaglatroAchievementStats {
     wheelNopes: 0,
     royalFlushPlayed: 0,
     secretHandsPlayed: 0,
+    fiveOfAKindPlayed: 0,
+    flushHousePlayed: 0,
+    flushFivePlayed: 0,
     noDiscardBossWins: 0,
     thinDeckWins: 0,
     crossoverJokerWins: 0,
@@ -8966,6 +9202,9 @@ export function sanitizeDaglatroStats(
     wheelNopes: nonNegInt(raw.wheelNopes),
     royalFlushPlayed: nonNegInt(raw.royalFlushPlayed),
     secretHandsPlayed: nonNegInt(raw.secretHandsPlayed),
+    fiveOfAKindPlayed: nonNegInt(raw.fiveOfAKindPlayed),
+    flushHousePlayed: nonNegInt(raw.flushHousePlayed),
+    flushFivePlayed: nonNegInt(raw.flushFivePlayed),
     noDiscardBossWins: nonNegInt(raw.noDiscardBossWins),
     thinDeckWins: nonNegInt(raw.thinDeckWins),
     crossoverJokerWins: nonNegInt(raw.crossoverJokerWins),
@@ -9022,13 +9261,17 @@ export function computeDaglatroStatsFromTransition(
     if (nextRun.totalHandsPlayed > prevRun.totalHandsPlayed) {
       if (nextRun.lastPlayedHandName === 'Royal Flush') {
         bump('royalFlushPlayed', 1);
-      } else if (
-        nextRun.lastPlayedHandName === 'Four of a Kind' ||
-        nextRun.lastPlayedHandName === 'Five of a Kind' ||
-        nextRun.lastPlayedHandName === 'Flush House' ||
-        nextRun.lastPlayedHandName === 'Flush Five'
-      ) {
+      } else if (nextRun.lastPlayedHandName === 'Four of a Kind') {
         bump('secretHandsPlayed', 1);
+      } else if (nextRun.lastPlayedHandName === 'Five of a Kind') {
+        bump('secretHandsPlayed', 1);
+        bump('fiveOfAKindPlayed', 1);
+      } else if (nextRun.lastPlayedHandName === 'Flush House') {
+        bump('secretHandsPlayed', 1);
+        bump('flushHousePlayed', 1);
+      } else if (nextRun.lastPlayedHandName === 'Flush Five') {
+        bump('secretHandsPlayed', 1);
+        bump('flushFivePlayed', 1);
       }
     }
 

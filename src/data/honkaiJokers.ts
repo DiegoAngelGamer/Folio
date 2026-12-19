@@ -264,7 +264,7 @@ const HONKAI_JOKER_META_LIST: HonkaiJokerMeta[] = [
     isProdigious: true,
     isSecretSurprise: true,
     effectText:
-      'Edición Secreta Lenticular: gana +22 Chips por cada 2 jugado. Si la mano jugada suma 22, +22 Mult permanente y +$22. Si el mazo tiene exactamente 22 cartas, X22 Mult.',
+      'Gana +22 Chips por cada 2 jugado. Si la mano jugada suma 22, +22 Mult permanente y +$22. Si el mazo tiene exactamente 22 cartas, X22 Mult. (Siempre incluye Edición Lenticular: +1 hueco y reactiva el comodín a su derecha).',
     mvpNote: 'Sorpresa Lenticular secreta de Honkai: Star Rail.',
   },
 ];

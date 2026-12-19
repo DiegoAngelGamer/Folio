@@ -26,16 +26,19 @@ import {
   BALATRO_CARD_MAP,
   BIG_BLIND_ICON_URL,
   BOOSTER_PACK_MAP,
+  computeNewUnlocksBetween,
   DAGLATRO_DECK_MAP,
   EDITION_SPECS,
   ENHANCEMENT_SPECS,
   getAnyJokerSpec,
+  getStakeOrder,
   JOKER_SPECS,
   PLANET_MAP,
   SEAL_SPECS,
   SKIP_TAG_MAP,
   SMALL_BLIND_ICON_URL,
   SPECTRAL_MAP,
+  STAKE_MAP,
   TAROT_MAP,
   VOUCHER_MAP,
   type BoosterPackId,
@@ -43,10 +46,13 @@ import {
   type CardEnhancement,
   type DaglatroDeckId,
   type DaglatroMode,
+  type DeckUnlockContext,
   type PlanetId,
   type PokerHandName,
+  type RunUnlockEntry,
   type SkipTagId,
   type SpectralId,
+  type StakeId,
   type TarotId,
 } from '../data/daglatroCatalog';
 import { HONKAI_STANDARD_JOKER_COUNT } from '../data/honkaiJokers';
@@ -148,6 +154,8 @@ import {
   DaglatroCollectionModal,
   DaglatroModeScreen,
   DaglatroRunInfoModal,
+  DeckArtworkCard,
+  StakeChipArtwork,
 } from './DaglatroModals';
 import { DaglatroPackTearStage } from './DaglatroPackTearStage';
 import { ResilientImage } from './ResilientImage';
@@ -206,8 +214,23 @@ interface DiscardingFlightItem {
 
 type HoveredTooltipTarget =
   | { kind: 'equipped_joker'; instanceId: string }
-  | { kind: 'shop_joker'; jokerId: string; edition: CardEdition; cost: number }
-  | { kind: 'booster_joker'; jokerId: string; edition: CardEdition }
+  | {
+      kind: 'shop_joker';
+      jokerId: string;
+      edition: CardEdition;
+      cost: number;
+      eternal?: boolean;
+      perishableRoundsLeft?: number | null;
+      rental?: boolean;
+    }
+  | {
+      kind: 'booster_joker';
+      jokerId: string;
+      edition: CardEdition;
+      eternal?: boolean;
+      perishableRoundsLeft?: number | null;
+      rental?: boolean;
+    }
   | { kind: 'pack'; packId: BoosterPackId; cost: number }
   | {
       kind: 'planet';
@@ -753,6 +776,19 @@ export function DaglatroCenter({
         run.openedBooster.options.length === 0));
   const [runInfoOpen, setRunInfoOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
+  const [runEndUnlocks, setRunEndUnlocks] = useState<RunUnlockEntry[]>([]);
+  const [unlockToastVisible, setUnlockToastVisible] = useState(false);
+  const totalDiscoveredCount =
+    unlockedJokerIds.length +
+    unlockedUmamusumeIds.length +
+    unlockedWarframeIds.length +
+    unlockedHonkaiIds.length;
+  const runStartUnlockCtxRef = useRef<DeckUnlockContext>({
+    discoveredCount: totalDiscoveredCount,
+    deckWins: profile.deckWins,
+  });
+  const profileRef = useRef<DaglatroProfileState>(profile);
+  profileRef.current = profile;
   const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | 'instant'>('1x');
   const [scoringPlayback, setScoringPlayback] = useState<ScoringPlaybackState | null>(null);
   const [discardingFlight, setDiscardingFlight] = useState<{
@@ -1555,30 +1591,85 @@ export function DaglatroCenter({
     });
   }, [run.phase, run.hand, run.forcedCardId, run.openedBooster?.packHand, run.consumables, armedConsumableId]);
 
-  const commitRunOutcomeStats = useCallback((nextRun: DaglatroRunState) => {
-    setProfile((prev) => {
-      const nextBest = Math.max(prev.bestScore, nextRun.bestHandScore);
-      const nextHighestAnte = Math.max(prev.highestAnte, nextRun.ante);
-      const wonDelta = nextRun.phase === 'victory' ? 1 : 0;
-      const playedDelta =
-        nextRun.phase === 'victory' || nextRun.phase === 'game_over' ? 1 : 0;
-      if (
-        nextBest === prev.bestScore &&
-        nextHighestAnte === prev.highestAnte &&
-        wonDelta === 0 &&
-        playedDelta === 0
-      ) {
-        return prev;
+  const commitRunOutcomeStats = useCallback(
+    (nextRun: DaglatroRunState) => {
+      const isRunEnded = nextRun.phase === 'victory' || nextRun.phase === 'game_over';
+      const playedDeckId: DaglatroDeckId = nextRun.deckId ?? 'standard';
+      const playedStakeId: StakeId = nextRun.stakeId ?? 'white';
+
+      const curProfile = profileRef.current;
+      let nextDeckWinsSnapshot = curProfile.deckWins;
+      if (nextRun.phase === 'victory') {
+        const prevList = curProfile.deckWins?.[playedDeckId] ?? [];
+        if (!prevList.includes(playedStakeId)) {
+          nextDeckWinsSnapshot = {
+            ...(curProfile.deckWins ?? {}),
+            [playedDeckId]: [...prevList, playedStakeId],
+          };
+        }
       }
-      return {
-        ...prev,
-        bestScore: nextBest,
-        highestAnte: nextHighestAnte,
-        runsWon: prev.runsWon + wonDelta,
-        runsPlayed: prev.runsPlayed + playedDelta,
-      };
-    });
-  }, []);
+
+      if (isRunEnded) {
+        const newUnlocks = computeNewUnlocksBetween(
+          runStartUnlockCtxRef.current,
+          {
+            discoveredCount: totalDiscoveredCount,
+            deckWins: nextDeckWinsSnapshot,
+          },
+          playedDeckId
+        );
+        if (newUnlocks.length > 0) {
+          setRunEndUnlocks(newUnlocks);
+          setUnlockToastVisible(true);
+          runStartUnlockCtxRef.current = {
+            discoveredCount: totalDiscoveredCount,
+            deckWins: nextDeckWinsSnapshot,
+          };
+        }
+      }
+
+      setProfile((prev) => {
+        const nextBest = Math.max(prev.bestScore, nextRun.bestHandScore);
+        const nextHighestAnte = Math.max(prev.highestAnte, nextRun.ante);
+        const wonDelta = nextRun.phase === 'victory' ? 1 : 0;
+        const playedDelta = isRunEnded ? 1 : 0;
+
+        let nextDeckWins = prev.deckWins;
+        let nextHighestStakeWon = prev.highestStakeWon ?? 0;
+        if (nextRun.phase === 'victory') {
+          const prevList = prev.deckWins?.[playedDeckId] ?? [];
+          if (!prevList.includes(playedStakeId)) {
+            nextDeckWins = {
+              ...(prev.deckWins ?? {}),
+              [playedDeckId]: [...prevList, playedStakeId],
+            };
+          }
+          nextHighestStakeWon = Math.max(nextHighestStakeWon, getStakeOrder(playedStakeId));
+        }
+
+        if (
+          nextBest === prev.bestScore &&
+          nextHighestAnte === prev.highestAnte &&
+          wonDelta === 0 &&
+          playedDelta === 0 &&
+          nextDeckWins === prev.deckWins &&
+          nextHighestStakeWon === (prev.highestStakeWon ?? 0)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          bestScore: nextBest,
+          highestAnte: nextHighestAnte,
+          runsWon: prev.runsWon + wonDelta,
+          runsPlayed: prev.runsPlayed + playedDelta,
+          deckWins: nextDeckWins,
+          highestStakeWon: nextHighestStakeWon,
+        };
+      });
+    },
+    [totalDiscoveredCount]
+  );
 
   const applyActiveHandSort = useCallback(
     (nextRun: DaglatroRunState, mode: 'rank' | 'suit' | null = handSortMode): DaglatroRunState => {
@@ -2576,8 +2667,18 @@ export function DaglatroCenter({
     }
   };
 
-  const startRunWithMode = (mode: DaglatroMode, deckId: DaglatroDeckId = 'standard') => {
+  const startRunWithMode = (
+    mode: DaglatroMode,
+    deckId: DaglatroDeckId = 'standard',
+    stakeId: StakeId = 'white'
+  ) => {
     soundEngine.playUiSwitch('confirm');
+    setRunEndUnlocks([]);
+    setUnlockToastVisible(false);
+    runStartUnlockCtxRef.current = {
+      discoveredCount: totalDiscoveredCount,
+      deckWins: profile.deckWins,
+    };
     if (discardTimerRef.current !== null) {
       window.clearTimeout(discardTimerRef.current);
       discardTimerRef.current = null;
@@ -2638,7 +2739,11 @@ export function DaglatroCenter({
     lastCreditedCashOutRef.current = null;
     lastVictorySoundRunRef.current = null;
 
-    const created = createNewRun(Math.random, mode, deckId);
+    const created = createNewRun(Math.random, mode, deckId, stakeId, [
+      ...unlockedUmamusumeIds,
+      ...unlockedWarframeIds,
+      ...unlockedHonkaiIds,
+    ]);
     setSkippedBlindsInAnte({ ante: created.ante, small: false, big: false });
     setRun(applyActiveHandSort(created));
 
@@ -3174,22 +3279,39 @@ export function DaglatroCenter({
                   {run.drawPile.length}/{run.deck.length}
                 </span>
               </div>
-              {run.deckId && run.deckId !== 'standard' && DAGLATRO_DECK_MAP[run.deckId] && (
+              {((run.deckId && run.deckId !== 'standard') || (run.stakeId && run.stakeId !== 'white')) && (
                 <div
                   data-testid="daglatro-active-deck-badge"
                   className="col-span-2 px-2 py-1 bg-[#121721] border border-white/15 flex items-center justify-between gap-2 text-[10.5px] font-mono-num"
-                  style={{ borderColor: `${DAGLATRO_DECK_MAP[run.deckId].accentHex}88` }}
+                  style={{
+                    borderColor: `${
+                      (run.deckId ? DAGLATRO_DECK_MAP[run.deckId] : DAGLATRO_DECK_MAP.standard).accentHex
+                    }88`,
+                  }}
                 >
                   <span className="flex items-center gap-1.5 text-white font-bold truncate">
                     <span
                       className="w-2 h-2 shrink-0"
-                      style={{ backgroundColor: DAGLATRO_DECK_MAP[run.deckId].accentHex }}
+                      style={{
+                        backgroundColor: (run.deckId ? DAGLATRO_DECK_MAP[run.deckId] : DAGLATRO_DECK_MAP.standard)
+                          .accentHex,
+                      }}
                       aria-hidden="true"
                     />
-                    {DAGLATRO_DECK_MAP[run.deckId].name}
+                    {(run.deckId ? DAGLATRO_DECK_MAP[run.deckId] : DAGLATRO_DECK_MAP.standard).name}
                   </span>
-                  <span className="text-white/60 shrink-0">
-                    {DAGLATRO_DECK_MAP[run.deckId].summaryTag}
+                  <span
+                    data-testid="daglatro-active-stake-badge"
+                    className="inline-flex items-center gap-1 text-white/75 shrink-0"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: (run.stakeId ? STAKE_MAP[run.stakeId] : STAKE_MAP.white).accentHex,
+                      }}
+                      aria-hidden="true"
+                    />
+                    {(run.stakeId ? STAKE_MAP[run.stakeId] : STAKE_MAP.white).name}
                   </span>
                 </div>
               )}
@@ -3387,6 +3509,13 @@ export function DaglatroCenter({
                         onContextMenu={(e) => {
                           e.preventDefault();
                           if (scoringPlayback || retiringHand || jokerDrag) return;
+                          if (j.eternal) {
+                            setRun((prev) => ({
+                              ...prev,
+                              statusBanner: 'No puedes vender un Comodín Eternal.',
+                            }));
+                            return;
+                          }
                           if (confirmSellJokerId !== j.instanceId) {
                             soundEngine.playDaglatroSellConfirm();
                             setConfirmSellJokerId(j.instanceId);
@@ -3534,6 +3663,44 @@ export function DaglatroCenter({
                                     'radial-gradient(ellipse at 60% 50%, rgba(15,23,42,0.94) 0%, rgba(103,232,249,0.34) 48%, transparent 80%)',
                                 }}
                               />
+                            </div>
+                          )}
+
+                          {(j.eternal ||
+                            (j.perishableRoundsLeft !== undefined && j.perishableRoundsLeft !== null) ||
+                            j.rental) && (
+                            <div className="absolute top-1 left-1 z-[28] flex flex-col gap-0.5 pointer-events-none">
+                              {j.eternal && (
+                                <span
+                                  data-testid={`joker-sticker-eternal-${j.instanceId}`}
+                                  title="Eternal: no se puede vender ni destruir"
+                                  className="px-1 py-0.5 rounded-[2px] bg-[#581C87]/95 border border-[#C084FC] text-[8.5px] font-mono-num font-black text-white leading-none"
+                                >
+                                  ∞
+                                </span>
+                              )}
+                              {j.perishableRoundsLeft !== undefined && j.perishableRoundsLeft !== null && (
+                                <span
+                                  data-testid={`joker-sticker-perishable-${j.instanceId}`}
+                                  title={`Perishable: ${j.perishableRoundsLeft} rondas restantes`}
+                                  className={`px-1 py-0.5 rounded-[2px] border text-[8.5px] font-mono-num font-black leading-none ${
+                                    j.perishableRoundsLeft === 0
+                                      ? 'bg-[#7F1D1D]/95 border-[#FCA5A5] text-[#FECACA]'
+                                      : 'bg-[#1E3A8A]/95 border-[#93C5FD] text-white'
+                                  }`}
+                                >
+                                  P{j.perishableRoundsLeft}
+                                </span>
+                              )}
+                              {j.rental && (
+                                <span
+                                  data-testid={`joker-sticker-rental-${j.instanceId}`}
+                                  title="Rental: -$3 al final de cada ronda"
+                                  className="px-1 py-0.5 rounded-[2px] bg-[#78350F]/95 border border-[#FBBF24] text-[8.5px] font-mono-num font-black text-[#FDE68A] leading-none"
+                                >
+                                  -$3
+                                </span>
+                              )}
                             </div>
                           )}
 
@@ -4907,6 +5074,9 @@ export function DaglatroCenter({
                           jokerId: offer.jokerId,
                           edition: offerEdition,
                           cost: offer.cost,
+                          eternal: offer.eternal,
+                          perishableRoundsLeft: offer.perishableRoundsLeft,
+                          rental: offer.rental,
                         };
                         return (
                           <div
@@ -5001,6 +5171,29 @@ export function DaglatroCenter({
                                   </div>
                                 );
                               })()}
+                              {(offer.eternal ||
+                                (offer.perishableRoundsLeft !== undefined &&
+                                  offer.perishableRoundsLeft !== null) ||
+                                offer.rental) && (
+                                <div className="flex flex-wrap items-center justify-center gap-1 text-[9px] font-mono-num font-bold">
+                                  {offer.eternal && (
+                                    <span className="px-1 py-0.5 bg-[#581C87] border border-[#C084FC] text-white">
+                                      Eternal
+                                    </span>
+                                  )}
+                                  {offer.perishableRoundsLeft !== undefined &&
+                                    offer.perishableRoundsLeft !== null && (
+                                      <span className="px-1 py-0.5 bg-[#1E3A8A] border border-[#93C5FD] text-white">
+                                        Perishable ({offer.perishableRoundsLeft})
+                                      </span>
+                                    )}
+                                  {offer.rental && (
+                                    <span className="px-1 py-0.5 bg-[#78350F] border border-[#FBBF24] text-[#FDE68A]">
+                                      Rental -$3
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                               <div className="w-full text-xs font-bold leading-tight truncate">
                                 {spec?.name}
                               </div>
@@ -5638,6 +5831,9 @@ export function DaglatroCenter({
                         kind: 'booster_joker',
                         jokerId: opt.jokerId,
                         edition: optEdition,
+                        eternal: opt.eternal,
+                        perishableRoundsLeft: opt.perishableRoundsLeft,
+                        rental: opt.rental,
                       };
                       return (
                         <div
@@ -5719,6 +5915,29 @@ export function DaglatroCenter({
                                 </div>
                               );
                             })()}
+                            {(opt.eternal ||
+                              (opt.perishableRoundsLeft !== undefined &&
+                                opt.perishableRoundsLeft !== null) ||
+                              opt.rental) && (
+                              <div className="flex flex-wrap items-center justify-center gap-1 text-[9px] font-mono-num font-bold">
+                                {opt.eternal && (
+                                  <span className="px-1 py-0.5 bg-[#581C87] border border-[#C084FC] text-white">
+                                    Eternal
+                                  </span>
+                                )}
+                                {opt.perishableRoundsLeft !== undefined &&
+                                  opt.perishableRoundsLeft !== null && (
+                                    <span className="px-1 py-0.5 bg-[#1E3A8A] border border-[#93C5FD] text-white">
+                                      Perishable ({opt.perishableRoundsLeft})
+                                    </span>
+                                  )}
+                                {opt.rental && (
+                                  <span className="px-1 py-0.5 bg-[#78350F] border border-[#FBBF24] text-[#FDE68A]">
+                                    Rental -$3
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="w-full text-xs font-bold leading-tight truncate">
                               {spec?.name}
                             </div>
@@ -6124,6 +6343,46 @@ export function DaglatroCenter({
                       </span>
                     </div>
                   )}
+                  {runEndUnlocks.length > 0 && (
+                    <div
+                      data-testid="daglatro-run-unlocks-panel"
+                      className="text-left p-3 bg-[#101622] border border-[#FFE600]/75 space-y-2.5"
+                    >
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono-num font-black uppercase tracking-wider text-[#FFE600]">
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        ¡Nuevo contenido desbloqueado ({runEndUnlocks.length})!
+                      </div>
+                      <div className="space-y-2 max-h-48 overflow-y-auto tactical-scroll pr-1">
+                        {runEndUnlocks.map((u) => (
+                          <div
+                            key={`${u.kind}-${u.id}`}
+                            data-testid={`daglatro-unlock-entry-${u.id}`}
+                            className="flex items-center gap-2.5 p-2 bg-[#161E2E] border border-white/15"
+                          >
+                            {u.kind === 'deck' ? (
+                              <DeckArtworkCard deckId={u.id as DaglatroDeckId} size="sm" />
+                            ) : (
+                              <StakeChipArtwork
+                                stakeId={(u.id.split(':')[1] ?? 'white') as StakeId}
+                                size="sm"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[10px] font-mono-num uppercase text-[#FFE600] font-bold">
+                                {u.kind === 'deck' ? 'Nueva Baraja' : 'Nueva Stake'}
+                              </div>
+                              <div className="font-display text-sm font-bold text-white truncate">
+                                {u.name}
+                              </div>
+                              <div className="text-[10.5px] font-mono-num text-white/65 truncate">
+                                {u.subtitle}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     {run.phase === 'victory' && (
                       <TacticalButton
@@ -6463,7 +6722,25 @@ export function DaglatroCenter({
                 </>
               )}
 
-              {hoveredJokerData.disabledForHand && (
+              {hoveredJokerData.eternal && (
+                <p className="text-[11px] font-mono-num font-bold text-[#D8B4FE]">
+                  Eternal · No se puede vender ni destruir.
+                </p>
+              )}
+              {hoveredJokerData.perishableRoundsLeft !== undefined &&
+                hoveredJokerData.perishableRoundsLeft !== null && (
+                  <p className="text-[11px] font-mono-num font-bold text-[#93C5FD]">
+                    {hoveredJokerData.perishableRoundsLeft === 0
+                      ? 'Perishable · Agotado (desactivado).'
+                      : `Perishable · ${hoveredJokerData.perishableRoundsLeft} rondas restantes.`}
+                  </p>
+                )}
+              {hoveredJokerData.rental && (
+                <p className="text-[11px] font-mono-num font-bold text-[#FDE68A]">
+                  Rental · Deduce $3 al final de cada ronda.
+                </p>
+              )}
+              {hoveredJokerData.disabledForHand && hoveredJokerData.perishableRoundsLeft !== 0 && (
                 <p className="text-[11px] font-mono-num font-bold text-[#FCA5A5]">
                   Anulado en esta mano por Boss Blind.
                 </p>
@@ -6471,12 +6748,16 @@ export function DaglatroCenter({
 
               <div
                 className={`pt-1 border-t border-white/10 text-[10px] font-mono-num ${
-                  confirmSellJokerId === hoveredJokerData.instanceId
+                  hoveredJokerData.eternal
+                    ? 'text-[#D8B4FE]/85'
+                    : confirmSellJokerId === hoveredJokerData.instanceId
                     ? 'text-[#FCA5A5] font-bold'
                     : 'text-white/55'
                 }`}
               >
-                {confirmSellJokerId === hoveredJokerData.instanceId
+                {hoveredJokerData.eternal
+                  ? 'Bloqueado por Eternal (no vendible)'
+                  : confirmSellJokerId === hoveredJokerData.instanceId
                   ? `Pulsa clic derecho otra vez para confirmar venta (+$${sellValue})`
                   : `2× Clic derecho para vender ($${sellValue})`}
               </div>
@@ -6534,6 +6815,22 @@ export function DaglatroCenter({
                 {target.edition !== 'base' && (
                   <span className={`px-1.5 py-0.5 font-bold ${EDITION_BADGE_CLS[target.edition]}`}>
                     {editionSpec.name} · {editionSpec.effectEs}
+                  </span>
+                )}
+                {target.eternal && (
+                  <span className="px-1.5 py-0.5 font-bold bg-[#581C87] text-white">
+                    Eternal
+                  </span>
+                )}
+                {target.perishableRoundsLeft !== undefined &&
+                  target.perishableRoundsLeft !== null && (
+                    <span className="px-1.5 py-0.5 font-bold bg-[#1E3A8A] text-white">
+                      Perishable ({target.perishableRoundsLeft})
+                    </span>
+                  )}
+                {target.rental && (
+                  <span className="px-1.5 py-0.5 font-bold bg-[#78350F] text-[#FDE68A]">
+                    Rental -$3
                   </span>
                 )}
               </div>
@@ -6890,6 +7187,57 @@ export function DaglatroCenter({
           discoveredHonkaiIds={unlockedHonkaiIds}
           onClose={() => setCollectionOpen(false)}
         />
+      )}
+
+      {unlockToastVisible && runEndUnlocks.length > 0 && (
+        <div
+          role="status"
+          data-testid="daglatro-unlock-toast"
+          className="fixed bottom-4 right-4 z-50 w-[min(340px,calc(100vw-2rem))] bg-[#101622] border-2 border-[#FFE600] text-white shadow-[0_14px_38px_rgba(0,0,0,0.75)] p-3 space-y-2 animate-tactical-enter"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-black uppercase tracking-wider text-[#FFE600]">
+              <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+              {runEndUnlocks.length === 1
+                ? 'Nuevo desbloqueo'
+                : `${runEndUnlocks.length} nuevos desbloqueos`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setUnlockToastVisible(false)}
+              aria-label="Cerrar notificación de desbloqueos"
+              className="text-[11px] font-mono-num text-white/60 hover:text-white cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {runEndUnlocks.slice(0, 4).map((u) => (
+              <div
+                key={`toast-${u.kind}-${u.id}`}
+                className="flex items-center gap-2 text-xs"
+              >
+                <span
+                  className="w-2.5 h-2.5 shrink-0 border border-white/30"
+                  style={{
+                    backgroundColor: u.accentHex,
+                    borderRadius: u.kind === 'stake' ? '9999px' : '2px',
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="font-bold text-white truncate">{u.name}</span>
+                <span className="text-[10px] font-mono-num text-white/60 shrink-0">
+                  {u.kind === 'deck' ? 'Baraja' : 'Stake'}
+                </span>
+              </div>
+            ))}
+            {runEndUnlocks.length > 4 && (
+              <div className="text-[10px] font-mono-num text-[#FFE600]">
+                +{runEndUnlocks.length - 4} más en el resumen de partida
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

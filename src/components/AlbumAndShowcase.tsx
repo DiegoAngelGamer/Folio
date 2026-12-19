@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, HelpCircle, Layers, Lock, Spade, Sparkles, Sun, Zap } from 'lucide-react';
+import { BookOpen, Check, HelpCircle, Layers, Lock, Search, Spade, Sparkles, Sun, X, Zap } from 'lucide-react';
 import { BALATRO_BOOK_SERIES, CARD_MAP, NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES, PRODIGIOUS_CARDS } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import type { BookSeriesSpec, OwnedCardInstance, ShowcaseCaseType } from '../types/cards';
@@ -49,6 +49,7 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
   const openingTimerRef = useRef<number>(0);
   const [bookFilter, setBookFilter] = useState<'all' | 'ready'>('all');
   const [addingToShowcase, setAddingToShowcase] = useState(false);
+  const [showcaseSearch, setShowcaseSearch] = useState('');
   const [selectedCaseType, setSelectedCaseType] = useState<ShowcaseCaseType>('onetouch');
   const [shelfLightX, setShelfLightX] = useState(50);
   const [lightsOff, setLightsOff] = useState(false);
@@ -202,6 +203,27 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
         .sort((a, b) => FINISH_MAP[b.finishId].order - FINISH_MAP[a.finishId].order),
     [cards, showcaseIds]
   );
+
+  const filteredAvailableForShowcase = useMemo(() => {
+    const q = showcaseSearch.trim().toLowerCase();
+    if (!q) return availableForShowcase;
+    return availableForShowcase.filter((item) => {
+      const def = CARD_MAP[item.cardId];
+      if (!def) return false;
+      const finishName = FINISH_MAP[item.finishId]?.name ?? '';
+      const serialStr = `#${String(item.serial).padStart(4, '0')}`;
+      return (
+        def.title.toLowerCase().includes(q) ||
+        def.id.toLowerCase().includes(q) ||
+        def.setNumber.toLowerCase().includes(q) ||
+        def.series.toLowerCase().includes(q) ||
+        (def.bookCategory ?? '').toLowerCase().includes(q) ||
+        (def.artists?.some((a) => a.name.toLowerCase().includes(q)) ?? false) ||
+        finishName.toLowerCase().includes(q) ||
+        serialStr.includes(q)
+      );
+    });
+  }, [availableForShowcase, showcaseSearch]);
 
   const handlePlaceInBook = (cardId: string, instanceId: string) => {
     onUpdateAlbumSlots({
@@ -1204,11 +1226,44 @@ export const AlbumAndShowcase = memo(function AlbumAndShowcase({
                   </button>
                 </div>
               </div>
+              {availableForShowcase.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="chamfer-sm flex items-center gap-2 border border-[#CBD2D9] dark:border-[#343D4B] bg-[#F7F8FA] dark:bg-[#11151C] px-3 py-2 flex-1 min-w-[220px] max-w-md focus-within:border-[#111316] dark:focus-within:border-[#FFE600] transition-colors">
+                    <Search className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={showcaseSearch}
+                      onChange={(e) => setShowcaseSearch(e.target.value)}
+                      placeholder="Buscar por nombre, serie, código, artista, acabado o #serie..."
+                      aria-label="Buscar cartas para la vitrina 3D"
+                      data-testid="showcase-search-input"
+                      className="w-full bg-transparent text-sm text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
+                    />
+                    {showcaseSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setShowcaseSearch('')}
+                        aria-label="Limpiar búsqueda"
+                        className="text-[#6B7280] hover:text-[#111316] dark:hover:text-[#FFE600] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <span className="font-mono-num text-[11px] text-[#525866] dark:text-[#9AA3AF]">
+                    {filteredAvailableForShowcase.length} / {availableForShowcase.length} disponibles
+                  </span>
+                </div>
+              )}
               {availableForShowcase.length === 0 ? (
                 <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">No hay más cartas disponibles fuera de la vitrina.</p>
+              ) : filteredAvailableForShowcase.length === 0 ? (
+                <p className="text-sm text-[#525866] dark:text-[#9AA3AF]">
+                  No hay cartas que coincidan con &ldquo;{showcaseSearch.trim()}&rdquo;.
+                </p>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
-                  {availableForShowcase.map((item) => {
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 max-h-[340px] overflow-y-auto tactical-scroll pr-1">
+                  {filteredAvailableForShowcase.map((item) => {
                     const def = CARD_MAP[item.cardId];
                     if (!def) return null;
                     return (

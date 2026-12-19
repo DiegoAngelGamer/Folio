@@ -79,10 +79,10 @@ export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
     id: 'lenticular',
     name: 'Lenticular (Secreta)',
     shortLabel: 'LENT',
-    effectEs: '+22 Chips por cada 2 jugado · Suma 22: +22 Mult perm. y +$22 · Mazo de 22: X22 Mult',
+    effectEs: 'No ocupa espacio de Comodín (+1 hueco) y reactiva 1 vez el Comodín justo a su derecha',
     extraCost: 6,
     finishId: 'lenticular',
-    jokerOnly: false,
+    jokerOnly: true,
   },
 };
 
@@ -282,6 +282,30 @@ export const ANTE_BASE_CHIPS: readonly number[] = [
   20000, // Ante 6
   35000, // Ante 7
   50000, // Ante 8
+];
+
+/** Green Stake Ante Base Chip Targets (Antes 1..8) */
+export const ANTE_BASE_CHIPS_GREEN: readonly number[] = [
+  300, // Ante 1
+  900, // Ante 2
+  3200, // Ante 3
+  8000, // Ante 4
+  16000, // Ante 5
+  30000, // Ante 6
+  54000, // Ante 7
+  80000, // Ante 8
+];
+
+/** Purple Stake Ante Base Chip Targets (Antes 1..8) */
+export const ANTE_BASE_CHIPS_PURPLE: readonly number[] = [
+  300, // Ante 1
+  1000, // Ante 2
+  4000, // Ante 3
+  12000, // Ante 4
+  25000, // Ante 5
+  50000, // Ante 6
+  90000, // Ante 7
+  140000, // Ante 8
 ];
 
 export interface PlanetCardSpec {
@@ -2514,7 +2538,119 @@ export type DaglatroDeckId =
   | 'painted'
   | 'anaglyph'
   | 'plasma'
-  | 'erratic';
+  | 'erratic'
+  | 'folio'
+  | 'lenticular';
+
+export type StakeId =
+  | 'white'
+  | 'red'
+  | 'green'
+  | 'black'
+  | 'blue'
+  | 'purple'
+  | 'orange'
+  | 'gold';
+
+export interface StakeSpec {
+  id: StakeId;
+  order: number;
+  name: string;
+  accentHex: string;
+  imageUrl: string;
+  shortRuleEs: string;
+  descriptionEs: string;
+}
+
+export const STAKE_SPECS: StakeSpec[] = [
+  {
+    id: 'white',
+    order: 1,
+    name: 'White Stake',
+    accentHex: '#E2E8F0',
+    imageUrl: 'https://balatrowiki.org/images/White_Stake.png',
+    shortRuleEs: 'Dificultad base',
+    descriptionEs: 'Reglas estándar de DAGlatro sin penalizaciones adicionales.',
+  },
+  {
+    id: 'red',
+    order: 2,
+    name: 'Red Stake',
+    accentHex: '#EF4444',
+    imageUrl: 'https://balatrowiki.org/images/Red_Stake.png',
+    shortRuleEs: 'Small Blind sin $',
+    descriptionEs: 'Small Blind no otorga dinero de recompensa. Incluye reglas de apuestas anteriores.',
+  },
+  {
+    id: 'green',
+    order: 3,
+    name: 'Green Stake',
+    accentHex: '#22C55E',
+    imageUrl: 'https://balatrowiki.org/images/Green_Stake.png',
+    shortRuleEs: 'Escalado rápido',
+    descriptionEs: 'La puntuación requerida escala más rápido por cada Ante. Incluye reglas anteriores.',
+  },
+  {
+    id: 'black',
+    order: 4,
+    name: 'Black Stake',
+    accentHex: '#475569',
+    imageUrl: 'https://balatrowiki.org/images/Black_Stake.png',
+    shortRuleEs: 'Comodines Eternos',
+    descriptionEs: 'La tienda y sobres pueden incluir Comodines Eternal (no se pueden vender ni destruir).',
+  },
+  {
+    id: 'blue',
+    order: 5,
+    name: 'Blue Stake',
+    accentHex: '#3B82F6',
+    imageUrl: 'https://balatrowiki.org/images/Blue_Stake.png',
+    shortRuleEs: '-1 Descarte',
+    descriptionEs: '-1 descarte en cada ronda. Incluye todas las reglas de apuestas anteriores.',
+  },
+  {
+    id: 'purple',
+    order: 6,
+    name: 'Purple Stake',
+    accentHex: '#A855F7',
+    imageUrl: 'https://balatrowiki.org/images/Purple_Stake.png',
+    shortRuleEs: 'Escalado extremo',
+    descriptionEs: 'La puntuación requerida escala aún más rápido en cada Ante. Incluye reglas anteriores.',
+  },
+  {
+    id: 'orange',
+    order: 7,
+    name: 'Orange Stake',
+    accentHex: '#F97316',
+    imageUrl: 'https://balatrowiki.org/images/Orange_Stake.png',
+    shortRuleEs: 'Comodines Perecederos',
+    descriptionEs: 'La tienda y sobres pueden incluir Comodines Perishable (se desactivan tras 5 rondas).',
+  },
+  {
+    id: 'gold',
+    order: 8,
+    name: 'Gold Stake',
+    accentHex: '#EAB308',
+    imageUrl: 'https://balatrowiki.org/images/Gold_Stake.png',
+    shortRuleEs: 'Comodines de Alquiler',
+    descriptionEs: 'La tienda y sobres pueden incluir Comodines Rental (cuestan $1 y cobran $3 al final de cada ronda).',
+  },
+];
+
+export const STAKE_MAP: Record<StakeId, StakeSpec> = Object.fromEntries(
+  STAKE_SPECS.map((s) => [s.id, s])
+) as Record<StakeId, StakeSpec>;
+
+export function getStakeOrder(stakeId?: StakeId): number {
+  if (!stakeId || !(stakeId in STAKE_MAP)) return 1;
+  return STAKE_MAP[stakeId].order;
+}
+
+export type DeckUnlockRule =
+  | { type: 'default' }
+  | { type: 'discover'; count: number }
+  | { type: 'win_deck'; deckId: DaglatroDeckId }
+  | { type: 'win_stake'; stakeId: StakeId };
 
 export interface DaglatroDeckSpec {
   id: DaglatroDeckId;
@@ -2522,7 +2658,12 @@ export interface DaglatroDeckSpec {
   accentHex: string;
   summaryTag: string;
   descriptionEs: string;
+  imageUrl: string;
+  unlockRule: DeckUnlockRule;
+  unlockHintEs: string;
+  isSecretWhenPrereqLocked?: boolean;
   isClassic?: boolean;
+  folioOnly?: boolean;
 }
 
 export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
@@ -2532,6 +2673,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#94A3B8',
     summaryTag: 'Clásica',
     descriptionEs: 'Reglas base de DAGlatro: 52 cartas, 4 manos, 3 descartes y $4 iniciales.',
+    imageUrl: 'https://balatrowiki.org/images/Red_Deck.png',
+    unlockRule: { type: 'default' },
+    unlockHintEs: 'Desbloqueada desde el inicio.',
     isClassic: true,
   },
   {
@@ -2540,6 +2684,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#EF4444',
     summaryTag: '+1 Descarte',
     descriptionEs: '+1 descarte en cada ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Red_Deck.png',
+    unlockRule: { type: 'default' },
+    unlockHintEs: 'Desbloqueada desde el inicio.',
   },
   {
     id: 'blue',
@@ -2547,6 +2694,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#3B82F6',
     summaryTag: '+1 Mano',
     descriptionEs: '+1 mano en cada ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Blue_Deck.png',
+    unlockRule: { type: 'discover', count: 20 },
+    unlockHintEs: 'Descubre al menos 20 cartas en tu colección.',
   },
   {
     id: 'yellow',
@@ -2554,6 +2704,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#EAB308',
     summaryTag: '+$10',
     descriptionEs: 'Empiezas la partida con $10 adicionales ($14 en total).',
+    imageUrl: 'https://balatrowiki.org/images/Yellow_Deck.png',
+    unlockRule: { type: 'discover', count: 50 },
+    unlockHintEs: 'Descubre al menos 50 cartas en tu colección.',
   },
   {
     id: 'green',
@@ -2561,6 +2714,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#22C55E',
     summaryTag: '$2/Mano · Sin interés',
     descriptionEs: 'Sin interés al final de ronda; ganas $2 por mano restante y $1 por descarte restante.',
+    imageUrl: 'https://balatrowiki.org/images/Green_Deck.png',
+    unlockRule: { type: 'discover', count: 75 },
+    unlockHintEs: 'Descubre al menos 75 cartas en tu colección.',
   },
   {
     id: 'black',
@@ -2568,6 +2724,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#475569',
     summaryTag: '+1 Joker · -1 Mano',
     descriptionEs: '+1 espacio de Comodín, pero -1 mano en cada ronda.',
+    imageUrl: 'https://balatrowiki.org/images/Black_Deck.png',
+    unlockRule: { type: 'discover', count: 100 },
+    unlockHintEs: 'Descubre al menos 100 cartas en tu colección.',
   },
   {
     id: 'magic',
@@ -2575,6 +2734,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#A855F7',
     summaryTag: 'Crystal Ball + 2 Fool',
     descriptionEs: 'Empiezas con el vale Crystal Ball y 2 copias de The Fool.',
+    imageUrl: 'https://balatrowiki.org/images/Magic_Deck.png',
+    unlockRule: { type: 'win_deck', deckId: 'red' },
+    unlockHintEs: 'Gana una partida con Red Deck en cualquier Stake.',
   },
   {
     id: 'nebula',
@@ -2582,6 +2744,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#6366F1',
     summaryTag: 'Telescope · -1 Cons.',
     descriptionEs: 'Empiezas con el vale Telescope, pero -1 espacio de consumibles.',
+    imageUrl: 'https://balatrowiki.org/images/Nebula_Deck.png',
+    unlockRule: { type: 'win_deck', deckId: 'blue' },
+    unlockHintEs: 'Gana una partida con Blue Deck en cualquier Stake.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'ghost',
@@ -2589,6 +2755,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#38BDF8',
     summaryTag: 'Spectral + Hex',
     descriptionEs: 'Las cartas Spectral pueden aparecer en la tienda. Empiezas con una carta Hex.',
+    imageUrl: 'https://balatrowiki.org/images/Ghost_Deck.png',
+    unlockRule: { type: 'win_deck', deckId: 'yellow' },
+    unlockHintEs: 'Gana una partida con Yellow Deck en cualquier Stake.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'abandoned',
@@ -2596,6 +2766,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#78716C',
     summaryTag: 'Sin Figuras (40)',
     descriptionEs: 'Empiezas sin figuras (J, Q, K) en la baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Abandoned_Deck.png',
+    unlockRule: { type: 'win_deck', deckId: 'green' },
+    unlockHintEs: 'Gana una partida con Green Deck en cualquier Stake.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'checkered',
@@ -2603,6 +2777,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#EC4899',
     summaryTag: '26♠ / 26♥',
     descriptionEs: 'Empiezas con 26 Picas y 26 Corazones en la baraja.',
+    imageUrl: 'https://balatrowiki.org/images/Checkered_Deck.png',
+    unlockRule: { type: 'win_deck', deckId: 'black' },
+    unlockHintEs: 'Gana una partida con Black Deck en cualquier Stake.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'zodiac',
@@ -2610,6 +2788,9 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#F59E0B',
     summaryTag: '3 Vales iniciales',
     descriptionEs: 'Empiezas con Tarot Merchant, Planet Merchant y Overstock.',
+    imageUrl: 'https://balatrowiki.org/images/Zodiac_Deck.png',
+    unlockRule: { type: 'win_stake', stakeId: 'red' },
+    unlockHintEs: 'Gana una partida en Red Stake o superior con cualquier baraja.',
   },
   {
     id: 'painted',
@@ -2617,6 +2798,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#14B8A6',
     summaryTag: '+2 Mano · -1 Joker',
     descriptionEs: '+2 tamaño de mano (10 cartas), pero -1 espacio de Comodín.',
+    imageUrl: 'https://balatrowiki.org/images/Painted_Deck.png',
+    unlockRule: { type: 'win_stake', stakeId: 'green' },
+    unlockHintEs: 'Gana una partida en Green Stake o superior con cualquier baraja.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'anaglyph',
@@ -2624,6 +2809,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#F43F5E',
     summaryTag: 'Double Tag / Jefe',
     descriptionEs: 'Tras derrotar cada Boss Blind, ganas una Double Tag.',
+    imageUrl: 'https://balatrowiki.org/images/Anaglyph_Deck.png',
+    unlockRule: { type: 'win_stake', stakeId: 'black' },
+    unlockHintEs: 'Gana una partida en Black Stake o superior con cualquier baraja.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'plasma',
@@ -2631,6 +2820,10 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#C084FC',
     summaryTag: 'Balance · ×2 Blinds',
     descriptionEs: 'Equilibra Fichas y Mult al calcular cada mano jugada. Objetivo base ×2.',
+    imageUrl: 'https://balatrowiki.org/images/Plasma_Deck.png',
+    unlockRule: { type: 'win_stake', stakeId: 'blue' },
+    unlockHintEs: 'Gana una partida en Blue Stake o superior con cualquier baraja.',
+    isSecretWhenPrereqLocked: true,
   },
   {
     id: 'erratic',
@@ -2638,9 +2831,167 @@ export const DAGLATRO_DECK_SPECS: DaglatroDeckSpec[] = [
     accentHex: '#FB923C',
     summaryTag: 'Baraja aleatoria',
     descriptionEs: 'Todos los rangos y palos de la baraja inicial se generan al azar.',
+    imageUrl: 'https://balatrowiki.org/images/Erratic_Deck.png',
+    unlockRule: { type: 'win_stake', stakeId: 'orange' },
+    unlockHintEs: 'Gana una partida en Orange Stake o superior con cualquier baraja.',
+    isSecretWhenPrereqLocked: true,
+  },
+  {
+    id: 'folio',
+    name: 'Baraja Folio',
+    accentHex: '#10B981',
+    summaryTag: 'Solo Folio · +1 Joker Folio',
+    descriptionEs: 'Exclusiva de Modo Folio. Empiezas la partida con un Comodín aleatorio de tu colección Folio (Umamusume, Warframe o Honkai).',
+    imageUrl: '',
+    unlockRule: { type: 'default' },
+    unlockHintEs: 'Disponible desde el inicio en Modo Folio.',
+    folioOnly: true,
+  },
+  {
+    id: 'lenticular',
+    name: 'Baraja Lenticular',
+    accentHex: '#F43F5E',
+    summaryTag: 'Solo Folio · Edición Lenticular',
+    descriptionEs: 'Exclusiva de Modo Folio. Habilita la aparición natural de la Edición Lenticular (+1 hueco de Comodín y reactiva 1 vez el Comodín a su derecha).',
+    imageUrl: '',
+    unlockRule: { type: 'default' },
+    unlockHintEs: 'Disponible desde el inicio en Modo Folio.',
+    folioOnly: true,
   },
 ];
 
 export const DAGLATRO_DECK_MAP: Record<DaglatroDeckId, DaglatroDeckSpec> = Object.fromEntries(
   DAGLATRO_DECK_SPECS.map((d) => [d.id, d])
 ) as Record<DaglatroDeckId, DaglatroDeckSpec>;
+
+export interface DeckUnlockContext {
+  discoveredCount: number;
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>;
+}
+
+export function getHighestStakeOrderWonForDeck(
+  deckId: DaglatroDeckId,
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>
+): number {
+  const won = deckWins?.[deckId];
+  if (!Array.isArray(won) || won.length === 0) return 0;
+  let maxOrder = 0;
+  for (const s of won) {
+    const ord = getStakeOrder(s);
+    if (ord > maxOrder) maxOrder = ord;
+  }
+  return maxOrder;
+}
+
+export function getHighestStakeOrderWonAnyDeck(
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>
+): number {
+  if (!deckWins) return 0;
+  let maxOrder = 0;
+  for (const deckId of Object.keys(deckWins) as DaglatroDeckId[]) {
+    const ord = getHighestStakeOrderWonForDeck(deckId, deckWins);
+    if (ord > maxOrder) maxOrder = ord;
+  }
+  return maxOrder;
+}
+
+export function isDeckUnlocked(deckId: DaglatroDeckId, ctx: DeckUnlockContext): boolean {
+  const spec = DAGLATRO_DECK_MAP[deckId];
+  if (!spec) return false;
+  const rule = spec.unlockRule;
+  if (rule.type === 'default') return true;
+  if (rule.type === 'discover') return ctx.discoveredCount >= rule.count;
+  if (rule.type === 'win_deck') {
+    return getHighestStakeOrderWonForDeck(rule.deckId, ctx.deckWins) >= 1;
+  }
+  if (rule.type === 'win_stake') {
+    return getHighestStakeOrderWonAnyDeck(ctx.deckWins) >= getStakeOrder(rule.stakeId);
+  }
+  return false;
+}
+
+export function getDeckUnlockDescription(deckId: DaglatroDeckId, ctx: DeckUnlockContext): string {
+  const spec = DAGLATRO_DECK_MAP[deckId];
+  if (!spec) return 'Es un misterio';
+  if (isDeckUnlocked(deckId, ctx)) return spec.descriptionEs;
+  if (spec.isSecretWhenPrereqLocked) {
+    const rule = spec.unlockRule;
+    if (rule.type === 'win_deck' && !isDeckUnlocked(rule.deckId, ctx)) {
+      return 'Es un misterio';
+    }
+    if (rule.type === 'win_stake') {
+      const reqOrder = getStakeOrder(rule.stakeId);
+      const bestWon = getHighestStakeOrderWonAnyDeck(ctx.deckWins);
+      if (bestWon + 1 < reqOrder) {
+        return 'Es un misterio';
+      }
+    }
+  }
+  return spec.unlockHintEs;
+}
+
+export function getUnlockedStakesForDeck(
+  deckId: DaglatroDeckId,
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>
+): StakeId[] {
+  const highestWon = getHighestStakeOrderWonForDeck(deckId, deckWins);
+  const maxUnlockedOrder = Math.min(STAKE_SPECS.length, highestWon + 1);
+  return STAKE_SPECS.filter((s) => s.order <= maxUnlockedOrder).map((s) => s.id);
+}
+
+export function isStakeUnlockedForDeck(
+  deckId: DaglatroDeckId,
+  stakeId: StakeId,
+  deckWins?: Partial<Record<DaglatroDeckId, StakeId[]>>
+): boolean {
+  const highestWon = getHighestStakeOrderWonForDeck(deckId, deckWins);
+  return getStakeOrder(stakeId) <= Math.min(STAKE_SPECS.length, highestWon + 1);
+}
+
+export interface RunUnlockEntry {
+  kind: 'deck' | 'stake';
+  id: string;
+  name: string;
+  subtitle: string;
+  accentHex: string;
+  imageUrl: string;
+}
+
+export function computeNewUnlocksBetween(
+  beforeCtx: DeckUnlockContext,
+  afterCtx: DeckUnlockContext,
+  playedDeckId?: DaglatroDeckId
+): RunUnlockEntry[] {
+  const unlocks: RunUnlockEntry[] = [];
+  for (const spec of DAGLATRO_DECK_SPECS) {
+    if (!isDeckUnlocked(spec.id, beforeCtx) && isDeckUnlocked(spec.id, afterCtx)) {
+      unlocks.push({
+        kind: 'deck',
+        id: spec.id,
+        name: spec.name,
+        subtitle: spec.summaryTag,
+        accentHex: spec.accentHex,
+        imageUrl: spec.imageUrl,
+      });
+    }
+  }
+  if (playedDeckId && playedDeckId in DAGLATRO_DECK_MAP) {
+    const beforeStakes = new Set(getUnlockedStakesForDeck(playedDeckId, beforeCtx.deckWins));
+    const afterStakes = getUnlockedStakesForDeck(playedDeckId, afterCtx.deckWins);
+    const deckName = DAGLATRO_DECK_MAP[playedDeckId].name;
+    for (const sId of afterStakes) {
+      if (!beforeStakes.has(sId)) {
+        const sSpec = STAKE_MAP[sId];
+        unlocks.push({
+          kind: 'stake',
+          id: `${playedDeckId}:${sId}`,
+          name: sSpec.name,
+          subtitle: `${deckName} · ${sSpec.shortRuleEs}`,
+          accentHex: sSpec.accentHex,
+          imageUrl: sSpec.imageUrl,
+        });
+      }
+    }
+  }
+  return unlocks;
+}

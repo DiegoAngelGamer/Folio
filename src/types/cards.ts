@@ -299,7 +299,11 @@ export interface AchievementDef {
     | 'daglatroSmileyAcquired'
     | 'daglatroSmileyWins'
     | 'daglatroBrokeWins'
-    | 'daglatroMaxJokersHeld';
+    | 'daglatroMaxJokersHeld'
+    | 'daglatroFiveOfAKindPlayed'
+    | 'daglatroFlushHousePlayed'
+    | 'daglatroFlushFivePlayed'
+    | 'daglatroAllSecretHandsPlayed';
 }
 
 export interface DaglatroAchievementStats {
@@ -316,6 +320,9 @@ export interface DaglatroAchievementStats {
   wheelNopes: number;
   royalFlushPlayed: number;
   secretHandsPlayed: number;
+  fiveOfAKindPlayed?: number;
+  flushHousePlayed?: number;
+  flushFivePlayed?: number;
   noDiscardBossWins: number;
   thinDeckWins: number;
   crossoverJokerWins: number;
