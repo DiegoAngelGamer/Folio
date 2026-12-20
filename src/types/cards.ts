@@ -25,7 +25,8 @@ export type FinishId =
   | 'nevada'
   | 'navidena'
   | 'fuegos-artificiales'
-  | 'tallado-madera';
+  | 'tallado-madera'
+  | 'corazones';
 
 export type RarityTier = 'Estándar' | 'Especial' | 'Rara' | 'Ultra Rara' | 'Mítica';
 
@@ -57,7 +58,7 @@ export interface FinishSpec {
   interactiveHint?: string;
   interactiveTool?: 'uv' | 'thermal' | 'dark' | 'tilt';
   isSecret?: boolean;
-  limitedEvent?: 'pirate' | 'christmas';
+  limitedEvent?: 'pirate' | 'christmas' | 'friendship';
 }
 
 export type BookSeriesId =
@@ -480,12 +481,35 @@ export interface ProfileAvatarConfig {
   panY: number;
 }
 
+export type ProfileLightingColorId =
+  | 'neutral'
+  | 'warm'
+  | 'gold'
+  | 'cool'
+  | 'rose'
+  | 'emerald'
+  | 'uv';
+
+export interface ProfileLightingConfig {
+  color: ProfileLightingColorId;
+  intensity: number; // 0..100
+  vignette: boolean;
+}
+
+export interface ProfileWishlistItem {
+  cardId: string;
+  finishId?: FinishId;
+}
+
 export interface ProfileVisibilitySettings {
   showBio: boolean;
   showFeaturedCard: boolean;
   showFavorites: boolean;
   showShowcase: boolean;
   showBadges?: boolean;
+  showWishlist?: boolean;
+  showFriendCode?: boolean; // default false: oculta la clave de amigo en perfil y lista
+  discoverableInExplore?: boolean; // default false: solo para amigos
   visibleStats: Record<ProfileStatKey, boolean>;
 }
 
@@ -497,6 +521,27 @@ export interface PlayerProfileState {
   avatar: ProfileAvatarConfig | null;
   featuredCardInstanceId: string | null;
   equippedBadgeIds?: string[];
+  equippedTitleId?: string | null;
+  profileThemeId?: string;
+  profileFrameId?: string;
+  profileLighting?: ProfileLightingConfig;
+  profilePanelStyle?: 'classic' | 'theme';
+  bannerCardId?: string | null;
+  bannerCardOffsetY?: number | null;
+  bannerCardFlipX?: boolean;
+  bannerElement?: string | null;
+  unlockedThemeIds?: string[];
+  unlockedFrameIds?: string[];
+  wishlist?: ProfileWishlistItem[];
+  exploreCount?: number;
+  guestbookNotesSent?: number;
+  reactionsSent?: number;
+  unlockedTitleIds?: string[];
+  heartFinishTokens?: number;
+  friendGiftLastSentDate?: string;
+  friendGiftStreak?: number;
+  friendGiftsSent?: number;
+  friendGiftsOpened?: number;
   developerBadgeUnlocked?: boolean;
   visibility: ProfileVisibilitySettings;
 }

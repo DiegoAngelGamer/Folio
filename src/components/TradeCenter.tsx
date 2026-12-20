@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { CardSearchInput } from './CardSearchInput';
 import { useTradeRoom } from '../hooks/useTradeRoom';
 import type {
   CollectorState,
@@ -285,10 +287,12 @@ export function TradeCenter({
   }, [room]);
 
   const filteredSelectorCards = useMemo(() => {
-    const q = selectorSearch.trim().toLowerCase();
+    const parsed = parseSeriesSearchQuery(selectorSearch);
+    const q = parsed.textQuery.toLowerCase();
     return tradableCards.filter((c) => {
       const def = CARD_MAP[c.cardId];
       if (!def) return false;
+      if (parsed.seriesFilter && !matchesSeriesFilter(def.series, parsed.seriesFilter)) return false;
       if (selectorFilter !== 'Todas') {
         if (
           selectorFilter === 'Xenoblade' ||
@@ -1101,19 +1105,14 @@ export function TradeCenter({
               </p>
             </div>
 
-            <div className="p-[1px] chamfer-sm bg-[#BDC5CE] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] w-full md:w-64 shrink-0">
-              <div className="chamfer-sm bg-white dark:bg-[#12161D] px-3 py-1.5 flex items-center gap-2">
-                <Search className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={selectorSearch}
-                  onChange={(e) => setSelectorSearch(e.target.value)}
-                  placeholder="Buscar por nombre o acabado..."
-                  data-testid="trade-selector-search"
-                  className="w-full bg-transparent text-xs text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
-                />
-              </div>
-            </div>
+            <CardSearchInput
+              value={selectorSearch}
+              onChange={setSelectorSearch}
+              variant="default"
+              placeholder="Buscar o escribe Serie:..."
+              testId="trade-selector-search"
+              className="w-full md:w-72 shrink-0"
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

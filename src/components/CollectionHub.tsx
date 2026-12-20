@@ -12,6 +12,8 @@ import {
   isDaglatroUnlocked,
   type AchievementCategory,
 } from '../utils/gameLogic';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { CardSearchInput } from './CardSearchInput';
 import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
 
@@ -154,7 +156,11 @@ export const CollectionHub = memo(function CollectionHub({
     [state.cards]
   );
 
-  const normalizedSearch = useMemo(() => normalizeSearchText(cardSearch.trim()), [cardSearch]);
+  const parsedCardSearch = useMemo(() => parseSeriesSearchQuery(cardSearch), [cardSearch]);
+  const normalizedSearch = useMemo(
+    () => normalizeSearchText(parsedCardSearch.textQuery),
+    [parsedCardSearch.textQuery]
+  );
 
   const filteredCards = useMemo(() => {
     let result = sortedCards;
@@ -184,6 +190,12 @@ export const CollectionHub = memo(function CollectionHub({
       }
     }
 
+    if (parsedCardSearch.seriesFilter) {
+      result = result.filter((c) =>
+        matchesSeriesFilter(CARD_MAP[c.cardId]?.series, parsedCardSearch.seriesFilter)
+      );
+    }
+
     if (normalizedSearch) {
       result = result.filter((c) => {
         const def = CARD_MAP[c.cardId];
@@ -198,7 +210,7 @@ export const CollectionHub = memo(function CollectionHub({
     }
 
     return result;
-  }, [sortedCards, filter, normalizedSearch]);
+  }, [sortedCards, filter, normalizedSearch, parsedCardSearch.seriesFilter]);
 
   const visibleCards = useMemo(
     () => filteredCards.slice(0, visibleLimit),
@@ -441,30 +453,15 @@ export const CollectionHub = memo(function CollectionHub({
         <div className="space-y-5">
           {/* Search Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="relative flex-1 p-[1px] chamfer-sm bg-[#CBD2D9] dark:bg-[#343D4B] focus-within:bg-[#111316] dark:focus-within:bg-[#FFE600] transition-colors">
-              <div className="chamfer-sm flex items-center gap-2 bg-white dark:bg-[#14171D] px-3 py-2">
-                <Search className="w-4 h-4 text-[#6B7280] shrink-0" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={cardSearch}
-                  onChange={(e) => setCardSearch(e.target.value)}
-                  placeholder="Buscar por nombre, serie, código, artista, acabado o #serie..."
-                  aria-label="Buscar cartas en la colección"
-                  data-testid="collection-search-input"
-                  className="w-full bg-transparent text-sm text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#6B7280] focus:outline-none"
-                />
-                {cardSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setCardSearch('')}
-                    aria-label="Limpiar búsqueda"
-                    className="p-0.5 text-[#6B7280] hover:text-[#111316] dark:hover:text-[#FFE600] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
+            <CardSearchInput
+              value={cardSearch}
+              onChange={setCardSearch}
+              variant="collection"
+              placeholder="Buscar por nombre, código, artista, acabado, #serie o Serie:..."
+              ariaLabel="Buscar cartas en la colección"
+              testId="collection-search-input"
+              className="flex-1"
+            />
             <span
               className="font-mono-num text-xs text-[#525866] dark:text-[#9AA3AF] whitespace-nowrap shrink-0"
               data-testid="collection-search-count"

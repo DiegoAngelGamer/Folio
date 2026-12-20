@@ -3,11 +3,23 @@ import type {
   OwnedCardInstance,
   PlayerProfileState,
   ProfileAvatarConfig,
+  ProfileLightingConfig,
   ProfileStatKey,
+  ProfileWishlistItem,
   ShowcaseBoardConfig,
   ShowcaseCardItem,
   ShowcaseStickerItem,
 } from '../types/cards';
+import { clampProfileLighting, DEFAULT_PROFILE_LIGHTING } from './profileCosmetics';
+import {
+  buildOwnedCardSummary,
+  createEmptyReactionCounts,
+  sanitizeCardIdArray,
+  sanitizeReactionCounts,
+  sanitizeWishlist,
+  type ReactionCountsMap,
+} from './profileSocialExtras';
+import { sanitizeFriendGift, type FriendGiftPayload } from './friendshipHubLogic';
 
 export const SOCIAL_INVITE_TTL_MS = 90_000;
 export const MAX_SOCIAL_FRIENDS = 100;
@@ -26,6 +38,7 @@ export interface ChatMessagePayload {
   toId: string;
   text: string;
   card: OwnedCardInstance | null;
+  gift?: FriendGiftPayload | null;
   createdAt: number;
   senderSummary?: PublicProfileSummary;
 }
@@ -55,6 +68,22 @@ export interface PublicProfileSnapshot {
   avatar: PublicAvatarSnapshot | null;
   showBadges: boolean;
   equippedBadgeIds: string[];
+  equippedTitleId?: string | null;
+  profileThemeId?: string;
+  profileFrameId?: string;
+  profileLighting?: ProfileLightingConfig;
+  profilePanelStyle?: 'classic' | 'theme';
+  bannerCardId?: string | null;
+  bannerCardOffsetY?: number | null;
+  bannerCardFlipX?: boolean;
+  bannerElement?: string | null;
+  discoverableInExplore?: boolean;
+  showFriendCode?: boolean;
+  showWishlist?: boolean;
+  wishlist?: ProfileWishlistItem[];
+  ownedCardIds?: string[];
+  duplicateCardIds?: string[];
+  reactionCounts?: ReactionCountsMap;
   showBio: boolean;
   bio: string;
   showFeaturedCard: boolean;
@@ -71,6 +100,7 @@ export interface PublicProfileSummary {
   username: string;
   avatar: PublicAvatarSnapshot | null;
   equippedBadgeIds: string[];
+  equippedTitleId?: string | null;
   showBadges: boolean;
 }
 
@@ -424,6 +454,41 @@ export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapsh
     }
   }
 
+  const equippedTitleId =
+    typeof obj.equippedTitleId === 'string' && SAFE_ID_REGEX.test(obj.equippedTitleId)
+      ? obj.equippedTitleId
+      : null;
+  const profileThemeId =
+    typeof obj.profileThemeId === 'string' && SAFE_ID_REGEX.test(obj.profileThemeId)
+      ? obj.profileThemeId
+      : 'folio-tactical';
+  const profileFrameId =
+    typeof obj.profileFrameId === 'string' && SAFE_ID_REGEX.test(obj.profileFrameId)
+      ? obj.profileFrameId
+      : 'tactical';
+  const profileLighting = clampProfileLighting(obj.profileLighting);
+  const profilePanelStyle: 'classic' | 'theme' = obj.profilePanelStyle === 'theme' ? 'theme' : 'classic';
+  const bannerCardId =
+    typeof obj.bannerCardId === 'string' && SAFE_ID_REGEX.test(obj.bannerCardId)
+      ? obj.bannerCardId
+      : null;
+  const bannerCardOffsetY =
+    typeof obj.bannerCardOffsetY === 'number' && Number.isFinite(obj.bannerCardOffsetY)
+      ? Math.min(100, Math.max(0, Math.round(obj.bannerCardOffsetY)))
+      : null;
+  const bannerCardFlipX = Boolean(obj.bannerCardFlipX);
+  const bannerElement =
+    typeof obj.bannerElement === 'string' && SAFE_ID_REGEX.test(obj.bannerElement)
+      ? obj.bannerElement
+      : null;
+  const discoverableInExplore = Boolean(obj.discoverableInExplore);
+  const showFriendCode = Boolean(obj.showFriendCode);
+  const showWishlist = obj.showWishlist !== false;
+  const wishlist = showWishlist ? sanitizeWishlist(obj.wishlist) : [];
+  const ownedCardIds = sanitizeCardIdArray(obj.ownedCardIds);
+  const duplicateCardIds = sanitizeCardIdArray(obj.duplicateCardIds);
+  const reactionCounts = sanitizeReactionCounts(obj.reactionCounts);
+
   return {
     playerId,
     username,
@@ -432,6 +497,22 @@ export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapsh
     avatar,
     showBadges,
     equippedBadgeIds,
+    equippedTitleId,
+    profileThemeId,
+    profileFrameId,
+    profileLighting,
+    profilePanelStyle,
+    bannerCardId,
+    bannerCardOffsetY,
+    bannerCardFlipX,
+    bannerElement,
+    discoverableInExplore,
+    showFriendCode,
+    showWishlist,
+    wishlist,
+    ownedCardIds,
+    duplicateCardIds,
+    reactionCounts,
     showBio,
     bio,
     showFeaturedCard,
@@ -452,6 +533,7 @@ export function extractPublicProfileSummary(
     username: snapshot.username,
     avatar: snapshot.avatar,
     equippedBadgeIds: snapshot.showBadges ? snapshot.equippedBadgeIds : [],
+    equippedTitleId: snapshot.equippedTitleId ?? null,
     showBadges: snapshot.showBadges,
   };
 }
@@ -467,6 +549,10 @@ export function sanitizePublicProfileSummary(raw: unknown): PublicProfileSummary
     username: cleanText(obj.username, 24).trim() || 'Coleccionista',
     avatar: sanitizeAvatarSnapshot(obj.avatar),
     showBadges,
+    equippedTitleId:
+      typeof obj.equippedTitleId === 'string' && SAFE_ID_REGEX.test(obj.equippedTitleId)
+        ? obj.equippedTitleId
+        : null,
     equippedBadgeIds: showBadges && Array.isArray(obj.equippedBadgeIds)
       ? Array.from(
           new Set(
@@ -486,6 +572,8 @@ export interface BuildPublicProfileSnapshotInput {
   favoriteCardInstanceIds: string[];
   showcaseConfig: ShowcaseBoardConfig;
   unlockedBadgeIds: Set<string>;
+  unlockedTitleIds?: Set<string>;
+  reactionCounts?: ReactionCountsMap;
   statEntries: PublicProfileStatEntry[];
   now?: number;
 }
@@ -504,6 +592,8 @@ export function buildPublicProfileSnapshot(
     favoriteCardInstanceIds,
     showcaseConfig,
     unlockedBadgeIds,
+    unlockedTitleIds,
+    reactionCounts,
     statEntries,
     now = Date.now(),
   } = input;
@@ -519,6 +609,12 @@ export function buildPublicProfileSnapshot(
         .filter((id) => unlockedBadgeIds.has(id))
         .slice(0, MAX_PUBLIC_BADGES)
     : [];
+
+  const rawTitleId = profile.equippedTitleId ?? null;
+  const equippedTitleId =
+    rawTitleId && (!unlockedTitleIds || unlockedTitleIds.has(rawTitleId)) ? rawTitleId : null;
+  const showWishlist = profile.visibility.showWishlist !== false;
+  const ownedSummary = buildOwnedCardSummary(cards);
 
   const showBio = Boolean(profile.visibility.showBio);
   const showFeaturedCard = Boolean(profile.visibility.showFeaturedCard);
@@ -594,6 +690,25 @@ export function buildPublicProfileSnapshot(
         : null,
     showBadges,
     equippedBadgeIds,
+    equippedTitleId,
+    profileThemeId: profile.profileThemeId ?? 'folio-tactical',
+    profileFrameId: profile.profileFrameId ?? 'tactical',
+    profileLighting: clampProfileLighting(profile.profileLighting ?? DEFAULT_PROFILE_LIGHTING),
+    profilePanelStyle: profile.profilePanelStyle === 'theme' ? 'theme' : 'classic',
+    bannerCardId: profile.bannerCardId ?? null,
+    bannerCardOffsetY:
+      typeof profile.bannerCardOffsetY === 'number' && Number.isFinite(profile.bannerCardOffsetY)
+        ? Math.min(100, Math.max(0, Math.round(profile.bannerCardOffsetY)))
+        : null,
+    bannerCardFlipX: Boolean(profile.bannerCardFlipX),
+    bannerElement: profile.bannerElement ?? null,
+    discoverableInExplore: Boolean(profile.visibility.discoverableInExplore),
+    showFriendCode: Boolean(profile.visibility.showFriendCode),
+    showWishlist,
+    wishlist: showWishlist ? sanitizeWishlist(profile.wishlist) : [],
+    ownedCardIds: ownedSummary.ownedCardIds,
+    duplicateCardIds: ownedSummary.duplicateCardIds,
+    reactionCounts: reactionCounts ? sanitizeReactionCounts(reactionCounts) : createEmptyReactionCounts(),
     showBio,
     bio: showBio ? profile.bio : '',
     showFeaturedCard,
@@ -708,8 +823,9 @@ export function sanitizeChatMessage(raw: unknown): ChatMessagePayload | null {
 
   const text = cleanText(obj.text, MAX_CHAT_TEXT_LEN).trim();
   const card = obj.card ? sanitizeCardSnapshot(obj.card) : null;
-  // Reject empty messages that have neither text nor a valid shared card snapshot
-  if (!text && !card) return null;
+  const gift = obj.gift ? sanitizeFriendGift(obj.gift) : null;
+  // Reject empty messages that have neither text, card snapshot, nor gift pack
+  if (!text && !card && !gift) return null;
 
   const rawTs = typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
     ? Math.floor(obj.createdAt)
@@ -727,6 +843,7 @@ export function sanitizeChatMessage(raw: unknown): ChatMessagePayload | null {
     toId,
     text,
     card,
+    ...(gift ? { gift } : {}),
     createdAt,
     ...(senderSummary ? { senderSummary } : {}),
   };

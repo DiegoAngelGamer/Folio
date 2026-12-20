@@ -15,6 +15,8 @@ import {
   Maximize2,
   Move,
   Palette,
+  PanelBottom,
+  PanelRight,
   Pin,
   Rows3,
   Search,
@@ -52,7 +54,9 @@ import {
   SHOWCASE_THEMES,
   snapCoord,
 } from '../utils/showcaseLogic';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
 import { soundEngine } from '../utils/soundEngine';
+import { CardSearchInput } from './CardSearchInput';
 import { CollectibleCard } from './CollectibleCard';
 import { LowResCardThumb } from './LowResCardThumb';
 import { ShowcaseDisplay, ShowcaseStickerVisual, type ShowcaseSelection } from './ShowcaseDisplay';
@@ -63,6 +67,7 @@ type CraftTray = 'cards' | 'stickers' | 'style';
 type CardViewMode = 'large' | 'small' | 'full';
 
 const SHOWCASE_TUTORIAL_KEY = 'folio_showcase_tutorial_done_v1';
+const SHOWCASE_INSPECTOR_DOCK_KEY = 'folio_showcase_inspector_dock_v1';
 
 const PAGE_SIZE_BY_VIEW: Record<CardViewMode, number> = {
   large: 8,
@@ -101,6 +106,27 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
       return false;
     }
   });
+  const [inspectorDock, setInspectorDock] = useState<'sidebar' | 'bottom'>(() => {
+    try {
+      return window.localStorage.getItem(SHOWCASE_INSPECTOR_DOCK_KEY) === 'bottom'
+        ? 'bottom'
+        : 'sidebar';
+    } catch {
+      return 'sidebar';
+    }
+  });
+  const toggleInspectorDock = useCallback(() => {
+    soundEngine.playUiSwitch('tab');
+    setInspectorDock((prev) => {
+      const next = prev === 'sidebar' ? 'bottom' : 'sidebar';
+      try {
+        window.localStorage.setItem(SHOWCASE_INSPECTOR_DOCK_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const lightPadRef = useRef<HTMLDivElement | null>(null);
   const lightDragRef = useRef(false);
 
@@ -142,11 +168,13 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
   );
 
   const filteredAvailable = useMemo(() => {
-    const q = cardSearch.trim().toLowerCase();
-    if (!q) return availableCards;
+    const parsed = parseSeriesSearchQuery(cardSearch);
+    const q = parsed.textQuery.toLowerCase();
     return availableCards.filter((item) => {
       const def = CARD_MAP[item.cardId];
       if (!def) return false;
+      if (parsed.seriesFilter && !matchesSeriesFilter(def.series, parsed.seriesFilter)) return false;
+      if (!q) return true;
       const finishName = FINISH_MAP[item.finishId]?.name.toLowerCase() ?? '';
       return (
         def.title.toLowerCase().includes(q) ||
@@ -338,34 +366,75 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
       {/* Top Studio Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Mode Switch */}
+          {/* Mode Switch: larger stylized Vitrina 3D vs Tablón de corcho */}
           <div
             data-tutorial-target="showcase-mode-switch"
-            className="inline-flex chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#171C26] p-0.5"
+            className="grid grid-cols-2 gap-2.5 w-full sm:w-auto"
           >
             <button
               type="button"
+              data-testid="showcase-mode-gallery"
               onClick={() => handleSwitchMode('gallery')}
-              className={`chamfer-sm px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`group relative overflow-hidden chamfer-md px-4 sm:px-5 py-3 text-left flex items-center gap-3 border-2 cursor-pointer transition-all min-w-[168px] sm:min-w-[205px] ${
                 config.mode === 'gallery'
-                  ? 'bg-[#111316] text-[#FFE600] dark:bg-[#FFE600] dark:text-[#111316]'
-                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white'
+                  ? 'bg-gradient-to-br from-[#161B26] via-[#1F2736] to-[#0E121A] text-white border-[#FFE600] shadow-[0_8px_24px_rgba(255,230,0,0.22)] -translate-y-0.5'
+                  : 'bg-white/90 dark:bg-[#171C26] text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600]/65'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Vitrina 3D</span>
+              <span
+                className={`w-10 h-10 chamfer-sm flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${
+                  config.mode === 'gallery'
+                    ? 'bg-[#FFE600] text-[#111316] shadow-[0_0_16px_rgba(255,230,0,0.45)]'
+                    : 'bg-[#E2E8F0] dark:bg-white/10 text-[#334155] dark:text-[#CBD5E1]'
+                }`}
+              >
+                <LayoutGrid className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-display text-sm sm:text-base font-extrabold tracking-tight leading-tight">
+                  Vitrina 3D
+                </span>
+                <span
+                  className={`block text-[10.5px] leading-tight truncate ${
+                    config.mode === 'gallery' ? 'text-[#FFE600]/90' : 'text-[#64748B] dark:text-[#94A3B8]'
+                  }`}
+                >
+                  Estantería con focos
+                </span>
+              </span>
             </button>
+
             <button
               type="button"
+              data-testid="showcase-mode-corkboard"
               onClick={() => handleSwitchMode('corkboard')}
-              className={`chamfer-sm px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`group relative overflow-hidden chamfer-md px-4 sm:px-5 py-3 text-left flex items-center gap-3 border-2 cursor-pointer transition-all min-w-[168px] sm:min-w-[205px] ${
                 config.mode === 'corkboard'
-                  ? 'bg-[#111316] text-[#FFE600] dark:bg-[#FFE600] dark:text-[#111316]'
-                  : 'text-[#525866] dark:text-[#9AA3AF] hover:text-[#111316] dark:hover:text-white'
+                  ? 'bg-gradient-to-br from-[#6D4625] via-[#8D5B32] to-[#4A2E16] text-[#FFF8EB] border-[#FFE600] shadow-[0_8px_24px_rgba(141,91,50,0.42)] -translate-y-0.5'
+                  : 'bg-white/90 dark:bg-[#171C26] text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#343D4B] hover:border-[#8D5B32] dark:hover:border-[#FFE600]/65'
               }`}
             >
-              <Pin className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Tablón de corcho</span>
+              <span
+                className={`w-10 h-10 chamfer-sm flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${
+                  config.mode === 'corkboard'
+                    ? 'bg-[#FFE600] text-[#111316] shadow-[0_0_16px_rgba(255,230,0,0.45)]'
+                    : 'bg-[#F5E6CE] dark:bg-[#3A2818] text-[#6D4625] dark:text-[#FDE68A]'
+                }`}
+              >
+                <Pin className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-display text-sm sm:text-base font-extrabold tracking-tight leading-tight">
+                  Tablón de corcho
+                </span>
+                <span
+                  className={`block text-[10.5px] leading-tight truncate ${
+                    config.mode === 'corkboard' ? 'text-[#FDE68A]' : 'text-[#64748B] dark:text-[#94A3B8]'
+                  }`}
+                >
+                  Chinchetas y notas
+                </span>
+              </span>
             </button>
           </div>
 
@@ -565,33 +634,21 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
             {activeTray === 'cards' && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="chamfer-sm flex items-center gap-2 border border-[#B89870] dark:border-[#4A3B2C] bg-white/90 dark:bg-[#141210] px-3 py-1.5 flex-1 min-w-[200px] max-w-md">
-                    <Search className="w-3.5 h-3.5 text-[#78593A] dark:text-[#C8942E] shrink-0" aria-hidden="true" />
-                    <input
-                      type="text"
-                      value={cardSearch}
-                      onChange={(e) => setCardSearch(e.target.value)}
-                      placeholder="Buscar carta por nombre, serie, acabado o #serie..."
-                      data-testid="showcase-search-input"
-                      className="w-full bg-transparent text-xs text-[#2C1A0C] dark:text-[#F8FAFC] placeholder:text-[#78593A]/70 focus:outline-none"
-                    />
-                    {cardSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setCardSearch('')}
-                        className="text-[#78593A] hover:text-[#2C1A0C] dark:hover:text-[#FFE600] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+                  <CardSearchInput
+                    value={cardSearch}
+                    onChange={setCardSearch}
+                    variant="wood"
+                    placeholder="Buscar por nombre, acabado, #serie o Serie:..."
+                    testId="showcase-search-input"
+                    className="flex-1 min-w-[210px] max-w-md"
+                  />
                   <div className="flex flex-wrap items-center gap-2">
                     {/* 3 Card View Mode Switcher: Grande (default), Pequeña, Completa */}
                     <div className="inline-flex bg-white/75 dark:bg-[#1B1713] p-0.5 rounded-sm border border-[#B89870]/70 dark:border-[#4A3B2C]">
                       <button
                         type="button"
                         onClick={() => setCardViewMode('large')}
-                        title="Vista grande (por defecto)"
+                        title="Vista grande (carta y acabado, clic o arrastrar)"
                         className={`px-2 py-1 text-[10px] font-bold rounded-[2px] flex items-center gap-1 cursor-pointer transition-colors ${
                           cardViewMode === 'large'
                             ? 'bg-[#111316] text-[#FFE600]'
@@ -617,7 +674,7 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
                       <button
                         type="button"
                         onClick={() => setCardViewMode('full')}
-                        title="Tamaño completo (2 cartas por vista)"
+                        title="Vista completa con detalles y botón colocar"
                         className={`px-2 py-1 text-[10px] font-bold rounded-[2px] flex items-center gap-1 cursor-pointer transition-colors ${
                           cardViewMode === 'full'
                             ? 'bg-[#111316] text-[#FFE600]'
@@ -691,48 +748,47 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {/* VIEW 1: GRANDE (default — low-res 160px cached thumbs, 8 per page) */}
+                    {/* VIEW 1: GRANDE (structured grid: card + finish only, click or drag — NO extra buttons) */}
                     {cardViewMode === 'large' && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 justify-items-center">
                         {pagedAvailable.map((item) => {
                           const def = CARD_MAP[item.cardId];
                           if (!def) return null;
                           return (
-                            <button
+                            <div
                               key={item.instanceId}
-                              type="button"
+                              role="button"
+                              tabIndex={0}
                               draggable
+                              title={`Arrastra o haz clic para colocar ${def.title}`}
                               onDragStart={(e) => {
                                 e.dataTransfer.setData('text/folio-card', item.instanceId);
                                 e.dataTransfer.effectAllowed = 'copy';
                               }}
                               onClick={() => addCardToBoard(item.instanceId)}
-                              className="group chamfer-sm border border-[#B89870] dark:border-[#4A3B2C] bg-white/92 dark:bg-[#1B1713] p-2.5 text-left hover:border-[#111316] dark:hover:border-[#FFE600] hover:-translate-y-0.5 cursor-pointer transition-all shadow-sm flex flex-col gap-2"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  addCardToBoard(item.instanceId);
+                                }
+                              }}
+                              className="group w-full max-w-[168px] flex flex-col items-center gap-1.5 cursor-grab active:cursor-grabbing select-none focus:outline-none"
                             >
-                              <div className="w-full aspect-[2.5/3.1] rounded-[3px] overflow-hidden border border-black/15 bg-black/10">
-                                <LowResCardThumb
-                                  src={def.imageUrl}
-                                  accentHex={def.accentHex}
-                                  paperHex={def.paperHex}
-                                  objectPosition={def.imagePosition}
-                                  maxPx={160}
-                                  className="w-full h-full object-cover"
+                              <div className="w-full pointer-events-none transition-transform duration-200 group-hover:-translate-y-1 group-hover:scale-[1.03]">
+                                <CollectibleCard
+                                  card={def}
+                                  finishId={item.finishId}
+                                  serial={item.serial}
+                                  pulledAt={item.pulledAt}
+                                  size="sm"
+                                  fluidSize
+                                  interactiveTilt={false}
                                 />
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-[#2C1A0C] dark:text-[#F8FAFC] truncate">
-                                  {def.title}
-                                </p>
-                                <div className="flex items-center justify-between gap-1 text-[10px]">
-                                  <span className="text-[#78593A] dark:text-[#D4A442] truncate">
-                                    {FINISH_MAP[item.finishId].name}
-                                  </span>
-                                  <span className="font-mono-num text-[#8C7055] dark:text-[#9AA3AF] shrink-0">
-                                    #{String(item.serial).padStart(4, '0')}
-                                  </span>
-                                </div>
-                              </div>
-                            </button>
+                              <span className="text-[11px] font-display font-bold text-[#4A2E16] dark:text-[#FDE68A] text-center truncate w-full px-1">
+                                {FINISH_MAP[item.finishId].name}
+                              </span>
+                            </div>
                           );
                         })}
                       </div>
@@ -1212,267 +1268,357 @@ export const ShowcaseStudio = memo(function ShowcaseStudio({
         onExternalDropCard={addCardToBoard}
       />
 
-      {/* Contextual Element Inspector Bar when a Card or Sticker is selected */}
-      {!previewMode && selectedCardItem && (
-        <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#2E3644] pb-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Move className="w-3.5 h-3.5 text-[#111316] dark:text-[#FFE600] shrink-0" aria-hidden="true" />
-              <span className="font-display text-xs sm:text-sm font-bold truncate">
-                {CARD_MAP[cardById.get(selectedCardItem.instanceId)?.cardId ?? '']?.title ?? 'Carta'}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <TacticalButton
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const inst = cardById.get(selectedCardItem.instanceId);
-                  if (inst) onInspectCard(inst);
-                }}
-              >
-                <Eye className="w-3 h-3" aria-hidden="true" />
-                <span>360°</span>
-              </TacticalButton>
-              {config.mode === 'corkboard' && (
-                <>
-                  <button
-                    type="button"
-                    title="Traer al frente"
-                    onClick={() =>
-                      updateSelectedCard({ zIndex: Math.min(55, selectedCardItem.zIndex + 2) }, true)
-                    }
-                    className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Enviar atrás"
-                    onClick={() =>
-                      updateSelectedCard({ zIndex: Math.max(1, selectedCardItem.zIndex - 2) }, true)
-                    }
-                    className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-              <TacticalButton type="button" variant="danger" size="sm" onClick={removeSelectedCard}>
-                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                <span>Retirar</span>
-              </TacticalButton>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-[11px]">
-            <div className="space-y-1">
-              <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Carcasa</span>
-              <div className="flex flex-wrap gap-1">
-                {SHOWCASE_CASE_STYLES.map((cs) => (
-                  <button
-                    key={cs.id}
-                    type="button"
-                    onClick={() => updateSelectedCard({ caseStyle: cs.id }, true)}
-                    className={`px-2 py-0.5 text-[10px] rounded-sm border cursor-pointer ${
-                      selectedCardItem.caseStyle === cs.id
-                        ? 'bg-[#111316] text-[#FFE600] border-[#111316] dark:bg-[#FFE600] dark:text-[#111316]'
-                        : 'border-[#CBD2D9] dark:border-[#343D4B] text-[#525866] dark:text-[#CBD2D9]'
-                    }`}
-                  >
-                    {cs.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Fijación</span>
-              <div className="flex flex-wrap gap-1">
-                {SHOWCASE_FASTENERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    title={f.name}
-                    onClick={() => updateSelectedCard({ fastener: f.id }, true)}
-                    className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
-                      selectedCardItem.fastener === f.id
-                        ? 'scale-125 border-[#111316] dark:border-[#FFE600]'
-                        : 'border-[#CBD2D9] dark:border-[#343D4B]'
-                    }`}
-                    style={{
-                      backgroundColor: f.id === 'none' ? 'transparent' : f.swatch,
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-0.5">
-                <span className="text-[#525866] dark:text-[#9AA3AF]">Inclin. X ({selectedCardItem.tiltX}°)</span>
-                <input
-                  type="range"
-                  min={-24}
-                  max={24}
-                  value={selectedCardItem.tiltX}
-                  onChange={(e) => updateSelectedCard({ tiltX: Number(e.target.value) })}
-                  className="w-full accent-[#111316] dark:accent-[#FFE600]"
-                />
-              </label>
-              <label className="space-y-0.5">
-                <span className="text-[#525866] dark:text-[#9AA3AF]">Inclin. Y ({selectedCardItem.tiltY}°)</span>
-                <input
-                  type="range"
-                  min={-24}
-                  max={24}
-                  value={selectedCardItem.tiltY}
-                  onChange={(e) => updateSelectedCard({ tiltY: Number(e.target.value) })}
-                  className="w-full accent-[#111316] dark:accent-[#FFE600]"
-                />
-              </label>
-              <label className="space-y-0.5">
-                <span className="text-[#525866] dark:text-[#9AA3AF]">Giro ({selectedCardItem.rotate}°)</span>
-                <input
-                  type="range"
-                  min={-25}
-                  max={25}
-                  value={selectedCardItem.rotate}
-                  onChange={(e) => updateSelectedCard({ rotate: Number(e.target.value) })}
-                  className="w-full accent-[#111316] dark:accent-[#FFE600]"
-                />
-              </label>
-              <label className="space-y-0.5">
-                <span className="text-[#525866] dark:text-[#9AA3AF]">Tamaño ({Math.round(selectedCardItem.scale * 100)}%)</span>
-                <input
-                  type="range"
-                  min={65}
-                  max={135}
-                  value={Math.round(selectedCardItem.scale * 100)}
-                  onChange={(e) => updateSelectedCard({ scale: Number(e.target.value) / 100 })}
-                  className="w-full accent-[#111316] dark:accent-[#FFE600]"
-                />
-              </label>
-            </div>
-
-            <label className="space-y-1">
-              <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Etiqueta opcional</span>
-              <input
-                type="text"
-                maxLength={32}
-                value={selectedCardItem.caption ?? ''}
-                onChange={(e) => updateSelectedCard({ caption: e.target.value })}
-                placeholder="Ej. Mi carta favorita"
-                className="w-full px-2.5 py-1 text-xs chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#11151C]"
-              />
-            </label>
-          </div>
-        </ChamferPanel>
-      )}
-
-      {!previewMode && selectedStickerItem && (
-        <ChamferPanel variant="light" cut="md" showMarks innerClassName="p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#2E3644] pb-2">
-            <span className="font-display text-xs sm:text-sm font-bold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFE600]" aria-hidden="true" />
-              {selectedStickerItem.stickerId === 'note' ? 'Nota adhesiva' : 'Pegatina'}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                title="Traer al frente"
-                onClick={() =>
-                  updateSelectedSticker({ zIndex: Math.min(68, selectedStickerItem.zIndex + 2) }, true)
-                }
-                className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
-              >
-                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                title="Enviar atrás"
-                onClick={() =>
-                  updateSelectedSticker({ zIndex: Math.max(1, selectedStickerItem.zIndex - 2) }, true)
-                }
-                className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
-              >
-                <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                title="Duplicar"
-                onClick={duplicateSelectedSticker}
-                className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <TacticalButton type="button" variant="danger" size="sm" onClick={removeSelectedSticker}>
-                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                <span>Quitar</span>
-              </TacticalButton>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
-            <label className="space-y-0.5">
-              <span className="text-[#525866] dark:text-[#9AA3AF]">Giro ({selectedStickerItem.rotate}°)</span>
-              <input
-                type="range"
-                min={-180}
-                max={180}
-                value={selectedStickerItem.rotate}
-                onChange={(e) => updateSelectedSticker({ rotate: Number(e.target.value) })}
-                className="w-full accent-[#111316] dark:accent-[#FFE600]"
-              />
-              <span className="block text-[9px] text-[#6B7280] dark:text-[#94A3B8]">
-                Consejo: mantén clic derecho y arrastra para girar
-              </span>
-            </label>
-            <label className="space-y-0.5">
-              <span className="text-[#525866] dark:text-[#9AA3AF]">Tamaño ({Math.round(selectedStickerItem.scale * 100)}%)</span>
-              <input
-                type="range"
-                min={40}
-                max={240}
-                value={Math.round(selectedStickerItem.scale * 100)}
-                onChange={(e) => updateSelectedSticker({ scale: Number(e.target.value) / 100 })}
-                className="w-full accent-[#111316] dark:accent-[#FFE600]"
-              />
-              <span className="block text-[9px] text-[#6B7280] dark:text-[#94A3B8]">
-                O arrastra las esquinas del marco
-              </span>
-            </label>
-            {selectedStickerItem.stickerId === 'note' && (
-              <div className="space-y-1.5">
-                <input
-                  type="text"
-                  maxLength={48}
-                  value={selectedStickerItem.text ?? ''}
-                  onChange={(e) => updateSelectedSticker({ text: e.target.value })}
-                  placeholder="Texto de la nota..."
-                  className="w-full px-2.5 py-1 text-xs chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#11151C]"
-                />
-                <div className="flex items-center gap-1.5">
-                  {(Object.keys(SHOWCASE_NOTE_COLORS) as ShowcaseNoteColorId[]).map((cid) => (
-                    <button
-                      key={cid}
-                      type="button"
-                      onClick={() => updateSelectedSticker({ color: cid }, true)}
-                      className={`w-4 h-4 rounded-full border-2 cursor-pointer ${
-                        selectedStickerItem.color === cid
-                          ? 'border-[#111316] dark:border-[#FFE600] scale-125'
-                          : 'border-white/60'
-                      }`}
-                      style={{ backgroundColor: SHOWCASE_NOTE_COLORS[cid].bg }}
-                    />
-                  ))}
-                </div>
-              </div>
+      {/* Contextual Element Inspector: Vertical right sidebar OR bottom bar (user toggleable) */}
+      {!previewMode && (selectedCardItem || selectedStickerItem) && (() => {
+        const isSidebar = inspectorDock === 'sidebar';
+        const dockToggleBtn = (
+          <button
+            type="button"
+            data-testid="showcase-inspector-dock-toggle"
+            onClick={toggleInspectorDock}
+            title={isSidebar ? 'Trasladar el panel debajo del tablón' : 'Abrir opciones en sidebar lateral'}
+            className="inline-flex items-center gap-1 px-2 py-1 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white/80 dark:bg-[#161C28] hover:border-[#111316] dark:hover:border-[#FFE600] text-[10px] font-mono-num font-bold text-[#334155] dark:text-[#E2E8F0] cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {isSidebar ? (
+              <>
+                <PanelBottom className="w-3 h-3" aria-hidden="true" />
+                <span>Trasladar abajo</span>
+              </>
+            ) : (
+              <>
+                <PanelRight className="w-3 h-3" aria-hidden="true" />
+                <span>Abrir en lateral</span>
+              </>
             )}
+          </button>
+        );
+
+        const body = selectedCardItem ? (
+          <>
+            <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#2E3644] pb-2 ${isSidebar ? 'shrink-0' : ''}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <Move className="w-3.5 h-3.5 text-[#111316] dark:text-[#FFE600] shrink-0" aria-hidden="true" />
+                <span className="font-display text-xs sm:text-sm font-bold truncate">
+                  {CARD_MAP[cardById.get(selectedCardItem.instanceId)?.cardId ?? '']?.title ?? 'Carta'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {dockToggleBtn}
+                {isSidebar && (
+                  <button
+                    type="button"
+                    aria-label="Cerrar panel"
+                    onClick={() => setSelected(null)}
+                    className="p-1 chamfer-sm text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className={isSidebar ? 'flex-1 min-h-0 overflow-y-auto tactical-scroll space-y-4 pr-0.5 text-[11px]' : 'space-y-3 text-[11px]'}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <TacticalButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const inst = cardById.get(selectedCardItem.instanceId);
+                    if (inst) onInspectCard(inst);
+                  }}
+                >
+                  <Eye className="w-3 h-3" aria-hidden="true" />
+                  <span>360°</span>
+                </TacticalButton>
+                {config.mode === 'corkboard' && (
+                  <>
+                    <button
+                      type="button"
+                      title="Traer al frente"
+                      onClick={() =>
+                        updateSelectedCard({ zIndex: Math.min(55, selectedCardItem.zIndex + 2) }, true)
+                      }
+                      className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Enviar atrás"
+                      onClick={() =>
+                        updateSelectedCard({ zIndex: Math.max(1, selectedCardItem.zIndex - 2) }, true)
+                      }
+                      className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                <TacticalButton type="button" variant="danger" size="sm" onClick={removeSelectedCard}>
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Retirar</span>
+                </TacticalButton>
+              </div>
+
+              <div className={isSidebar ? 'space-y-4' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3'}>
+                <div className="space-y-1.5">
+                  <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Carcasa</span>
+                  <div className="flex flex-wrap gap-1">
+                    {SHOWCASE_CASE_STYLES.map((cs) => (
+                      <button
+                        key={cs.id}
+                        type="button"
+                        onClick={() => updateSelectedCard({ caseStyle: cs.id }, true)}
+                        className={`px-2 py-0.5 text-[10px] rounded-sm border cursor-pointer ${
+                          selectedCardItem.caseStyle === cs.id
+                            ? 'bg-[#111316] text-[#FFE600] border-[#111316] dark:bg-[#FFE600] dark:text-[#111316]'
+                            : 'border-[#CBD2D9] dark:border-[#343D4B] text-[#525866] dark:text-[#CBD2D9]'
+                        }`}
+                      >
+                        {cs.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Fijación</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SHOWCASE_FASTENERS.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        title={f.name}
+                        onClick={() => updateSelectedCard({ fastener: f.id }, true)}
+                        className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                          selectedCardItem.fastener === f.id
+                            ? 'scale-125 border-[#111316] dark:border-[#FFE600]'
+                            : 'border-[#CBD2D9] dark:border-[#343D4B]'
+                        }`}
+                        style={{
+                          backgroundColor: f.id === 'none' ? 'transparent' : f.swatch,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className={isSidebar ? 'space-y-2.5' : 'grid grid-cols-2 gap-2'}>
+                  <label className="block space-y-0.5">
+                    <span className="text-[#525866] dark:text-[#9AA3AF]">Inclin. X ({selectedCardItem.tiltX}°)</span>
+                    <input
+                      type="range"
+                      min={-24}
+                      max={24}
+                      value={selectedCardItem.tiltX}
+                      onChange={(e) => updateSelectedCard({ tiltX: Number(e.target.value) })}
+                      className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                    />
+                  </label>
+                  <label className="block space-y-0.5">
+                    <span className="text-[#525866] dark:text-[#9AA3AF]">Inclin. Y ({selectedCardItem.tiltY}°)</span>
+                    <input
+                      type="range"
+                      min={-24}
+                      max={24}
+                      value={selectedCardItem.tiltY}
+                      onChange={(e) => updateSelectedCard({ tiltY: Number(e.target.value) })}
+                      className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                    />
+                  </label>
+                  <label className="block space-y-0.5">
+                    <span className="text-[#525866] dark:text-[#9AA3AF]">Giro ({selectedCardItem.rotate}°)</span>
+                    <input
+                      type="range"
+                      min={-25}
+                      max={25}
+                      value={selectedCardItem.rotate}
+                      onChange={(e) => updateSelectedCard({ rotate: Number(e.target.value) })}
+                      className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                    />
+                  </label>
+                  <label className="block space-y-0.5">
+                    <span className="text-[#525866] dark:text-[#9AA3AF]">Tamaño ({Math.round(selectedCardItem.scale * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={65}
+                      max={135}
+                      value={Math.round(selectedCardItem.scale * 100)}
+                      onChange={(e) => updateSelectedCard({ scale: Number(e.target.value) / 100 })}
+                      className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[#525866] dark:text-[#9AA3AF]">Etiqueta opcional</span>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={selectedCardItem.caption ?? ''}
+                    onChange={(e) => updateSelectedCard({ caption: e.target.value })}
+                    placeholder="Ej. Mi carta favorita"
+                    className="w-full px-2.5 py-1.5 text-xs chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#11151C]"
+                  />
+                </label>
+              </div>
+            </div>
+          </>
+        ) : selectedStickerItem ? (
+          <>
+            <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#2E3644] pb-2 ${isSidebar ? 'shrink-0' : ''}`}>
+              <span className="font-display text-xs sm:text-sm font-bold flex items-center gap-1.5 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFE600] shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {selectedStickerItem.stickerId === 'note' ? 'Nota adhesiva' : 'Pegatina'}
+                </span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {dockToggleBtn}
+                {isSidebar && (
+                  <button
+                    type="button"
+                    aria-label="Cerrar panel"
+                    onClick={() => setSelected(null)}
+                    className="p-1 chamfer-sm text-[#64748B] hover:text-[#111316] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className={isSidebar ? 'flex-1 min-h-0 overflow-y-auto tactical-scroll space-y-4 pr-0.5 text-[11px]' : 'space-y-3 text-[11px]'}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  title="Traer al frente"
+                  onClick={() =>
+                    updateSelectedSticker({ zIndex: Math.min(68, selectedStickerItem.zIndex + 2) }, true)
+                  }
+                  className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  title="Enviar atrás"
+                  onClick={() =>
+                    updateSelectedSticker({ zIndex: Math.max(1, selectedStickerItem.zIndex - 2) }, true)
+                  }
+                  className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  title="Duplicar"
+                  onClick={duplicateSelectedSticker}
+                  className="p-1.5 chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <TacticalButton type="button" variant="danger" size="sm" onClick={removeSelectedSticker}>
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Quitar</span>
+                </TacticalButton>
+              </div>
+
+              <div className={isSidebar ? 'space-y-3' : 'grid grid-cols-1 sm:grid-cols-3 gap-3'}>
+                <label className="block space-y-0.5">
+                  <span className="text-[#525866] dark:text-[#9AA3AF]">Giro ({selectedStickerItem.rotate}°)</span>
+                  <input
+                    type="range"
+                    min={-180}
+                    max={180}
+                    value={selectedStickerItem.rotate}
+                    onChange={(e) => updateSelectedSticker({ rotate: Number(e.target.value) })}
+                    className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                  />
+                  <span className="block text-[9px] text-[#6B7280] dark:text-[#94A3B8]">
+                    Consejo: mantén clic derecho y arrastra para girar
+                  </span>
+                </label>
+                <label className="block space-y-0.5">
+                  <span className="text-[#525866] dark:text-[#9AA3AF]">Tamaño ({Math.round(selectedStickerItem.scale * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={40}
+                    max={240}
+                    value={Math.round(selectedStickerItem.scale * 100)}
+                    onChange={(e) => updateSelectedSticker({ scale: Number(e.target.value) / 100 })}
+                    className="w-full accent-[#111316] dark:accent-[#FFE600]"
+                  />
+                  <span className="block text-[9px] text-[#6B7280] dark:text-[#94A3B8]">
+                    O arrastra las esquinas del marco
+                  </span>
+                </label>
+                {selectedStickerItem.stickerId === 'note' && (
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={selectedStickerItem.text ?? ''}
+                      onChange={(e) => updateSelectedSticker({ text: e.target.value })}
+                      placeholder="Texto de la nota..."
+                      className="w-full px-2.5 py-1.5 text-xs chamfer-sm border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#11151C]"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      {(Object.keys(SHOWCASE_NOTE_COLORS) as ShowcaseNoteColorId[]).map((cid) => (
+                        <button
+                          key={cid}
+                          type="button"
+                          onClick={() => updateSelectedSticker({ color: cid }, true)}
+                          className={`w-4 h-4 rounded-full border-2 cursor-pointer ${
+                            selectedStickerItem.color === cid
+                              ? 'border-[#111316] dark:border-[#FFE600] scale-125'
+                              : 'border-white/60'
+                          }`}
+                          style={{ backgroundColor: SHOWCASE_NOTE_COLORS[cid].bg }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        ) : null;
+
+        if (isSidebar) {
+          return (
+            <aside
+              data-testid="showcase-inspector-sidebar"
+              aria-label="Opciones del elemento seleccionado"
+              className="fixed right-3 top-20 bottom-4 z-40 w-[290px] max-w-[calc(100vw-24px)] flex flex-col"
+            >
+              <ChamferPanel
+                variant="light"
+                cut="md"
+                showMarks
+                className="h-full shadow-[0_20px_50px_rgba(0,0,0,0.4)]"
+                innerClassName="h-full flex flex-col p-3.5 gap-3 overflow-hidden"
+              >
+                {body}
+              </ChamferPanel>
+            </aside>
+          );
+        }
+
+        return (
+          <div data-testid="showcase-inspector-bottom">
+            <ChamferPanel
+              variant="light"
+              cut="md"
+              showMarks
+              innerClassName="p-3.5 sm:p-4 space-y-3"
+            >
+              {body}
+            </ChamferPanel>
           </div>
-        </ChamferPanel>
-      )}
+        );
+      })()}
 
       {/* First-Time Interactive Tutorial Overlay */}
       <ShowcaseTutorialOverlay open={tutorialOpen} onClose={handleCloseTutorial} />

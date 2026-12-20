@@ -37,6 +37,8 @@ const PACK_COOLDOWN_UNTIL_KEY = 'folio_pack_cooldown_until_v1';
 const SOCIAL_AUTH_SECRET_KEY = 'folio_social_auth_secret_v1';
 const SOCIAL_FRIENDS_CACHE_KEY = 'folio_social_friends_v1';
 const SOCIAL_CHAT_KEY = 'folio_social_chat_v1';
+const SOCIAL_EXTRAS_KEY = 'folio_social_extras_v1';
+const FRIENDSHIP_HUB_KEY = 'folio_friendship_hub_v1';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -190,6 +192,48 @@ export function loadChatHistory<T>(): Record<string, T[]> {
 export function saveChatHistory<T>(history: Record<string, T[]>): void {
   try {
     localStorage.setItem(SOCIAL_CHAT_KEY, JSON.stringify(history));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadSocialExtras<T>(fallback: T): T {
+  try {
+    const raw = localStorage.getItem(SOCIAL_EXTRAS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? ({ ...fallback, ...parsed } as T)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveSocialExtras<T>(data: T): void {
+  try {
+    localStorage.setItem(SOCIAL_EXTRAS_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadFriendshipHub<T>(fallback: T): T {
+  try {
+    const raw = localStorage.getItem(FRIENDSHIP_HUB_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? ({ ...fallback, ...parsed } as T)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveFriendshipHub<T>(data: T): void {
+  try {
+    localStorage.setItem(FRIENDSHIP_HUB_KEY, JSON.stringify(data));
   } catch {
     // Ignore storage issues
   }
@@ -600,6 +644,8 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(SOCIAL_AUTH_SECRET_KEY);
     localStorage.removeItem(SOCIAL_FRIENDS_CACHE_KEY);
     localStorage.removeItem(SOCIAL_CHAT_KEY);
+    localStorage.removeItem(SOCIAL_EXTRAS_KEY);
+    localStorage.removeItem(FRIENDSHIP_HUB_KEY);
   } catch {
     // Ignore storage issues
   }

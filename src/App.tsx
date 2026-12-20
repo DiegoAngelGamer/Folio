@@ -63,6 +63,7 @@ import {
   BOOK_SERIES_REWARDS,
   evaluateBookCompletionRewards,
   getAlbumOptimalSummary,
+  getCompletedBookSeriesIds,
 } from './utils/bookLogic';
 import { createDefaultDaglatroProfile } from './utils/daglatroEngine';
 import { ensurePlayerProfile, resolveAvatarCard } from './utils/profileLogic';
@@ -166,6 +167,7 @@ import {
   SantaEventCountdownBanner,
 } from './components/ChristmasTokenEventUI';
 import { CreditsModal } from './components/CreditsModal';
+import { FriendGiftRevealModal } from './components/FriendGiftRevealModal';
 import { FriendProfileModal } from './components/FriendProfileModal';
 import { FriendsChatWidget } from './components/FriendsChatWidget';
 import { ProfileAvatarCrop } from './components/ProfileAvatarCrop';
@@ -173,6 +175,29 @@ import { ProfileModal, type ProfileTab } from './components/ProfileModal';
 import { TradeInviteToast } from './components/TradeInviteToast';
 import { useSocialPresence } from './hooks/useSocialPresence';
 import { getUnlockedBadgeIds } from './utils/badgeLogic';
+import {
+  canSendGiftToFriendToday,
+  computeNextGiftStreak,
+  FRIENDSHIP_MISSIONS,
+  getMissionProgress,
+  isHitWorthyPull,
+  rollFriendPackCards,
+  type FriendGiftMotifId,
+  type FriendGiftPayload,
+  type FriendshipMissionDef,
+  type HitKind,
+} from './utils/friendshipHubLogic';
+import {
+  canPurchaseThemeByBookSeries,
+  getUnlockedTitleIds,
+  PROFILE_FRAME_MAP,
+  PROFILE_THEME_MAP,
+} from './utils/profileCosmetics';
+import {
+  createEmptyReactionCounts,
+  type ReactionCountsMap,
+  type ShowcaseReactionId,
+} from './utils/profileSocialExtras';
 import { buildProfileStatEntry, hasPlayedDaglatro, PROFILE_STAT_DEFS } from './utils/profileLogic';
 import { ensureShowcaseConfig } from './utils/showcaseLogic';
 import {
@@ -297,11 +322,25 @@ function FolioStudioApp() {
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [saveLoadOpen, setSaveLoadOpen] = useState(false);
-  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('profile');
+  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('friends');
+  const [profileTabSwitchNonce, setProfileTabSwitchNonce] = useState(0);
   const [viewingFriendId, setViewingFriendId] = useState<string | null>(null);
+  const [exploredFriendRecord, setExploredFriendRecord] = useState<FriendRecord | null>(null);
+  const [myReactionCountsMirror, setMyReactionCountsMirror] = useState<ReactionCountsMap>(() =>
+    createEmptyReactionCounts()
+  );
+  const entryExtrasNotifiedRef = useRef(false);
+  const [revealedFriendGift, setRevealedFriendGift] = useState<{
+    gift: FriendGiftPayload;
+    cards: OwnedCardInstance[];
+  } | null>(null);
+  const socialPublishHitRef = useRef<
+    ((kind: HitKind, headline: string, cardId?: string, finishId?: FinishId) => Promise<void>) | null
+  >(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatBubbleHidden, setChatBubbleHidden] = useState(false);
   const [activeChatFriendId, setActiveChatFriendId] = useState<string | null>(null);
+  const [openGiftMenuNonce, setOpenGiftMenuNonce] = useState(0);
   const [pendingTradeInviteTarget, setPendingTradeInviteTarget] = useState<{
     friend: FriendRecord;
     nonce: number;
@@ -818,6 +857,10 @@ function FolioStudioApp() {
     soundEngine.playRarityChime(seriesTitles.length > 0 ? 'Mítica' : 'Ultra Rara');
     if (seriesTitles.length > 0) {
       showToast(`¡Serie completada (${seriesTitles[0]})! +${totalCoins} monedas`);
+      void socialPublishHitRef.current?.(
+        'set_complete',
+        `Completó la serie ${seriesTitles[0]} (+${totalCoins} monedas)`
+      );
     } else if (categoryTitles.length > 0) {
       showToast(`¡Sección completada (${categoryTitles.join(', ')})! +${totalCoins} monedas`);
     }
@@ -1116,6 +1159,30 @@ function FolioStudioApp() {
     [saveLoadOpen, resetEpoch, state.daglatroStats]
   );
 
+  const seriesCounts = useMemo(() => {
+    const uniqueBySeries = new Map<string, Set<string>>();
+    for (const c of state.cards) {
+      const def = CARD_MAP[c.cardId];
+      if (!def) continue;
+      let set = uniqueBySeries.get(def.series);
+      if (!set) {
+        set = new Set<string>();
+        uniqueBySeries.set(def.series, set);
+      }
+      set.add(c.cardId);
+    }
+    const out: Record<string, number> = {};
+    for (const [series, set] of uniqueBySeries.entries()) {
+      out[series] = set.size;
+    }
+    return out;
+  }, [state.cards]);
+
+  const unlockedTitleIds = useMemo(
+    () => getUnlockedTitleIds(state, currentProfile, liveDaglatroProfile, seriesCounts),
+    [state, currentProfile, liveDaglatroProfile, seriesCounts]
+  );
+
   const publicProfileSnapshot = useMemo(() => {
     const daglatroPlayed = hasPlayedDaglatro(liveDaglatroProfile, state);
     const statEntries = PROFILE_STAT_DEFS.map((def) =>
@@ -1135,9 +1202,20 @@ function FolioStudioApp() {
       favoriteCardInstanceIds: state.favoriteCardInstanceIds ?? [],
       showcaseConfig: ensureShowcaseConfig(state),
       unlockedBadgeIds: getUnlockedBadgeIds(state, currentProfile),
+      unlockedTitleIds,
+      reactionCounts: myReactionCountsMirror,
       statEntries,
     });
-  }, [currentProfile, state, stats, liveDaglatroProfile, albumOptimalSummary.optimalCardCount, headerAvatarCard]);
+  }, [
+    currentProfile,
+    state,
+    stats,
+    liveDaglatroProfile,
+    albumOptimalSummary.optimalCardCount,
+    headerAvatarCard,
+    unlockedTitleIds,
+    myReactionCountsMirror,
+  ]);
 
   const social = useSocialPresence({
     enabled: entered,
@@ -1175,7 +1253,63 @@ function FolioStudioApp() {
         );
       }
     },
+    onGuestbookNoteReceived: (note) => {
+      soundEngine.playChatPlink();
+      showToast(`${note.fromName} firmó tu vitrina: «${note.text.slice(0, 48)}»`);
+    },
+    onReactionReceived: (fromId, reactions) => {
+      if (reactions.length > 0) {
+        soundEngine.playChatPlink();
+        showToast(`Nueva reacción en tu vitrina de ${fromId}`);
+      }
+    },
+    onFriendGiftReceived: (gift) => {
+      soundEngine.playChatPlink();
+      showToast(`🎁 ¡${gift.fromName} te envió un sobre diario gratis!`);
+    },
+    onHitEventReceived: (hit) => {
+      showToast(`🔥 ${hit.username}: ${hit.headline}`);
+    },
+    onCoopInviteReceived: (inv) => {
+      soundEngine.playChatPlink();
+      showToast(`${inv.fromName} te invitó a la vitrina cooperativa «${inv.boardTitle}».`);
+    },
   });
+
+  socialPublishHitRef.current = social.publishHit;
+
+  // Mirror received reaction counts into snapshot without cyclic hook dependency
+  useEffect(() => {
+    const next = social.myReactionCounts;
+    setMyReactionCountsMirror((prev) => {
+      if (
+        prev.heart === next.heart &&
+        prev.fire === next.fire &&
+        prev.star === next.star &&
+        prev.envy === next.envy
+      ) {
+        return prev;
+      }
+      return { ...next };
+    });
+  }, [social.myReactionCounts]);
+
+  // Notify player on game entry if offline guestbook notes or reactions are waiting
+  useEffect(() => {
+    if (!entered || entryExtrasNotifiedRef.current) return;
+    const total = social.unreadGuestbookCount + social.unreadReactionsCount;
+    if (total <= 0) return;
+    entryExtrasNotifiedRef.current = true;
+    soundEngine.playChatPlink();
+    const parts: string[] = [];
+    if (social.unreadGuestbookCount > 0) {
+      parts.push(`${social.unreadGuestbookCount} recado${social.unreadGuestbookCount > 1 ? 's' : ''}`);
+    }
+    if (social.unreadReactionsCount > 0) {
+      parts.push(`${social.unreadReactionsCount} reacción${social.unreadReactionsCount > 1 ? 'es' : ''}`);
+    }
+    showToast(`En tu vitrina tienes ${parts.join(' y ')} sin leer.`);
+  }, [entered, social.unreadGuestbookCount, social.unreadReactionsCount, showToast]);
 
   // Track active open conversation so unread counters and "plink" sounds behave accurately
   useEffect(() => {
@@ -1192,9 +1326,26 @@ function FolioStudioApp() {
     }
   }, []);
 
+  const handleOpenGiftChatWithFriend = useCallback((friend: FriendRecord) => {
+    setViewingFriendId(null);
+    setSaveLoadOpen(false);
+    setChatBubbleHidden(false);
+    setChatOpen(true);
+    setActiveChatFriendId(friend.playerId);
+    setOpenGiftMenuNonce((n) => n + 1);
+  }, []);
+
   const handleOpenFriendsMenuFromChat = useCallback(() => {
     setChatOpen(false);
     setProfileInitialTab('friends');
+    setProfileTabSwitchNonce((n) => n + 1);
+    setSaveLoadOpen(true);
+  }, []);
+
+  const handleOpenCommunityMenuFromChat = useCallback(() => {
+    setChatOpen(false);
+    setProfileInitialTab('community');
+    setProfileTabSwitchNonce((n) => n + 1);
     setSaveLoadOpen(true);
   }, []);
 
@@ -1206,10 +1357,284 @@ function FolioStudioApp() {
   const viewingFriend = useMemo(
     () =>
       viewingFriendId
-        ? social.friends.find((f) => f.playerId === viewingFriendId) ?? null
+        ? social.friends.find((f) => f.playerId === viewingFriendId) ??
+          (exploredFriendRecord?.playerId === viewingFriendId ? exploredFriendRecord : null)
         : null,
-    [viewingFriendId, social.friends]
+    [viewingFriendId, social.friends, exploredFriendRecord]
   );
+
+  const handleExploreRandom = useCallback(async () => {
+    const exclude = [currentProfile.playerId, ...social.friends.map((f) => f.playerId)];
+    const found = await social.exploreRandomProfile(exclude);
+    if (!found) {
+      showToast('No se encontraron vitrinas públicas activas ahora mismo.');
+      return;
+    }
+    soundEngine.playCardSnap();
+    setExploredFriendRecord(found);
+    setSaveLoadOpen(false);
+    setViewingFriendId(found.playerId);
+    commitState((prev) => {
+      const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+      return {
+        ...prev,
+        profile: { ...p, exploreCount: (p.exploreCount ?? 0) + 1 },
+      };
+    });
+  }, [currentProfile.playerId, social, showToast, commitState]);
+
+  const handlePurchaseTheme = useCallback(
+    (themeId: string) => {
+      const def = PROFILE_THEME_MAP[themeId];
+      if (!def || def.cost <= 0) return;
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        const owned = p.unlockedThemeIds ?? ['folio-tactical'];
+        if (owned.includes(themeId) || prev.coins < def.cost) return prev;
+        const completedSeriesIds = getCompletedBookSeriesIds(BOOK_SERIES, prev.cards, prev.albumSlots);
+        if (!canPurchaseThemeByBookSeries(def, completedSeriesIds)) {
+          showToast(`Completa la serie en el Libro para poder comprar «${def.name}».`);
+          return prev;
+        }
+        soundEngine.playAlbumPlace();
+        showToast(`Tema «${def.name}» desbloqueado y equipado.`);
+        return {
+          ...prev,
+          coins: prev.coins - def.cost,
+          profile: {
+            ...p,
+            profileThemeId: themeId,
+            unlockedThemeIds: [...owned, themeId],
+          },
+        };
+      });
+    },
+    [commitState, showToast]
+  );
+
+  const handlePurchaseFrame = useCallback(
+    (frameId: string) => {
+      const def = PROFILE_FRAME_MAP[frameId];
+      if (!def || def.cost <= 0) return;
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        const owned = p.unlockedFrameIds ?? ['tactical'];
+        if (owned.includes(frameId) || prev.coins < def.cost) return prev;
+        soundEngine.playAlbumPlace();
+        showToast(`Marco «${def.name}» desbloqueado y equipado.`);
+        return {
+          ...prev,
+          coins: prev.coins - def.cost,
+          profile: {
+            ...p,
+            profileFrameId: frameId,
+            unlockedFrameIds: [...owned, frameId],
+          },
+        };
+      });
+    },
+    [commitState, showToast]
+  );
+
+  const handlePostGuestbookNoteWithCount = useCallback(
+    async (targetCode: string, text: string) => {
+      const note = await social.postGuestbookNote(targetCode, text);
+      if (note) {
+        commitState((prev) => {
+          const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+          return {
+            ...prev,
+            profile: { ...p, guestbookNotesSent: (p.guestbookNotesSent ?? 0) + 1 },
+          };
+        });
+      }
+      return note;
+    },
+    [social, commitState]
+  );
+
+  const handleToggleReactionWithCount = useCallback(
+    async (targetCode: string, rxId: ShowcaseReactionId) => {
+      const wasActive = (social.sentReactionsByTarget[targetCode] ?? []).includes(rxId);
+      const next = await social.toggleReactionOnProfile(targetCode, rxId);
+      if (next !== null && !wasActive) {
+        social.recordWeeklyProfileReaction();
+        commitState((prev) => {
+          const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+          return {
+            ...prev,
+            profile: { ...p, reactionsSent: (p.reactionsSent ?? 0) + 1 },
+          };
+        });
+      }
+      return next;
+    },
+    [social, commitState]
+  );
+
+  const handleSendFriendGift = useCallback(
+    async (targetCode: string, series: string, motif: FriendGiftMotifId, note: string) => {
+      if (!canSendGiftToFriendToday(social.giftStreakByFriend, targetCode)) {
+        showToast('Ya le enviaste un sobre diario a este amigo hoy. Vuelve mañana.');
+        return false;
+      }
+      const sent = await social.sendFriendGift(targetCode, series, motif, note);
+      if (!sent) {
+        showToast('No se pudo enviar el sobre. Comprueba la conexión con la red de amigos.');
+        return false;
+      }
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        const next = computeNextGiftStreak(p.friendGiftLastSentDate, p.friendGiftStreak);
+        return {
+          ...prev,
+          profile: {
+            ...p,
+            friendGiftLastSentDate: next.dateKey,
+            friendGiftStreak: next.streak,
+            friendGiftsSent: (p.friendGiftsSent ?? 0) + 1,
+          },
+        };
+      });
+      showToast('¡Sobre diario de amigo enviado!');
+      return true;
+    },
+    [social, commitState, showToast]
+  );
+
+  const handleOpenFriendGift = useCallback(
+    (gift: FriendGiftPayload) => {
+      if (social.openedGiftIds.includes(gift.id)) return;
+      const cards = rollFriendPackCards(gift.series);
+      social.markFriendGiftOpened(gift.id);
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        return {
+          ...prev,
+          cards: [...prev.cards, ...cards],
+          profile: {
+            ...p,
+            friendGiftsOpened: (p.friendGiftsOpened ?? 0) + 1,
+          },
+        };
+      });
+      const bestHit = cards.find((c) => isHitWorthyPull(c.cardId, c.finishId));
+      if (bestHit) {
+        const def = CARD_MAP[bestHit.cardId];
+        const fin = FINISH_MAP[bestHit.finishId];
+        if (def) {
+          void social.publishHit(
+            'pull',
+            `Sacó ${def.title} (${fin?.name ?? bestHit.finishId}) de un sobre de ${gift.fromName}`,
+            bestHit.cardId,
+            bestHit.finishId
+          );
+        }
+      }
+      setRevealedFriendGift({ gift, cards });
+    },
+    [social, commitState]
+  );
+
+  const handleClaimFriendshipMission = useCallback(
+    (def: FriendshipMissionDef, claimKey: string) => {
+      if (social.claimedMissionKeys.includes(claimKey)) return;
+      social.markMissionClaimed(claimKey);
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        const nextThemes = def.reward.themeId
+          ? Array.from(new Set([...(p.unlockedThemeIds ?? ['folio-tactical']), def.reward.themeId]))
+          : p.unlockedThemeIds;
+        const nextFrames = def.reward.frameId
+          ? Array.from(new Set([...(p.unlockedFrameIds ?? ['tactical']), def.reward.frameId]))
+          : p.unlockedFrameIds;
+        const nextTitles = def.reward.titleId
+          ? Array.from(new Set([...(p.unlockedTitleIds ?? []), def.reward.titleId]))
+          : p.unlockedTitleIds;
+        return {
+          ...prev,
+          coins: prev.coins + (def.reward.coins ?? 0),
+          profile: {
+            ...p,
+            unlockedThemeIds: nextThemes,
+            unlockedFrameIds: nextFrames,
+            unlockedTitleIds: nextTitles,
+            heartFinishTokens: (p.heartFinishTokens ?? 0) + (def.reward.heartFinishTokens ?? 0),
+          },
+        };
+      });
+      showToast(`¡Misión reclamada! ${def.reward.label}`);
+    },
+    [social, commitState, showToast]
+  );
+
+  const handleApplyHeartFinish = useCallback(
+    (sourceInstanceId: string) => {
+      const source = state.cards.find((c) => c.instanceId === sourceInstanceId);
+      if (!source || (currentProfile.heartFinishTokens ?? 0) <= 0) return;
+      const def = CARD_MAP[source.cardId];
+      const newCard: OwnedCardInstance = {
+        instanceId: `hr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        cardId: source.cardId,
+        finishId: 'corazones',
+        serial: source.serial,
+        pulledAt: new Date().toISOString(),
+      };
+      commitState((prev) => {
+        const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
+        const tokens = Math.max(0, p.heartFinishTokens ?? 0);
+        if (tokens <= 0) return prev;
+        return {
+          ...prev,
+          cards: [...prev.cards, newCard],
+          profile: {
+            ...p,
+            heartFinishTokens: tokens - 1,
+          },
+        };
+      });
+      if (def) {
+        showToast(`¡${def.title} ahora tiene una edición Corazones de Amistad!`);
+        void social.publishHit(
+          'pull',
+          `Creó una edición Corazones de Amistad de ${def.title}`,
+          newCard.cardId,
+          'corazones'
+        );
+      }
+    },
+    [state.cards, currentProfile.heartFinishTokens, commitState, showToast, social]
+  );
+
+  const communityBadgeCount = useMemo(() => {
+    let myCoopCards = 0;
+    for (const b of Object.values(social.coopBoards)) {
+      myCoopCards += b.members[currentProfile.playerId]?.cards.length ?? 0;
+    }
+    const ctx = {
+      weekly: social.weeklyMissionCounters,
+      friendsCount: social.friends.length,
+      coopCardsContributed: myCoopCards,
+      giftStreak: currentProfile.friendGiftStreak ?? 0,
+      guestbookNotesSent: currentProfile.guestbookNotesSent ?? 0,
+      claimedIds: social.claimedMissionKeys,
+    };
+    const claimable = FRIENDSHIP_MISSIONS.filter((m) => {
+      const p = getMissionProgress(m, ctx);
+      return p.completed && !p.claimed;
+    }).length;
+    return social.pendingFriendGifts.length + social.coopInvites.length + claimable;
+  }, [
+    social.coopBoards,
+    social.weeklyMissionCounters,
+    social.friends.length,
+    social.claimedMissionKeys,
+    social.pendingFriendGifts.length,
+    social.coopInvites.length,
+    currentProfile.playerId,
+    currentProfile.friendGiftStreak,
+    currentProfile.guestbookNotesSent,
+  ]);
 
   const handleOpenFriendProfile = useCallback(
     (friend: FriendRecord) => {
@@ -1290,9 +1715,11 @@ function FolioStudioApp() {
 
   const handleToggleFavorite = useCallback(
     (instanceId: string) => {
+      let added = false;
       commitState((prev) => {
         const current = prev.favoriteCardInstanceIds ?? [];
         const exists = current.includes(instanceId);
+        added = !exists;
         return {
           ...prev,
           favoriteCardInstanceIds: exists
@@ -1300,8 +1727,9 @@ function FolioStudioApp() {
             : [instanceId, ...current],
         };
       });
+      showToast(added ? 'Añadida a tus cartas favoritas' : 'Quitada de tus cartas favoritas');
     },
-    [commitState]
+    [commitState, showToast]
   );
 
   const ownedPokemonCardCount = useMemo(() => getOwnedPokemonCardCount(state.cards), [state.cards]);
@@ -1709,6 +2137,21 @@ function FolioStudioApp() {
           ? Array.from(new Set([...(prev.unlockedBalatroJokerIds ?? []), ...pulledBalatroIds])).sort()
           : prev.unlockedBalatroJokerIds,
     }));
+    const bestHit = rolledCards
+      .filter((c) => isHitWorthyPull(c.cardId, c.finishId))
+      .sort((a, b) => (FINISH_MAP[b.finishId]?.order ?? 0) - (FINISH_MAP[a.finishId]?.order ?? 0))[0];
+    if (bestHit) {
+      const def = CARD_MAP[bestHit.cardId];
+      const fin = FINISH_MAP[bestHit.finishId];
+      if (def) {
+        void socialPublishHitRef.current?.(
+          'pull',
+          `Ha sacado ${def.title} (${fin?.name ?? bestHit.finishId})`,
+          bestHit.cardId,
+          bestHit.finishId
+        );
+      }
+    }
   };
 
   const handleJimboEncountered = useCallback(() => {
@@ -1863,12 +2306,21 @@ function FolioStudioApp() {
   const handleSellDuplicates = (instanceIds: string[], totalCoins: number) => {
     const idSet = new Set(instanceIds);
     soundEngine.playCardSnap();
-    commitState((prev) => ({
-      ...prev,
-      coins: prev.coins + totalCoins,
-      duplicatesSold: prev.duplicatesSold + instanceIds.length,
-      cards: prev.cards.filter((c) => !idSet.has(c.instanceId)),
-    }));
+    commitState((prev) => {
+      const nextFavs = (prev.favoriteCardInstanceIds ?? []).filter((id) => !idSet.has(id));
+      const nextProfile =
+        prev.profile && prev.profile.featuredCardInstanceId && idSet.has(prev.profile.featuredCardInstanceId)
+          ? { ...prev.profile, featuredCardInstanceId: null }
+          : prev.profile;
+      return {
+        ...prev,
+        coins: prev.coins + totalCoins,
+        duplicatesSold: prev.duplicatesSold + instanceIds.length,
+        cards: prev.cards.filter((c) => !idSet.has(c.instanceId)),
+        favoriteCardInstanceIds: nextFavs,
+        profile: nextProfile,
+      };
+    });
     showToast(`Vendidas ${instanceIds.length} cartas por ${totalCoins} monedas`);
   };
 
@@ -2078,20 +2530,30 @@ function FolioStudioApp() {
         return { ...card, instanceId: nextId };
       });
 
-      commitState((prev) => ({
-        ...prev,
-        tradesCompleted: prev.tradesCompleted + 1,
-        cards: [
-          ...prev.cards.filter((c) => !removedSet.has(c.instanceId)),
-          ...normalizedReceived,
-        ],
-      }));
+      commitState((prev) => {
+        const nextFavs = (prev.favoriteCardInstanceIds ?? []).filter((id) => !removedSet.has(id));
+        const nextProfile =
+          prev.profile && prev.profile.featuredCardInstanceId && removedSet.has(prev.profile.featuredCardInstanceId)
+            ? { ...prev.profile, featuredCardInstanceId: null }
+            : prev.profile;
+        return {
+          ...prev,
+          tradesCompleted: prev.tradesCompleted + 1,
+          cards: [
+            ...prev.cards.filter((c) => !removedSet.has(c.instanceId)),
+            ...normalizedReceived,
+          ],
+          favoriteCardInstanceIds: nextFavs,
+          profile: nextProfile,
+        };
+      });
+      social.recordWeeklyTrade();
 
       showToast(
         `Intercambio 1 a 1 completado: +${normalizedReceived.length} carta(s) recibidas`
       );
     },
-    [commitState, showToast, state.cards]
+    [commitState, showToast, state.cards, social]
   );
 
   const handleRecordSoloArenaResult = useCallback(
@@ -2743,12 +3205,12 @@ function FolioStudioApp() {
                 type="button"
                 onClick={() => {
                   soundEngine.playUiSwitch('tab');
-                  setProfileInitialTab('profile');
+                  setProfileInitialTab('friends');
                   setSaveLoadOpen(true);
                 }}
                 data-testid="header-profile-btn"
-                title={`Abrir perfil de ${currentProfile.username} (${currentProfile.playerId})`}
-                className="relative group inline-flex items-center gap-2 pl-1 pr-2.5 py-1 chamfer-sm border border-[#111316] dark:border-[#FFE600]/80 bg-[#111316] text-white dark:bg-[#161D29] hover:border-[#FFE600] hover:bg-[#1D2433] transition-colors cursor-pointer shrink-0"
+                title={`Abrir amigos y perfil de ${currentProfile.username} (${currentProfile.playerId})`}
+                className="relative group inline-flex items-center gap-2 pl-1 pr-2.5 py-1 chamfer-sm border border-[#111316] dark:border-[#FFE600]/80 bg-[#111316] text-white dark:bg-[#161D29] hover:border-[#FFE600] hover:bg-[#1D2433] hover:shadow-[0_0_12px_rgba(255,230,0,0.22)] transition-all cursor-pointer shrink-0"
               >
                 <span className="relative shrink-0">
                   <ProfileAvatarCrop
@@ -3429,6 +3891,7 @@ function FolioStudioApp() {
           <ProfileModal
             open={saveLoadOpen}
             initialTab={profileInitialTab}
+            tabSwitchNonce={profileTabSwitchNonce}
             collector={state}
             profile={currentProfile}
             stats={stats}
@@ -3446,6 +3909,40 @@ function FolioStudioApp() {
             onOpenChatWithFriend={handleOpenChatWithFriend}
             unreadByFriend={social.unreadByFriend}
             totalUnreadChat={social.totalUnreadChat}
+            seriesCounts={seriesCounts}
+            myGuestbookNotes={social.myGuestbookNotes}
+            myReactionCounts={social.myReactionCounts}
+            unreadGuestbookCount={social.unreadGuestbookCount}
+            unreadReactionsCount={social.unreadReactionsCount}
+            isExploring={social.isExploring}
+            onExploreRandom={() => void handleExploreRandom()}
+            onDeleteGuestbookNote={social.deleteMyGuestbookNote}
+            onMarkExtrasRead={social.markExtrasRead}
+            onPurchaseTheme={handlePurchaseTheme}
+            onPurchaseFrame={handlePurchaseFrame}
+            communityBadgeCount={communityBadgeCount}
+            communityHub={{
+              pendingFriendGifts: social.pendingFriendGifts,
+              giftStreakByFriend: social.giftStreakByFriend,
+              hitsFeed: social.hitsFeed,
+              hitReactionsByHit: social.hitReactionsByHit,
+              coopBoards: social.coopBoards,
+              coopInvites: social.coopInvites,
+              weeklyMissionCounters: social.weeklyMissionCounters,
+              claimedMissionKeys: social.claimedMissionKeys,
+              onOpenGiftChatWithFriend: handleOpenGiftChatWithFriend,
+              onOpenFriendGift: handleOpenFriendGift,
+              onPublishHit: social.publishHit,
+              onToggleHitReaction: social.toggleHitReaction,
+              onLoadHitReactions: social.loadHitReactions,
+              onCreateOrUpdateCoopBoard: social.createOrUpdateCoopBoard,
+              onJoinOrRefreshCoopBoard: social.joinOrRefreshCoopBoard,
+              onInviteFriendToCoopBoard: social.inviteFriendToCoopBoard,
+              onDismissCoopInvite: social.dismissCoopInvite,
+              onRemoveCoopBoard: social.removeCoopBoard,
+              onClaimMission: handleClaimFriendshipMission,
+              onApplyHeartFinish: handleApplyHeartFinish,
+            }}
             onClearSocialFeedback={social.clearFeedback}
             onUpdateProfile={handleUpdateProfile}
             onToggleFavorite={handleToggleFavorite}
@@ -3463,11 +3960,33 @@ function FolioStudioApp() {
           />
         )}
 
-        {/* Friend Public Profile Viewer */}
+        <FriendGiftRevealModal
+          gift={revealedFriendGift?.gift ?? null}
+          cards={revealedFriendGift?.cards ?? []}
+          onClose={() => setRevealedFriendGift(null)}
+          onInspectCard={(card) => setInspectingCard(card)}
+        />
+
+        {/* Friend / Explored Player Public Profile Viewer */}
         {viewingFriend && (
           <FriendProfileModal
             friend={viewingFriend}
-            onClose={() => setViewingFriendId(null)}
+            myProfile={currentProfile}
+            myOwnedCards={state.cards}
+            isFriend={existingFriendIds.has(viewingFriend.playerId)}
+            onAddFriend={(code) => {
+              social.addFriend(code);
+            }}
+            sentReactions={social.sentReactionsByTarget[viewingFriend.playerId] ?? []}
+            onToggleReaction={handleToggleReactionWithCount}
+            onFetchReactions={social.fetchReactionsForProfile}
+            onFetchGuestbook={social.fetchGuestbookForProfile}
+            onPostGuestbookNote={handlePostGuestbookNoteWithCount}
+            sentGuestbookWeekByTarget={social.sentGuestbookWeekByTarget}
+            onClose={() => {
+              setViewingFriendId(null);
+              setExploredFriendRecord(null);
+            }}
             onInviteToTrade={handleLaunchInviteTradeWithFriend}
             onOpenChat={handleOpenChatWithFriend}
             unreadCount={social.unreadByFriend[viewingFriend.playerId] ?? 0}
@@ -3513,6 +4032,12 @@ function FolioStudioApp() {
           onOpenFriendProfile={handleOpenFriendProfile}
           onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
           onOpenFriendsMenu={handleOpenFriendsMenuFromChat}
+          onOpenCommunityMenu={handleOpenCommunityMenuFromChat}
+          giftStreakByFriend={social.giftStreakByFriend}
+          onSendFriendGift={handleSendFriendGift}
+          openedGiftIds={social.openedGiftIds}
+          onOpenFriendGift={handleOpenFriendGift}
+          openGiftMenuNonce={openGiftMenuNonce}
         />
 
         {/* Manual Christmas Token Pullout Animation (via "xmastoken" code) */}

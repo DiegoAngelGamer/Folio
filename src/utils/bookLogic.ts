@@ -192,6 +192,83 @@ export function getAlbumOptimalSummary(
   return { optimalCardCount, optimalCategoryCount };
 }
 
+export interface BookSeriesProgress {
+  seriesId: string;
+  title: string;
+  placed: number;
+  total: number;
+  complete: boolean;
+}
+
+/**
+ * Computes per-series completion progress in the Book (matching `evaluateBookCompletionRewards`:
+ * prodigious cards are excluded from base series completion).
+ */
+export function getBookSeriesProgressMap(
+  seriesList: BookSeriesSpec[],
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): Record<string, BookSeriesProgress> {
+  const map: Record<string, BookSeriesProgress> = {};
+  for (const series of seriesList) {
+    let total = 0;
+    let placed = 0;
+    for (const cat of series.categories) {
+      for (const cardId of cat.cardIds) {
+        const def = CARD_MAP[cardId];
+        if (!def || def.isProdigious) continue;
+        total += 1;
+        if (getBookSlotView(def, cards, albumSlots).status === 'placed') {
+          placed += 1;
+        }
+      }
+    }
+    map[series.id] = {
+      seriesId: series.id,
+      title: series.title,
+      placed,
+      total,
+      complete: total > 0 && placed === total,
+    };
+  }
+  return map;
+}
+
+export function getCompletedBookSeriesIds(
+  seriesList: BookSeriesSpec[],
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): Set<string> {
+  const progress = getBookSeriesProgressMap(seriesList, cards, albumSlots);
+  const done = new Set<string>();
+  for (const entry of Object.values(progress)) {
+    if (entry.complete) {
+      done.add(entry.seriesId);
+    }
+  }
+  return done;
+}
+
+/**
+ * Returns the set of catalog cardIds placed optimally in the collection Book
+ * (i.e. slotted in `albumSlots` with their signature finish or `lenticular`).
+ */
+export function getOptimalBookCardIds(
+  cards: OwnedCardInstance[],
+  albumSlots: Record<string, string>
+): Set<string> {
+  const optimalIds = new Set<string>();
+  if (!albumSlots || typeof albumSlots !== 'object') return optimalIds;
+  for (const cardId of Object.keys(albumSlots)) {
+    const def = CARD_MAP[cardId];
+    if (!def) continue;
+    if (getBookSlotView(def, cards, albumSlots).isOptimalPlaced) {
+      optimalIds.add(cardId);
+    }
+  }
+  return optimalIds;
+}
+
 export function getProdigiousBookSlots(
   prodigiousCards: CardDefinition[],
   cards: OwnedCardInstance[],

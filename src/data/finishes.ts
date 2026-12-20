@@ -375,6 +375,23 @@ export const TALLADO_MADERA_FINISH: FinishSpec = {
   limitedEvent: 'christmas',
 };
 
+export const CORAZONES_FINISH: FinishSpec = {
+  id: 'corazones',
+  order: 28,
+  name: 'Corazones de Amistad',
+  englishName: 'Friendship Hearts',
+  tier: 'Ultra Rara',
+  weight: 0,
+  sellValue: 920,
+  edgeColor: '#F43F5E',
+  lightLeakColor: '#FB7185',
+  description:
+    'Acabado especial de evento de amistad. Un velo nacarado rosa y oro con destellos de corazones flotantes que brillan al inclinar la carta.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'friendship',
+};
+
 export const SECRET_FINISHES: FinishSpec[] = [
   ORO_MACIZO_FINISH,
   TALLADO_MADERA_FINISH,
@@ -382,6 +399,7 @@ export const SECRET_FINISHES: FinishSpec[] = [
   NEVADA_FINISH,
   NAVIDENA_FINISH,
   FUEGOS_ARTIFICIALES_FINISH,
+  CORAZONES_FINISH,
 ];
 
 export const LIMITED_FINISHES: FinishSpec[] = [...SECRET_FINISHES];

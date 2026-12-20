@@ -10,6 +10,8 @@ import type {
 import { getBookSeriesSummary } from './bookLogic';
 import type { DaglatroProfileState } from './daglatroEngine';
 import type { CollectionStats } from './gameLogic';
+import { clampProfileLighting, DEFAULT_PROFILE_LIGHTING } from './profileCosmetics';
+import { sanitizeWishlist } from './profileSocialExtras';
 
 export interface ProfileStatDef {
   key: ProfileStatKey;
@@ -77,6 +79,9 @@ export function createDefaultProfileVisibility(): ProfileVisibilitySettings {
     showFavorites: true,
     showShowcase: true,
     showBadges: true,
+    showWishlist: true,
+    showFriendCode: false,
+    discoverableInExplore: false,
     visibleStats,
   };
 }
@@ -94,6 +99,21 @@ export function createDefaultPlayerProfile(
     avatar: null,
     featuredCardInstanceId: null,
     equippedBadgeIds: [],
+    equippedTitleId: 'title-pionero',
+    profileThemeId: 'folio-tactical',
+    profileFrameId: 'tactical',
+    profileLighting: { ...DEFAULT_PROFILE_LIGHTING },
+    profilePanelStyle: 'classic',
+    bannerCardId: null,
+    bannerCardOffsetY: null,
+    bannerCardFlipX: false,
+    bannerElement: null,
+    unlockedThemeIds: [],
+    unlockedFrameIds: [],
+    wishlist: [],
+    exploreCount: 0,
+    guestbookNotesSent: 0,
+    reactionsSent: 0,
     developerBadgeUnlocked: false,
     visibility: createDefaultProfileVisibility(),
   };
@@ -156,6 +176,87 @@ export function ensurePlayerProfile(
     equippedBadgeIds: Array.isArray(raw.equippedBadgeIds)
       ? Array.from(new Set(raw.equippedBadgeIds.filter((id): id is string => typeof id === 'string' && id.length > 0))).slice(0, 5)
       : [],
+    equippedTitleId:
+      raw.equippedTitleId === null
+        ? null
+        : typeof raw.equippedTitleId === 'string' && raw.equippedTitleId.length > 0
+        ? raw.equippedTitleId
+        : 'title-pionero',
+    profileThemeId:
+      typeof raw.profileThemeId === 'string' && raw.profileThemeId.length > 0
+        ? raw.profileThemeId
+        : 'folio-tactical',
+    profileFrameId:
+      typeof raw.profileFrameId === 'string' && raw.profileFrameId.length > 0
+        ? raw.profileFrameId
+        : 'tactical',
+    profileLighting: clampProfileLighting(raw.profileLighting),
+    profilePanelStyle: raw.profilePanelStyle === 'theme' ? 'theme' : 'classic',
+    bannerCardId:
+      typeof raw.bannerCardId === 'string' && raw.bannerCardId.trim().length > 0
+        ? raw.bannerCardId.trim()
+        : null,
+    bannerCardOffsetY:
+      typeof raw.bannerCardOffsetY === 'number' && Number.isFinite(raw.bannerCardOffsetY)
+        ? Math.min(100, Math.max(0, Math.round(raw.bannerCardOffsetY)))
+        : null,
+    bannerCardFlipX: Boolean(raw.bannerCardFlipX),
+    bannerElement:
+      typeof raw.bannerElement === 'string' && raw.bannerElement.trim().length > 0
+        ? raw.bannerElement.trim()
+        : null,
+    unlockedThemeIds: Array.isArray(raw.unlockedThemeIds)
+      ? Array.from(new Set(raw.unlockedThemeIds.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+      : [],
+    unlockedFrameIds: Array.isArray(raw.unlockedFrameIds)
+      ? Array.from(new Set(raw.unlockedFrameIds.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+      : [],
+    wishlist: sanitizeWishlist(raw.wishlist),
+    exploreCount:
+      typeof raw.exploreCount === 'number' && Number.isFinite(raw.exploreCount) && raw.exploreCount >= 0
+        ? Math.floor(raw.exploreCount)
+        : 0,
+    guestbookNotesSent:
+      typeof raw.guestbookNotesSent === 'number' &&
+      Number.isFinite(raw.guestbookNotesSent) &&
+      raw.guestbookNotesSent >= 0
+        ? Math.floor(raw.guestbookNotesSent)
+        : 0,
+    reactionsSent:
+      typeof raw.reactionsSent === 'number' &&
+      Number.isFinite(raw.reactionsSent) &&
+      raw.reactionsSent >= 0
+        ? Math.floor(raw.reactionsSent)
+        : 0,
+    unlockedTitleIds: Array.isArray(raw.unlockedTitleIds)
+      ? Array.from(new Set(raw.unlockedTitleIds.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+      : [],
+    heartFinishTokens:
+      typeof raw.heartFinishTokens === 'number' &&
+      Number.isFinite(raw.heartFinishTokens) &&
+      raw.heartFinishTokens >= 0
+        ? Math.floor(raw.heartFinishTokens)
+        : 0,
+    friendGiftLastSentDate:
+      typeof raw.friendGiftLastSentDate === 'string' ? raw.friendGiftLastSentDate : '',
+    friendGiftStreak:
+      typeof raw.friendGiftStreak === 'number' &&
+      Number.isFinite(raw.friendGiftStreak) &&
+      raw.friendGiftStreak >= 0
+        ? Math.floor(raw.friendGiftStreak)
+        : 0,
+    friendGiftsSent:
+      typeof raw.friendGiftsSent === 'number' &&
+      Number.isFinite(raw.friendGiftsSent) &&
+      raw.friendGiftsSent >= 0
+        ? Math.floor(raw.friendGiftsSent)
+        : 0,
+    friendGiftsOpened:
+      typeof raw.friendGiftsOpened === 'number' &&
+      Number.isFinite(raw.friendGiftsOpened) &&
+      raw.friendGiftsOpened >= 0
+        ? Math.floor(raw.friendGiftsOpened)
+        : 0,
     developerBadgeUnlocked: Boolean(raw.developerBadgeUnlocked),
     visibility: {
       showBio: typeof rawVis?.showBio === 'boolean' ? rawVis.showBio : defaults.showBio,
@@ -170,6 +271,9 @@ export function ensurePlayerProfile(
       showShowcase:
         typeof rawVis?.showShowcase === 'boolean' ? rawVis.showShowcase : defaults.showShowcase,
       showBadges: typeof rawVis?.showBadges === 'boolean' ? rawVis.showBadges : true,
+      showWishlist: typeof rawVis?.showWishlist === 'boolean' ? rawVis.showWishlist : true,
+      showFriendCode: Boolean(rawVis?.showFriendCode),
+      discoverableInExplore: Boolean(rawVis?.discoverableInExplore),
       visibleStats,
     },
   };

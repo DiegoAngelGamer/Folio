@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Search, X } from 'lucide-react';
 import { ALL_COLLECTIBLE_CARDS, WILDCARD_CARD } from '../data/catalog';
 import type { CardArtistCredit, CardDefinition } from '../types/cards';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { CardSearchInput } from './CardSearchInput';
 
 interface CreditsModalProps {
   open: boolean;
@@ -98,9 +100,11 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({
   }, [visibleCatalogCards]);
 
   const filteredContributions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const parsed = parseSeriesSearchQuery(searchQuery);
+    const q = parsed.textQuery.toLowerCase();
     return allContributions.filter(({ card, artist }) => {
       if (seriesFilter !== 'Todas' && card.series !== seriesFilter) return false;
+      if (parsed.seriesFilter && !matchesSeriesFilter(card.series, parsed.seriesFilter)) return false;
       if (!q) return true;
       return (
         card.title.toLowerCase().includes(q) ||
@@ -187,21 +191,15 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({
                   Listado completo con cada aportación artística y el enlace al perfil correspondiente.
                 </p>
               </div>
-              <div className="relative w-full sm:w-72 shrink-0">
-                <Search
-                  className="w-3.5 h-3.5 text-[#7A8494] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar carta, código o artista..."
-                  aria-label="Buscar carta, código o artista"
-                  data-testid="credits-search-input"
-                  className="w-full pl-8 pr-3 py-2 text-xs bg-[#F7F8FA] dark:bg-[#0D1016] border border-[#CBD2D9] dark:border-[#2D3542] text-[#111316] dark:text-[#F1F5F9] placeholder:text-[#7A8494] focus:outline-none focus:border-[#111316] dark:focus:border-[#FFE600]"
-                />
-              </div>
+              <CardSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                variant="credits"
+                placeholder="Buscar carta, artista o Serie:..."
+                ariaLabel="Buscar carta, código o artista"
+                testId="credits-search-input"
+                className="w-full sm:w-80 shrink-0"
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por serie">

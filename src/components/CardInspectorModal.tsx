@@ -23,6 +23,8 @@ import type { BookSeriesId, CardDefinition, FinishId, OwnedCardInstance } from '
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 import { haptics } from '../utils/haptics';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { CardSearchInput } from './CardSearchInput';
 import {
   applyRubberBandTiltX,
   clampCameraPan,
@@ -1012,21 +1014,25 @@ export function CardInspectorModal({
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
 
-  const normalizedSearch = normalizeText(cardSearch.trim());
+  const parsedCardSearch = parseSeriesSearchQuery(cardSearch);
+  const normalizedSearch = normalizeText(parsedCardSearch.textQuery);
   const activeSeriesSpec = visibleBookSeries.find((s) => s.id === selectedSeriesId) ?? visibleBookSeries[0];
+  const hasSearchOrSeries = Boolean(normalizedSearch || parsedCardSearch.seriesFilter);
 
-  const previewGroups: Array<{ id: string; label: string; cards: CardDefinition[] }> = normalizedSearch
+  const previewGroups: Array<{ id: string; label: string; cards: CardDefinition[] }> = hasSearchOrSeries
     ? (() => {
         const groups: Array<{ id: string; label: string; cards: CardDefinition[] }> = [];
-        const wildcardHaystack = normalizeText(
-          `${WILDCARD_CARD.setNumber} ${WILDCARD_CARD.title} ${WILDCARD_CARD.subtitle} ${WILDCARD_CARD.series}`
-        );
-        if (wildcardHaystack.includes(normalizedSearch)) {
-          groups.push({
-            id: 'wildcard',
-            label: 'Calibración del estudio',
-            cards: [WILDCARD_CARD],
-          });
+        if (!parsedCardSearch.seriesFilter) {
+          const wildcardHaystack = normalizeText(
+            `${WILDCARD_CARD.setNumber} ${WILDCARD_CARD.title} ${WILDCARD_CARD.subtitle} ${WILDCARD_CARD.series}`
+          );
+          if (normalizedSearch && wildcardHaystack.includes(normalizedSearch)) {
+            groups.push({
+              id: 'wildcard',
+              label: 'Calibración del estudio',
+              cards: [WILDCARD_CARD],
+            });
+          }
         }
         for (const series of visibleBookSeries) {
           for (const category of series.categories) {
@@ -1034,6 +1040,13 @@ export function CardInspectorModal({
               .map((id) => CARD_MAP[id])
               .filter((card): card is CardDefinition => {
                 if (!isVisibleCatalogCard(card)) return false;
+                if (
+                  parsedCardSearch.seriesFilter &&
+                  !matchesSeriesFilter(card.series, parsedCardSearch.seriesFilter)
+                ) {
+                  return false;
+                }
+                if (!normalizedSearch) return true;
                 const haystack = normalizeText(
                   `${card.setNumber} ${card.title} ${card.subtitle} ${card.series} ${category.title}`
                 );
@@ -1050,6 +1063,13 @@ export function CardInspectorModal({
         }
         const matchedProdigious = PRODIGIOUS_CARDS.filter((card) => {
           if (!isVisibleCatalogCard(card)) return false;
+          if (
+            parsedCardSearch.seriesFilter &&
+            !matchesSeriesFilter(card.series, parsedCardSearch.seriesFilter)
+          ) {
+            return false;
+          }
+          if (!normalizedSearch) return true;
           const haystack = normalizeText(
             `${card.setNumber} ${card.title} ${card.subtitle} ${card.series} prodigioso`
           );
@@ -2877,31 +2897,14 @@ export function CardInspectorModal({
                     </button>
                   </div>
 
-                  <div className="relative">
-                    <Search
-                      className="w-3.5 h-3.5 text-[#9AA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      value={cardSearch}
-                      onChange={(e) => setCardSearch(e.target.value)}
-                      placeholder="Buscar personaje, serie o código..."
-                      aria-label="Buscar carta de prueba"
-                      data-testid="preview-card-search"
-                      className="w-full min-h-[40px] chamfer-sm bg-[#0F1217] border border-[#2A2F3A] focus:border-[#FFE600] outline-none pl-8 pr-8 py-1.5 text-xs text-white placeholder:text-[#6B7280] transition-colors"
-                    />
-                    {cardSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setCardSearch('')}
-                        aria-label="Limpiar búsqueda"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9AA3AF] hover:text-white cursor-pointer p-1.5"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+                  <CardSearchInput
+                    value={cardSearch}
+                    onChange={setCardSearch}
+                    variant="dark"
+                    placeholder="Buscar personaje, código o Serie:..."
+                    ariaLabel="Buscar carta de prueba"
+                    testId="preview-card-search"
+                  />
 
                   <div
                     role="tablist"

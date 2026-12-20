@@ -1694,7 +1694,7 @@ test('Christmas Event window covers Dec 18 through Jan 6 across year boundary an
   assert.ok(ALL_PACKS.some((p) => p.id === 'navideno-poke-balatro'));
   assert.deepEqual(
     LIMITED_FINISHES.map((f) => f.id),
-    ['oro-macizo', 'tallado-madera', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales']
+    ['oro-macizo', 'tallado-madera', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales', 'corazones']
   );
   assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['bajo-cero'].order);
   assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['nevada'].order);

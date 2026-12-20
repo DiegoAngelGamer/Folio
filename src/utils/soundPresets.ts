@@ -341,6 +341,17 @@ export const SURFACE_BRUSH_PROFILES: Record<FinishId, SurfaceBrushProfile> = {
     ridgeTickHz: 940,
     ridgeTickGain: 0.014,
   },
+  corazones: {
+    category: 'crystal',
+    minIntervalMs: 95,
+    centerHz: 5250,
+    q: 9.0,
+    gain: 0.03,
+    durationSec: 0.042,
+    usePinkNoise: false,
+    ridgeTickHz: 4380,
+    ridgeTickGain: 0.015,
+  },
 };
 
 export const RARITY_CHIME_PROFILES: Record<RarityTier, RarityChimeProfile> = {

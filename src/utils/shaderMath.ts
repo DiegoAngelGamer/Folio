@@ -28,6 +28,7 @@ export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
   navidena: 24,
   'fuegos-artificiales': 25,
   'tallado-madera': 26,
+  corazones: 27,
 };
 
 export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {

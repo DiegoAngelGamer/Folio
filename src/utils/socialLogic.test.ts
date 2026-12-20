@@ -242,6 +242,30 @@ test('sanitizeChatMessage validates text, control chars, self-send, and admire-o
   assert.ok(cardOnly);
   assert.equal(cardOnly.card?.serial, 42);
   assert.equal(cardOnly.text, '');
+
+  const giftOnly = sanitizeChatMessage({
+    id: 'cg_fg_1',
+    fromId: 'FL-AAAA-2222',
+    toId: 'FL-BBBB-3333',
+    text: '',
+    card: null,
+    gift: {
+      id: 'fg_1',
+      fromId: 'FL-AAAA-2222',
+      fromName: 'Diego',
+      toId: 'FL-BBBB-3333',
+      series: 'Pokémon',
+      motif: 'corazones',
+      note: '¡Suerte!',
+      dateKey: '2026-12-20',
+      createdAt: 3000,
+    },
+    createdAt: 3000,
+  });
+  assert.ok(giftOnly);
+  assert.equal(giftOnly.gift?.motif, 'corazones');
+  assert.equal(giftOnly.gift?.series, 'Pokémon');
+  assert.equal(giftOnly.gift?.note, '¡Suerte!');
 });
 
 test('appendChatMessage deduplicates and caps history per friend', () => {

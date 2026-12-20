@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
-  Eye,
+  Gift,
   MessageCircle,
   Search,
   Send,
@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
+import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { CardSearchInput } from './CardSearchInput';
 import type { OwnedCardInstance } from '../types/cards';
 import type { SocialConnectionStatus } from '../hooks/useSocialPresence';
 import {
@@ -21,10 +23,23 @@ import {
   type FriendRecord,
   type PublicProfileSummary,
 } from '../utils/socialLogic';
+import {
+  canSendGiftToFriendToday,
+  FRIEND_GIFT_MOTIF_MAP,
+  FRIEND_GIFT_MOTIFS,
+  FRIEND_GIFT_SERIES_OPTIONS,
+  getDisplayFriendStreak,
+  MAX_FRIEND_GIFT_NOTE_LEN,
+  resolveStreakFlameTier,
+  type FriendGiftMotifId,
+  type FriendGiftPayload,
+  type FriendGiftStreakEntry,
+} from '../utils/friendshipHubLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { ProfileAvatarCrop } from './ProfileAvatarCrop';
 import { ResilientImage } from './ResilientImage';
+import { StreakFlame } from './StreakFlame';
 
 interface ChatPeerEntry {
   playerId: string;
@@ -61,6 +76,17 @@ interface FriendsChatWidgetProps {
   onOpenFriendProfile?: (friend: FriendRecord) => void;
   onInviteFriendToTrade?: (friend: FriendRecord) => void;
   onOpenFriendsMenu?: () => void;
+  onOpenCommunityMenu?: () => void;
+  giftStreakByFriend?: Record<string, FriendGiftStreakEntry>;
+  onSendFriendGift?: (
+    targetCode: string,
+    series: string,
+    motif: FriendGiftMotifId,
+    note: string
+  ) => Promise<boolean>;
+  openedGiftIds?: string[];
+  onOpenFriendGift?: (gift: FriendGiftPayload) => void;
+  openGiftMenuNonce?: number;
 }
 
 function formatMsgTime(ts: number): string {
@@ -72,6 +98,11 @@ function formatMsgTime(ts: number): string {
 
 function formatPeerPreview(msg: ChatMessagePayload | null): string {
   if (!msg) return 'Sin mensajes todavía';
+  if (msg.gift) {
+    const motif = FRIEND_GIFT_MOTIF_MAP[msg.gift.motif] ?? FRIEND_GIFT_MOTIFS[0];
+    const seriesLabel = msg.gift.series === 'any' ? 'Sorpresa' : msg.gift.series;
+    return `${motif.emoji} Sobre diario · ${seriesLabel}`;
+  }
   if (msg.card && msg.text) {
     const title = CARD_MAP[msg.card.cardId]?.title ?? 'Carta';
     return `${msg.text} · [${title}]`;
@@ -102,6 +133,12 @@ export function FriendsChatWidget({
   onOpenFriendProfile,
   onInviteFriendToTrade,
   onOpenFriendsMenu,
+  onOpenCommunityMenu,
+  giftStreakByFriend,
+  onSendFriendGift,
+  openedGiftIds = [],
+  onOpenFriendGift,
+  openGiftMenuNonce = 0,
 }: FriendsChatWidgetProps) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -109,6 +146,13 @@ export function FriendsChatWidget({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cardSearch, setCardSearch] = useState('');
   const [selectedCard, setSelectedCard] = useState<OwnedCardInstance | null>(null);
+  const [giftMenuOpen, setGiftMenuOpen] = useState(false);
+  const [giftSeries, setGiftSeries] = useState('any');
+  const [giftMotif, setGiftMotif] = useState<FriendGiftMotifId>('corazones');
+  const [giftNote, setGiftNote] = useState('');
+  const [sendingGift, setSendingGift] = useState(false);
+
+  const openedGiftSet = useMemo(() => new Set(openedGiftIds), [openedGiftIds]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -190,7 +234,15 @@ export function FriendsChatWidget({
     setPickerOpen(false);
     setCardSearch('');
     setSelectedCard(null);
+    setGiftMenuOpen(false);
   }, [activeFriendId, open]);
+
+  // Allow external Checklist button to jump into chat with the gift popover open
+  useEffect(() => {
+    if (!open || !activeFriendId || openGiftMenuNonce <= 0) return;
+    setPickerOpen(false);
+    setGiftMenuOpen(true);
+  }, [open, activeFriendId, openGiftMenuNonce]);
 
   // Auto-scroll to bottom when messages change
   useEffect(() => {
@@ -206,13 +258,15 @@ export function FriendsChatWidget({
 
   // Filter collection cards for searchable admire-only picker
   const filteredCards = useMemo(() => {
-    const q = cardSearch.trim().toLowerCase().replace(/^#/, '');
+    const parsed = parseSeriesSearchQuery(cardSearch);
+    const q = parsed.textQuery.toLowerCase().replace(/^#/, '');
     const results: OwnedCardInstance[] = [];
     for (let i = ownedCards.length - 1; i >= 0; i--) {
       const inst = ownedCards[i];
       const def = CARD_MAP[inst.cardId];
       const fin = FINISH_MAP[inst.finishId];
       if (!def || !fin) continue;
+      if (parsed.seriesFilter && !matchesSeriesFilter(def.series, parsed.seriesFilter)) continue;
       if (q) {
         const serialStr = String(inst.serial);
         const paddedSerial = serialStr.padStart(4, '0');
@@ -229,6 +283,32 @@ export function FriendsChatWidget({
   if (!open && bubbleHidden) return null;
 
   const isOnlineNetwork = socialStatus === 'online';
+  const canSendGiftHere =
+    Boolean(activeFriendId) && canSendGiftToFriendToday(giftStreakByFriend, activeFriendId || '');
+  const activeFriendStreak = activeFriendId
+    ? getDisplayFriendStreak(giftStreakByFriend?.[activeFriendId])
+    : 0;
+  const activeStreakTier = resolveStreakFlameTier(activeFriendStreak).current;
+
+  const handleSendQuickGift = async () => {
+    if (!activeFriendId || !onSendFriendGift || !canSendGiftHere || !isOnlineNetwork || sendingGift) {
+      return;
+    }
+    setSendingGift(true);
+    setSendError('');
+    try {
+      const ok = await onSendFriendGift(activeFriendId, giftSeries, giftMotif, giftNote);
+      if (ok) {
+        soundEngine.playAlbumPlace();
+        setGiftNote('');
+        setGiftMenuOpen(false);
+      } else {
+        setSendError('No se pudo enviar el sobre diario ahora.');
+      }
+    } finally {
+      setSendingGift(false);
+    }
+  };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -346,47 +426,122 @@ export function FriendsChatWidget({
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
 
-            <div className="relative shrink-0">
-              <ProfileAvatarCrop
-                avatar={activePeer.avatarConfig?.config ?? null}
-                card={activePeer.avatarCard}
-                username={activePeer.username}
-                sizeClass="w-8 h-8"
-              />
-              <span
-                aria-hidden="true"
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#111316] ${
-                  activePeer.online ? 'bg-[#22C55E]' : 'bg-[#64748B]'
-                }`}
-              />
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="font-display text-sm font-bold leading-tight truncate">
-                {activePeer.username}
-              </div>
-              <div
-                className={`font-mono-num text-[10px] leading-tight truncate ${
-                  activePeer.online ? 'text-[#86EFAC]' : 'text-[#94A3B8]'
-                }`}
-              >
-                {formatLastSeenLabel(activePeer.online, activePeer.lastSeenAt)}
-              </div>
-            </div>
-
-            {activePeer.friendRecord && onOpenFriendProfile && (
+            {activePeer.friendRecord && onOpenFriendProfile ? (
               <button
                 type="button"
-                title="Ver perfil"
+                data-testid="friends-chat-header-profile-btn"
+                title={`Ver perfil de ${activePeer.username}`}
                 aria-label={`Ver perfil de ${activePeer.username}`}
                 onClick={() => {
                   soundEngine.playUiSwitch('tab');
                   onOpenFriendProfile(activePeer.friendRecord!);
                 }}
-                className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="group min-w-0 flex-1 flex items-center gap-2 px-1 -mx-1 py-0.5 rounded-sm hover:bg-white/10 transition-colors cursor-pointer text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600]"
               >
-                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                <div className="relative shrink-0">
+                  <ProfileAvatarCrop
+                    avatar={activePeer.avatarConfig?.config ?? null}
+                    card={activePeer.avatarCard}
+                    username={activePeer.username}
+                    sizeClass="w-8 h-8"
+                    className="group-hover:border-[#FFE600] transition-colors"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#111316] ${
+                      activePeer.online ? 'bg-[#22C55E]' : 'bg-[#64748B]'
+                    }`}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm font-bold leading-tight truncate group-hover:text-[#FFE600] transition-colors">
+                    {activePeer.username}
+                  </div>
+                  <div
+                    className={`font-mono-num text-[10px] leading-tight truncate ${
+                      activePeer.online ? 'text-[#86EFAC]' : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    {formatLastSeenLabel(activePeer.online, activePeer.lastSeenAt)}
+                  </div>
+                </div>
               </button>
+            ) : (
+              <div className="min-w-0 flex-1 flex items-center gap-2">
+                <div className="relative shrink-0">
+                  <ProfileAvatarCrop
+                    avatar={activePeer.avatarConfig?.config ?? null}
+                    card={activePeer.avatarCard}
+                    username={activePeer.username}
+                    sizeClass="w-8 h-8"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#111316] ${
+                      activePeer.online ? 'bg-[#22C55E]' : 'bg-[#64748B]'
+                    }`}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm font-bold leading-tight truncate">
+                    {activePeer.username}
+                  </div>
+                  <div
+                    className={`font-mono-num text-[10px] leading-tight truncate ${
+                      activePeer.online ? 'text-[#86EFAC]' : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    {formatLastSeenLabel(activePeer.online, activePeer.lastSeenAt)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {onOpenCommunityMenu ? (
+              <button
+                type="button"
+                data-testid="friends-chat-header-streak"
+                title={`Racha: ${activeFriendStreak} día${activeFriendStreak === 1 ? '' : 's'} · ${activeStreakTier.name} · Ir a Comunidad`}
+                aria-label={`Racha de ${activeFriendStreak} día${activeFriendStreak === 1 ? '' : 's'} (${activeStreakTier.name}). Ir a Comunidad`}
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  onOpenCommunityMenu();
+                }}
+                className="inline-flex items-center gap-1 pr-1 shrink-0 select-none cursor-pointer transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FFE600] rounded-sm"
+              >
+                <StreakFlame days={activeFriendStreak} size="sm" />
+                <span
+                  className="font-mono-num text-sm font-extrabold tabular-nums leading-none"
+                  style={{
+                    color: activeFriendStreak > 0 ? activeStreakTier.secondaryColor : '#94A3B8',
+                    textShadow:
+                      activeFriendStreak > 0 ? `0 0 10px ${activeStreakTier.glowRgba}` : undefined,
+                  }}
+                >
+                  {activeFriendStreak}
+                </span>
+              </button>
+            ) : (
+              <span
+                data-testid="friends-chat-header-streak"
+                title={`Racha: ${activeFriendStreak} día${activeFriendStreak === 1 ? '' : 's'} · ${activeStreakTier.name}`}
+                aria-label={`Racha de ${activeFriendStreak} día${activeFriendStreak === 1 ? '' : 's'} (${activeStreakTier.name})`}
+                className="inline-flex items-center gap-1 pr-1 shrink-0 select-none"
+              >
+                <StreakFlame days={activeFriendStreak} size="sm" />
+                <span
+                  className="font-mono-num text-sm font-extrabold tabular-nums leading-none"
+                  style={{
+                    color: activeFriendStreak > 0 ? activeStreakTier.secondaryColor : '#94A3B8',
+                    textShadow:
+                      activeFriendStreak > 0 ? `0 0 10px ${activeStreakTier.glowRgba}` : undefined,
+                  }}
+                >
+                  {activeFriendStreak}
+                </span>
+              </span>
             )}
             {activePeer.friendRecord && onInviteFriendToTrade && (
               <button
@@ -566,6 +721,116 @@ export function FriendsChatWidget({
                 const validCard = msg.card && cardDef && finishSpec ? msg.card : null;
                 const enableLiveCardShader = idx >= activeMessages.length - 6;
 
+                if (msg.gift) {
+                  const gift = msg.gift;
+                  const motif = FRIEND_GIFT_MOTIF_MAP[gift.motif] ?? FRIEND_GIFT_MOTIFS[0];
+                  const isOpened = openedGiftSet.has(gift.id);
+                  const canOpenHere = !isMine && !isOpened && Boolean(onOpenFriendGift);
+                  const seriesLabel = gift.series === 'any' ? 'Sorpresa (todas)' : gift.series;
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                    >
+                      <button
+                        type="button"
+                        disabled={!canOpenHere}
+                        data-testid={`chat-gift-card-${gift.id}`}
+                        onClick={() => {
+                          if (!canOpenHere || !onOpenFriendGift) return;
+                          soundEngine.playCardSnap();
+                          onOpenFriendGift(gift);
+                        }}
+                        style={{
+                          background: isOpened && !isMine ? undefined : motif.gradientCss,
+                          borderColor: isOpened && !isMine ? undefined : motif.borderHex,
+                        }}
+                        className={`relative w-[228px] max-w-[88%] overflow-hidden chamfer-md border-2 p-3 text-left transition-all ${
+                          isOpened && !isMine
+                            ? 'bg-slate-200/80 dark:bg-[#161C28] border-[#CBD5E1] dark:border-[#334155] text-[#475569] dark:text-[#94A3B8] opacity-85 cursor-default'
+                            : canOpenHere
+                            ? 'text-white shadow-[0_10px_28px_rgba(0,0,0,0.42)] hover:scale-[1.03] hover:brightness-110 active:scale-[0.98] cursor-pointer ring-2 ring-[#FFE600]/65'
+                            : 'text-white shadow-[0_8px_22px_rgba(0,0,0,0.32)] cursor-default'
+                        }`}
+                      >
+                        <div className="relative z-10 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 chamfer-sm font-mono-num text-[9px] font-extrabold uppercase tracking-wider ${
+                                isOpened && !isMine
+                                  ? 'bg-black/10 dark:bg-white/10'
+                                  : 'bg-black/45 text-[#FFE600] border border-white/20'
+                              }`}
+                            >
+                              <Gift className="w-2.5 h-2.5" aria-hidden="true" />
+                              <span>Sobre diario · 3 cartas</span>
+                            </span>
+                            <span className="text-lg leading-none select-none" aria-hidden="true">
+                              {motif.emoji}
+                            </span>
+                          </div>
+
+                          <div className="space-y-0.5">
+                            <div className="font-display text-sm font-bold leading-tight drop-shadow">
+                              {isMine
+                                ? `Sobre para ${activePeer.username}`
+                                : `Regalo de ${gift.fromName}`}
+                            </div>
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                isOpened && !isMine ? 'opacity-80' : 'text-white/90'
+                              }`}
+                            >
+                              {motif.label} · {seriesLabel}
+                            </div>
+                          </div>
+
+                          {gift.note && (
+                            <p
+                              className={`text-[10.5px] italic leading-snug px-2 py-1 chamfer-sm ${
+                                isOpened && !isMine
+                                  ? 'bg-black/5 dark:bg-white/5'
+                                  : 'bg-black/30 text-white/95 border border-white/15'
+                              }`}
+                            >
+                              «{gift.note}»
+                            </p>
+                          )}
+
+                          <div className="pt-0.5 flex items-center justify-between gap-2">
+                            {isMine ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-1 chamfer-sm bg-black/40 border border-white/25 text-[10px] font-mono-num font-bold text-white/95">
+                                <Sparkles className="w-3 h-3 text-[#FFE600]" aria-hidden="true" />
+                                <span>Enviado</span>
+                              </span>
+                            ) : isOpened ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-1 chamfer-sm bg-emerald-500/20 border border-emerald-500/40 text-[10px] font-mono-num font-bold text-emerald-700 dark:text-emerald-300">
+                                <span>Abierto</span>
+                              </span>
+                            ) : (
+                              <span className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 chamfer-sm bg-[#FFE600] text-[#111316] border border-[#111316] font-display text-xs font-bold shadow">
+                                <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>¡Pulsa para abrir!</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {!isOpened && !isMine && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -right-6 -bottom-6 w-24 h-24 rounded-full bg-white/18 blur-md"
+                          />
+                        )}
+                      </button>
+                      <span className="mt-0.5 px-1 font-mono-num text-[9.5px] text-[#64748B] dark:text-[#94A3B8]">
+                        {formatMsgTime(msg.createdAt)}
+                      </span>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={msg.id}
@@ -661,21 +926,14 @@ export function FriendsChatWidget({
               </div>
 
               <div className="px-3 py-2 border-b border-[#E2E8F0] dark:border-[#20293B]">
-                <div className="relative">
-                  <Search
-                    className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={searchRef}
-                    type="text"
-                    value={cardSearch}
-                    onChange={(e) => setCardSearch(e.target.value)}
-                    placeholder="Buscar por nombre, serie, acabado o #serie..."
-                    data-testid="friends-chat-card-search"
-                    className="w-full pl-8 pr-2.5 py-1.5 text-xs chamfer-sm bg-[#F1F5F9] dark:bg-[#1B2436] border border-[#CBD5E1] dark:border-[#334155] focus:outline-none focus:border-[#111316] dark:focus:border-[#FFE600]"
-                  />
-                </div>
+                <CardSearchInput
+                  inputRef={searchRef}
+                  value={cardSearch}
+                  onChange={setCardSearch}
+                  variant="compact"
+                  placeholder="Buscar por nombre, acabado, #serie o Serie:..."
+                  testId="friends-chat-card-search"
+                />
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto tactical-scroll p-2 space-y-1">
@@ -776,15 +1034,158 @@ export function FriendsChatWidget({
             </div>
           )}
 
+          {/* Floating Quick Daily Friend Gift Popover */}
+          {giftMenuOpen && onSendFriendGift && (
+            <div
+              data-testid="friends-chat-gift-popover"
+              className="absolute inset-x-0 bottom-0 bg-white dark:bg-[#121826] border-t-2 border-rose-500 shadow-[0_-18px_48px_rgba(0,0,0,0.45)] flex flex-col z-20"
+            >
+              <div className="px-3 py-2 bg-gradient-to-r from-rose-600 via-orange-500 to-amber-500 text-white flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 leading-tight">
+                    <div className="font-display text-xs font-bold truncate">
+                      Sobre diario gratis · {activePeer.username}
+                    </div>
+                    <div className="text-[10px] text-white/90 truncate">
+                      3 cartas gratis (no gasta las tuyas)
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <StreakFlame days={activeFriendStreak} size="sm" />
+                  <button
+                    type="button"
+                    onClick={() => setGiftMenuOpen(false)}
+                    aria-label="Cerrar menú de sobre"
+                    className="w-6 h-6 chamfer-sm bg-black/25 hover:bg-black/45 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3 space-y-2.5">
+                {!canSendGiftHere ? (
+                  <div className="py-3 px-3 chamfer-sm bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-400/60 text-xs text-emerald-700 dark:text-emerald-300 font-semibold text-center">
+                    Ya enviaste hoy el sobre diario a {activePeer.username} · ¡Racha de {activeFriendStreak}d!
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block font-mono-num text-[9.5px] uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] mb-1">
+                        Serie
+                      </label>
+                      <select
+                        value={giftSeries}
+                        onChange={(e) => setGiftSeries(e.target.value)}
+                        className="w-full px-2.5 py-1.5 chamfer-sm bg-[#F1F5F9] dark:bg-[#1B2436] border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold"
+                      >
+                        {FRIEND_GIFT_SERIES_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono-num text-[9.5px] uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] mb-1">
+                        Motivo
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {FRIEND_GIFT_MOTIFS.map((m) => {
+                          const active = giftMotif === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playUiSwitch('select');
+                                setGiftMotif(m.id);
+                              }}
+                              style={{ background: m.gradientCss }}
+                              className={`px-1.5 py-1.5 chamfer-sm border-2 text-white text-[10px] font-bold drop-shadow cursor-pointer transition-transform truncate ${
+                                active ? 'border-[#FFE600] scale-[1.03]' : 'border-transparent opacity-80 hover:opacity-100'
+                              }`}
+                            >
+                              {m.emoji} {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      maxLength={MAX_FRIEND_GIFT_NOTE_LEN}
+                      value={giftNote}
+                      onChange={(e) => setGiftNote(e.target.value)}
+                      placeholder="Recado opcional (ej. ¡Suerte con la lenticular!)"
+                      className="w-full px-2.5 py-1.5 text-xs chamfer-sm bg-[#F1F5F9] dark:bg-[#1B2436] border border-[#CBD5E1] dark:border-[#334155]"
+                    />
+
+                    <button
+                      type="button"
+                      disabled={!isOnlineNetwork || sendingGift}
+                      onClick={() => void handleSendQuickGift()}
+                      data-testid="friends-chat-send-gift-btn"
+                      className="w-full py-2 chamfer-sm bg-gradient-to-r from-rose-500 to-orange-500 text-white font-display text-xs font-bold hover:brightness-110 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {sendingGift
+                          ? 'Enviando sobre...'
+                          : isOnlineNetwork
+                          ? 'Enviar sobre gratis ahora'
+                          : 'Esperando conexión...'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Composer */}
           <form
             onSubmit={(e) => void handleSubmit(e)}
             className="shrink-0 p-2 bg-white dark:bg-[#111723] border-t border-[#DCE2EA] dark:border-[#242E40] flex items-center gap-1.5"
           >
+            {onSendFriendGift && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  setPickerOpen(false);
+                  setGiftMenuOpen((prev) => !prev);
+                }}
+                title={canSendGiftHere ? 'Enviar sobre diario gratis' : 'Sobre diario enviado hoy'}
+                aria-label="Enviar sobre diario"
+                data-testid="friends-chat-gift-toggle-btn"
+                className={`relative h-9 w-9 chamfer-sm border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  giftMenuOpen
+                    ? 'bg-rose-500 text-white border-rose-600'
+                    : canSendGiftHere
+                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-400/60 hover:bg-rose-500 hover:text-white'
+                    : 'bg-[#F1F5F9] dark:bg-[#1C2434] text-[#94A3B8] border-[#CBD5E1] dark:border-[#334155]'
+                }`}
+              >
+                <Gift className="w-4 h-4" aria-hidden="true" />
+                {canSendGiftHere && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-orange-500 border border-white dark:border-[#111723]"
+                  />
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
                 soundEngine.playUiSwitch('tab');
+                setGiftMenuOpen(false);
                 setPickerOpen((prev) => !prev);
               }}
               title="Compartir carta de tu colección (solo para admirar)"

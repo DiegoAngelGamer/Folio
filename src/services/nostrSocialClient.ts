@@ -15,6 +15,26 @@ import {
   type PublicProfileSummary,
   type TradeInvitePayload,
 } from '../utils/socialLogic';
+import {
+  isValidReactionId,
+  getGuestbookWeekKey,
+  sanitizeGuestbookNote,
+  type GuestbookNote,
+  type ShowcaseReactionId,
+} from '../utils/profileSocialExtras';
+import {
+  isValidHitReactionId,
+  normalizeCoopBoardId,
+  sanitizeCoopContribution,
+  sanitizeCoopInvite,
+  sanitizeFriendGift,
+  sanitizeHitEvent,
+  type CoopBoardInvite,
+  type CoopMemberContribution,
+  type FriendGiftPayload,
+  type HitEventPayload,
+  type HitReactionId,
+} from '../utils/friendshipHubLogic';
 import type { OwnedCardInstance } from '../types/cards';
 import { normalizeRoomCode } from '../utils/tradeRoomLogic';
 
@@ -127,6 +147,23 @@ export interface NostrSocialCallbacks {
     status: 'sent' | 'offline' | 'accepted' | 'declined';
   }) => void;
   onChatMessage?: (message: ChatMessagePayload) => void;
+  onGuestbookNoteReceived?: (note: GuestbookNote) => void;
+  onReactionReceived?: (event: {
+    targetCode: string;
+    fromId: string;
+    reactions: ShowcaseReactionId[];
+    updatedAt: number;
+  }) => void;
+  onFriendGiftReceived?: (gift: FriendGiftPayload) => void;
+  onHitEventReceived?: (hit: HitEventPayload) => void;
+  onHitReactionReceived?: (event: {
+    hitId: string;
+    fromId: string;
+    reactions: HitReactionId[];
+    updatedAt: number;
+  }) => void;
+  onCoopInviteReceived?: (invite: CoopBoardInvite) => void;
+  onCoopContributionReceived?: (contrib: CoopMemberContribution) => void;
 }
 
 interface RelayEntry {
@@ -145,6 +182,55 @@ interface PendingProfileLookup {
   best: { profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null;
   timer: number;
   eoseCount: number;
+}
+
+interface PendingExploreLookup {
+  subId: string;
+  excludeSet: Set<string>;
+  results: Map<string, { profile: PublicProfileSnapshot; createdAt: number; pubkey: string }>;
+  resolve: (result: { profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null) => void;
+  timer: number;
+  eoseCount: number;
+}
+
+interface PendingListLookup<T> {
+  subId: string;
+  kindTag: 'gb' | 'rx' | 'coop' | 'hrx';
+  targetCode: string;
+  items: Map<string, T>;
+  resolve: (items: T[]) => void;
+  timer: number;
+  eoseCount: number;
+}
+
+const EXPLORE_DISCOVERY_TAG = 'folio-explore-v1';
+
+function guestbookTopic(targetId: string): string {
+  return `folio-gb1-${targetId}`;
+}
+
+function reactionTopic(targetId: string): string {
+  return `folio-rx1-${targetId}`;
+}
+
+function giftTopic(targetId: string): string {
+  return `folio-gift1-${targetId}`;
+}
+
+function hitTopic(playerId: string): string {
+  return `folio-hit1-${playerId}`;
+}
+
+function hitReactionTopic(hitId: string): string {
+  return `folio-hrx1-${hitId}`;
+}
+
+function coopBoardTopic(boardId: string): string {
+  return `folio-coop1-${boardId}`;
+}
+
+function coopInviteTopic(targetId: string): string {
+  return `folio-cinv1-${targetId}`;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -262,6 +348,8 @@ export class NostrSocialClient {
   private readonly friendProfileCreatedAt = new Map<string, number>();
   private readonly senderRateMap = new Map<string, { count: number; windowStart: number }>();
   private readonly pendingLookups = new Map<string, PendingProfileLookup>();
+  private readonly pendingExploreLookups = new Map<string, PendingExploreLookup>();
+  private readonly pendingListLookups = new Map<string, PendingListLookup<unknown>>();
 
   private playerId = '';
   private authSecret = '';
@@ -525,6 +613,36 @@ export class NostrSocialClient {
       'folio-presence',
       { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': watchTopics, since },
     ]);
+    // Persistent inbox for guestbook notes & reactions left while offline
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-gb',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [guestbookTopic(this.playerId)], limit: 60 },
+    ]);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-rx',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(this.playerId)], limit: 120 },
+    ]);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-gifts',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftTopic(this.playerId)], limit: 40 },
+    ]);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-cinv',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 30 },
+    ]);
+    const hitTopics = [
+      hitTopic(this.playerId),
+      ...this.friendIds.slice(0, 60).map((id) => hitTopic(id)),
+    ];
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-hits',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': hitTopics, limit: 60 },
+    ]);
   }
 
   private syncFriendSubscriptions() {
@@ -534,6 +652,10 @@ export class NostrSocialClient {
       presenceTopic(this.playerId),
       ...this.friendIds.slice(0, 100).map((id) => presenceTopic(id)),
     ];
+    const hitTopics = [
+      hitTopic(this.playerId),
+      ...this.friendIds.slice(0, 60).map((id) => hitTopic(id)),
+    ];
     for (const entry of this.relays) {
       if (!entry.open) continue;
       this.sendToRelay(entry, ['CLOSE', 'folio-presence']);
@@ -541,6 +663,12 @@ export class NostrSocialClient {
         'REQ',
         'folio-presence',
         { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': watchTopics, since },
+      ]);
+      this.sendToRelay(entry, ['CLOSE', 'folio-hits']);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-hits',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': hitTopics, limit: 60 },
       ]);
     }
   }
@@ -594,9 +722,13 @@ export class NostrSocialClient {
     if (!force && jsonKey === this.lastPublishedProfileJson) {
       return true;
     }
+    const tags: string[][] = [['d', profileDTag(pid)]];
+    if (clean.discoverableInExplore) {
+      tags.push(['t', EXPLORE_DISCOVERY_TAG]);
+    }
     const ok = await this.signAndBroadcastEvent(
       KIND_PROFILE_SNAPSHOT,
-      [['d', profileDTag(pid)]],
+      tags,
       clean
     );
     if (ok) {
@@ -783,6 +915,327 @@ export class NostrSocialClient {
     return ok ? candidate : null;
   }
 
+  async publishReaction(
+    targetCode: string,
+    reactions: ShowcaseReactionId[]
+  ): Promise<boolean> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.keypair) return false;
+    const valid = Array.from(new Set(reactions.filter((r) => isValidReactionId(r))));
+    const payload = {
+      type: 'showcase_reaction',
+      targetCode: cleanTarget,
+      fromId: this.playerId,
+      reactions: valid,
+      updatedAt: Date.now(),
+    };
+    return this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-rx1-${cleanTarget}-${this.playerId}`],
+        ['t', reactionTopic(cleanTarget)],
+      ],
+      payload
+    );
+  }
+
+  async fetchReactionsFor(
+    targetCode: string
+  ): Promise<Array<{ fromId: string; reactions: ShowcaseReactionId[]; updatedAt: number }>> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget) return [];
+    const subId = `rx_${++this.lookupSeq}`;
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingListLookups.get(subId);
+        if (!current) return;
+        this.pendingListLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        resolve(
+          Array.from(
+            current.items.values() as Iterable<{
+              fromId: string;
+              reactions: ShowcaseReactionId[];
+              updatedAt: number;
+            }>
+          )
+        );
+      };
+      const timer = window.setTimeout(finish, PROFILE_LOOKUP_TIMEOUT_MS);
+      this.pendingListLookups.set(subId, {
+        subId,
+        kindTag: 'rx',
+        targetCode: cleanTarget,
+        items: new Map(),
+        resolve: resolve as (items: unknown[]) => void,
+        timer,
+        eoseCount: 0,
+      });
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(cleanTarget)], limit: 150 },
+      ]);
+      if (sent === 0) finish();
+    });
+  }
+
+  async publishGuestbookNote(
+    targetCode: string,
+    rawText: string
+  ): Promise<GuestbookNote | null> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot || !this.keypair) {
+      return null;
+    }
+    const note = sanitizeGuestbookNote({
+      id: randomId('gb'),
+      fromId: this.playerId,
+      fromName: this.snapshot.username || 'Coleccionista',
+      text: rawText,
+      createdAt: Date.now(),
+    });
+    if (!note) return null;
+
+    const weekKey = getGuestbookWeekKey(note.createdAt);
+    const ok = await this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-gb1-${cleanTarget}-${this.playerId}-${weekKey}`],
+        ['t', guestbookTopic(cleanTarget)],
+      ],
+      note
+    );
+    return ok ? note : null;
+  }
+
+  async fetchGuestbookFor(targetCode: string): Promise<GuestbookNote[]> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget) return [];
+    const subId = `gb_${++this.lookupSeq}`;
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingListLookups.get(subId);
+        if (!current) return;
+        this.pendingListLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        const sorted = Array.from(current.items.values() as Iterable<GuestbookNote>).sort(
+          (a, b) => b.createdAt - a.createdAt
+        );
+        resolve(sorted);
+      };
+      const timer = window.setTimeout(finish, PROFILE_LOOKUP_TIMEOUT_MS);
+      this.pendingListLookups.set(subId, {
+        subId,
+        kindTag: 'gb',
+        targetCode: cleanTarget,
+        items: new Map(),
+        resolve: resolve as (items: unknown[]) => void,
+        timer,
+        eoseCount: 0,
+      });
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [guestbookTopic(cleanTarget)], limit: 60 },
+      ]);
+      if (sent === 0) finish();
+    });
+  }
+
+  async publishFriendGift(gift: FriendGiftPayload): Promise<FriendGiftPayload | null> {
+    if (!this.playerId || !this.keypair) return null;
+    const clean = sanitizeFriendGift(gift);
+    if (!clean || clean.fromId !== this.playerId) return null;
+    const ok = await this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-gift1-${clean.id}`],
+        ['t', giftTopic(clean.toId)],
+      ],
+      clean
+    );
+    return ok ? clean : null;
+  }
+
+  async publishHitEvent(hit: HitEventPayload): Promise<HitEventPayload | null> {
+    if (!this.playerId || !this.keypair) return null;
+    const clean = sanitizeHitEvent(hit);
+    if (!clean || clean.playerId !== this.playerId) return null;
+    const ok = await this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-hit1-${clean.id}`],
+        ['t', hitTopic(this.playerId)],
+      ],
+      clean
+    );
+    return ok ? clean : null;
+  }
+
+  async publishHitReaction(hitId: string, reactions: HitReactionId[]): Promise<boolean> {
+    if (!this.playerId || !this.keypair || !hitId) return false;
+    const cleanRx = Array.from(new Set(reactions.filter((r) => isValidHitReactionId(r))));
+    return this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-hrx1-${hitId}-${this.playerId}`],
+        ['t', hitReactionTopic(hitId)],
+      ],
+      { hitId, fromId: this.playerId, reactions: cleanRx, updatedAt: Date.now() }
+    );
+  }
+
+  async fetchHitReactions(
+    hitId: string
+  ): Promise<Array<{ hitId: string; fromId: string; reactions: HitReactionId[]; updatedAt: number }>> {
+    if (!hitId) return [];
+    const subId = `hrx_${++this.lookupSeq}`;
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingListLookups.get(subId);
+        if (!current) return;
+        this.pendingListLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        resolve(
+          Array.from(
+            current.items.values() as Iterable<{
+              hitId: string;
+              fromId: string;
+              reactions: HitReactionId[];
+              updatedAt: number;
+            }>
+          )
+        );
+      };
+      const timer = window.setTimeout(finish, 2800);
+      this.pendingListLookups.set(subId, {
+        subId,
+        kindTag: 'hrx',
+        targetCode: hitId,
+        items: new Map(),
+        resolve: resolve as (items: unknown[]) => void,
+        timer,
+        eoseCount: 0,
+      });
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [hitReactionTopic(hitId)], limit: 60 },
+      ]);
+      if (sent === 0) finish();
+    });
+  }
+
+  async publishCoopContribution(contrib: CoopMemberContribution): Promise<boolean> {
+    if (!this.playerId || !this.keypair) return false;
+    const clean = sanitizeCoopContribution(contrib);
+    if (!clean || clean.playerId !== this.playerId) return false;
+    return this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-coop1-${clean.boardId}-${this.playerId}`],
+        ['t', coopBoardTopic(clean.boardId)],
+      ],
+      clean
+    );
+  }
+
+  async publishCoopInvite(targetCode: string, invite: CoopBoardInvite): Promise<boolean> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.keypair) return false;
+    const clean = sanitizeCoopInvite(invite);
+    if (!clean) return false;
+    return this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-cinv1-${clean.boardId}-${cleanTarget}`],
+        ['t', coopInviteTopic(cleanTarget)],
+      ],
+      clean
+    );
+  }
+
+  async fetchCoopBoard(rawBoardId: string): Promise<CoopMemberContribution[]> {
+    const boardId = normalizeCoopBoardId(rawBoardId);
+    if (!boardId) return [];
+    const subId = `coop_${++this.lookupSeq}`;
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingListLookups.get(subId);
+        if (!current) return;
+        this.pendingListLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        resolve(Array.from(current.items.values() as Iterable<CoopMemberContribution>));
+      };
+      const timer = window.setTimeout(finish, PROFILE_LOOKUP_TIMEOUT_MS);
+      this.pendingListLookups.set(subId, {
+        subId,
+        kindTag: 'coop',
+        targetCode: boardId,
+        items: new Map(),
+        resolve: resolve as (items: unknown[]) => void,
+        timer,
+        eoseCount: 0,
+      });
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopBoardTopic(boardId)], limit: 20 },
+      ]);
+      if (sent === 0) finish();
+    });
+  }
+
+  async discoverRandomProfile(
+    excludeIds: readonly string[] = []
+  ): Promise<{ profile: PublicProfileSnapshot; createdAt: number; pubkey: string } | null> {
+    const subId = `ex_${++this.lookupSeq}`;
+    const excludeSet = new Set(
+      [this.playerId, ...excludeIds.map((id) => normalizeFriendCode(id))].filter(Boolean)
+    );
+    return new Promise((resolve) => {
+      const finish = () => {
+        const current = this.pendingExploreLookups.get(subId);
+        if (!current) return;
+        this.pendingExploreLookups.delete(subId);
+        window.clearTimeout(current.timer);
+        this.broadcastFrame(['CLOSE', subId]);
+        const pool = Array.from(current.results.values());
+        if (pool.length === 0) {
+          resolve(null);
+          return;
+        }
+        const preferred = pool.filter((item) => !current.excludeSet.has(item.profile.playerId));
+        const pickFrom = preferred.length > 0 ? preferred : pool.filter((i) => i.profile.playerId !== this.playerId);
+        if (pickFrom.length === 0) {
+          resolve(null);
+          return;
+        }
+        resolve(pickFrom[Math.floor(Math.random() * pickFrom.length)]);
+      };
+      const timer = window.setTimeout(finish, 3200);
+      this.pendingExploreLookups.set(subId, {
+        subId,
+        excludeSet,
+        results: new Map(),
+        resolve,
+        timer,
+        eoseCount: 0,
+      });
+      const sent = this.broadcastFrame([
+        'REQ',
+        subId,
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [EXPLORE_DISCOVERY_TAG], limit: 50 },
+      ]);
+      if (sent === 0) finish();
+    });
+  }
+
   private handleRelayMessage(raw: string) {
     if (!raw || raw.length > MAX_NOSTR_CONTENT_BYTES + 4096) return;
     let frame: unknown;
@@ -795,7 +1248,8 @@ export class NostrSocialClient {
     const kind = frame[0];
 
     if (kind === 'EOSE' && typeof frame[1] === 'string') {
-      const lookup = this.pendingLookups.get(frame[1]);
+      const subId = frame[1];
+      const lookup = this.pendingLookups.get(subId);
       if (lookup) {
         lookup.eoseCount += 1;
         if (lookup.best) {
@@ -808,6 +1262,35 @@ export class NostrSocialClient {
           window.clearTimeout(lookup.timer);
           this.broadcastFrame(['CLOSE', lookup.subId]);
           lookup.resolve(null);
+        }
+        return;
+      }
+      const exLookup = this.pendingExploreLookups.get(subId);
+      if (exLookup) {
+        exLookup.eoseCount += 1;
+        if (exLookup.eoseCount >= Math.max(2, Math.ceil(this.relays.filter((r) => r.open).length * 0.65))) {
+          this.pendingExploreLookups.delete(exLookup.subId);
+          window.clearTimeout(exLookup.timer);
+          this.broadcastFrame(['CLOSE', exLookup.subId]);
+          const pool = Array.from(exLookup.results.values());
+          const preferred = pool.filter((item) => !exLookup.excludeSet.has(item.profile.playerId));
+          const pickFrom = preferred.length > 0 ? preferred : pool.filter((i) => i.profile.playerId !== this.playerId);
+          exLookup.resolve(pickFrom.length > 0 ? pickFrom[Math.floor(Math.random() * pickFrom.length)] : null);
+        }
+        return;
+      }
+      const listLookup = this.pendingListLookups.get(subId);
+      if (listLookup) {
+        listLookup.eoseCount += 1;
+        if (listLookup.eoseCount >= Math.max(2, Math.ceil(this.relays.filter((r) => r.open).length * 0.65))) {
+          this.pendingListLookups.delete(listLookup.subId);
+          window.clearTimeout(listLookup.timer);
+          this.broadcastFrame(['CLOSE', listLookup.subId]);
+          const arr = Array.from(listLookup.items.values());
+          if (listLookup.kindTag === 'gb') {
+            (arr as GuestbookNote[]).sort((a, b) => b.createdAt - a.createdAt);
+          }
+          listLookup.resolve(arr);
         }
       }
       return;
@@ -822,11 +1305,174 @@ export class NostrSocialClient {
       void this.handleProfileLookupEvent(subId, rawEvt);
       return;
     }
+    if (subId.startsWith('ex_')) {
+      void this.handleExploreLookupEvent(subId, rawEvt);
+      return;
+    }
+    if (
+      subId.startsWith('gb_') ||
+      subId.startsWith('rx_') ||
+      subId.startsWith('coop_') ||
+      subId.startsWith('hrx_') ||
+      subId === 'folio-my-gb' ||
+      subId === 'folio-my-rx' ||
+      subId === 'folio-my-gifts' ||
+      subId === 'folio-my-cinv' ||
+      subId === 'folio-hits'
+    ) {
+      void this.handleExtrasEvent(subId, rawEvt);
+      return;
+    }
 
     if (!this.rememberEventId(rawEvt.id)) return;
     if (rawEvt.kind !== KIND_EPHEMERAL_SIGNAL) return;
 
     void this.handleSignalEvent(subId, rawEvt);
+  }
+
+  private async handleExploreLookupEvent(subId: string, evt: NostrEvent) {
+    const lookup = this.pendingExploreLookups.get(subId);
+    if (!lookup || evt.kind !== KIND_PROFILE_SNAPSHOT) return;
+    if (!(await verifyEventAuthenticity(evt))) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(evt.content);
+    } catch {
+      return;
+    }
+    const clean = sanitizePublicProfileSnapshot(parsed);
+    if (!clean || !clean.discoverableInExplore || clean.playerId === this.playerId) return;
+    const prev = lookup.results.get(clean.playerId);
+    if (!prev || evt.created_at > prev.createdAt) {
+      lookup.results.set(clean.playerId, { profile: clean, createdAt: evt.created_at, pubkey: evt.pubkey });
+    }
+  }
+
+  private async handleExtrasEvent(subId: string, evt: NostrEvent) {
+    if (evt.kind !== KIND_PROFILE_SNAPSHOT) return;
+    if (
+      subId === 'folio-my-gb' ||
+      subId === 'folio-my-rx' ||
+      subId === 'folio-my-gifts' ||
+      subId === 'folio-my-cinv' ||
+      subId === 'folio-hits'
+    ) {
+      if (!this.rememberEventId(evt.id)) return;
+    }
+    if (!(await verifyEventAuthenticity(evt))) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(evt.content);
+    } catch {
+      return;
+    }
+
+    if (subId === 'folio-my-gifts') {
+      const gift = sanitizeFriendGift(parsed);
+      if (!gift || gift.toId !== this.playerId || gift.fromId === this.playerId) return;
+      this.callbacks.onFriendGiftReceived?.(gift);
+      return;
+    }
+
+    if (subId === 'folio-hits') {
+      const hit = sanitizeHitEvent(parsed);
+      if (!hit) return;
+      this.callbacks.onHitEventReceived?.(hit);
+      return;
+    }
+
+    if (subId === 'folio-my-cinv') {
+      const inv = sanitizeCoopInvite(parsed);
+      if (!inv || inv.fromId === this.playerId) return;
+      this.callbacks.onCoopInviteReceived?.(inv);
+      return;
+    }
+
+    if (subId.startsWith('coop_')) {
+      const contrib = sanitizeCoopContribution(parsed);
+      if (!contrib) return;
+      const lookup = this.pendingListLookups.get(subId);
+      if (lookup && lookup.kindTag === 'coop' && contrib.boardId === lookup.targetCode) {
+        const prev = lookup.items.get(contrib.playerId) as CoopMemberContribution | undefined;
+        if (!prev || contrib.updatedAt >= prev.updatedAt) {
+          lookup.items.set(contrib.playerId, contrib);
+        }
+      }
+      this.callbacks.onCoopContributionReceived?.(contrib);
+      return;
+    }
+
+    if (subId.startsWith('hrx_')) {
+      if (!parsed || typeof parsed !== 'object') return;
+      const obj = parsed as Record<string, unknown>;
+      const fromId = normalizeFriendCode(typeof obj.fromId === 'string' ? obj.fromId : '');
+      const hitId = typeof obj.hitId === 'string' ? obj.hitId : '';
+      if (!fromId || !hitId) return;
+      const reactions = Array.isArray(obj.reactions)
+        ? Array.from(new Set(obj.reactions.filter((r): r is HitReactionId => isValidHitReactionId(r))))
+        : [];
+      const updatedAt =
+        typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+          ? Math.floor(obj.updatedAt)
+          : evt.created_at * 1000;
+      const record = { hitId, fromId, reactions, updatedAt };
+      const lookup = this.pendingListLookups.get(subId);
+      if (lookup && lookup.kindTag === 'hrx' && hitId === lookup.targetCode) {
+        const prev = lookup.items.get(fromId) as { updatedAt: number } | undefined;
+        if (!prev || updatedAt >= prev.updatedAt) {
+          lookup.items.set(fromId, record);
+        }
+      }
+      this.callbacks.onHitReactionReceived?.(record);
+      return;
+    }
+
+    if (subId === 'folio-my-gb' || subId.startsWith('gb_')) {
+      const note = sanitizeGuestbookNote(parsed);
+      if (!note) return;
+      if (subId === 'folio-my-gb') {
+        if (note.fromId === this.playerId) return;
+        this.callbacks.onGuestbookNoteReceived?.(note);
+        return;
+      }
+      const lookup = this.pendingListLookups.get(subId);
+      if (lookup && lookup.kindTag === 'gb') {
+        const weekKey = `${note.fromId}:${getGuestbookWeekKey(note.createdAt)}`;
+        const prev = lookup.items.get(weekKey) as GuestbookNote | undefined;
+        if (!prev || note.createdAt < prev.createdAt) {
+          lookup.items.set(weekKey, note);
+        }
+      }
+      return;
+    }
+
+    if (subId === 'folio-my-rx' || subId.startsWith('rx_')) {
+      if (!parsed || typeof parsed !== 'object') return;
+      const obj = parsed as Record<string, unknown>;
+      const fromId = normalizeFriendCode(typeof obj.fromId === 'string' ? obj.fromId : '');
+      const targetCode = normalizeFriendCode(typeof obj.targetCode === 'string' ? obj.targetCode : '');
+      if (!fromId || !targetCode || fromId === targetCode) return;
+      const reactions = Array.isArray(obj.reactions)
+        ? Array.from(new Set(obj.reactions.filter((r): r is ShowcaseReactionId => isValidReactionId(r))))
+        : [];
+      const updatedAt =
+        typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+          ? Math.floor(obj.updatedAt)
+          : evt.created_at * 1000;
+      const record = { targetCode, fromId, reactions, updatedAt };
+      if (subId === 'folio-my-rx') {
+        if (targetCode !== this.playerId) return;
+        this.callbacks.onReactionReceived?.(record);
+        return;
+      }
+      const lookup = this.pendingListLookups.get(subId);
+      if (lookup && lookup.kindTag === 'rx' && targetCode === lookup.targetCode) {
+        const existing = lookup.items.get(fromId) as { updatedAt: number } | undefined;
+        if (!existing || updatedAt >= existing.updatedAt) {
+          lookup.items.set(fromId, record);
+        }
+      }
+    }
   }
 
   private async handleProfileLookupEvent(subId: string, evt: NostrEvent) {
@@ -1035,6 +1681,16 @@ export class NostrSocialClient {
       lookup.resolve(null);
     }
     this.pendingLookups.clear();
+    for (const lookup of this.pendingExploreLookups.values()) {
+      window.clearTimeout(lookup.timer);
+      lookup.resolve(null);
+    }
+    this.pendingExploreLookups.clear();
+    for (const lookup of this.pendingListLookups.values()) {
+      window.clearTimeout(lookup.timer);
+      lookup.resolve([]);
+    }
+    this.pendingListLookups.clear();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }

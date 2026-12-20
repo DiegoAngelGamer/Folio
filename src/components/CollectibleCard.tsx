@@ -839,6 +839,8 @@ export const CollectibleCard = memo(function CollectibleCard({
                     ? 'bg-transparent border-0'
                     : finishId === 'navidena'
                     ? 'bg-[#141416] p-[4px] rounded-[4px]'
+                    : finishId === 'corazones'
+                    ? 'bg-[#141416] p-[3px] rounded-[4px]'
                     : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
                 }`}
                 style={
@@ -848,6 +850,12 @@ export const CollectibleCard = memo(function CollectibleCard({
                     ? {
                         background:
                           'repeating-linear-gradient(135deg, #DC2626 0 10px, #F8FAFC 10px 20px)',
+                      }
+                    : finishId === 'corazones'
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #FB7185 0%, #FDE047 38%, #F472B6 72%, #E11D48 100%)',
+                        boxShadow: '0 0 16px rgba(244, 63, 94, 0.45)',
                       }
                     : { borderColor: finish.edgeColor }
                 }
@@ -860,6 +868,31 @@ export const CollectibleCard = memo(function CollectibleCard({
                     lightsOff={lightsOffActive}
                     onReadyChange={handleCardArtReady}
                   />
+                  {finishId === 'corazones' && !flipped && !lockedMystery && (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 200 280"
+                      className="pointer-events-none absolute inset-0 w-full h-full z-20 opacity-90"
+                    >
+                      <defs>
+                        <linearGradient id="folioHeartShine" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#FFF1F2" stopOpacity="0.95" />
+                          <stop offset="55%" stopColor="#FB7185" stopOpacity="0.88" />
+                          <stop offset="100%" stopColor="#FDE047" stopOpacity="0.85" />
+                        </linearGradient>
+                      </defs>
+                      <g fill="url(#folioHeartShine)">
+                        <path d="M36 46 c-6-10 -20-6 -18 5 c2 10 18 18 18 18 s16-8 18-18 c2-11 -12-15 -18-5z" opacity="0.82" />
+                        <path d="M168 62 c-4-7 -14-4 -12 4 c1 7 12 12 12 12 s11-5 12-12 c2-8 -8-11 -12-4z" opacity="0.78" />
+                        <path d="M150 176 c-5-8 -16-5 -14 4 c2 8 14 14 14 14 s12-6 14-14 c2-9 -9-12 -14-4z" opacity="0.8" />
+                        <path d="M44 214 c-4-6 -12-4 -11 3 c1 6 11 11 11 11 s10-5 11-11 c1-7 -7-9 -11-3z" opacity="0.74" />
+                        <path d="M108 32 c-3-5 -10-3 -9 3 c1 5 9 9 9 9 s8-4 9-9 c1-6 -6-8 -9-3z" opacity="0.7" />
+                        <circle cx="72" cy="112" r="2.2" fill="#FFFBEB" opacity="0.85" />
+                        <circle cx="136" cy="128" r="1.8" fill="#FFF1F2" opacity="0.9" />
+                        <circle cx="96" cy="240" r="2" fill="#FEF08A" opacity="0.8" />
+                      </g>
+                    </svg>
+                  )}
                   {card.frameTheme && (
                     <Xenoblade3Frame
                       theme={card.frameTheme}

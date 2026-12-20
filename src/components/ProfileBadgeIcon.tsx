@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Anchor,
   Award,
@@ -125,6 +126,45 @@ export const ProfileBadgeIcon = memo(function ProfileBadgeIcon({
   locked = false,
   showTooltip = true,
 }: ProfileBadgeIconProps) {
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const [tooltipPos, setTooltipPos] = useState<{
+    left: number;
+    top: number;
+    bottom: number;
+    placeBelow: boolean;
+  } | null>(null);
+
+  const openTooltip = useCallback(() => {
+    if (!showTooltip || !anchorRef.current) return;
+    const rect = anchorRef.current.getBoundingClientRect();
+    const halfWidth = 120;
+    const clampedLeft = Math.min(
+      window.innerWidth - halfWidth - 12,
+      Math.max(halfWidth + 12, rect.left + rect.width / 2)
+    );
+    setTooltipPos({
+      left: clampedLeft,
+      top: rect.top,
+      bottom: rect.bottom,
+      placeBelow: rect.top < 84,
+    });
+  }, [showTooltip]);
+
+  const closeTooltip = useCallback(() => {
+    setTooltipPos(null);
+  }, []);
+
+  useEffect(() => {
+    if (!tooltipPos) return;
+    const dismiss = () => setTooltipPos(null);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [tooltipPos]);
+
   const boxClass =
     size === 'xs'
       ? 'w-5 h-5 border'
@@ -136,9 +176,13 @@ export const ProfileBadgeIcon = memo(function ProfileBadgeIcon({
 
   return (
     <span
-      title={showTooltip ? `${badge.name} — ${badge.description}` : undefined}
-      aria-label={badge.name}
-      className={`group/bdg relative inline-flex items-center justify-center rounded-full shrink-0 select-none transition-transform duration-150 ${
+      ref={anchorRef}
+      onMouseEnter={openTooltip}
+      onMouseLeave={closeTooltip}
+      onFocus={openTooltip}
+      onBlur={closeTooltip}
+      aria-label={`${badge.name} — ${badge.description}`}
+      className={`relative inline-flex items-center justify-center rounded-full shrink-0 select-none transition-transform duration-150 ${
         locked ? 'opacity-35 grayscale' : 'hover:scale-110'
       } ${boxClass}`}
       style={{
@@ -150,20 +194,28 @@ export const ProfileBadgeIcon = memo(function ProfileBadgeIcon({
     >
       {renderBadgeGlyph(badge.icon, glyphClass)}
 
-      {/* Clean hover popover tooltip */}
-      {showTooltip && (
-        <span
-          role="tooltip"
-          className="pointer-events-none opacity-0 group-hover/bdg:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 px-2.5 py-1.5 chamfer-sm bg-[#0B0E14] border border-[#FFE600]/80 text-white shadow-xl whitespace-nowrap text-left"
-        >
-          <span className="block font-display text-[11px] font-bold text-[#FFE600] leading-tight">
-            {badge.name}
-          </span>
-          <span className="block text-[10px] text-[#CBD5E1] leading-tight mt-0.5">
-            {badge.description}
-          </span>
-        </span>
-      )}
+      {showTooltip &&
+        tooltipPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{
+              left: `${tooltipPos.left}px`,
+              top: tooltipPos.placeBelow ? `${tooltipPos.bottom + 8}px` : `${tooltipPos.top - 8}px`,
+              transform: tooltipPos.placeBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+            }}
+            className="pointer-events-none fixed z-[9999] max-w-[260px] px-2.5 py-1.5 chamfer-sm bg-[#0B0E14] border border-[#FFE600]/85 text-white shadow-[0_12px_32px_rgba(0,0,0,0.6)] text-left"
+          >
+            <span className="block font-display text-[11px] font-bold text-[#FFE600] leading-tight">
+              {badge.name}
+            </span>
+            <span className="block text-[10px] text-[#CBD5E1] leading-snug mt-0.5">
+              {badge.description}
+            </span>
+          </span>,
+          document.body
+        )}
     </span>
   );
 });

@@ -773,6 +773,8 @@ function drawCardFooterOnCanvas(
       ? '#FDE68A'
       : finishId === 'fuegos-artificiales'
       ? '#FCD34D'
+      : finishId === 'corazones'
+      ? '#FBCFE8'
       : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
 
@@ -812,6 +814,13 @@ function drawCardFooterOnCanvas(
     fireworkGrad.addColorStop(0.72, '#38BDF8');
     fireworkGrad.addColorStop(1, '#FEF08A');
     ctx.fillStyle = fireworkGrad;
+  } else if (finishId === 'corazones') {
+    const heartsGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    heartsGrad.addColorStop(0, '#FFF1F2');
+    heartsGrad.addColorStop(0.4, '#FB7185');
+    heartsGrad.addColorStop(0.75, '#FDE047');
+    heartsGrad.addColorStop(1, '#F9A8D4');
+    ctx.fillStyle = heartsGrad;
   } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
     goldGrad.addColorStop(0, '#FDE68A');
