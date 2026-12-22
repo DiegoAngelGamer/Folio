@@ -341,6 +341,38 @@ function sanitizeText(raw: unknown, maxLen: number): string {
   return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
 }
 
+const FRIEND_BACKFILL_STORAGE_PREFIX = 'folio-fadd-backfill-v1:';
+
+function loadBackfilledFriendSet(playerId: string): Set<string> {
+  const out = new Set<string>();
+  try {
+    if (typeof localStorage === 'undefined' || !playerId) return out;
+    const raw = localStorage.getItem(`${FRIEND_BACKFILL_STORAGE_PREFIX}${playerId}`);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return out;
+    for (const item of parsed) {
+      const clean = normalizeFriendCode(String(item || ''));
+      if (clean && clean !== playerId) out.add(clean);
+    }
+  } catch {
+    // Ignore storage access failures
+  }
+  return out;
+}
+
+function saveBackfilledFriendSet(playerId: string, set: ReadonlySet<string>): void {
+  try {
+    if (typeof localStorage === 'undefined' || !playerId) return;
+    localStorage.setItem(
+      `${FRIEND_BACKFILL_STORAGE_PREFIX}${playerId}`,
+      JSON.stringify(Array.from(set).slice(-250))
+    );
+  } catch {
+    // Ignore storage access failures
+  }
+}
+
 export class NostrSocialClient {
   private readonly callbacks: NostrSocialCallbacks;
   private readonly relayUrls: readonly string[];
@@ -351,10 +383,14 @@ export class NostrSocialClient {
   private readonly friendOnlineState = new Map<string, boolean>();
   private readonly friendOwnerPubkey = new Map<string, string>();
   private readonly friendProfileCreatedAt = new Map<string, number>();
+  private readonly friendAddedAtMap = new Map<string, number>();
   private readonly senderRateMap = new Map<string, { count: number; windowStart: number }>();
   private readonly pendingLookups = new Map<string, PendingProfileLookup>();
   private readonly pendingExploreLookups = new Map<string, PendingExploreLookup>();
   private readonly pendingListLookups = new Map<string, PendingListLookup<unknown>>();
+  private backfilledFriendTargets = new Set<string>();
+  private backfillQueue: string[] = [];
+  private backfillTimer = 0;
 
   private playerId = '';
   private authSecret = '';
@@ -430,7 +466,8 @@ export class NostrSocialClient {
     playerId: string,
     authSecret: string,
     snapshot: PublicProfileSnapshot,
-    friendIds: string[]
+    friendIds: string[],
+    friendAddedAt: Record<string, number> = {}
   ): Promise<void> {
     if (this.disposed) return;
     const cleanId = normalizeFriendCode(playerId);
@@ -442,6 +479,15 @@ export class NostrSocialClient {
     this.friendIds = Array.from(
       new Set(friendIds.map((id) => normalizeFriendCode(id)).filter((id) => id && id !== cleanId))
     );
+    this.friendAddedAtMap.clear();
+    for (const [rawFid, ts] of Object.entries(friendAddedAt)) {
+      const cleanFid = normalizeFriendCode(rawFid);
+      if (cleanFid && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+        this.friendAddedAtMap.set(cleanFid, ts);
+      }
+    }
+    this.backfilledFriendTargets = loadBackfilledFriendSet(cleanId);
+    this.enqueueMissingFriendBackfill();
 
     if (typeof WebSocket === 'undefined') {
       this.setStatus('unsupported');
@@ -450,6 +496,7 @@ export class NostrSocialClient {
 
     if (this.started) {
       this.syncFriendSubscriptions();
+      this.schedulePersistentFriendBackfill();
       return;
     }
 
@@ -534,6 +581,7 @@ export class NostrSocialClient {
       }
       void this.publishPresence(true);
       this.probeAllFriends();
+      this.schedulePersistentFriendBackfill();
     });
 
     ws.addEventListener('message', (event) => {
@@ -618,31 +666,31 @@ export class NostrSocialClient {
       'folio-presence',
       { kinds: [KIND_EPHEMERAL_SIGNAL], '#t': watchTopics, since },
     ]);
-    // Persistent inbox for guestbook notes & reactions left while offline
+    // Persistent inbox for guestbook notes, reactions, gifts, co-op invites & friend adds left while offline
     this.sendToRelay(entry, [
       'REQ',
       'folio-my-gb',
-      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [guestbookTopic(this.playerId)], limit: 60 },
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [guestbookTopic(this.playerId)], limit: 80 },
     ]);
     this.sendToRelay(entry, [
       'REQ',
       'folio-my-rx',
-      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(this.playerId)], limit: 120 },
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(this.playerId)], limit: 150 },
     ]);
     this.sendToRelay(entry, [
       'REQ',
       'folio-my-gifts',
-      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftTopic(this.playerId)], limit: 40 },
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftTopic(this.playerId)], limit: 80 },
     ]);
     this.sendToRelay(entry, [
       'REQ',
       'folio-my-cinv',
-      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 30 },
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 50 },
     ]);
     this.sendToRelay(entry, [
       'REQ',
       'folio-my-fadd',
-      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [friendAddedTopic(this.playerId)], limit: 50 },
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [friendAddedTopic(this.playerId)], limit: 100 },
     ]);
     const hitTopics = [
       hitTopic(this.playerId),
@@ -653,6 +701,93 @@ export class NostrSocialClient {
       'folio-hits',
       { kinds: [KIND_PROFILE_SNAPSHOT], '#t': hitTopics, limit: 60 },
     ]);
+  }
+
+  refreshRecommendationsInbox(): boolean {
+    if (!this.playerId || this.disposed) return false;
+    let sent = 0;
+    for (const entry of this.relays) {
+      if (!entry.open) continue;
+      for (const subId of ['folio-my-fadd', 'folio-my-gifts', 'folio-my-cinv', 'folio-my-gb', 'folio-my-rx']) {
+        this.sendToRelay(entry, ['CLOSE', subId]);
+      }
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-fadd',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [friendAddedTopic(this.playerId)], limit: 100 },
+      ]);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-gifts',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftTopic(this.playerId)], limit: 80 },
+      ]);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-cinv',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 50 },
+      ]);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-gb',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [guestbookTopic(this.playerId)], limit: 80 },
+      ]);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-rx',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(this.playerId)], limit: 150 },
+      ]);
+      sent++;
+    }
+    this.schedulePersistentFriendBackfill();
+    return sent > 0;
+  }
+
+  private enqueueMissingFriendBackfill() {
+    for (const fid of this.friendIds) {
+      if (!fid || fid === this.playerId) continue;
+      if (this.backfilledFriendTargets.has(fid)) continue;
+      if (!this.backfillQueue.includes(fid)) {
+        this.backfillQueue.push(fid);
+      }
+    }
+  }
+
+  private schedulePersistentFriendBackfill() {
+    if (this.disposed || this.backfillTimer) return;
+    this.enqueueMissingFriendBackfill();
+    if (this.backfillQueue.length === 0) return;
+    if (!this.keypair || !this.snapshot || !this.relays.some((r) => r.open)) return;
+
+    this.backfillTimer = window.setTimeout(() => {
+      this.backfillTimer = 0;
+      void this.processNextBackfill();
+    }, 450);
+  }
+
+  private async processNextBackfill() {
+    if (this.disposed || !this.keypair || !this.snapshot) return;
+    if (!this.relays.some((r) => r.open)) return;
+
+    while (this.backfillQueue.length > 0) {
+      const nextId = this.backfillQueue.shift()!;
+      if (!nextId || nextId === this.playerId || this.backfilledFriendTargets.has(nextId)) {
+        continue;
+      }
+      const addedAt = this.friendAddedAtMap.get(nextId);
+      const ok = await this.publishPersistentFriendAddedRecord(nextId, addedAt);
+      if (ok) {
+        this.backfilledFriendTargets.add(nextId);
+        saveBackfilledFriendSet(this.playerId, this.backfilledFriendTargets);
+      }
+      break;
+    }
+
+    if (!this.disposed && this.backfillQueue.length > 0) {
+      this.backfillTimer = window.setTimeout(() => {
+        this.backfillTimer = 0;
+        void this.processNextBackfill();
+      }, 350);
+    }
   }
 
   private syncFriendSubscriptions() {
@@ -683,16 +818,23 @@ export class NostrSocialClient {
     }
   }
 
-  updateFriendIds(friendIds: string[]) {
+  updateFriendIds(friendIds: string[], friendAddedAt: Record<string, number> = {}) {
     const clean = Array.from(
       new Set(friendIds.map((id) => normalizeFriendCode(id)).filter((id) => id && id !== this.playerId))
     );
+    for (const [rawFid, ts] of Object.entries(friendAddedAt)) {
+      const cleanFid = normalizeFriendCode(rawFid);
+      if (cleanFid && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+        this.friendAddedAtMap.set(cleanFid, ts);
+      }
+    }
     const prevKey = this.friendIds.join(',');
     const nextKey = clean.join(',');
     if (prevKey === nextKey) return;
     const added = clean.filter((id) => !this.friendIds.includes(id));
     this.friendIds = clean;
     this.syncFriendSubscriptions();
+    this.schedulePersistentFriendBackfill();
     for (const id of added) {
       void this.probeFriendPresence(id);
     }
@@ -823,6 +965,34 @@ export class NostrSocialClient {
     });
   }
 
+  private async publishPersistentFriendAddedRecord(
+    targetCode: string,
+    createdAtOverride?: number
+  ): Promise<boolean> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot) return false;
+    const cleanSnap = sanitizePublicProfileSnapshot(this.snapshot);
+    if (!cleanSnap) return false;
+    const createdAt =
+      typeof createdAtOverride === 'number' && Number.isFinite(createdAtOverride) && createdAtOverride > 0
+        ? Math.floor(createdAtOverride)
+        : Date.now();
+    const payload: FriendNoticeWirePayload = {
+      type: 'friend_added_you',
+      noticeId: randomId('fadd'),
+      from: extractPublicProfileSummary(cleanSnap),
+      createdAt,
+    };
+    return this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [
+        ['d', `folio-fadd1-${this.playerId}-to-${cleanTarget}`],
+        ['t', friendAddedTopic(cleanTarget)],
+      ],
+      payload
+    );
+  }
+
   async sendFriendAddedNotice(targetCode: string): Promise<boolean> {
     const cleanTarget = normalizeFriendCode(targetCode);
     if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot) return false;
@@ -849,6 +1019,10 @@ export class NostrSocialClient {
         payload
       ),
     ]);
+    if (persistentOk) {
+      this.backfilledFriendTargets.add(cleanTarget);
+      saveBackfilledFriendSet(this.playerId, this.backfilledFriendTargets);
+    }
     return ephemeralOk || persistentOk;
   }
 
@@ -1716,6 +1890,11 @@ export class NostrSocialClient {
       window.clearInterval(this.sweepTimer);
       this.sweepTimer = 0;
     }
+    if (this.backfillTimer) {
+      window.clearTimeout(this.backfillTimer);
+      this.backfillTimer = 0;
+    }
+    this.backfillQueue = [];
     for (const lookup of this.pendingLookups.values()) {
       window.clearTimeout(lookup.timer);
       lookup.resolve(null);

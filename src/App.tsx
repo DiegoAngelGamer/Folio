@@ -3962,10 +3962,12 @@ function FolioStudioApp() {
             friends={social.friends}
             recommendedFriends={social.recommendedFriends}
             isAddingFriend={social.isAddingFriend}
+            isRefreshingRecommended={social.isRefreshingRecommendations}
             socialError={social.lastError}
             socialSuccess={social.lastSuccess}
             onAddFriend={social.addFriend}
             onDismissRecommendedFriend={social.dismissRecommendedFriend}
+            onRefreshRecommendedFriends={social.refreshRecommendations}
             onRemoveFriend={social.removeFriend}
             onOpenFriendProfile={handleOpenFriendProfile}
             onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}

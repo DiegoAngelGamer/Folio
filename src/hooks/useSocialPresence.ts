@@ -55,7 +55,9 @@ import {
 } from '../utils/friendshipHubLogic';
 import {
   appendChatMessage,
+  extractPublicProfileSummary,
   isInviteExpired,
+  isRecommendedSummaryIncomplete,
   isValidFriendCode,
   mergeRecommendedFriends,
   normalizeFriendCode,
@@ -71,6 +73,7 @@ import {
   type FriendRecord,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
+  type PublicProfileSummary,
   type RecommendedFriendEntry,
   type TradeInvitePayload,
 } from '../utils/socialLogic';
@@ -251,6 +254,16 @@ function hydrateCachedFriends(): FriendRecord[] {
   return sortFriendsByPresence(hydrated);
 }
 
+function buildFriendAddedAtMap(list: readonly FriendRecord[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const f of list) {
+    if (f.playerId && typeof f.addedAt === 'number' && Number.isFinite(f.addedAt) && f.addedAt > 0) {
+      out[f.playerId] = f.addedAt;
+    }
+  }
+  return out;
+}
+
 export function useSocialPresence({
   enabled,
   playerId,
@@ -269,8 +282,9 @@ export function useSocialPresence({
   const clientRef = useRef<NostrSocialClient | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
-  const playerIdRef = useRef(normalizeFriendCode(playerId));
-  playerIdRef.current = normalizeFriendCode(playerId);
+  const normalizedPlayerId = normalizeFriendCode(playerId);
+  const playerIdRef = useRef(normalizedPlayerId);
+  playerIdRef.current = normalizedPlayerId;
 
   const callbacksRef = useRef({
     onTradeInviteReceived,
@@ -357,6 +371,9 @@ export function useSocialPresence({
   const hubRef = useRef(hub);
   hubRef.current = hub;
   const [isExploring, setIsExploring] = useState(false);
+  const [isRefreshingRecommendations, setIsRefreshingRecommendations] = useState(false);
+  const [hydratedRecSummaries, setHydratedRecSummaries] = useState<Record<string, PublicProfileSummary>>({});
+  const attemptedHydrateIdsRef = useRef<Set<string>>(new Set());
   const [lastError, setLastError] = useState<string>('');
   const [lastSuccess, setLastSuccess] = useState<string>('');
   const [isAddingFriend, setIsAddingFriend] = useState<boolean>(false);
@@ -395,7 +412,8 @@ export function useSocialPresence({
 
   // Connect to the universal serverless Nostr social network (works across AI Studio Dev, Shared, GitHub Pages, localhost)
   useEffect(() => {
-    if (!enabled || !playerIdRef.current) return;
+    if (!enabled || !normalizedPlayerId) return;
+    attemptedHydrateIdsRef.current.clear();
 
     const client = new NostrSocialClient({
       onStatusChange: (nextStatus) => {
@@ -555,6 +573,37 @@ export function useSocialPresence({
         }
       },
       onFriendGiftReceived: (gift) => {
+        if (gift.fromId && gift.fromId !== playerIdRef.current) {
+          updateExtras((prev) => {
+            if (friendsRef.current.some((f) => f.playerId === gift.fromId)) return prev;
+            if (prev.dismissedRecommendedIds.includes(gift.fromId)) return prev;
+            const entry: RecommendedFriendEntry = {
+              playerId: gift.fromId,
+              summary: {
+                playerId: gift.fromId,
+                username: gift.fromName || 'Coleccionista',
+                avatar: null,
+                equippedBadgeIds: [],
+                equippedTitleId: null,
+                showBadges: false,
+              },
+              source: 'gift',
+              createdAt: gift.createdAt,
+              note: 'Te envió un sobre de regalo',
+            };
+            const next = upsertRecommendedFriend(prev.recommendedFriends, entry);
+            const alreadySame =
+              next.length === prev.recommendedFriends.length &&
+              prev.recommendedFriends.some(
+                (r) =>
+                  r.playerId === entry.playerId &&
+                  (r.source === 'added_you' ||
+                    (r.source === 'gift' && r.createdAt >= entry.createdAt))
+              );
+            if (alreadySame) return prev;
+            return { ...prev, recommendedFriends: next };
+          });
+        }
         if (hubRef.current.openedGiftIds.includes(gift.id)) return;
         const known = hubRef.current.pendingGifts.some((g) => g.id === gift.id);
         updateHub((prev) => {
@@ -615,6 +664,39 @@ export function useSocialPresence({
         });
       },
       onCoopInviteReceived: (inv) => {
+        if (inv.fromId && inv.fromId !== playerIdRef.current) {
+          updateExtras((prev) => {
+            if (friendsRef.current.some((f) => f.playerId === inv.fromId)) return prev;
+            if (prev.dismissedRecommendedIds.includes(inv.fromId)) return prev;
+            const entry: RecommendedFriendEntry = {
+              playerId: inv.fromId,
+              summary: {
+                playerId: inv.fromId,
+                username: inv.fromName || 'Coleccionista',
+                avatar: null,
+                equippedBadgeIds: [],
+                equippedTitleId: null,
+                showBadges: false,
+              },
+              source: 'coop',
+              createdAt: inv.createdAt,
+              note: inv.boardTitle ? `Co-op: ${inv.boardTitle}` : 'Te invitó a un tablero co-op',
+            };
+            const next = upsertRecommendedFriend(prev.recommendedFriends, entry);
+            const alreadySame =
+              next.length === prev.recommendedFriends.length &&
+              prev.recommendedFriends.some(
+                (r) =>
+                  r.playerId === entry.playerId &&
+                  (r.source === 'added_you' ||
+                    r.source === 'gift' ||
+                    r.source === 'chat' ||
+                    (r.source === 'coop' && r.createdAt >= entry.createdAt))
+              );
+            if (alreadySame) return prev;
+            return { ...prev, recommendedFriends: next };
+          });
+        }
         const known =
           hubRef.current.coopInvites.some((i) => i.boardId === inv.boardId) ||
           Boolean(hubRef.current.coopBoards[inv.boardId]);
@@ -640,10 +722,11 @@ export function useSocialPresence({
 
     clientRef.current = client;
     void client.start(
-      playerIdRef.current,
+      normalizedPlayerId,
       authSecretRef.current,
       snapshotRef.current,
-      friendsRef.current.map((f) => f.playerId)
+      friendsRef.current.map((f) => f.playerId),
+      buildFriendAddedAtMap(friendsRef.current)
     );
 
     return () => {
@@ -652,14 +735,17 @@ export function useSocialPresence({
         clientRef.current = null;
       }
     };
-  }, [enabled, persistFriends, persistChat, updateExtras, updateHub]);
+  }, [enabled, normalizedPlayerId, persistFriends, persistChat, updateExtras, updateHub]);
 
   // Keep presence subscriptions synced when friends list changes
   const friendIdsKey = friends.map((f) => f.playerId).sort().join(',');
   useEffect(() => {
     const client = clientRef.current;
     if (!client) return;
-    client.updateFriendIds(friendsRef.current.map((f) => f.playerId));
+    client.updateFriendIds(
+      friendsRef.current.map((f) => f.playerId),
+      buildFriendAddedAtMap(friendsRef.current)
+    );
   }, [friendIdsKey]);
 
   // Periodically prune expired incoming trade invitations
@@ -915,28 +1001,176 @@ export function useSocialPresence({
   const recommendedFriends = (() => {
     const existingIds = new Set(friends.map((f) => f.playerId));
     const dismissedIds = new Set(extras.dismissedRecommendedIds);
-    const guestbookEntries: RecommendedFriendEntry[] = extras.myGuestbookNotes.map((note) => ({
-      playerId: note.fromId,
-      summary: {
+    const historicalCandidates: RecommendedFriendEntry[] = [];
+
+    for (const note of extras.myGuestbookNotes) {
+      historicalCandidates.push({
         playerId: note.fromId,
-        username: note.fromName,
-        avatar: null,
-        equippedBadgeIds: [],
-        equippedTitleId: null,
-        showBadges: false,
-      },
-      source: 'guestbook',
-      createdAt: note.createdAt,
-      note: note.text,
-    }));
+        summary: {
+          playerId: note.fromId,
+          username: note.fromName,
+          avatar: null,
+          equippedBadgeIds: [],
+          equippedTitleId: null,
+          showBadges: false,
+        },
+        source: 'guestbook',
+        createdAt: note.createdAt,
+        note: note.text,
+      });
+    }
+
+    for (const [peerId, msgs] of Object.entries(chatByFriend)) {
+      if (!Array.isArray(msgs) || msgs.length === 0) continue;
+      let latestIncoming: ChatMessagePayload | null = null;
+      let bestSummary: PublicProfileSummary | null = null;
+      for (const m of msgs) {
+        if (m.fromId === peerId && m.fromId !== normalizedPlayerId) {
+          if (!latestIncoming || m.createdAt >= latestIncoming.createdAt) {
+            latestIncoming = m;
+          }
+          if (m.senderSummary) {
+            bestSummary = m.senderSummary;
+          }
+        }
+      }
+      if (latestIncoming) {
+        const previewNote = latestIncoming.text
+          ? latestIncoming.text.slice(0, 80)
+          : latestIncoming.gift
+            ? 'Te envió un regalo por chat'
+            : latestIncoming.card
+              ? 'Te compartió una carta'
+              : undefined;
+        historicalCandidates.push({
+          playerId: peerId,
+          summary: bestSummary ?? {
+            playerId: peerId,
+            username: latestIncoming.gift?.fromName || 'Coleccionista',
+            avatar: null,
+            equippedBadgeIds: [],
+            equippedTitleId: null,
+            showBadges: false,
+          },
+          source: latestIncoming.gift && !latestIncoming.text ? 'gift' : 'chat',
+          createdAt: latestIncoming.createdAt,
+          ...(previewNote ? { note: previewNote } : {}),
+        });
+      }
+    }
+
+    for (const gift of hub.pendingGifts) {
+      if (!gift.fromId || gift.fromId === normalizedPlayerId) continue;
+      historicalCandidates.push({
+        playerId: gift.fromId,
+        summary: {
+          playerId: gift.fromId,
+          username: gift.fromName || 'Coleccionista',
+          avatar: null,
+          equippedBadgeIds: [],
+          equippedTitleId: null,
+          showBadges: false,
+        },
+        source: 'gift',
+        createdAt: gift.createdAt,
+        note: 'Te envió un sobre de regalo',
+      });
+    }
+
+    for (const inv of hub.coopInvites) {
+      if (!inv.fromId || inv.fromId === normalizedPlayerId) continue;
+      historicalCandidates.push({
+        playerId: inv.fromId,
+        summary: {
+          playerId: inv.fromId,
+          username: inv.fromName || 'Coleccionista',
+          avatar: null,
+          equippedBadgeIds: [],
+          equippedTitleId: null,
+          showBadges: false,
+        },
+        source: 'coop',
+        createdAt: inv.createdAt,
+        note: inv.boardTitle ? `Co-op: ${inv.boardTitle}` : 'Te invitó a un tablero co-op',
+      });
+    }
+
+    for (const [senderId, rxEntry] of Object.entries(extras.receivedReactionsBySender)) {
+      const cleanSender = normalizeFriendCode(senderId);
+      if (!cleanSender || cleanSender === normalizedPlayerId) continue;
+      if (!rxEntry || !Array.isArray(rxEntry.reactions) || rxEntry.reactions.length === 0) continue;
+      historicalCandidates.push({
+        playerId: cleanSender,
+        summary: {
+          playerId: cleanSender,
+          username: 'Coleccionista',
+          avatar: null,
+          equippedBadgeIds: [],
+          equippedTitleId: null,
+          showBadges: false,
+        },
+        source: 'reaction',
+        createdAt: rxEntry.updatedAt || Date.now(),
+        note: 'Reaccionó a tu vitrina',
+      });
+    }
+
     return mergeRecommendedFriends(
       extras.recommendedFriends,
-      guestbookEntries,
+      historicalCandidates,
       existingIds,
       dismissedIds,
-      playerIdRef.current
+      normalizedPlayerId,
+      hydratedRecSummaries
     );
   })();
+
+  const missingSummaryKey = recommendedFriends
+    .filter((r) => isRecommendedSummaryIncomplete(r.summary))
+    .map((r) => r.playerId)
+    .join(',');
+
+  useEffect(() => {
+    if (!enabled || status !== 'online' || !missingSummaryKey) return;
+    const client = clientRef.current;
+    if (!client) return;
+    const targets = missingSummaryKey
+      .split(',')
+      .filter((id) => id && !attemptedHydrateIdsRef.current.has(id))
+      .slice(0, 4);
+    if (targets.length === 0) return;
+
+    let cancelled = false;
+    targets.forEach((targetId, index) => {
+      attemptedHydrateIdsRef.current.add(targetId);
+      window.setTimeout(() => {
+        if (cancelled || clientRef.current !== client) return;
+        void client.lookupProfile(targetId).then((found) => {
+          if (cancelled || !found) return;
+          const summary = extractPublicProfileSummary(found.profile);
+          setHydratedRecSummaries((prev) => ({
+            ...prev,
+            [targetId]: summary,
+          }));
+        });
+      }, index * 220);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, status, missingSummaryKey]);
+
+  const refreshRecommendations = useCallback(() => {
+    const client = clientRef.current;
+    if (!client || status !== 'online') return;
+    attemptedHydrateIdsRef.current.clear();
+    setIsRefreshingRecommendations(true);
+    client.refreshRecommendationsInbox();
+    window.setTimeout(() => {
+      setIsRefreshingRecommendations(false);
+    }, 1800);
+  }, [status]);
 
   const unreadGuestbookCount = extras.myGuestbookNotes.filter(
     (n) => n.createdAt > extras.lastSeenGuestbookAt
@@ -1340,6 +1574,7 @@ export function useSocialPresence({
     unreadGuestbookCount,
     unreadReactionsCount,
     isExploring,
+    isRefreshingRecommendations,
     pendingFriendGifts: hub.pendingGifts,
     openedGiftIds: hub.openedGiftIds,
     hitsFeed: hub.hitsFeed,
@@ -1356,6 +1591,7 @@ export function useSocialPresence({
     addFriend,
     removeFriend,
     refreshFriendProfile,
+    refreshRecommendations,
     sendTradeInvite,
     respondTradeInvite,
     sendChatMessage,

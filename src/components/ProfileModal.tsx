@@ -21,6 +21,7 @@ import {
   Move,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Search,
@@ -132,10 +133,12 @@ interface ProfileModalProps {
   friends?: FriendRecord[];
   recommendedFriends?: RecommendedFriendEntry[];
   isAddingFriend?: boolean;
+  isRefreshingRecommended?: boolean;
   socialError?: string;
   socialSuccess?: string;
   onAddFriend?: (code: string) => boolean;
   onDismissRecommendedFriend?: (playerId: string) => void;
+  onRefreshRecommendedFriends?: () => void;
   onRemoveFriend?: (playerId: string) => void;
   onOpenFriendProfile?: (friend: FriendRecord) => void;
   onInviteFriendToTrade?: (friend: FriendRecord) => void;
@@ -183,10 +186,12 @@ export function ProfileModal({
   friends = [],
   recommendedFriends = [],
   isAddingFriend = false,
+  isRefreshingRecommended = false,
   socialError = '',
   socialSuccess = '',
   onAddFriend,
   onDismissRecommendedFriend,
+  onRefreshRecommendedFriends,
   onRemoveFriend,
   onOpenFriendProfile,
   onInviteFriendToTrade,
@@ -2136,7 +2141,7 @@ export function ProfileModal({
                   innerClassName="p-4 sm:p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#283244] pb-2">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h4 className="font-display text-sm font-bold flex items-center gap-2">
                         <Sparkles className="w-4 h-4 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
                         <span>Recomendados</span>
@@ -2145,9 +2150,27 @@ export function ProfileModal({
                         </span>
                       </h4>
                       <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                        Gente que te agregó o firmó tu libro y aún no tienes en tu lista. Aunque se cierre la notificación, aquí puedes agregarles de vuelta.
+                        Gente que te agregó, te envió regalos, mensajes, firmas o reacciones y aún no está en tu lista. Quien ya te tuviera de antes aparecerá en cuanto vuelva a conectarse a Folio.
                       </p>
                     </div>
+                    {onRefreshRecommendedFriends && (
+                      <button
+                        type="button"
+                        disabled={isRefreshingRecommended || socialStatus !== 'online'}
+                        data-testid="recommended-refresh-btn"
+                        onClick={() => {
+                          soundEngine.playUiSwitch('select');
+                          onRefreshRecommendedFriends();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 chamfer-sm bg-white dark:bg-[#1E2635] border border-[#CBD5E1] dark:border-[#334155] hover:border-[#111316] dark:hover:border-[#FFE600] text-[#334155] dark:text-[#E2E8F0] text-[11px] font-display font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isRefreshingRecommended ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{isRefreshingRecommended ? 'Buscando...' : 'Actualizar'}</span>
+                      </button>
+                    )}
                   </div>
 
                   {socialError && (
@@ -2165,7 +2188,7 @@ export function ProfileModal({
                     <div className="py-10 text-center space-y-3 border border-dashed border-[#CBD5E1] dark:border-[#334155] chamfer-sm">
                       <Sparkles className="w-7 h-7 mx-auto text-[#94A3B8]" aria-hidden="true" />
                       <p className="text-xs text-[#64748B] dark:text-[#94A3B8] max-w-sm mx-auto">
-                        No tienes recomendaciones pendientes ahora mismo. Cuando alguien te agregue o firme tu libro de visitas, aparecerá aquí para que puedas devolverle el saludo.
+                        No tienes recomendaciones pendientes ahora mismo. Si algún amigo antiguo te añadió antes de esta actualización, aparecerá aquí automáticamente la próxima vez que abra Folio.
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         {onExploreRandom && (
@@ -2238,15 +2261,45 @@ export function ProfileModal({
                                   {badges.length > 0 && (
                                     <ProfileBadgesRow badges={badges} size="xs" />
                                   )}
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm text-[9.5px] font-mono-num font-bold uppercase tracking-wider border ${
+                                  {(() => {
+                                    const sourceMeta =
                                       rec.source === 'added_you'
-                                        ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/40'
-                                        : 'bg-[#38BDF8]/15 text-[#7DD3FC] border-[#38BDF8]/40'
-                                    }`}
-                                  >
-                                    {rec.source === 'added_you' ? 'Te agregó' : 'Firmó tu libro'}
-                                  </span>
+                                        ? {
+                                            label: 'Te agregó',
+                                            cls: 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/40',
+                                          }
+                                        : rec.source === 'gift'
+                                          ? {
+                                              label: 'Te envió regalo',
+                                              cls: 'bg-[#F59E0B]/15 text-[#FBBF24] border-[#F59E0B]/40',
+                                            }
+                                          : rec.source === 'chat'
+                                            ? {
+                                                label: 'Te escribió',
+                                                cls: 'bg-[#A855F7]/15 text-[#D8B4FE] border-[#A855F7]/40',
+                                              }
+                                            : rec.source === 'coop'
+                                              ? {
+                                                  label: 'Tablero co-op',
+                                                  cls: 'bg-[#14B8A6]/15 text-[#5EEAD4] border-[#14B8A6]/40',
+                                                }
+                                              : rec.source === 'reaction'
+                                                ? {
+                                                    label: 'Reaccionó',
+                                                    cls: 'bg-[#FB7185]/15 text-[#FDA4AF] border-[#FB7185]/40',
+                                                  }
+                                                : {
+                                                    label: 'Firmó tu libro',
+                                                    cls: 'bg-[#38BDF8]/15 text-[#7DD3FC] border-[#38BDF8]/40',
+                                                  };
+                                    return (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm text-[9.5px] font-mono-num font-bold uppercase tracking-wider border ${sourceMeta.cls}`}
+                                      >
+                                        {sourceMeta.label}
+                                      </span>
+                                    );
+                                  })()}
                                   <span className="font-mono-num text-[10px] text-[#94A3B8]">
                                     {whenLabel}
                                   </span>

@@ -912,7 +912,13 @@ export function sanitizeChatHistoryMap(raw: unknown): Record<string, ChatMessage
   return out;
 }
 
-export type RecommendedFriendSource = 'added_you' | 'guestbook';
+export type RecommendedFriendSource =
+  | 'added_you'
+  | 'gift'
+  | 'chat'
+  | 'coop'
+  | 'guestbook'
+  | 'reaction';
 
 export interface RecommendedFriendEntry {
   playerId: string;
@@ -925,9 +931,51 @@ export interface RecommendedFriendEntry {
 export const MAX_RECOMMENDED_FRIENDS = 50;
 
 const RECOMMENDED_SOURCE_PRIORITY: Record<RecommendedFriendSource, number> = {
-  added_you: 2,
-  guestbook: 1,
+  added_you: 6,
+  gift: 5,
+  chat: 4,
+  coop: 3,
+  guestbook: 2,
+  reaction: 1,
 };
+
+const VALID_RECOMMENDED_SOURCES = new Set<RecommendedFriendSource>([
+  'added_you',
+  'gift',
+  'chat',
+  'coop',
+  'guestbook',
+  'reaction',
+]);
+
+function summaryRichnessScore(summary: PublicProfileSummary): number {
+  let score = 0;
+  if (summary.username && summary.username !== 'Coleccionista') score += 1;
+  if (summary.equippedBadgeIds.length > 0) score += 1;
+  if (summary.equippedTitleId) score += 2;
+  if (summary.avatar) score += 4;
+  return score;
+}
+
+export function isRecommendedSummaryIncomplete(summary: PublicProfileSummary): boolean {
+  return (
+    !summary.avatar &&
+    summary.equippedBadgeIds.length === 0 &&
+    !summary.equippedTitleId
+  );
+}
+
+function pickBestSummary(
+  first: PublicProfileSummary,
+  second: PublicProfileSummary,
+  preferSecondOnTie: boolean
+): PublicProfileSummary {
+  const firstScore = summaryRichnessScore(first);
+  const secondScore = summaryRichnessScore(second);
+  if (secondScore > firstScore) return second;
+  if (firstScore > secondScore) return first;
+  return preferSecondOnTie ? second : first;
+}
 
 export function sanitizeRecommendedFriend(
   raw: unknown,
@@ -939,7 +987,10 @@ export function sanitizeRecommendedFriend(
   if (!summary) return null;
   const ownClean = ownPlayerId ? normalizeFriendCode(ownPlayerId) : '';
   if (ownClean && summary.playerId === ownClean) return null;
-  const source: RecommendedFriendSource = obj.source === 'guestbook' ? 'guestbook' : 'added_you';
+  const rawSource = typeof obj.source === 'string' ? (obj.source as RecommendedFriendSource) : 'added_you';
+  const source: RecommendedFriendSource = VALID_RECOMMENDED_SOURCES.has(rawSource)
+    ? rawSource
+    : 'added_you';
   const rawTs =
     typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
       ? Math.floor(obj.createdAt)
@@ -964,15 +1015,25 @@ export function upsertRecommendedFriend(
   if (existing) {
     const existingPri = RECOMMENDED_SOURCE_PRIORITY[existing.source];
     const incomingPri = RECOMMENDED_SOURCE_PRIORITY[entry.source];
+    const preferIncomingByTime = entry.createdAt >= existing.createdAt;
+    const bestSummary = pickBestSummary(existing.summary, entry.summary, preferIncomingByTime);
     if (existingPri > incomingPri) {
       chosen = {
         ...existing,
-        summary: entry.createdAt >= existing.createdAt ? entry.summary : existing.summary,
+        summary: bestSummary,
+        note: existing.note ?? entry.note,
       };
-    } else if (existingPri === incomingPri && existing.createdAt > entry.createdAt) {
+    } else if (incomingPri > existingPri) {
       chosen = {
-        ...existing,
-        summary: existing.summary,
+        ...entry,
+        summary: bestSummary,
+        note: entry.note ?? existing.note,
+      };
+    } else {
+      chosen = {
+        ...(preferIncomingByTime ? entry : existing),
+        summary: bestSummary,
+        note: preferIncomingByTime ? (entry.note ?? existing.note) : (existing.note ?? entry.note),
       };
     }
   }
@@ -987,22 +1048,31 @@ export function upsertRecommendedFriend(
 
 export function mergeRecommendedFriends(
   stored: readonly RecommendedFriendEntry[],
-  guestbookAuthors: readonly RecommendedFriendEntry[],
+  extraCandidates: readonly RecommendedFriendEntry[],
   existingFriendIds: ReadonlySet<string>,
   dismissedIds: ReadonlySet<string>,
-  ownPlayerId?: string
+  ownPlayerId?: string,
+  hydratedSummaries?: Readonly<Record<string, PublicProfileSummary>>
 ): RecommendedFriendEntry[] {
   const ownClean = ownPlayerId ? normalizeFriendCode(ownPlayerId) : '';
+  const applyHydration = (item: RecommendedFriendEntry): RecommendedFriendEntry => {
+    const hydrated = hydratedSummaries?.[item.playerId];
+    if (!hydrated) return item;
+    return {
+      ...item,
+      summary: pickBestSummary(item.summary, hydrated, true),
+    };
+  };
   let merged: RecommendedFriendEntry[] = [];
   for (const item of stored) {
     if (item.playerId === ownClean) continue;
     if (existingFriendIds.has(item.playerId) || dismissedIds.has(item.playerId)) continue;
-    merged = upsertRecommendedFriend(merged, item);
+    merged = upsertRecommendedFriend(merged, applyHydration(item));
   }
-  for (const item of guestbookAuthors) {
+  for (const item of extraCandidates) {
     if (item.playerId === ownClean) continue;
     if (existingFriendIds.has(item.playerId) || dismissedIds.has(item.playerId)) continue;
-    merged = upsertRecommendedFriend(merged, item);
+    merged = upsertRecommendedFriend(merged, applyHydration(item));
   }
   return merged;
 }

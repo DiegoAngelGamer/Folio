@@ -13,6 +13,7 @@ import {
   buildPublicProfileSnapshot,
   formatLastSeenLabel,
   isInviteExpired,
+  isRecommendedSummaryIncomplete,
   isValidFriendCode,
   MAX_CHAT_HISTORY_PER_FRIEND,
   MAX_CHAT_TEXT_LEN,
@@ -429,6 +430,149 @@ test('profilePanelStyle defaults to theme and recommendedFriends merges cleanly'
     'FL-AAAA-BBBB'
   );
   assert.deepEqual(afterDismiss.map((r) => r.playerId), ['FL-EEEE-FFFF']);
+});
+
+test('recommendedFriends supports gift, chat, coop, reaction sources, preserves rich summaries, and hydrates missing profiles', () => {
+  const ownId = 'FL-AAAA-BBBB';
+  const validAvatar = {
+    card: {
+      instanceId: 'inst-1',
+      cardId: 'card-a',
+      finishId: 'holo' as const,
+      serial: 4,
+      pulledAt: '2026-01-01T00:00:00.000Z',
+    },
+    config: {
+      instanceId: 'inst-1',
+      cardId: 'card-a',
+      finishId: 'holo' as const,
+      tiltX: 0,
+      tiltY: 0,
+      rotateZ: 0,
+      zoom: 1.4,
+      panX: 0,
+      panY: 0,
+    },
+  };
+  const richGift = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-2222-3333',
+        username: 'Rin',
+        avatar: validAvatar,
+        equippedBadgeIds: ['b1'],
+        equippedTitleId: 't1',
+        showBadges: true,
+      },
+      source: 'gift',
+      createdAt: 1000,
+      note: 'Te envió un sobre de regalo',
+    },
+    ownId
+  );
+  const newerSkeletonGuestbook = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-2222-3333',
+        username: 'Coleccionista',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'guestbook',
+      createdAt: 5000,
+      note: 'Gran colección',
+    },
+    ownId
+  );
+  const chatCandidate = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-4444-5555',
+        username: 'Saber',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'chat',
+      createdAt: 2000,
+      note: '¿Hacemos intercambio?',
+    },
+    ownId
+  );
+  const coopCandidate = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-6666-7777',
+        username: 'Lancer',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'coop',
+      createdAt: 2500,
+    },
+    ownId
+  );
+  const reactionCandidate = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-8888-9999',
+        username: 'Coleccionista',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'reaction',
+      createdAt: 9000,
+      note: 'Reaccionó a tu vitrina',
+    },
+    ownId
+  );
+
+  assert.ok(richGift && newerSkeletonGuestbook && chatCandidate && coopCandidate && reactionCandidate);
+  assert.equal(isRecommendedSummaryIncomplete(richGift.summary), false);
+  assert.equal(isRecommendedSummaryIncomplete(reactionCandidate.summary), true);
+
+  const hydratedMap = {
+    'FL-8888-9999': {
+      playerId: 'FL-8888-9999',
+      username: 'Illya',
+      avatar: validAvatar,
+      equippedBadgeIds: ['b2'],
+      equippedTitleId: null,
+      showBadges: true,
+    },
+  };
+
+  const merged = mergeRecommendedFriends(
+    [richGift],
+    [reactionCandidate, coopCandidate, chatCandidate, newerSkeletonGuestbook],
+    new Set(),
+    new Set(),
+    ownId,
+    hydratedMap
+  );
+
+  // Priority order: gift > chat > coop > reaction
+  assert.deepEqual(
+    merged.map((m) => [m.playerId, m.source]),
+    [
+      ['FL-2222-3333', 'gift'],
+      ['FL-4444-5555', 'chat'],
+      ['FL-6666-7777', 'coop'],
+      ['FL-8888-9999', 'reaction'],
+    ]
+  );
+
+  // Rich summary must NEVER be overwritten by a newer bare skeleton summary
+  assert.equal(merged[0].summary.username, 'Rin');
+  assert.ok(merged[0].summary.avatar);
+  assert.equal(merged[0].summary.equippedTitleId, 't1');
+
+  // Hydrated summary enriches incomplete reaction entry
+  assert.equal(merged[3].summary.username, 'Illya');
+  assert.ok(merged[3].summary.avatar);
 });
 
 
