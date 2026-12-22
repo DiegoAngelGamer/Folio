@@ -51,6 +51,7 @@ const PACK_CATEGORY_MAP: Record<PackTypeId, PackCatalogCategoryId> = {
   ddlc: 'novels',
   'ace-attorney': 'novels',
   umamusume: 'novels',
+  'fate-ubw': 'novels',
   vtubers: 'creators',
   ado: 'creators',
   pokemon: 'cards',

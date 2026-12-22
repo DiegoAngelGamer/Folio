@@ -46,6 +46,7 @@ import {
   type JokerSpec,
   type StakeId,
 } from '../data/daglatroCatalog';
+import { FATE_UBW_JOKER_SPECS } from '../data/fateUbwJokers';
 import { HONKAI_JOKER_SPECS, HONKAI_STANDARD_JOKER_COUNT } from '../data/honkaiJokers';
 import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
 import { isPrimeWarframeId, WARFRAME_JOKER_SPECS } from '../data/warframeJokers';
@@ -455,6 +456,8 @@ export function DaglatroRunInfoModal({
                                 className={`px-1.5 py-0.5 text-[11px] font-mono-num border inline-flex items-center gap-0.5 ${
                                   ed === 'lenticular'
                                     ? 'border-[#F43F5E]'
+                                    : ed === 'forjada'
+                                    ? 'border-[#38BDF8]'
                                     : ed === 'ablaze'
                                     ? 'border-[#FB923C]'
                                     : ed === 'polychrome'
@@ -548,15 +551,17 @@ export function DaglatroCollectionModal({
   discoveredUmamusumeIds = [],
   discoveredWarframeIds = [],
   discoveredHonkaiIds = [],
+  discoveredFateUbwIds = [],
   onClose,
 }: {
   discoveredJokerIds: string[];
   discoveredUmamusumeIds?: string[];
   discoveredWarframeIds?: string[];
   discoveredHonkaiIds?: string[];
+  discoveredFateUbwIds?: string[];
   onClose: () => void;
 }) {
-  const [catalogTab, setCatalogTab] = useState<'balatro' | 'umamusume' | 'warframe' | 'honkai'>('balatro');
+  const [catalogTab, setCatalogTab] = useState<'balatro' | 'umamusume' | 'warframe' | 'honkai' | 'fate-ubw'>('balatro');
   const [rarityFilter, setRarityFilter] = useState<'ALL' | BalatroJokerRarity>('ALL');
   const [query, setQuery] = useState('');
   const [selectedJoker, setSelectedJoker] = useState<JokerSpec | null>(null);
@@ -574,6 +579,10 @@ export function DaglatroCollectionModal({
     () => new Set(discoveredHonkaiIds),
     [discoveredHonkaiIds]
   );
+  const discoveredFateSet = useMemo(
+    () => new Set(discoveredFateUbwIds),
+    [discoveredFateUbwIds]
+  );
   const activePool =
     catalogTab === 'umamusume'
       ? UMAMUSUME_JOKER_SPECS
@@ -581,6 +590,8 @@ export function DaglatroCollectionModal({
       ? WARFRAME_JOKER_SPECS
       : catalogTab === 'honkai'
       ? HONKAI_JOKER_SPECS
+      : catalogTab === 'fate-ubw'
+      ? FATE_UBW_JOKER_SPECS
       : JOKER_SPECS;
   const activeSet =
     catalogTab === 'umamusume'
@@ -589,6 +600,8 @@ export function DaglatroCollectionModal({
       ? discoveredWarframeSet
       : catalogTab === 'honkai'
       ? discoveredHonkaiSet
+      : catalogTab === 'fate-ubw'
+      ? discoveredFateSet
       : discoveredBalatroSet;
   const pct = Math.round((activeSet.size / activePool.length) * 100);
 
@@ -633,6 +646,8 @@ export function DaglatroCollectionModal({
                     ? `Comodines Warframe (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
                     : catalogTab === 'honkai'
                     ? `Comodines Honkai: Star Rail (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
+                    : catalogTab === 'fate-ubw'
+                    ? `Comodines Fate: UBW (Modo Folio) · ${activeSet.size}/${activePool.length} (${pct}%)`
                     : `Colección de Comodines · ${activeSet.size}/${activePool.length} (${pct}%)`}
                 </h3>
                 <p className="text-xs text-white/65">
@@ -642,6 +657,8 @@ export function DaglatroCollectionModal({
                     ? 'Solo los Warframes desbloqueados en tu Folio aparecen en Sobres Warframe del Modo Folio. Los Prime son raros y siempre salen con Edición.'
                     : catalogTab === 'honkai'
                     ? 'Las cartas de Honkai: Star Rail desbloqueadas en tu Folio aparecen en Sobres Honkai del Modo Folio (con la sorpresa secreta 22 de Marzo Lenticular).'
+                    : catalogTab === 'fate-ubw'
+                    ? 'Las cartas de Fate: Unlimited Blade Works desbloqueadas en tu Folio aparecen en Sobres Fate: UBW del Modo Folio, junto a Forjada y Sello de Mando.'
                     : 'Solo los Comodines que hayas conseguido en Sobres de Balatro (juego base) aparecen en Buffoon Packs y Tienda.'}
                 </p>
               </div>
@@ -712,6 +729,20 @@ export function DaglatroCollectionModal({
               }`}
             >
               Honkai Folio ({discoveredHonkaiSet.size}/{HONKAI_JOKER_SPECS.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCatalogTab('fate-ubw');
+                setSelectedJoker(null);
+              }}
+              className={`px-3 py-1 text-xs font-mono-num font-bold border cursor-pointer transition-colors ${
+                catalogTab === 'fate-ubw'
+                  ? 'bg-gradient-to-r from-[#B91C1C] via-[#EA580C] to-[#F59E0B] text-white border-[#FDE047]'
+                  : 'bg-white/5 text-white/75 border-white/15 hover:border-[#EA580C]/70'
+              }`}
+            >
+              Fate: UBW ({discoveredFateSet.size}/{FATE_UBW_JOKER_SPECS.length})
             </button>
           </div>
 
@@ -1949,6 +1980,7 @@ export function DaglatroModeScreen({
   unlockedUmamusumeCount,
   unlockedWarframeCount = 0,
   unlockedHonkaiCount = 0,
+  unlockedFateUbwCount = 0,
   profile,
   canCancel,
   onSelectMode,
@@ -1961,6 +1993,7 @@ export function DaglatroModeScreen({
   unlockedUmamusumeCount: number;
   unlockedWarframeCount?: number;
   unlockedHonkaiCount?: number;
+  unlockedFateUbwCount?: number;
   profile?: DaglatroProfileState;
   canCancel: boolean;
   onSelectMode: (mode: DaglatroMode, deckId?: DaglatroDeckId, stakeId?: StakeId) => void;
@@ -1982,10 +2015,21 @@ export function DaglatroModeScreen({
   const unlockCtx: DeckUnlockContext = useMemo(
     () => ({
       discoveredCount:
-        unlockedJokerCount + unlockedUmamusumeCount + unlockedWarframeCount + unlockedHonkaiCount,
+        unlockedJokerCount +
+        unlockedUmamusumeCount +
+        unlockedWarframeCount +
+        unlockedHonkaiCount +
+        unlockedFateUbwCount,
       deckWins: profile?.deckWins,
     }),
-    [unlockedJokerCount, unlockedUmamusumeCount, unlockedWarframeCount, unlockedHonkaiCount, profile?.deckWins]
+    [
+      unlockedJokerCount,
+      unlockedUmamusumeCount,
+      unlockedWarframeCount,
+      unlockedHonkaiCount,
+      unlockedFateUbwCount,
+      profile?.deckWins,
+    ]
   );
 
   const safeSelectedDeckId: DaglatroDeckId = isDeckUnlocked(selectedDeckId, unlockCtx)
@@ -2311,7 +2355,7 @@ export function DaglatroModeScreen({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="px-2 py-0.5 bg-[#10B981]/20 border border-[#34D399]/50 text-[10px] sm:text-[11px] font-mono-num text-[#6EE7B7] font-bold">
-                    {unlockedUmamusumeCount}/38 Uma · {unlockedWarframeCount}/25 WF · {unlockedHonkaiCount}/{HONKAI_STANDARD_JOKER_COUNT} HSR
+                    {unlockedUmamusumeCount}/38 Uma · {unlockedWarframeCount}/25 WF · {unlockedHonkaiCount}/{HONKAI_STANDARD_JOKER_COUNT} HSR · {unlockedFateUbwCount}/10 UBW
                   </span>
                 </div>
               </div>
@@ -2355,7 +2399,7 @@ export function DaglatroModeScreen({
                     Modo Folio
                   </h3>
                   <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
-                    Tus cartas de <strong>Umamusume</strong>, <strong>Warframe</strong> y <strong>Honkai: Star Rail</strong> se convierten en Comodines con sinergias propias, Prime con edición garantizada y ediciones <strong>En Llamas</strong> y <strong>Lenticular</strong>.
+                    Tus cartas de <strong>Umamusume</strong>, <strong>Warframe</strong>, <strong>Honkai: Star Rail</strong> y <strong>Fate: UBW</strong> se convierten en Comodines con sinergias propias, Prime con edición garantizada y ediciones <strong>En Llamas</strong>, <strong>Lenticular</strong> y <strong>Forjada</strong>.
                   </p>
                 </div>
               </div>
@@ -2363,12 +2407,12 @@ export function DaglatroModeScreen({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/15 text-[11px] font-mono-num text-white/80">
                 <div className="p-2 bg-[#121D24]/90 border border-[#34D399]/35">
                   <span className="text-[#6EE7B7] font-bold block">SOBRES FOLIO</span>
-                  Umamusume, Warframe &amp; Honkai (Normal, Jumbo y Mega)
+                  Umamusume, Warframe, HSR &amp; Fate: UBW (Normal, Jumbo y Mega)
                 </div>
                 <div className="p-2 bg-[#121D24]/90 border border-[#F59E0B]/35">
                   <span className="text-[#FDE047] font-bold block">POOL ACTIVO</span>
-                  {unlockedUmamusumeCount + unlockedWarframeCount + unlockedHonkaiCount > 0
-                    ? `${unlockedUmamusumeCount} Uma + ${unlockedWarframeCount} WF + ${unlockedHonkaiCount} HSR`
+                  {unlockedUmamusumeCount + unlockedWarframeCount + unlockedHonkaiCount + unlockedFateUbwCount > 0
+                    ? `${unlockedUmamusumeCount} Uma + ${unlockedWarframeCount} WF + ${unlockedHonkaiCount} HSR + ${unlockedFateUbwCount} UBW`
                     : 'Abre sobres base para llenar tu pool Folio'}
                 </div>
               </div>

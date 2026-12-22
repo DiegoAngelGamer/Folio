@@ -35,6 +35,7 @@ import {
   HONKAI_STANDARD_JOKER_COUNT,
 } from '../data/honkaiJokers';
 import { UMAMUSUME_JOKER_SPECS } from '../data/umamusumeJokers';
+import { FATE_UBW_JOKER_SPECS } from '../data/fateUbwJokers';
 import {
   isPrimeWarframeId,
   resolveWarframeRuleId,
@@ -160,10 +161,16 @@ test('Catalog completeness: 150 Jokers + 38 Umamusume + 25 Warframe Jokers, 13 P
   assert.equal(TAROT_CARDS.length, 22);
   assert.equal(SPECTRAL_CARDS.length, 18);
   assert.equal(VOUCHERS.length, 32);
-  assert.equal(BOOSTER_PACK_SPECS.length, 27);
+  assert.equal(BOOSTER_PACK_SPECS.length, 30);
   assert.equal(EDITION_SPECS.ablaze.extraCost, 3);
   assert.equal(Object.keys(ENHANCEMENT_SPECS).filter((k) => k !== 'none').length, 8);
-  assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 4);
+  assert.equal(Object.keys(SEAL_SPECS).filter((k) => k !== 'none').length, 5);
+  assert.equal(FATE_UBW_JOKER_SPECS.length, 10);
+  for (const f of FATE_UBW_JOKER_SPECS) {
+    const resolved = getAnyJokerSpec(f.id);
+    assert.ok(resolved, `${f.id} must resolve via getAnyJokerSpec`);
+    assert.equal(resolved.isFateUbw, true);
+  }
 });
 
 test('Poker hand evaluation detects all 10 standard English hands accurately', () => {
@@ -2182,7 +2189,7 @@ test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition &
   }
   assert.ok(primeCount > 0 && primeCount < totalPulled * 0.35, `Expected rare Primes (~12%), got ${primeCount}/${totalPulled}`);
 
-  // Ablaze Edition gives +35 Chips and +6 Mult on both Playing Cards and Jokers
+  // Ablaze Edition (nerfed) gives +20 Chips and +3 Mult on both Playing Cards and Jokers
   const fixedRng = () => 0.9;
   const ablazeRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
   ablazeRun.targetScore = 999999;
@@ -2192,11 +2199,11 @@ test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition &
     card('a2', 'Hearts', 2),
   ];
   // Base HC A = 5+11 = 16C x 1M
-  // Ablaze on card: +35C -> 51C, +6M -> 7M
-  // wf-ember (rebalanced): pre-scoring +2M permanent because ablaze Joker/card active -> +30C -> 81C, +(6+2)M -> 15M
-  // Ember own Ablaze edition: +35C -> 116C, +6M -> 21M => 116 * 21 = 2436
+  // Ablaze on card: +20C -> 36C, +3M -> 4M
+  // wf-ember (rebalanced): pre-scoring +2M permanent because ablaze Joker/card active -> +30C -> 66C, +(6+2)M -> 12M
+  // Ember own Ablaze edition: +20C -> 86C, +3M -> 15M => 86 * 15 = 1290
   const ablazeRes = playHand(ablazeRun, ['a1'], fixedRng);
-  assert.equal(ablazeRes.handScore, 2436);
+  assert.equal(ablazeRes.handScore, 1290);
 
   // Uriel scales with Ablaze cards in deck (rebalanced: X1.75 base + X0.2 per Ablaze) and ignites a deck card on victory
   const urielRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
@@ -2209,8 +2216,8 @@ test('Warframe Folio mode: pack isolation, rare Primes with guaranteed Edition &
   urielRun.jokers = [createActiveJoker(urielRun, 'wf-uriel', fixedRng)];
   const urielRes = playHand(urielRun, ['u1'], fixedRng);
   assert.equal(urielRes.run.phase, 'cash_out');
-  // Base 5+11=16 + 35(Ablaze) = 51C; Mult = (1 + 6 Ablaze) * 1.95 (1.75 + 0.2) = 13.65 => round(51 * 13.65) = 696
-  assert.equal(urielRes.handScore, Math.round(51 * 13.65));
+  // Base 5+11=16 + 20(Ablaze) = 36C; Mult = (1 + 3 Ablaze) * 1.95 (1.75 + 0.2) = 7.8 => round(36 * 7.8) = 281
+  assert.equal(urielRes.handScore, Math.round(36 * 7.8));
   assert.equal(urielRes.run.deck[1].edition, 'ablaze');
 
   // Valkyr destroys single discarded 2-6 card and gains +X0.15 Mult (rebalanced)
@@ -3774,6 +3781,404 @@ test('Folio-exclusive decks (Baraja Folio & Baraja Lenticular) and Lenticular ed
   assert.equal(mPlay.run.money, mRun.money + 22);
   assert.equal(mPlay.run.jokers[0].bonusMult, 22);
   assert.equal(mPlay.handScore, 52 * 32);
+});
+
+test('Fate: UBW Jokers, Forjada edition, Command Seal, and Ablaze nerf work cleanly without spoilers', () => {
+  const fixedRng = () => 0.9;
+  const luckyRng = () => 0.01;
+
+  // 1. Catalog & spoiler check
+  assert.equal(FATE_UBW_JOKER_SPECS.length, 10);
+  const ubwLegend = FATE_UBW_JOKER_SPECS.find((j) => j.id === 'ubw-ubw');
+  assert.ok(ubwLegend);
+  assert.equal(ubwLegend.rarity, 'Legendary');
+  const archerSpec = FATE_UBW_JOKER_SPECS.find((j) => j.id === 'ubw-archer');
+  assert.ok(archerSpec);
+  const archerText = `${archerSpec.name} ${archerSpec.effectText}`.toLowerCase();
+  assert.equal(archerText.includes('emiya') || archerText.includes('shirou'), false, 'Archer Joker must stay spoiler-free');
+  assert.ok(EDITION_SPECS.ablaze.effectEs.includes('+20 Chips'));
+  assert.ok(EDITION_SPECS.ablaze.effectEs.includes('+3 Mult'));
+  assert.equal(EDITION_SPECS.forjada.extraCost, 5);
+  assert.ok(SEAL_SPECS.command.name.length > 0);
+
+  // 2. Forjada edition (+12C + 1-in-2 echo retrigger on cards)
+  const fjRun = selectBlindToPlay(createNewRun(luckyRng, 'folio'), luckyRng);
+  fjRun.targetScore = 999999;
+  fjRun.jokers = [];
+  fjRun.hand = [{ id: 'fj1', suit: 'Spades', rank: 14, extraChips: 0, edition: 'forjada' }];
+  // Base HC A = 5+11=16C; with luckyRng echo retrigger => card triggers twice: (11+12)*2 + 5 = 51C x 1M = 51
+  const fjRes = playHand(fjRun, ['fj1'], luckyRng);
+  assert.equal(fjRes.handScore, 51);
+
+  // 3. Command Seal (+15C, X1.15M, creates Negative Planet when 0 Discards remain)
+  const cmdRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  cmdRun.targetScore = 999999;
+  cmdRun.discardsLeft = 0;
+  cmdRun.consumables = [];
+  cmdRun.jokers = [];
+  cmdRun.hand = [{ id: 'cm1', suit: 'Hearts', rank: 14, extraChips: 0, seal: 'command' }];
+  // (5 + 11 + 15) * round2(1 * 1.15) = 31 * 1.15 = 35.65 -> 36
+  const cmdRes = playHand(cmdRun, ['cm1'], fixedRng);
+  assert.equal(cmdRes.handScore, Math.round(31 * 1.15));
+  assert.equal(cmdRes.run.consumables.length, 1);
+  assert.equal(cmdRes.run.consumables[0].kind, 'planet');
+  assert.equal(cmdRes.run.consumables[0].negativeCopy, true);
+
+  // 4. Lancer (Gáe Bolg): reverses fate with X2 final score once per round when red scored < 65% target
+  const lanRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  lanRun.targetScore = 1000;
+  lanRun.jokers = [createActiveJoker(lanRun, 'ubw-lancer', fixedRng)];
+  lanRun.hand = [card('ln1', 'Hearts', 14)]; // 16C x 1M = 16 -> X2 = 32
+  const lanRes = playHand(lanRun, ['ln1'], fixedRng);
+  assert.equal(lanRes.handScore, 32);
+  assert.equal(lanRes.run.jokers[0].midasTriggeredThisRound, true);
+
+  // 5. Unlimited Blade Works (Legendary): X2 Mult + on Boss clear projects Forged copy & grants Negative Spectral
+  const ubwRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  ubwRun.blindType = 'boss';
+  ubwRun.targetScore = 10;
+  ubwRun.consumables = [];
+  ubwRun.jokers = [createActiveJoker(ubwRun, 'ubw-ubw', fixedRng)];
+  const deckBefore = ubwRun.deck.length;
+  ubwRun.hand = [card('u1', 'Spades', 14)];
+  const ubwRes = playHand(ubwRun, ['u1'], fixedRng);
+  assert.equal(ubwRes.run.phase, 'cash_out');
+  assert.ok(ubwRes.handScore >= 32, 'UBW should apply at least X2 Mult');
+  assert.equal(ubwRes.run.deck.length, deckBefore + 1);
+  assert.equal(ubwRes.run.deck[ubwRes.run.deck.length - 1].edition, 'forjada');
+  assert.equal(ubwRes.run.consumables.length, 1);
+  assert.equal(ubwRes.run.consumables[0].kind, 'spectral');
+  assert.equal(ubwRes.run.consumables[0].negativeCopy, true);
+});
+
+test('UBW Cross-Joker Synergies: Blueprint/Brainstorm, Half Joker, Splash, Pareidolia, Smeared, Wild, Golden Ticket, Oops All 6s, Hologram, Observatory', () => {
+  const fixedRng = () => 0.9;
+  const luckyRng = () => 0.01;
+
+  // 1. Assassin (Tsubame Gaeshi): middle PLAYED card only (no false trigger on Pair's 2nd scoring card) + Splash + Half Joker + Blueprint
+  const pairNoSplash = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  pairNoSplash.targetScore = 999999;
+  pairNoSplash.jokers = [createActiveJoker(pairNoSplash, 'ubw-assassin', fixedRng)];
+  pairNoSplash.hand = [
+    card('as1', 'Spades', 14),
+    card('as_mid', 'Hearts', 7),
+    card('as2', 'Diamonds', 14),
+  ];
+  const pairRes = playHand(pairNoSplash, ['as1', 'as_mid', 'as2'], fixedRng);
+  // Pair of Aces = 10 + 11 + 11 = 32C * 2M = 64; third card (A♦) must NOT receive Tsubame Gaeshi!
+  assert.equal(pairRes.handScore, 64);
+  assert.equal(
+    pairRes.events.some((ev) => ev.label.includes('Tsubame Gaeshi')),
+    false
+  );
+
+  const assassinSyn = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  assassinSyn.targetScore = 999999;
+  assassinSyn.jokers = [
+    createActiveJoker(assassinSyn, 'bal-123-blueprint', fixedRng), // copies Assassin
+    createActiveJoker(assassinSyn, 'ubw-assassin', fixedRng),
+    createActiveJoker(assassinSyn, 'bal-016-half-joker', fixedRng), // +20 Mult for <= 3 cards
+    createActiveJoker(assassinSyn, 'bal-052-splash', fixedRng), // middle card scores
+  ];
+  assassinSyn.hand = [
+    card('s1', 'Spades', 14),
+    card('s_mid', 'Hearts', 7),
+    card('s2', 'Diamonds', 2),
+  ];
+  const assassinSynRes = playHand(assassinSyn, ['s1', 's_mid', 's2'], fixedRng);
+  // Base HC A (5+11) + 2C = 18C; center card 7♥ triggers 1 + 2*2 = 5 times -> (7 + 12) * 5 = 95C
+  // Total chips = 18 + 95 = 113C; Mult = 1 (HC) + 20 (Half Joker) = 21M -> 113 * 21 = 2373
+  assert.equal(assassinSynRes.handScore, 113 * 21);
+  assert.equal(
+    assassinSynRes.events.filter((ev) => ev.label.includes('Tsubame Gaeshi')).length,
+    5
+  );
+
+  // 2. Rin Tohsaka + Blueprint: both copy gems * 3 Mult & refund BEFORE counter resets on Boss hand 1
+  const rinRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  rinRun.blindType = 'boss';
+  rinRun.handsPlayedThisRound = 0;
+  rinRun.money = 10;
+  rinRun.targetScore = 999999;
+  const rinJoker = createActiveJoker(rinRun, 'ubw-rin', fixedRng);
+  rinJoker.counter = 8; // +24 Mult & +$4 per trigger
+  rinRun.jokers = [
+    createActiveJoker(rinRun, 'bal-123-blueprint', fixedRng),
+    rinJoker,
+  ];
+  rinRun.hand = [card('rn1', 'Spades', 14)]; // 16C base
+  const rinRes = playHand(rinRun, ['rn1'], fixedRng);
+  // Mult = 1 + 24 (Blueprint->Rin) + 24 (Rin) = 49M; Score = 16 * 49 = 784; Money = 10 + 4 + 4 = 18; counter = 0 after both!
+  assert.equal(rinRes.handScore, 16 * 49);
+  assert.equal(rinRes.run.money, 18);
+  assert.equal(rinRes.run.jokers[1].counter, 0);
+  // Hand 2 on Boss blind must NOT detonate again
+  rinRes.run.hand = [card('rn2', 'Spades', 14)];
+  const rinRes2 = playHand(rinRes.run, ['rn2'], fixedRng);
+  assert.equal(rinRes2.handScore, 16 * 1);
+
+  // 3. Archer + Blueprint + Forjada: Blueprint left of Archer still gets updated bonusChips + even black/red X1.8!
+  const archRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  archRun.targetScore = 999999;
+  archRun.jokers = [
+    createActiveJoker(archRun, 'bal-123-blueprint', fixedRng),
+    createActiveJoker(archRun, 'ubw-archer', fixedRng),
+  ];
+  archRun.hand = [
+    { id: 'ar1', suit: 'Spades', rank: 10, extraChips: 0, edition: 'forjada' },
+    { id: 'ar2', suit: 'Clubs', rank: 10, extraChips: 0 },
+    { id: 'ar3', suit: 'Hearts', rank: 5, extraChips: 0 },
+    { id: 'ar4', suit: 'Diamonds', rank: 5, extraChips: 0 },
+  ];
+  const archRes = playHand(archRun, ['ar1', 'ar2', 'ar3', 'ar4'], fixedRng);
+  // ar1 is Forjada (+15 permanent bonusChips on Archer, only once per hand, read by BOTH Blueprint & Archer!)
+  assert.equal(archRes.run.jokers[1].bonusChips, 15);
+  // Chips: Two Pair (20) + ar1 (10♠ Forjada triggers 1 + 2 = 3 times via Blueprint+Archer -> (10+12)*3=66) + 10 + 5 + 5 = 106; + 15 + 15 = 136
+  // Mult: 2 (Two Pair) * 1.8 (Blueprint->Archer) * 1.8 (Archer) = round2(round2(2*1.8)*1.8) = 6.48
+  assert.equal(archRes.handScore, Math.round(136 * 6.48));
+
+  // 4. Caster (Rule Breaker) + Wild Card / Stone Card + Blueprint -> stamps 2 Command Seals & +$8, Stone rejects fake suit
+  const casterStoneRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  casterStoneRun.discardsLeft = 2;
+  casterStoneRun.money = 10;
+  casterStoneRun.jokers = [createActiveJoker(casterStoneRun, 'ubw-caster', fixedRng)];
+  casterStoneRun.hand = [
+    card('cs1', 'Spades', 2),
+    card('cs2', 'Spades', 3),
+    card('cs3', 'Hearts', 4),
+    { id: 'cs4', suit: 'Clubs', rank: 5, extraChips: 0, enhancement: 'stone' },
+    card('cs5', 'Diamonds', 9),
+  ];
+  casterStoneRun.deck = [...casterStoneRun.hand];
+  const discStone = discardCards(casterStoneRun, ['cs1', 'cs2', 'cs3', 'cs4'], fixedRng);
+  assert.equal(discStone.money, 10, 'Stone card does not count as a 3rd suit for Caster');
+  assert.equal(discStone.hand.find((c) => c.id === 'cs5')?.seal ?? 'none', 'none');
+
+  const casterWildRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  casterWildRun.discardsLeft = 2;
+  casterWildRun.money = 10;
+  casterWildRun.jokers = [
+    createActiveJoker(casterWildRun, 'bal-123-blueprint', fixedRng),
+    createActiveJoker(casterWildRun, 'ubw-caster', fixedRng),
+  ];
+  casterWildRun.hand = [
+    card('cw1', 'Spades', 2),
+    card('cw2', 'Spades', 3),
+    card('cw3', 'Hearts', 4),
+    { id: 'cw4', suit: 'Clubs', rank: 5, extraChips: 0, enhancement: 'wild' },
+    card('cw5', 'Diamonds', 9),
+    card('cw6', 'Clubs', 10),
+  ];
+  casterWildRun.deck = [...casterWildRun.hand];
+  const discWild = discardCards(casterWildRun, ['cw1', 'cw2', 'cw3', 'cw4'], fixedRng);
+  assert.equal(discWild.money, 18, 'Blueprint + Caster grant +$8 total when Wild completes 3 suits');
+  assert.equal(discWild.hand.filter((c) => c.seal === 'command').length, 2);
+
+  // 5. Gilgamesh + Golden Ticket + Red Seal + Gold Card + Gold Seal + Blueprint
+  const gilRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  gilRun.money = 50; // over=40 -> 1.2 + 2.0 = X3.2 Mult
+  gilRun.targetScore = 999999;
+  gilRun.jokers = [
+    createActiveJoker(gilRun, 'bal-123-blueprint', fixedRng),
+    createActiveJoker(gilRun, 'ubw-gilgamesh', fixedRng),
+    createActiveJoker(gilRun, 'bal-106-golden-ticket', fixedRng),
+  ];
+  gilRun.hand = [
+    { id: 'gg1', suit: 'Hearts', rank: 14, extraChips: 0, enhancement: 'gold', seal: 'gold' },
+  ];
+  const gilRes = playHand(gilRun, ['gg1'], fixedRng);
+  // Triggers = 1 (base) + 2 (Blueprint + Gilgamesh) = 3 triggers!
+  // Gold Seal (+3) + Golden Ticket (+4) = +$7 per trigger * 3 = +$21 -> money 50 -> 71!
+  assert.equal(gilRes.run.money, 71);
+  // Note: Gilgamesh evaluates AFTER Gold Card money triggers, so run.money=71 -> over=61 -> X4.0 (cap)!
+  // Blueprint -> X4, Gilgamesh -> X4 => 1 * 4 * 4 = 16M; Chips = 5 (HC) + 11*3 = 38C => 38 * 16 = 608!
+  assert.equal(gilRes.handScore, 38 * 16);
+
+  // 6. Rider + Pareidolia + Stone Joker
+  const riderRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  riderRun.targetScore = 999999;
+  riderRun.jokers = [
+    createActiveJoker(riderRun, 'ubw-rider', fixedRng),
+    createActiveJoker(riderRun, 'bal-037-pareidolia', fixedRng),
+    createActiveJoker(riderRun, 'bal-089-stone-joker', fixedRng),
+  ];
+  const pairLeft = card('rd1', 'Spades', 9);
+  const pairRight = card('rd2', 'Hearts', 9);
+  const unscoringTwo = card('rd3', 'Clubs', 2); // Pareidolia makes this a face card -> petrified by Rider!
+  riderRun.hand = [pairLeft, pairRight, unscoringTwo];
+  riderRun.deck = [pairLeft, pairRight, unscoringTwo];
+  const riderRes1 = playHand(riderRun, ['rd1', 'rd2', 'rd3'], fixedRng);
+  assert.equal(riderRes1.run.deck.find((d) => d.id === 'rd3')?.enhancement, 'stone');
+  // Now Stone Card is in hand & deck -> play Stone Card + Ace: Stone Joker gives +25C, Rider gives X1.2 Mult
+  riderRes1.run.hand = [
+    { ...unscoringTwo, enhancement: 'stone' },
+    card('rd4', 'Spades', 14),
+  ];
+  const riderRes2 = playHand(riderRes1.run, ['rd3', 'rd4'], fixedRng);
+  // HC Ace: 5(HC) + 50(Stone) + 11(Ace) + 25(Stone Joker) = 91C; Mult = 1 * 1.2 (Rider) = 1.2 -> 109
+  assert.equal(riderRes2.handScore, Math.round(91 * 1.2));
+
+  // 7. Unlimited Blade Works Boss clear + Hologram (+X0.25 Mult when Forged clone is added) + Oops All 6s
+  const holoRun = selectBlindToPlay(createNewRun(luckyRng, 'folio'), luckyRng);
+  holoRun.blindType = 'boss';
+  holoRun.targetScore = 10;
+  holoRun.consumables = [];
+  const holo = createActiveJoker(holoRun, 'bal-070-hologram', luckyRng); // starts xMult = 1
+  holoRun.jokers = [
+    createActiveJoker(holoRun, 'ubw-ubw', luckyRng),
+    holo,
+    createActiveJoker(holoRun, 'bal-126-oops-all-6s', luckyRng),
+  ];
+  holoRun.hand = [{ id: 'ub1', suit: 'Spades', rank: 14, extraChips: 0, edition: 'forjada' }];
+  const holoRes = playHand(holoRun, ['ub1'], luckyRng);
+  assert.equal(holoRes.run.phase, 'cash_out');
+  // ubw-ubw clones best card to deck AND triggers Hologram (+X0.25 Mult)!
+  assert.equal(holoRes.run.jokers[1].xMult, 1.25);
+
+  // 8. Lancer + Blueprint + Baseball Card (Uncommon UBW rarity synergy)
+  const baseRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  baseRun.targetScore = 10000;
+  baseRun.jokers = [
+    createActiveJoker(baseRun, 'bal-123-blueprint', fixedRng), // Rare -> copies Lancer
+    createActiveJoker(baseRun, 'ubw-lancer', fixedRng), // Uncommon -> Baseball X1.5
+    createActiveJoker(baseRun, 'bal-092-baseball-card', fixedRng), // gives X1.5 to Uncommon (Lancer)
+  ];
+  baseRun.hand = [card('lnb1', 'Diamonds', 14)]; // 16C * round2(1*1.5) = 16 * 1.5 = 24 -> Blueprint->Lancer X2 = 48 -> Lancer X2 = 96
+  const baseRes = playHand(baseRun, ['lnb1'], fixedRng);
+  assert.equal(baseRes.handScore, 96);
+  assert.equal(baseRes.run.jokers[0].midasTriggeredThisRound, true);
+  assert.equal(baseRes.run.jokers[1].midasTriggeredThisRound, true);
+
+  // 9. Shirou Trace On + Observatory from Command Seal Negative Planet
+  const shirouRun = selectBlindToPlay(createNewRun(fixedRng, 'folio'), fixedRng);
+  shirouRun.targetScore = 999999;
+  shirouRun.discardsLeft = 0;
+  shirouRun.vouchers = ['observatory'];
+  shirouRun.consumables = [];
+  shirouRun.jokers = [createActiveJoker(shirouRun, 'ubw-shirou', fixedRng)];
+  const donor = {
+    id: 'sh1',
+    suit: 'Hearts' as const,
+    rank: 14 as const,
+    extraChips: 0,
+    edition: 'forjada' as const,
+    enhancement: 'mult' as const,
+    seal: 'command' as const,
+  };
+  const receiver = card('sh2', 'Spades', 10);
+  shirouRun.hand = [donor, receiver];
+  shirouRun.deck = [donor, receiver];
+  const shPlay = playHand(shirouRun, ['sh1'], fixedRng);
+  // Receiver in hand & deck got traced with donor's Forjada edition + Mult enhancement!
+  const tracedReceiver = shPlay.run.hand.find((c) => c.id === 'sh2');
+  assert.equal(tracedReceiver?.edition, 'forjada');
+  assert.equal(tracedReceiver?.enhancement, 'mult');
+  // Command Seal with 0 discards created a Negative Planet (Pluto for High Card); Observatory triggers on next High Card!
+  assert.equal(shPlay.run.consumables.length, 1);
+  const firstCons = shPlay.run.consumables[0];
+  assert.equal(firstCons.kind, 'planet');
+  if (firstCons.kind === 'planet') {
+    assert.equal(firstCons.planetId, 'pluto');
+  }
+  const obsPlay = playHand(shPlay.run, ['sh2'], fixedRng);
+  assert.ok(
+    obsPlay.events.some((ev) => ev.label.includes('Observatory (Pluto)')),
+    'Command Seal negative planet should synergize with Observatory'
+  );
+});
+
+test('Fate: UBW Packs, Baraja Folio starter exclusion, The Soul Legendary summoning, Live Descriptions & Crossover Win Stat', () => {
+  const rng = makeSeededRng(777);
+  const allFateIds = FATE_UBW_JOKER_SPECS.map((j) => j.id);
+
+  // 1. Baraja Folio must not hand out Legendary ubw-ubw as a free Ante 1 starter
+  for (let i = 0; i < 20; i++) {
+    const startRun = createNewRun(makeSeededRng(1000 + i), 'folio', 'folio', 'white', ['ubw-ubw', 'ubw-shirou']);
+    assert.equal(startRun.jokers[0].jokerId, 'ubw-shirou');
+  }
+
+  // 2. Normal mode never spawns Fate: UBW shop packs; Folio mode with unlocked UBW can open fate-ubw packs & strictly uses unlocked pool
+  const cashRun = createNewRun(rng, 'folio');
+  cashRun.phase = 'cash_out';
+  cashRun.money = 200;
+  let sawFatePack = false;
+  for (let i = 0; i < 40; i++) {
+    const shop = enterShopFromCashOut(cashRun, [], makeSeededRng(500 + i), [], [], [], ['ubw-rin', 'ubw-saber']);
+    if (shop.shopPacks.some((p) => p.packId.startsWith('fate-ubw-'))) {
+      sawFatePack = true;
+    }
+    assert.ok(shop.statusBanner.includes('UBW'), 'Folio shop statusBanner should list UBW progress');
+  }
+  assert.equal(sawFatePack, true, 'Folio shop should roll Fate: UBW packs when UBW cards are unlocked');
+
+  const packTestRun = enterShopFromCashOut(cashRun, [], rng, [], [], [], ['ubw-rin', 'ubw-saber']);
+  packTestRun.shopPacks = [{ slotId: 'pk_ubw', packId: 'fate-ubw-jumbo', cost: 7, opened: false }];
+  const openedUbw = openShopBoosterPack(packTestRun, 'pk_ubw', [], rng, [], [], [], ['ubw-rin', 'ubw-saber']);
+  assert.equal(openedUbw.ok, true);
+  assert.equal(openedUbw.run.openedBooster?.options.length, 4);
+  for (const opt of openedUbw.run.openedBooster?.options ?? []) {
+    assert.equal(opt.kind, 'joker');
+    if (opt.kind === 'joker') {
+      assert.ok(opt.jokerId === 'ubw-rin' || opt.jokerId === 'ubw-saber');
+    }
+  }
+
+  // Empty Fate UBW pool blocks opening fate-ubw pack cleanly
+  const blockedUbw = openShopBoosterPack(packTestRun, 'pk_ubw', [], rng, [], [], [], []);
+  assert.equal(blockedUbw.ok, false);
+
+  // 3. The Soul in Folio mode can summon ubw-ubw when unlocked (even with 0 Balatro discoveries)
+  const soulRun = selectBlindToPlay(createNewRun(rng, 'folio'), rng);
+  soulRun.jokers = [];
+  soulRun.consumables = [createConsumable(soulRun, 'spectral', 'the-soul')];
+  const soulRes = applySpectralEffect(soulRun, 'the-soul', [], rng, [], allFateIds);
+  assert.equal(soulRes.ok, true);
+  assert.equal(soulRes.run.jokers[0].jokerId, 'ubw-ubw');
+
+  // 4. All 10 UBW Jokers have live descriptions & key badges (and zero Archer=Emiya spoilers)
+  const inspectRun = selectBlindToPlay(createNewRun(rng, 'folio'), rng);
+  inspectRun.money = 35;
+  inspectRun.blindType = 'boss';
+  inspectRun.handsPlayedThisRound = 0;
+  for (const spec of FATE_UBW_JOKER_SPECS) {
+    const jk = createActiveJoker(inspectRun, spec.id, rng);
+    if (spec.id === 'ubw-rin') jk.counter = 8;
+    if (spec.id === 'ubw-archer') jk.bonusChips = 30;
+    const desc = getLiveJokerDescription(spec.id, jk, inspectRun);
+    assert.ok(desc.text.length > 10, `${spec.id} must have live description`);
+    const combinedText = `${spec.name} ${desc.text}`.toLowerCase();
+    if (spec.id === 'ubw-archer') {
+      assert.equal(
+        combinedText.includes('emiya') || combinedText.includes('shirou'),
+        false,
+        `${spec.id} must never spoil Archer identity`
+      );
+    } else if (spec.id === 'ubw-shirou') {
+      assert.equal(
+        desc.text.toLowerCase().includes('archer'),
+        false,
+        `${spec.id} must never spoil Archer identity`
+      );
+    } else {
+      assert.equal(
+        combinedText.includes('emiya'),
+        false,
+        `${spec.id} must never spoil Archer identity`
+      );
+    }
+    const badge = getJokerLiveBadge(jk, inspectRun);
+    assert.ok(badge && badge.length > 0, `${spec.id} must expose a live badge`);
+  }
+
+  // 5. Crossover Joker win achievement triggers for ubw-* Jokers in Folio mode
+  const prevWinRun = createNewRun(rng, 'folio');
+  prevWinRun.phase = 'cash_out';
+  prevWinRun.jokers = [createActiveJoker(prevWinRun, 'ubw-saber', rng)];
+  const nextWinRun = structuredClone(prevWinRun);
+  nextWinRun.phase = 'victory';
+  const nextStats = computeDaglatroStatsFromTransition(createEmptyDaglatroStats(), prevWinRun, nextWinRun);
+  assert.equal(nextStats.folioWins, 1);
+  assert.equal(nextStats.crossoverJokerWins, 1);
 });
 
 

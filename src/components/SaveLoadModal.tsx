@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  Cloud,
   Copy,
   Download,
   Eye,
@@ -13,6 +14,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { CloudSyncController } from '../hooks/useCloudSync';
+import { CloudAccountPanel } from './CloudAccountPanel';
 import {
   createMaxUnlockedSavePayload,
   decodeEncryptedSave,
@@ -25,6 +28,7 @@ import {
 } from '../utils/saveCodec';
 import { CHRISTMAS_TOKEN_IMAGE_URL } from '../utils/gameLogic';
 import { isSecretDevBadgeCode } from '../utils/badgeLogic';
+import { isSecretPablerichiCode } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { TacticalButton } from './TacticalUI';
 
@@ -36,11 +40,13 @@ interface SaveLoadModalProps {
   onActivateGoldenEvent?: () => void;
   onActivateChristmasTokenEvent?: () => void;
   onActivateDevBadge?: () => void;
+  onActivatePablerichiGift?: () => void;
   onResetAllData: () => void;
+  cloud?: CloudSyncController;
   onClose: () => void;
 }
 
-type ModalTab = 'save' | 'load';
+type ModalTab = 'cloud' | 'save' | 'load';
 
 export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   open,
@@ -50,10 +56,12 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   onActivateGoldenEvent,
   onActivateChristmasTokenEvent,
   onActivateDevBadge,
+  onActivatePablerichiGift,
   onResetAllData,
+  cloud,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>('save');
+  const [activeTab, setActiveTab] = useState<ModalTab>(cloud ? 'cloud' : 'save');
   const [confirmStep, setConfirmStep] = useState<0 | 1 | 2 | 3>(0);
 
   // Export state
@@ -73,6 +81,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [goldenCodeVerified, setGoldenCodeVerified] = useState(false);
   const [xmasTokenCodeVerified, setXmasTokenCodeVerified] = useState(false);
   const [devBadgeCodeVerified, setDevBadgeCodeVerified] = useState(false);
+  const [pablerichiCodeVerified, setPablerichiCodeVerified] = useState(false);
   const [importError, setImportError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -120,6 +129,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       setImportPassphrase('');
       setDecodedPreview(null);
       setGoldenCodeVerified(false);
+      setPablerichiCodeVerified(false);
       setImportError('');
       return;
     }
@@ -228,8 +238,14 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setGoldenCodeVerified(false);
     setXmasTokenCodeVerified(false);
     setDevBadgeCodeVerified(false);
+    setPablerichiCodeVerified(false);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretPablerichiCode(importText)) {
+      setPablerichiCodeVerified(true);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     if (isSecretDevBadgeCode(importText)) {
@@ -270,6 +286,14 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const handleRestoreConfirmed = async () => {
+    if (pablerichiCodeVerified || isSecretPablerichiCode(importText)) {
+      soundEngine.playTradeCompleted();
+      onActivatePablerichiGift?.();
+      setPablerichiCodeVerified(false);
+      setImportText('');
+      onClose();
+      return;
+    }
     if (devBadgeCodeVerified || isSecretDevBadgeCode(importText)) {
       soundEngine.playTradeCompleted();
       onActivateDevBadge?.();
@@ -381,7 +405,25 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
         )}
 
         {/* Sub-nav Tabs */}
-        <div className="px-5 pt-3 border-b border-[#DCE1E7] dark:border-[#262E3D] bg-[#F7F8FA] dark:bg-[#11151D] flex items-center gap-2 shrink-0">
+        <div className="px-5 pt-3 border-b border-[#DCE1E7] dark:border-[#262E3D] bg-[#F7F8FA] dark:bg-[#11151D] flex items-center gap-2 overflow-x-auto shrink-0">
+          {cloud && (
+            <button
+              type="button"
+              data-testid="cloud-tab-btn"
+              onClick={() => {
+                soundEngine.playUiSwitch('tab');
+                setActiveTab('cloud');
+              }}
+              className={`px-4 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'cloud'
+                  ? 'border-[#FFE600] text-[#111316] dark:text-white bg-white dark:bg-[#1A202C]'
+                  : 'border-transparent text-[#525866] dark:text-[#94A3B8] hover:text-[#111316] dark:hover:text-white'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Cuenta en la nube</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="save-tab-btn"
@@ -419,7 +461,9 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
-          {activeTab === 'save' ? (
+          {activeTab === 'cloud' && cloud ? (
+            <CloudAccountPanel cloud={cloud} />
+          ) : activeTab === 'save' ? (
             <div className="space-y-4">
               {liveSummary && (
                 <div className="border border-[#DCE1E7] dark:border-[#2A3241] bg-white dark:bg-[#181D27] p-3.5 space-y-2">
@@ -687,17 +731,33 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onClick={handleRestoreConfirmed}
                   data-testid="save-restore-btn"
                 >
-                  {devBadgeCodeVerified
-                    ? 'Activar insignia DEV'
-                    : xmasTokenCodeVerified
-                      ? 'Activar Christmas Token'
-                      : goldenCodeVerified
-                        ? 'Activar Fiebre del Oro'
-                        : decodedPreview
-                          ? 'Confirmar y restaurar partida'
-                          : 'Cargar partida'}
+                  {pablerichiCodeVerified
+                    ? 'Reclamar reliquia exclusiva'
+                    : devBadgeCodeVerified
+                      ? 'Activar insignia DEV'
+                      : xmasTokenCodeVerified
+                        ? 'Activar Christmas Token'
+                        : goldenCodeVerified
+                          ? 'Activar Fiebre del Oro'
+                          : decodedPreview
+                            ? 'Confirmar y restaurar partida'
+                            : 'Cargar partida'}
                 </TacticalButton>
               </div>
+
+              {pablerichiCodeVerified && (
+                <div
+                  className="border border-[#F59E0B] bg-gradient-to-r from-[#0A0B0F] via-[#1C160A] to-[#0A0B0F] text-[#FEFCE8] p-4 space-y-1.5"
+                  data-testid="save-pablerichi-code-preview"
+                >
+                  <p className="text-xs font-mono-num font-bold text-[#FBBF24] uppercase tracking-wider">
+                    RELIQUIA VERIFICADA · EXCLUSIVA DE PABLERICHI
+                  </p>
+                  <p className="text-xs text-[#FEF3C7]/90">
+                    Pulsa &quot;Reclamar reliquia exclusiva&quot; para recibir tu carta lenticular única de Excalibur Umbra (#0001). No pertenece a ninguna serie ni cuenta para el álbum, logros o sobres: es solo tuya para lucirla en tu vitrina.
+                  </p>
+                </div>
+              )}
 
               {devBadgeCodeVerified && (
                 <div

@@ -17,6 +17,8 @@ export function ResilientImage({
   src,
   quality = 'preview',
   referrerPolicy = 'no-referrer',
+  loading = 'lazy',
+  decoding = 'async',
   onLoad,
   onError,
   onLoadSuccess,
@@ -66,6 +68,8 @@ export function ResilientImage({
     <img
       {...rest}
       src={activeSrc}
+      loading={loading}
+      decoding={decoding}
       referrerPolicy={referrerPolicy}
       onLoad={(e) => {
         onLoadSuccess?.();

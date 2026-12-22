@@ -39,6 +39,8 @@ function getPackThemePalette(kind: BoosterPackKind): {
       return { primary: '#F59E0B', secondary: '#22D3EE' };
     case 'honkai':
       return { primary: '#9333EA', secondary: '#FACC15' };
+    case 'fate-ubw':
+      return { primary: '#DC2626', secondary: '#38BDF8' };
     case 'folio':
       return { primary: '#FFE600', secondary: '#38BDF8' };
     case 'spectral':
@@ -94,6 +96,7 @@ export function DaglatroPackTearStage({
         pack.kind === 'umamusume' ||
           pack.kind === 'warframe' ||
           pack.kind === 'honkai' ||
+          pack.kind === 'fate-ubw' ||
           pack.kind === 'folio' ||
           pack.kind === 'spectral'
           ? 'Mítica'
@@ -101,6 +104,7 @@ export function DaglatroPackTearStage({
         pack.kind === 'umamusume' ||
           pack.kind === 'warframe' ||
           pack.kind === 'honkai' ||
+          pack.kind === 'fate-ubw' ||
           pack.kind === 'folio'
       ),
     [pack.kind]
@@ -176,7 +180,7 @@ export function DaglatroPackTearStage({
         const nextPhase = computePackTearingPhase(
           elapsed,
           burstProfile,
-          pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai'
+          pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai' || pack.kind === 'fate-ubw'
         );
         setBurstPhase(nextPhase);
 
@@ -271,7 +275,7 @@ export function DaglatroPackTearStage({
       stripWidth,
       velocityX: velX,
       prevProgress: origin.progress,
-      isHeavyPull: pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai' || pack.kind === 'spectral',
+      isHeavyPull: pack.kind === 'umamusume' || pack.kind === 'warframe' || pack.kind === 'honkai' || pack.kind === 'fate-ubw' || pack.kind === 'spectral',
       tearDirection: origin.direction ?? 1,
     });
 

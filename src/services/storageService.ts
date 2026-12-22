@@ -759,4 +759,135 @@ export function restoreAllGameSaveData(payload: FullGameSavePayload): FullGameSa
   };
 }
 
+const CLOUD_SYNC_META_KEY = 'folio_cloud_sync_meta_v1';
+const CLOUD_UNDO_BACKUP_KEY = 'folio_cloud_undo_backup_v1';
+
+export interface StoredCloudSyncMeta {
+  accountKey: string;
+  deviceLabel: string;
+  autoSync: boolean;
+  lastSyncedRev: number;
+  lastSyncedHash: string;
+  lastSyncedAt: number;
+  lastKnownLocalHash: string;
+}
+
+export function loadCloudSyncMeta(): StoredCloudSyncMeta | null {
+  try {
+    const raw = localStorage.getItem(CLOUD_SYNC_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredCloudSyncMeta> | null;
+    if (!parsed || typeof parsed.accountKey !== 'string' || !parsed.accountKey) return null;
+    return {
+      accountKey: parsed.accountKey,
+      deviceLabel: typeof parsed.deviceLabel === 'string' && parsed.deviceLabel.trim()
+        ? parsed.deviceLabel.trim().slice(0, 40)
+        : 'Dispositivo',
+      autoSync: parsed.autoSync !== false,
+      lastSyncedRev: typeof parsed.lastSyncedRev === 'number' && Number.isFinite(parsed.lastSyncedRev)
+        ? Math.max(0, Math.floor(parsed.lastSyncedRev))
+        : 0,
+      lastSyncedHash: typeof parsed.lastSyncedHash === 'string' ? parsed.lastSyncedHash : '',
+      lastSyncedAt: typeof parsed.lastSyncedAt === 'number' && Number.isFinite(parsed.lastSyncedAt)
+        ? parsed.lastSyncedAt
+        : 0,
+      lastKnownLocalHash: typeof parsed.lastKnownLocalHash === 'string' ? parsed.lastKnownLocalHash : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCloudSyncMeta(meta: StoredCloudSyncMeta | null): void {
+  try {
+    if (!meta) {
+      localStorage.removeItem(CLOUD_SYNC_META_KEY);
+    } else {
+      localStorage.setItem(CLOUD_SYNC_META_KEY, JSON.stringify(meta));
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function setSocialAuthSecret(secret: string): void {
+  try {
+    if (secret && secret.length >= 16) {
+      localStorage.setItem(SOCIAL_AUTH_SECRET_KEY, secret);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function captureCloudSocialBundle(): {
+  socialAuthSecret: string;
+  friendsCache: unknown[];
+  chatHistory: Record<string, unknown[]>;
+  socialExtras: Record<string, unknown> | null;
+  friendshipHub: Record<string, unknown> | null;
+} {
+  return {
+    socialAuthSecret: getOrCreateSocialAuthSecret(),
+    friendsCache: loadCachedSocialFriends<unknown>(),
+    chatHistory: loadChatHistory<unknown>(),
+    socialExtras: loadSocialExtras<Record<string, unknown> | null>(null),
+    friendshipHub: loadFriendshipHub<Record<string, unknown> | null>(null),
+  };
+}
+
+export function restoreCloudSocialBundle(bundle: {
+  socialAuthSecret: string;
+  friendsCache: unknown[];
+  chatHistory: Record<string, unknown[]>;
+  socialExtras: Record<string, unknown> | null;
+  friendshipHub: Record<string, unknown> | null;
+}): void {
+  if (bundle.socialAuthSecret && bundle.socialAuthSecret.length >= 16) {
+    setSocialAuthSecret(bundle.socialAuthSecret);
+  }
+  saveCachedSocialFriends(Array.isArray(bundle.friendsCache) ? bundle.friendsCache : []);
+  saveChatHistory(
+    bundle.chatHistory && typeof bundle.chatHistory === 'object' ? bundle.chatHistory : {}
+  );
+  if (bundle.socialExtras && typeof bundle.socialExtras === 'object') {
+    saveSocialExtras(bundle.socialExtras);
+  }
+  if (bundle.friendshipHub && typeof bundle.friendshipHub === 'object') {
+    saveFriendshipHub(bundle.friendshipHub);
+  }
+}
+
+export interface CloudUndoBackupRecord {
+  savedAt: number;
+  label: string;
+  payload: FullGameSavePayload;
+  social: ReturnType<typeof captureCloudSocialBundle>;
+}
+
+export function saveCloudUndoBackup(record: CloudUndoBackupRecord | null): void {
+  try {
+    if (!record) {
+      localStorage.removeItem(CLOUD_UNDO_BACKUP_KEY);
+      return;
+    }
+    localStorage.setItem(CLOUD_UNDO_BACKUP_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore quota issues silently
+  }
+}
+
+export function loadCloudUndoBackup(): CloudUndoBackupRecord | null {
+  try {
+    const raw = localStorage.getItem(CLOUD_UNDO_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CloudUndoBackupRecord | null;
+    if (!parsed || !parsed.payload || !parsed.social) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+
 

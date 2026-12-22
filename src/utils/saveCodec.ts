@@ -3,6 +3,7 @@ import {
   ALL_COLLECTIBLE_CARDS,
   BALATRO_CARDS,
   BOOK_SERIES,
+  PRIVATE_GIFT_CARDS,
   PRODIGIOUS_CARDS,
   VTUBERS_CARD_IDS,
   WILDCARD_CARD,
@@ -182,6 +183,7 @@ const CATALOG_CARD_IDS: string[] = Array.from(
     ...VTUBERS_CARD_IDS.filter((id) => id !== 'vt-ironmouse-e'),
     'prod-neuro-evil-concert',
     'vt-ironmouse-e',
+    ...PRIVATE_GIFT_CARDS.map((c) => c.id),
   ])
 );
 const CATALOG_CARD_INDEX = new Map<string, number>(CATALOG_CARD_IDS.map((id, i) => [id, i]));
@@ -205,6 +207,7 @@ const CANONICAL_PACK_IDS: PackTypeId[] = [
   'navideno',
   'navideno-poke-balatro',
   'vtubers',
+  'fate-ubw',
 ];
 const PACK_IDS: PackTypeId[] = Array.from(
   new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...ALL_PACKS.map((p) => p.id)])
@@ -263,7 +266,7 @@ const DAGLATRO_PHASES: DaglatroPhase[] = [
   'victory',
   'game_over',
 ];
-const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze', 'lenticular'];
+const CARD_EDITIONS: CardEdition[] = ['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze', 'lenticular', 'forjada'];
 const CARD_ENHANCEMENTS: CardEnhancement[] = [
   'none',
   'bonus',
@@ -275,7 +278,7 @@ const CARD_ENHANCEMENTS: CardEnhancement[] = [
   'gold',
   'lucky',
 ];
-const CARD_SEALS: CardSeal[] = ['none', 'red', 'blue', 'gold', 'purple'];
+const CARD_SEALS: CardSeal[] = ['none', 'red', 'blue', 'gold', 'purple', 'command'];
 const BOSS_BLIND_IDS: BossBlindId[] = BOSS_BLINDS.map((b) => b.id);
 const BOSS_BLIND_INDEX = new Map<string, number>(BOSS_BLIND_IDS.map((id, i) => [id, i]));
 const JOKER_IDS: string[] = ALL_JOKER_SPECS.map((j) => j.id);

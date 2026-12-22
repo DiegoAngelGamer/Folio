@@ -138,6 +138,7 @@ export interface NostrSocialCallbacks {
   onFriendPresence: (playerId: string, online: boolean, lastSeenAt: number, profileUpdatedAt?: number) => void;
   onFriendProfile: (playerId: string, profile: PublicProfileSnapshot, onlineHint?: boolean) => void;
   onIncomingFriendNotice: (notice: IncomingFriendNotice) => void;
+  onPersistentFriendAdded?: (notice: IncomingFriendNotice) => void;
   onTradeInviteReceived: (invite: TradeInvitePayload) => void;
   onTradeInviteStatus: (event: {
     inviteId: string;
@@ -231,6 +232,10 @@ function coopBoardTopic(boardId: string): string {
 
 function coopInviteTopic(targetId: string): string {
   return `folio-cinv1-${targetId}`;
+}
+
+function friendAddedTopic(targetId: string): string {
+  return `folio-fadd1-${targetId}`;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -634,6 +639,11 @@ export class NostrSocialClient {
       'folio-my-cinv',
       { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 30 },
     ]);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-fadd',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [friendAddedTopic(this.playerId)], limit: 50 },
+    ]);
     const hitTopics = [
       hitTopic(this.playerId),
       ...this.friendIds.slice(0, 60).map((id) => hitTopic(id)),
@@ -824,11 +834,22 @@ export class NostrSocialClient {
       from: extractPublicProfileSummary(cleanSnap),
       createdAt: Date.now(),
     };
-    return this.signAndBroadcastEvent(
-      KIND_EPHEMERAL_SIGNAL,
-      [['t', inboxTopic(cleanTarget)]],
-      payload
-    );
+    const [ephemeralOk, persistentOk] = await Promise.all([
+      this.signAndBroadcastEvent(
+        KIND_EPHEMERAL_SIGNAL,
+        [['t', inboxTopic(cleanTarget)]],
+        payload
+      ),
+      this.signAndBroadcastEvent(
+        KIND_PROFILE_SNAPSHOT,
+        [
+          ['d', `folio-fadd1-${this.playerId}-to-${cleanTarget}`],
+          ['t', friendAddedTopic(cleanTarget)],
+        ],
+        payload
+      ),
+    ]);
+    return ephemeralOk || persistentOk;
   }
 
   async sendTradeInvite(targetCode: string, rawRoomCode: string): Promise<string | null> {
@@ -1318,6 +1339,7 @@ export class NostrSocialClient {
       subId === 'folio-my-rx' ||
       subId === 'folio-my-gifts' ||
       subId === 'folio-my-cinv' ||
+      subId === 'folio-my-fadd' ||
       subId === 'folio-hits'
     ) {
       void this.handleExtrasEvent(subId, rawEvt);
@@ -1355,6 +1377,7 @@ export class NostrSocialClient {
       subId === 'folio-my-rx' ||
       subId === 'folio-my-gifts' ||
       subId === 'folio-my-cinv' ||
+      subId === 'folio-my-fadd' ||
       subId === 'folio-hits'
     ) {
       if (!this.rememberEventId(evt.id)) return;
@@ -1385,6 +1408,23 @@ export class NostrSocialClient {
       const inv = sanitizeCoopInvite(parsed);
       if (!inv || inv.fromId === this.playerId) return;
       this.callbacks.onCoopInviteReceived?.(inv);
+      return;
+    }
+
+    if (subId === 'folio-my-fadd') {
+      if (!parsed || typeof parsed !== 'object') return;
+      const msg = parsed as Partial<FriendNoticeWirePayload>;
+      if (msg.type !== 'friend_added_you') return;
+      const summary = sanitizePublicProfileSummary(msg.from);
+      if (!summary || summary.playerId === this.playerId) return;
+      const createdAt = Number.isFinite(msg.createdAt)
+        ? Number(msg.createdAt)
+        : evt.created_at * 1000;
+      this.callbacks.onPersistentFriendAdded?.({
+        noticeId: sanitizeText(msg.noticeId, 64) || `fadd_${evt.id.slice(0, 16)}`,
+        from: summary,
+        createdAt,
+      });
       return;
     }
 

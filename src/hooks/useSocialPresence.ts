@@ -57,17 +57,21 @@ import {
   appendChatMessage,
   isInviteExpired,
   isValidFriendCode,
+  mergeRecommendedFriends,
   normalizeFriendCode,
   removeFriendRecord,
   sanitizeChatHistoryMap,
   sanitizePublicProfileSnapshot,
+  sanitizeRecommendedFriend,
   sortFriendsByPresence,
   updateFriendPresenceInList,
   upsertFriendRecord,
+  upsertRecommendedFriend,
   type ChatMessagePayload,
   type FriendRecord,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
+  type RecommendedFriendEntry,
   type TradeInvitePayload,
 } from '../utils/socialLogic';
 import { normalizeRoomCode } from '../utils/tradeRoomLogic';
@@ -103,6 +107,8 @@ interface StoredSocialExtras {
   sentGuestbookWeekByTarget: Record<string, string>;
   lastSeenGuestbookAt: number;
   lastSeenReactionAt: number;
+  recommendedFriends: RecommendedFriendEntry[];
+  dismissedRecommendedIds: string[];
 }
 
 const DEFAULT_STORED_EXTRAS: StoredSocialExtras = {
@@ -113,6 +119,8 @@ const DEFAULT_STORED_EXTRAS: StoredSocialExtras = {
   sentGuestbookWeekByTarget: {},
   lastSeenGuestbookAt: 0,
   lastSeenReactionAt: 0,
+  recommendedFriends: [],
+  dismissedRecommendedIds: [],
 };
 
 export interface StoredFriendshipHub {
@@ -329,6 +337,18 @@ export function useSocialPresence({
         typeof loaded.lastSeenGuestbookAt === 'number' ? loaded.lastSeenGuestbookAt : 0,
       lastSeenReactionAt:
         typeof loaded.lastSeenReactionAt === 'number' ? loaded.lastSeenReactionAt : 0,
+      recommendedFriends: (Array.isArray(loaded.recommendedFriends) ? loaded.recommendedFriends : [])
+        .map((item) => sanitizeRecommendedFriend(item, playerId))
+        .filter((item): item is RecommendedFriendEntry => Boolean(item)),
+      dismissedRecommendedIds: Array.isArray(loaded.dismissedRecommendedIds)
+        ? Array.from(
+            new Set(
+              loaded.dismissedRecommendedIds
+                .map((id) => normalizeFriendCode(String(id)))
+                .filter(Boolean)
+            )
+          ).slice(-200)
+        : [],
     };
   });
   const extrasRef = useRef(extras);
@@ -415,7 +435,48 @@ export function useSocialPresence({
           const filtered = prev.filter((n) => n.from.playerId !== notice.from.playerId);
           return [notice, ...filtered].slice(0, 5);
         });
+        updateExtras((prev) => {
+          if (friendsRef.current.some((f) => f.playerId === notice.from.playerId)) return prev;
+          const entry: RecommendedFriendEntry = {
+            playerId: notice.from.playerId,
+            summary: notice.from,
+            source: 'added_you',
+            createdAt: notice.createdAt,
+          };
+          return {
+            ...prev,
+            recommendedFriends: upsertRecommendedFriend(prev.recommendedFriends, entry),
+            dismissedRecommendedIds: prev.dismissedRecommendedIds.filter(
+              (id) => id !== notice.from.playerId
+            ),
+          };
+        });
         callbacksRef.current.onFriendAddedByOther?.(notice);
+      },
+      onPersistentFriendAdded: (notice) => {
+        updateExtras((prev) => {
+          if (friendsRef.current.some((f) => f.playerId === notice.from.playerId)) return prev;
+          if (prev.dismissedRecommendedIds.includes(notice.from.playerId)) return prev;
+          const entry: RecommendedFriendEntry = {
+            playerId: notice.from.playerId,
+            summary: notice.from,
+            source: 'added_you',
+            createdAt: notice.createdAt,
+          };
+          const next = upsertRecommendedFriend(prev.recommendedFriends, entry);
+          const sameLen = next.length === prev.recommendedFriends.length;
+          const alreadySame =
+            sameLen &&
+            prev.recommendedFriends.some(
+              (r) =>
+                r.playerId === entry.playerId &&
+                r.source === 'added_you' &&
+                r.createdAt >= entry.createdAt &&
+                r.summary.username === entry.summary.username
+            );
+          if (alreadySame) return prev;
+          return { ...prev, recommendedFriends: next };
+        });
       },
       onTradeInviteReceived: (invite) => {
         setIncomingInvites((prev) => {
@@ -682,6 +743,11 @@ export function useSocialPresence({
             client.updateFriendIds(next.map((f) => f.playerId));
             return next;
           });
+          updateExtras((prev) => ({
+            ...prev,
+            recommendedFriends: prev.recommendedFriends.filter((r) => r.playerId !== cleanCode),
+            dismissedRecommendedIds: prev.dismissedRecommendedIds.filter((id) => id !== cleanCode),
+          }));
 
           setLastSuccess(
             `${found.profile.username} (${found.profile.playerId}) añadido a tu lista de amigos.`
@@ -696,7 +762,7 @@ export function useSocialPresence({
         });
       return true;
     },
-    [status, persistFriends]
+    [status, persistFriends, updateExtras]
   );
 
   const removeFriend = useCallback(
@@ -774,6 +840,21 @@ export function useSocialPresence({
     setFriendNotices((prev) => prev.filter((n) => n.noticeId !== noticeId));
   }, []);
 
+  const dismissRecommendedFriend = useCallback(
+    (rawCode: string) => {
+      const cleanCode = normalizeFriendCode(rawCode);
+      if (!cleanCode) return;
+      updateExtras((prev) => ({
+        ...prev,
+        recommendedFriends: prev.recommendedFriends.filter((r) => r.playerId !== cleanCode),
+        dismissedRecommendedIds: Array.from(
+          new Set([...prev.dismissedRecommendedIds, cleanCode])
+        ).slice(-200),
+      }));
+    },
+    [updateExtras]
+  );
+
   const clearFeedback = useCallback(() => {
     setLastError('');
     setLastSuccess('');
@@ -830,6 +911,32 @@ export function useSocialPresence({
   const totalUnreadChat = Object.values(unreadByFriend).reduce((sum, n) => sum + n, 0);
 
   const myReactionCounts = computeReactionCountsFromMap(extras.receivedReactionsBySender);
+
+  const recommendedFriends = (() => {
+    const existingIds = new Set(friends.map((f) => f.playerId));
+    const dismissedIds = new Set(extras.dismissedRecommendedIds);
+    const guestbookEntries: RecommendedFriendEntry[] = extras.myGuestbookNotes.map((note) => ({
+      playerId: note.fromId,
+      summary: {
+        playerId: note.fromId,
+        username: note.fromName,
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      source: 'guestbook',
+      createdAt: note.createdAt,
+      note: note.text,
+    }));
+    return mergeRecommendedFriends(
+      extras.recommendedFriends,
+      guestbookEntries,
+      existingIds,
+      dismissedIds,
+      playerIdRef.current
+    );
+  })();
 
   const unreadGuestbookCount = extras.myGuestbookNotes.filter(
     (n) => n.createdAt > extras.lastSeenGuestbookAt
@@ -1222,6 +1329,7 @@ export function useSocialPresence({
     friends,
     incomingInvites,
     friendNotices,
+    recommendedFriends,
     chatByFriend,
     unreadByFriend,
     totalUnreadChat,
@@ -1254,6 +1362,7 @@ export function useSocialPresence({
     markChatRead,
     setActiveChatFriendId,
     dismissFriendNotice,
+    dismissRecommendedFriend,
     markExtrasRead,
     deleteMyGuestbookNote,
     toggleReactionOnProfile,

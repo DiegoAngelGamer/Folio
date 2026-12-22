@@ -972,7 +972,8 @@ export function isCardDebuffed(card: PlayingCard, run: DaglatroRunState): boolea
   const boss = getActiveBossSpec(run);
   if (!boss || run.bossDisabled) return false;
   if (
-    hasRuleJoker(run.jokers, 'wf-excalibur-umbra') &&
+    (hasRuleJoker(run.jokers, 'wf-excalibur-umbra') ||
+      hasRuleJoker(run.jokers, 'ubw-saber')) &&
     cardMatchesSuit(card, 'Spades', run.jokers)
   ) {
     return false;
@@ -1132,12 +1133,14 @@ export function rollNaturalJokerEdition(
   const holo = 0.014 * rateMultiplier;
   const ablaze = 0.008 * rateMultiplier;
   const foil = 0.02 * rateMultiplier;
+  const forjada = 0.005 * rateMultiplier;
   if (roll < neg) return 'negative';
   if (roll < neg + lent) return 'lenticular';
   if (roll < neg + lent + poly) return 'polychrome';
   if (roll < neg + lent + poly + holo) return 'holographic';
   if (roll < neg + lent + poly + holo + ablaze) return 'ablaze';
   if (roll < neg + lent + poly + holo + ablaze + foil) return 'foil';
+  if (roll < neg + lent + poly + holo + ablaze + foil + forjada) return 'forjada';
   return 'base';
 }
 
@@ -1159,10 +1162,12 @@ export function rollNaturalPlayingCardEdition(
   const holo = 0.014 * rateMultiplier;
   const ablaze = 0.008 * rateMultiplier;
   const foil = 0.02 * rateMultiplier;
+  const forjada = 0.005 * rateMultiplier;
   if (roll < poly) return 'polychrome';
   if (roll < poly + holo) return 'holographic';
   if (roll < poly + holo + ablaze) return 'ablaze';
   if (roll < poly + holo + ablaze + foil) return 'foil';
+  if (roll < poly + holo + ablaze + foil + forjada) return 'forjada';
   return 'base';
 }
 
@@ -1176,7 +1181,7 @@ const NON_NONE_ENHANCEMENTS: readonly CardEnhancement[] = [
   'gold',
   'lucky',
 ];
-const NON_NONE_SEALS: readonly CardSeal[] = ['red', 'blue', 'gold', 'purple'];
+const NON_NONE_SEALS: readonly CardSeal[] = ['red', 'blue', 'gold', 'purple', 'command'];
 
 export function rollGeneratedPlayingCard(
   run: DaglatroRunState,
@@ -1365,6 +1370,12 @@ export function createActiveJoker(
     bonusMult = 3;
   } else if (spec.id === 'prod-22-de-marzo' && edition === 'base') {
     edition = 'lenticular';
+  } else if (spec.id === 'ubw-saber') {
+    xMult = 1.4;
+  } else if (spec.id === 'ubw-ubw') {
+    xMult = 2;
+  } else if (spec.id === 'ubw-gilgamesh') {
+    xMult = 1.2;
   }
 
   const created: ActiveJoker = {
@@ -1631,7 +1642,10 @@ export function createNewRun(
     run.consumables.push(createConsumable(run, 'spectral', 'hex'));
   } else if (validDeckId === 'folio') {
     const allFolioSpecs = ALL_JOKER_SPECS.filter(
-      (j) => (j.isUmamusume || j.isWarframe || j.isHonkai) && !j.isSecretSurprise
+      (j) =>
+        (j.isUmamusume || j.isWarframe || j.isHonkai || j.isFateUbw) &&
+        !j.isSecretSurprise &&
+        j.rarity !== 'Legendary'
     );
     const unlockedSet = new Set(folioJokerIds ?? []);
     const unlockedPool =
@@ -2361,6 +2375,31 @@ export function playHand(
       if (cardIdx === scoringCards.length - 1) {
         triggers += voltCount * (run.discardsLeft === 0 ? 2 : 1);
       }
+      // Fate: UBW retriggers & Forjada echo
+      const ubwBlackCount = scoringCards.filter(
+        (c) =>
+          !isCardDebuffed(c, run) &&
+          (cardMatchesSuit(c, 'Spades', run.jokers) || cardMatchesSuit(c, 'Clubs', run.jokers))
+      ).length;
+      if (cardIdx === 0 && ubwBlackCount > 0 && ubwBlackCount % 2 === 0 && hasRuleJoker(run.jokers, 'ubw-archer')) {
+        triggers += countRuleJoker(run.jokers, 'ubw-archer');
+      }
+      if (
+        (getCardEnhancement(card) === 'gold' || getCardSeal(card) === 'gold') &&
+        hasRuleJoker(run.jokers, 'ubw-gilgamesh')
+      ) {
+        triggers += countRuleJoker(run.jokers, 'ubw-gilgamesh');
+      }
+      const middlePlayedId = playedCards.length === 3 ? playedCards[1]?.id : null;
+      const hasAssassinTsubame = Boolean(
+        middlePlayedId && card.id === middlePlayedId && hasRuleJoker(run.jokers, 'ubw-assassin')
+      );
+      if (hasAssassinTsubame) {
+        triggers += countRuleJoker(run.jokers, 'ubw-assassin') * 2;
+      }
+      if (getPlayingCardEdition(card) === 'forjada' && !conservativeEstimate && rollChance(1, 2, run.jokers, rng)) {
+        triggers += 1;
+      }
       triggers += duskCount + seltzerCount + eishinRetriggerCount + silverWolf999RetriggerCount;
 
       for (let t = 0; t < triggers; t++) {
@@ -2488,18 +2527,31 @@ export function playHand(
             editionTrigger: 'polychrome',
           });
         } else if (cardEdition === 'ablaze') {
-          chips += 35;
-          mult += 6;
+          chips += 20;
+          mult += 3;
           events.push({
             id: `ev_${seq++}`,
             targetType: 'card',
             targetId: card.id,
             label: `${cardLabel} · En Llamas`,
-            deltaText: '+35 Chips · +6 Mult',
+            deltaText: '+20 Chips · +3 Mult',
             tone: 'mult',
             chipsAfter: chips,
             multAfter: mult,
             editionTrigger: 'ablaze',
+          });
+        } else if (cardEdition === 'forjada') {
+          chips += 12;
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'card',
+            targetId: card.id,
+            label: `${cardLabel} · Forjada`,
+            deltaText: '+12 Chips',
+            tone: 'chips',
+            chipsAfter: chips,
+            multAfter: mult,
+            editionTrigger: 'forjada',
           });
         } else if (cardEdition === 'lenticular') {
           if (getCardEnhancement(card) !== 'stone' && effCardRank === 2) {
@@ -2547,6 +2599,20 @@ export function playHand(
           }
         }
 
+        if (hasAssassinTsubame) {
+          chips += 12;
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'card',
+            targetId: card.id,
+            label: `${cardLabel} · Tsubame Gaeshi`,
+            deltaText: '+12 Chips',
+            tone: 'chips',
+            chipsAfter: chips,
+            multAfter: mult,
+          });
+        }
+
         // Gold Seal: +$3 whenever card is played and scored
         if (cardSeal === 'gold') {
           run.money += 3;
@@ -2560,6 +2626,23 @@ export function playHand(
             chipsAfter: chips,
             multAfter: mult,
           });
+        } else if (cardSeal === 'command') {
+          chips += 15;
+          mult = Number((mult * 1.15).toFixed(2));
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'card',
+            targetId: card.id,
+            label: `${cardLabel} · Sello de Mando`,
+            deltaText: '+15C · X1.15M',
+            tone: 'xmult',
+            chipsAfter: chips,
+            multAfter: mult,
+          });
+          if (t === 0 && run.discardsLeft === 0 && !conservativeEstimate) {
+            const pId = POKER_HAND_SPECS[handName].planetId;
+            run.consumables.push(createConsumable(run, 'planet', pId, true));
+          }
         }
 
         const face = isFaceCard(card, run.jokers);
@@ -3709,6 +3792,9 @@ export function playHand(
       return extra;
     };
 
+    const rinDetonatedIds = new Set<string>();
+    const archerScaledIds = new Set<string>();
+
     for (let jIdx = 0; jIdx < run.jokers.length; jIdx++) {
       const j = run.jokers[jIdx];
       if (j.disabledForHand) continue;
@@ -3780,18 +3866,31 @@ export function playHand(
             editionTrigger: 'polychrome',
           });
         } else if (ed === 'ablaze') {
-          chips = Number(Math.max(0, chips + 35).toFixed(2));
-          mult = Number(Math.max(0, mult + 6).toFixed(2));
+          chips = Number(Math.max(0, chips + 20).toFixed(2));
+          mult = Number(Math.max(0, mult + 3).toFixed(2));
           events.push({
             id: `ev_${seq++}`,
             targetType: 'joker',
             targetId: joker.instanceId,
             label: `${ownName} · En Llamas`,
-            deltaText: '+35 Chips · +6 Mult',
+            deltaText: '+20 Chips · +3 Mult',
             tone: 'mult',
             chipsAfter: chips,
             multAfter: mult,
             editionTrigger: 'ablaze',
+          });
+        } else if (ed === 'forjada') {
+          chips = Number(Math.max(0, chips + 12).toFixed(2));
+          events.push({
+            id: `ev_${seq++}`,
+            targetType: 'joker',
+            targetId: joker.instanceId,
+            label: `${ownName} · Forjada`,
+            deltaText: '+12 Chips',
+            tone: 'chips',
+            chipsAfter: chips,
+            multAfter: mult,
+            editionTrigger: 'forjada',
           });
         } else if (ed === 'lenticular') {
           const rightJoker = run.jokers[jIdx + 1];
@@ -3812,7 +3911,13 @@ export function playHand(
         }
       };
 
-      const jokerActivations = 1 + getLeftJokerRetriggers(jIdx);
+      const forjadaJokerEcho =
+        getJokerEdition(j) === 'forjada' &&
+        !conservativeEstimate &&
+        rollChance(1, 3, run.jokers, rng)
+          ? 1
+          : 0;
+      const jokerActivations = 1 + getLeftJokerRetriggers(jIdx) + forjadaJokerEcho;
       for (let jt = 0; jt < jokerActivations; jt++) {
         if (targetIdx === null) break;
         const sourceJoker = run.jokers[targetIdx];
@@ -4469,6 +4574,145 @@ export function playHand(
           applyXMult(j, displayName, hasDuo ? 3 : 1.75);
           break;
         }
+        // ---- Fate: Unlimited Blade Works L->R Joker Activation ----
+        case 'ubw-shirou': {
+          const forjadaScored = nonDebuffedScoring.filter(
+            (c) => getPlayingCardEdition(c) === 'forjada'
+          ).length;
+          if (forjadaScored > 0) {
+            addFlatChips(j, displayName, forjadaScored * 25);
+            addFlatMult(j, displayName, forjadaScored * 6);
+          }
+          if (!conservativeEstimate && jIdx === targetIdx) {
+            const donor = playedCards.find(
+              (c) =>
+                !isCardDebuffed(c, run) &&
+                (getPlayingCardEdition(c) !== 'base' || getCardEnhancement(c) !== 'none')
+            );
+            const targetInHand = run.hand.find(
+              (c) => getPlayingCardEdition(c) === 'base' && getCardEnhancement(c) === 'none'
+            );
+            if (donor && targetInHand) {
+              const donorEd = getPlayingCardEdition(donor);
+              const donorEnh = getCardEnhancement(donor);
+              if (donorEd !== 'base') targetInHand.edition = donorEd;
+              if (donorEnh !== 'none') targetInHand.enhancement = donorEnh;
+              const deckCopy = run.deck.find((d) => d.id === targetInHand.id);
+              if (deckCopy) {
+                if (donorEd !== 'base') deckCopy.edition = donorEd;
+                if (donorEnh !== 'none') deckCopy.enhancement = donorEnh;
+              }
+              events.push({
+                id: `ev_${seq++}`,
+                targetType: 'joker',
+                targetId: j.instanceId,
+                label: displayName,
+                deltaText: `Trace On → ${formatCardLabel(targetInHand)}`,
+                tone: 'rule',
+                chipsAfter: chips,
+                multAfter: mult,
+              });
+            }
+          }
+          break;
+        }
+        case 'ubw-rin': {
+          if (
+            run.blindType === 'boss' &&
+            isFirstHandOfRound &&
+            sourceJoker.counter > 0
+          ) {
+            const gems = sourceJoker.counter;
+            addFlatMult(j, `${displayName} · Joyas`, gems * 3);
+            const refund = Math.floor(gems / 2);
+            if (!conservativeEstimate) {
+              run.money += refund;
+              rinDetonatedIds.add(sourceJoker.instanceId);
+            }
+            if (refund > 0) {
+              events.push({
+                id: `ev_${seq++}`,
+                targetType: 'joker',
+                targetId: j.instanceId,
+                label: `${displayName} · Joyas`,
+                deltaText: `+$${refund}`,
+                tone: 'money',
+                chipsAfter: chips,
+                multAfter: mult,
+              });
+            }
+          }
+          break;
+        }
+        case 'ubw-saber': {
+          applyXMult(j, displayName, Number(Math.min(3.5, Math.max(1.4, sourceJoker.xMult)).toFixed(2)));
+          break;
+        }
+        case 'ubw-archer': {
+          const forjadaScored = nonDebuffedScoring.filter(
+            (c) => getPlayingCardEdition(c) === 'forjada'
+          ).length;
+          if (!conservativeEstimate && forjadaScored > 0 && !archerScaledIds.has(sourceJoker.instanceId)) {
+            sourceJoker.bonusChips += forjadaScored * 15;
+            archerScaledIds.add(sourceJoker.instanceId);
+          }
+          if (sourceJoker.bonusChips > 0) {
+            addFlatChips(j, displayName, sourceJoker.bonusChips);
+          }
+          const blacks = nonDebuffedScoring.filter(
+            (c) => cardMatchesSuit(c, 'Spades', run.jokers) || cardMatchesSuit(c, 'Clubs', run.jokers)
+          ).length;
+          const reds = nonDebuffedScoring.filter(
+            (c) => cardMatchesSuit(c, 'Hearts', run.jokers) || cardMatchesSuit(c, 'Diamonds', run.jokers)
+          ).length;
+          if (blacks > 0 && blacks % 2 === 0 && reds > 0 && reds % 2 === 0) {
+            applyXMult(j, `${displayName} · Doble Filo`, 1.8);
+          }
+          break;
+        }
+        case 'ubw-rider': {
+          const stoneScored = nonDebuffedScoring.filter(
+            (c) => getCardEnhancement(c) === 'stone'
+          ).length;
+          for (let s = 0; s < stoneScored; s++) {
+            applyXMult(j, `${displayName} · Piedra`, 1.2);
+          }
+          if (!conservativeEstimate && jIdx === targetIdx) {
+            const scoringIds = new Set(scoringCards.map((c) => c.id));
+            for (const pc of playedCards) {
+              if (!scoringIds.has(pc.id) && isFaceCard(pc, run.jokers) && getCardEnhancement(pc) !== 'stone') {
+                pc.enhancement = 'stone';
+                const dk = run.deck.find((d) => d.id === pc.id);
+                if (dk) dk.enhancement = 'stone';
+                events.push({
+                  id: `ev_${seq++}`,
+                  targetType: 'joker',
+                  targetId: j.instanceId,
+                  label: `${displayName} · Petrifica`,
+                  deltaText: `${formatCardLabel(pc)} → Stone`,
+                  tone: 'rule',
+                  chipsAfter: chips,
+                  multAfter: mult,
+                });
+              }
+            }
+          }
+          break;
+        }
+        case 'ubw-gilgamesh': {
+          const over = Math.max(0, run.money - 10);
+          const gMult = Number(Math.min(4, Math.max(1.2, 1.2 + over * 0.05)).toFixed(2));
+          applyXMult(j, displayName, gMult);
+          break;
+        }
+        case 'ubw-ubw': {
+          const enhancedDeckCount = run.deck.filter(
+            (c) => getPlayingCardEdition(c) !== 'base' || getCardEnhancement(c) !== 'none'
+          ).length;
+          const ubwFactor = Number(Math.min(10, 2 + enhancedDeckCount * 0.12).toFixed(2));
+          applyXMult(j, displayName, ubwFactor);
+          break;
+        }
         // ---- Honkai: Star Rail L->R Joker Activation ----
         case 'hsr-firefly': {
           const all2To10 =
@@ -4644,6 +4888,14 @@ export function playHand(
       applyOwnJokerEdition(j);
     }
 
+    if (!conservativeEstimate && rinDetonatedIds.size > 0) {
+      for (const jk of run.jokers) {
+        if (rinDetonatedIds.has(jk.instanceId)) {
+          jk.counter = 0;
+        }
+      }
+    }
+
     // Observatory Voucher: Planet cards in consumables give X1.5 Mult when their poker hand is played
     if (hasVoucher(run, 'observatory')) {
       for (const c of run.consumables) {
@@ -4702,7 +4954,44 @@ export function playHand(
     });
   }
 
-  const handScore = Math.round(chips * mult);
+  let handScore = Math.round(chips * mult);
+  // Lancer (Gáe Bolg): once per round, if score < 65% of target with Hearts or Diamonds scored, reverse fate (X2 total)
+  const scoringIdSetForLancer = new Set(evalRes.scoringCardIds);
+  const hasRedScoredForLancer = playedCards.some(
+    (c) =>
+      scoringIdSetForLancer.has(c.id) &&
+      !isCardDebuffed(c, run) &&
+      (cardMatchesSuit(c, 'Hearts', run.jokers) || cardMatchesSuit(c, 'Diamonds', run.jokers))
+  );
+  if (
+    !conservativeEstimate &&
+    hasRedScoredForLancer &&
+    run.targetScore > 0 &&
+    handScore < run.targetScore * 0.65
+  ) {
+    for (let idx = 0; idx < run.jokers.length; idx++) {
+      const jk = run.jokers[idx];
+      if (jk.disabledForHand || jk.midasTriggeredThisRound) continue;
+      if (getEffectiveJokerSpecId(run.jokers, idx) !== 'ubw-lancer') continue;
+      jk.midasTriggeredThisRound = true;
+      handScore = Math.round(handScore * 2);
+      const lancerLabel =
+        jk.jokerId === 'ubw-lancer'
+          ? 'Lancer · Gáe Bolg'
+          : `${getAnyJokerSpec(jk.jokerId)?.name ?? 'Copia'} → Gáe Bolg`;
+      events.push({
+        id: `ev_${seq++}`,
+        targetType: 'joker',
+        targetId: jk.instanceId,
+        label: lancerLabel,
+        deltaText: 'X2 Final (Destino invertido)',
+        tone: 'xmult',
+        chipsAfter: chips,
+        multAfter: mult,
+      });
+      if (handScore >= run.targetScore * 0.65) break;
+    }
+  }
   run.roundScore += handScore;
   run.lastPlayedScore = handScore;
   run.lastPlayedHandName = handName;
@@ -4796,6 +5085,33 @@ export function playHand(
         chipsAfter: chips,
         multAfter: mult,
         editionTrigger: 'ablaze',
+      });
+    }
+    // Unlimited Blade Works (Legendary): 1 in 2 chance after hand to project Forjada onto 1 scored base-edition card
+    for (let jIdx = 0; jIdx < run.jokers.length; jIdx++) {
+      const jk = run.jokers[jIdx];
+      if (jk.disabledForHand) continue;
+      const eff = getEffectiveJokerSpecId(run.jokers, jIdx);
+      if (eff !== 'ubw-ubw') continue;
+      if (!rollChance(1, 2, run.jokers, rng)) continue;
+      const candidates = survivingPlayed.filter(
+        (c) => !isCardDebuffed(c, run) && getPlayingCardEdition(c) === 'base'
+      );
+      if (candidates.length === 0) continue;
+      const chosen = pickRandom(candidates, rng);
+      chosen.edition = 'forjada';
+      const deckCard = run.deck.find((d) => d.id === chosen.id);
+      if (deckCard) deckCard.edition = 'forjada';
+      events.push({
+        id: `ev_${seq++}`,
+        targetType: 'joker',
+        targetId: jk.instanceId,
+        label: 'Unlimited Blade Works',
+        deltaText: `${formatCardLabel(chosen)} · Forjada`,
+        tone: 'rule',
+        chipsAfter: chips,
+        multAfter: mult,
+        editionTrigger: 'forjada',
       });
     }
   }
@@ -5028,6 +5344,31 @@ export function discardCardsWithFeedback(
   for (const c of discarded) {
     if (!isCardDebuffed(c, run) && getCardSeal(c) === 'purple') {
       addRandomConsumableIfRoom(run, 'tarot', rng);
+    }
+  }
+
+  // Caster (Rule Breaker): discarding 4+ cards of 3+ distinct suits stamps Command Seal on 1 unsealed card in hand and grants +$4
+  if (discarded.length >= 4 && hasRuleJoker(run.jokers, 'ubw-caster')) {
+    const nonStoneDisc = discarded.filter((c) => getCardEnhancement(c) !== 'stone');
+    const baseSuits = new Set(
+      nonStoneDisc.filter((c) => getCardEnhancement(c) !== 'wild').map((c) => c.suit)
+    );
+    const wildDiscCount = nonStoneDisc.filter((c) => getCardEnhancement(c) === 'wild').length;
+    const distinctDiscSuits = Math.min(4, baseSuits.size + wildDiscCount);
+    if (distinctDiscSuits >= 3) {
+      for (let i = 0; i < run.jokers.length; i++) {
+        const caster = run.jokers[i];
+        if (caster.disabledForHand) continue;
+        if (getEffectiveJokerSpecId(run.jokers, i) !== 'ubw-caster') continue;
+        const target = run.hand.find((c) => getCardSeal(c) === 'none');
+        if (target) {
+          target.seal = 'command';
+          const deckCopy = run.deck.find((d) => d.id === target.id);
+          if (deckCopy) deckCopy.seal = 'command';
+        }
+        run.money += 4;
+        pushTrig(caster, target ? 'Sello Mando · +$4' : '+$4', 'money');
+      }
     }
   }
 
@@ -5379,10 +5720,20 @@ function finalizeBlindVictory(
     }
   }
 
-  // Boss defeated tracking & Campfire reset & Umamusume/Warframe/Honkai victory scalers
+  // Fate: UBW end-of-round updates
   for (const j of run.jokers) {
     if (j.jokerId === 'uma-tokai-teio' && run.handsPlayedThisRound === 1) {
       j.xMult = Number((j.xMult + 0.25).toFixed(2));
+    } else if (j.jokerId === 'ubw-rin') {
+      j.counter += 4;
+    } else if (j.jokerId === 'ubw-saber' && run.handsPlayedThisRound <= 2) {
+      j.xMult = Number(Math.min(3.5, Math.max(1.4, j.xMult) + 0.3).toFixed(2));
+    } else if (
+      j.jokerId === 'ubw-lancer' ||
+      j.jokerId === 'bal-123-blueprint' ||
+      j.jokerId === 'bal-138-brainstorm'
+    ) {
+      j.midasTriggeredThisRound = false;
     }
   }
 
@@ -5393,6 +5744,30 @@ function finalizeBlindVictory(
       else if (j.jokerId === 'uma-manhattan-cafe') j.bonusMult += 3;
       else if (resolveWarframeRuleId(j.jokerId) === 'wf-excalibur-umbra') j.midasTriggeredThisRound = false;
       else if (resolveWarframeRuleId(j.jokerId) === 'wf-stalker') j.xMult = Number((j.xMult + 0.2).toFixed(2));
+      else if (j.jokerId === 'ubw-ubw') {
+        // Project a Forged copy of the highest-value deck card + grant 1 Negative Spectral
+        const cardPriority = (c: PlayingCard): number =>
+          (getCardSeal(c) !== 'none' ? 1000 : 0) +
+          (getPlayingCardEdition(c) !== 'base' ? 500 : 0) +
+          (getCardEnhancement(c) !== 'none' ? 250 : 0) +
+          c.extraChips +
+          getCardChipValue(c.rank);
+        const bestCard =
+          run.deck.length > 0
+            ? [...run.deck].sort((a, b) => cardPriority(b) - cardPriority(a))[0]
+            : undefined;
+        if (bestCard) {
+          const cloned: PlayingCard = {
+            ...structuredClone(bestCard),
+            id: nextRunUid(run, 'tr'),
+            edition: 'forjada',
+          };
+          run.deck.push(cloned);
+          onCardAddedToDeck(run);
+        }
+        const specId = pickRandom(SPECTRAL_CARDS, rng).id;
+        run.consumables.push(createConsumable(run, 'spectral', specId, true));
+      }
     }
 
     // Anaglyph Deck: gain a Double Tag after defeating each Boss Blind
@@ -5611,7 +5986,8 @@ export function skipBlindFromSelect(
   rng: RngFn = Math.random,
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): { run: DaglatroRunState; ok: boolean; message: string } {
   if (!canSkipCurrentBlind(prevRun)) {
     return {
@@ -5648,7 +6024,8 @@ export function skipBlindFromSelect(
       rng,
       unlockedUmamusumeIds,
       unlockedWarframeIds,
-      unlockedHonkaiIds
+      unlockedHonkaiIds,
+      unlockedFateUbwIds
     );
     if (opened.ok) {
       opened.run.statusBanner = `Blind omitida (${tagMsg})`;
@@ -5666,7 +6043,8 @@ export function skipCurrentBlind(
   discoveredJokerIds: readonly string[] = [],
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): { run: DaglatroRunState; ok: boolean; message: string } {
   return skipBlindFromSelect(
     prevRun,
@@ -5674,7 +6052,8 @@ export function skipCurrentBlind(
     rng,
     unlockedUmamusumeIds,
     unlockedWarframeIds,
-    unlockedHonkaiIds
+    unlockedHonkaiIds,
+    unlockedFateUbwIds
   );
 }
 
@@ -5684,7 +6063,8 @@ export function skipUpcomingBigBlindFromShop(
   discoveredJokerIds: readonly string[] = [],
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): { run: DaglatroRunState; ok: boolean; message: string } {
   if (prevRun.phase !== 'shop' || prevRun.blindType !== 'small') {
     return {
@@ -5714,7 +6094,8 @@ export function skipUpcomingBigBlindFromShop(
       rng,
       unlockedUmamusumeIds,
       unlockedWarframeIds,
-      unlockedHonkaiIds
+      unlockedHonkaiIds,
+      unlockedFateUbwIds
     );
     if (opened.ok) {
       opened.run.statusBanner = `Big Blind omitida (${tagMsg}) · Siguiente: Boss Blind`;
@@ -5958,13 +6339,15 @@ function pickWeightedPackSpec(
   allowUmamusumePacks = false,
   allowWarframePacks = false,
   allowHonkaiPacks = false,
-  allowFolioPacks = false
+  allowFolioPacks = false,
+  allowFateUbwPacks = false
 ): BoosterPackSpec {
   const pool = BOOSTER_PACK_SPECS.filter((p) => {
     if (excludeId && p.id === excludeId) return false;
     if (p.kind === 'umamusume' && !allowUmamusumePacks) return false;
     if (p.kind === 'warframe' && !allowWarframePacks) return false;
     if (p.kind === 'honkai' && !allowHonkaiPacks) return false;
+    if (p.kind === 'fate-ubw' && !allowFateUbwPacks) return false;
     if (p.kind === 'folio' && !allowFolioPacks) return false;
     return true;
   });
@@ -5982,14 +6365,16 @@ function generateShopPackSlots(
   rng: RngFn = Math.random,
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): ShopPackSlot[] {
   const allowUma = run.mode === 'folio' && unlockedUmamusumeIds.length > 0;
   const allowWarframe = run.mode === 'folio' && unlockedWarframeIds.length > 0;
   const allowHonkai = run.mode === 'folio' && unlockedHonkaiIds.length > 0;
-  const allowFolio = allowUma || allowWarframe || allowHonkai;
-  const p1 = pickWeightedPackSpec(null, rng, allowUma, allowWarframe, allowHonkai, allowFolio);
-  const p2 = pickWeightedPackSpec(p1.id, rng, allowUma, allowWarframe, allowHonkai, allowFolio);
+  const allowFateUbw = run.mode === 'folio' && unlockedFateUbwIds.length > 0;
+  const allowFolio = allowUma || allowWarframe || allowHonkai || allowFateUbw;
+  const p1 = pickWeightedPackSpec(null, rng, allowUma, allowWarframe, allowHonkai, allowFolio, allowFateUbw);
+  const p2 = pickWeightedPackSpec(p1.id, rng, allowUma, allowWarframe, allowHonkai, allowFolio, allowFateUbw);
 
   return [
     {
@@ -6089,7 +6474,8 @@ export function enterShopFromCashOut(
   rng: RngFn = Math.random,
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): DaglatroRunState {
   if (prevRun.phase !== 'cash_out') return prevRun;
   const run: DaglatroRunState = structuredClone(prevRun);
@@ -6107,7 +6493,8 @@ export function enterShopFromCashOut(
     rng,
     unlockedUmamusumeIds,
     unlockedWarframeIds,
-    unlockedHonkaiIds
+    unlockedHonkaiIds,
+    unlockedFateUbwIds
   );
 
   // Consume next_shop pending Skip Tags
@@ -6223,10 +6610,10 @@ export function enterShopFromCashOut(
 
   run.statusBanner = run.pendingFireflyEPick
     ? 'Firefly E: elige 2 Comodines para sacrificar (1 regresará con Edición)'
+    : run.mode === 'folio'
+    ? `Tienda Folio · ${discoveredJokerIds.length}/150 Balatro · ${unlockedUmamusumeIds.length}/38 Uma · ${unlockedWarframeIds.length}/25 WF · ${unlockedHonkaiIds.length}/${HONKAI_STANDARD_JOKER_COUNT} HSR · ${unlockedFateUbwIds.length}/10 UBW`
     : discoveredJokerIds.length === 0
     ? 'Tienda · Abre Sobres de Balatro en el juego base para desbloquear Comodines'
-    : run.mode === 'folio'
-    ? `Tienda Folio · ${discoveredJokerIds.length}/150 Balatro · ${unlockedUmamusumeIds.length}/38 Uma · ${unlockedWarframeIds.length}/25 WF · ${unlockedHonkaiIds.length}/${HONKAI_STANDARD_JOKER_COUNT} HSR`
     : `Tienda · ${discoveredJokerIds.length}/150 Comodines desbloqueados`;
   return run;
 }
@@ -6266,19 +6653,34 @@ function getEligibleJokerForPoolCreation(
   run: DaglatroRunState,
   discoveredJokerIds: readonly string[],
   rng: RngFn,
-  preferredRarity?: JokerSpec['rarity']
+  preferredRarity?: JokerSpec['rarity'],
+  unlockedFateUbwIds: readonly string[] = []
 ): JokerSpec | null {
   const allowLegendary = preferredRarity === 'Legendary';
   const poolFilter = (s: JokerSpec | undefined): s is JokerSpec =>
     s !== undefined && (allowLegendary || s.rarity !== 'Legendary');
+  const showman = hasRuleJoker(run.jokers, 'bal-121-showman');
+  const ownedIds = new Set(run.jokers.map((j) => j.jokerId));
+  const folioLegendaries =
+    allowLegendary && run.mode === 'folio'
+      ? Array.from(new Set(unlockedFateUbwIds))
+          .map((id) => getAnyJokerSpec(id))
+          .filter((s): s is JokerSpec => Boolean(s && s.rarity === 'Legendary'))
+      : [];
 
   if (preferredRarity) {
     const exact = getEligibleDiscoveredJokersForShop(run, discoveredJokerIds, new Set(), preferredRarity);
+    if (allowLegendary && folioLegendaries.length > 0) {
+      const eligibleFolioLegs = folioLegendaries.filter((s) => showman || !ownedIds.has(s.id));
+      const combined = [...exact, ...eligibleFolioLegs];
+      if (combined.length > 0) return pickRandom(combined, rng);
+    }
     if (exact.length > 0) return pickRandom(exact, rng);
     const anyExactRarity = discoveredJokerIds
       .map((id) => JOKER_MAP[id])
       .filter((s): s is JokerSpec => poolFilter(s) && s.rarity === preferredRarity);
-    if (anyExactRarity.length > 0) return pickRandom(anyExactRarity, rng);
+    const combinedAny = [...anyExactRarity, ...folioLegendaries];
+    if (combinedAny.length > 0) return pickRandom(combinedAny, rng);
   }
   const eligible = getEligibleDiscoveredJokersForShop(run, discoveredJokerIds, new Set());
   if (eligible.length > 0) return pickWeightedJokerByRarity(eligible, rng);
@@ -6720,7 +7122,8 @@ function openBoosterPackSpec(
   rng: RngFn = Math.random,
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): {
   run: DaglatroRunState;
   newlyDiscoveredJokerIds: string[];
@@ -6772,17 +7175,31 @@ function openBoosterPackSpec(
       message: 'No tienes cartas de Honkai: Star Rail desbloqueadas. Abre Sobres de HSR en el juego base.',
     };
   }
+  const unlockedFateSpecs = Array.from(new Set(unlockedFateUbwIds))
+    .map((id) => getAnyJokerSpec(id))
+    .filter((j): j is JokerSpec => Boolean(j && j.isFateUbw));
+  const unlockedFateRegularSpecs = unlockedFateSpecs.filter((j) => j.rarity !== 'Legendary');
+  const unlockedFateLegendSpecs = unlockedFateSpecs.filter((j) => j.rarity === 'Legendary');
+  if (spec.kind === 'fate-ubw' && unlockedFateSpecs.length === 0) {
+    return {
+      run,
+      newlyDiscoveredJokerIds: [],
+      ok: false,
+      message: 'No tienes cartas de Fate: UBW desbloqueadas. Abre Sobres de Fate: UBW en el juego base.',
+    };
+  }
   const unlockedFolioSpecs = [
     ...unlockedUmaSpecs,
     ...unlockedWarframeSpecs,
     ...unlockedHonkaiSpecs,
+    ...(unlockedFateRegularSpecs.length > 0 ? unlockedFateRegularSpecs : unlockedFateSpecs),
   ];
   if (spec.kind === 'folio' && unlockedFolioSpecs.length === 0) {
     return {
       run,
       newlyDiscoveredJokerIds: [],
       ok: false,
-      message: 'No tienes cartas de Modo Folio desbloqueadas (Umamusume, Warframe u HSR).',
+      message: 'No tienes cartas de Modo Folio desbloqueadas (Umamusume, Warframe, HSR o Fate: UBW).',
     };
   }
 
@@ -6818,6 +7235,20 @@ function openBoosterPackSpec(
         });
         continue;
       }
+      if (
+        unlockedFateLegendSpecs.length > 0 &&
+        (showman || (!ownedJokerIds.has('ubw-ubw') && !seenInPack.has('ubw-ubw'))) &&
+        rng() < 0.02
+      ) {
+        seenInPack.add('ubw-ubw');
+        options.push({
+          optionId: nextRunUid(run, 'opt'),
+          kind: 'joker',
+          jokerId: 'ubw-ubw',
+          edition: rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular'),
+        });
+        continue;
+      }
       let pool = unlockedFolioSpecs.filter(
         (j) => showman || (!ownedJokerIds.has(j.id) && !seenInPack.has(j.id))
       );
@@ -6836,6 +7267,39 @@ function openBoosterPackSpec(
       const edition = picked.isPrime
         ? rollGuaranteedWarframePrimeEdition(rng)
         : rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
+      seenInPack.add(picked.id);
+      options.push({
+        optionId: nextRunUid(run, 'opt'),
+        kind: 'joker',
+        jokerId: picked.id,
+        edition,
+      });
+    } else if (spec.kind === 'fate-ubw') {
+      if (
+        unlockedFateLegendSpecs.length > 0 &&
+        (showman || (!ownedJokerIds.has('ubw-ubw') && !seenInPack.has('ubw-ubw'))) &&
+        rng() < 0.035
+      ) {
+        seenInPack.add('ubw-ubw');
+        options.push({
+          optionId: nextRunUid(run, 'opt'),
+          kind: 'joker',
+          jokerId: 'ubw-ubw',
+          edition: rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular'),
+        });
+        continue;
+      }
+      const baseFatePool =
+        unlockedFateRegularSpecs.length > 0 ? unlockedFateRegularSpecs : unlockedFateSpecs;
+      let pool = baseFatePool.filter(
+        (j) => showman || (!ownedJokerIds.has(j.id) && !seenInPack.has(j.id))
+      );
+      if (pool.length === 0) {
+        pool = baseFatePool.filter((j) => showman || !seenInPack.has(j.id));
+      }
+      if (pool.length === 0) pool = baseFatePool;
+      const picked = pickWeightedFolioJoker(pool, rng);
+      const edition = rollNaturalJokerEdition(rng, true, rateMult, run.deckId === 'lenticular');
       seenInPack.add(picked.id);
       options.push({
         optionId: nextRunUid(run, 'opt'),
@@ -7039,7 +7503,8 @@ export function openShopBoosterPack(
   rng: RngFn = Math.random,
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): {
   run: DaglatroRunState;
   newlyDiscoveredJokerIds: string[];
@@ -7068,7 +7533,8 @@ export function openShopBoosterPack(
     rng,
     unlockedUmamusumeIds,
     unlockedWarframeIds,
-    unlockedHonkaiIds
+    unlockedHonkaiIds,
+    unlockedFateUbwIds
   );
   if (!opened.ok) {
     return { run: prevRun, newlyDiscoveredJokerIds: [], ok: false, message: opened.message };
@@ -7086,7 +7552,8 @@ function finishBoosterOrAdvanceQueue(
   rng: RngFn,
   unlockedUmamusumeIds: readonly string[],
   unlockedWarframeIds: readonly string[],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): void {
   run.openedBooster = null;
   while (run.queuedFreePackIds.length > 0) {
@@ -7098,7 +7565,8 @@ function finishBoosterOrAdvanceQueue(
       rng,
       unlockedUmamusumeIds,
       unlockedWarframeIds,
-      unlockedHonkaiIds
+      unlockedHonkaiIds,
+      unlockedFateUbwIds
     );
     if (opened.ok) {
       return;
@@ -7116,7 +7584,8 @@ export function pickBoosterOption(
   discoveredJokerIds: readonly string[] = [],
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): {
   run: DaglatroRunState;
   ok: boolean;
@@ -7172,9 +7641,14 @@ export function pickBoosterOption(
     effect = buildConsumableVisualEffect('planet', opt.planetId, prevRun, run, [], true);
   } else if (opt.kind === 'spectral') {
     const sSpec = SPECTRAL_MAP[opt.spectralId];
+    const hasFolioSoul =
+      opt.spectralId === 'the-soul' &&
+      prevRun.mode === 'folio' &&
+      unlockedFateUbwIds.includes('ubw-ubw');
     if (
       (opt.spectralId === 'wraith' || opt.spectralId === 'the-soul') &&
-      discoveredJokerIds.length === 0
+      discoveredJokerIds.length === 0 &&
+      !hasFolioSoul
     ) {
       return {
         run: prevRun,
@@ -7206,7 +7680,8 @@ export function pickBoosterOption(
         selectedPackCardIds,
         rng,
         discoveredJokerIds,
-        initialBooster.packHand
+        initialBooster.packHand,
+        unlockedFateUbwIds
       );
       if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
       Object.assign(run, applied.run);
@@ -7218,7 +7693,8 @@ export function pickBoosterOption(
         [],
         rng,
         discoveredJokerIds,
-        initialBooster.packHand
+        initialBooster.packHand,
+        unlockedFateUbwIds
       );
       if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
       Object.assign(run, applied.run);
@@ -7346,7 +7822,8 @@ export function pickBoosterOption(
         rng,
         unlockedUmamusumeIds,
         unlockedWarframeIds,
-        unlockedHonkaiIds
+        unlockedHonkaiIds,
+        unlockedFateUbwIds
       );
     }
   } else {
@@ -7356,7 +7833,8 @@ export function pickBoosterOption(
       rng,
       unlockedUmamusumeIds,
       unlockedWarframeIds,
-      unlockedHonkaiIds
+      unlockedHonkaiIds,
+      unlockedFateUbwIds
     );
   }
   return {
@@ -7375,7 +7853,8 @@ export function skipBoosterPack(
   discoveredJokerIds: readonly string[] = [],
   unlockedUmamusumeIds: readonly string[] = [],
   unlockedWarframeIds: readonly string[] = [],
-  unlockedHonkaiIds: readonly string[] = []
+  unlockedHonkaiIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): DaglatroRunState {
   if (
     prevRun.phase !== 'booster_open' ||
@@ -7396,7 +7875,8 @@ export function skipBoosterPack(
     rng,
     unlockedUmamusumeIds,
     unlockedWarframeIds,
-    unlockedHonkaiIds
+    unlockedHonkaiIds,
+    unlockedFateUbwIds
   );
   run.statusBanner = 'Sobre omitido';
   return run;
@@ -7756,7 +8236,8 @@ function applySpectralEffectDetailed(
   selectedHandCardIds: readonly string[],
   rng: RngFn = Math.random,
   discoveredJokerIds: readonly string[] = [],
-  packHandOverride?: PlayingCard[]
+  packHandOverride?: PlayingCard[],
+  unlockedFateUbwIds: readonly string[] = []
 ): { run: DaglatroRunState; ok: boolean; message: string } {
   const run: DaglatroRunState = structuredClone(prevRun);
   const spec = SPECTRAL_MAP[spectralId];
@@ -7966,7 +8447,9 @@ function applySpectralEffectDetailed(
       break;
     }
     case 'the-soul': {
-      if (discoveredJokerIds.length === 0) {
+      const hasFolioSoul =
+        run.mode === 'folio' && unlockedFateUbwIds.includes('ubw-ubw');
+      if (discoveredJokerIds.length === 0 && !hasFolioSoul) {
         return {
           run: prevRun,
           ok: false,
@@ -7980,7 +8463,13 @@ function applySpectralEffectDetailed(
           message: `Máximo ${getJokerSlotLimit(run.jokers, run.vouchers, run.deckId)} Comodines equipados.`,
         };
       }
-      const picked = getEligibleJokerForPoolCreation(run, discoveredJokerIds, rng, 'Legendary');
+      const picked = getEligibleJokerForPoolCreation(
+        run,
+        discoveredJokerIds,
+        rng,
+        'Legendary',
+        unlockedFateUbwIds
+      );
       if (!picked) {
         return { run: prevRun, ok: false, message: 'No hay Comodines descubiertos disponibles.' };
       }
@@ -8015,9 +8504,18 @@ export function applySpectralEffect(
   spectralId: SpectralId,
   selectedHandCardIds: readonly string[],
   rng: RngFn = Math.random,
-  discoveredJokerIds: readonly string[] = []
+  discoveredJokerIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): { run: DaglatroRunState; ok: boolean; message: string } {
-  return applySpectralEffectDetailed(prevRun, spectralId, selectedHandCardIds, rng, discoveredJokerIds);
+  return applySpectralEffectDetailed(
+    prevRun,
+    spectralId,
+    selectedHandCardIds,
+    rng,
+    discoveredJokerIds,
+    undefined,
+    unlockedFateUbwIds
+  );
 }
 
 function buildConsumableVisualEffect(
@@ -8139,7 +8637,8 @@ export function useConsumableFromSlot(
   instanceId: string,
   selectedHandCardIds: readonly string[],
   rng: RngFn = Math.random,
-  discoveredJokerIds: readonly string[] = []
+  discoveredJokerIds: readonly string[] = [],
+  unlockedFateUbwIds: readonly string[] = []
 ): {
   run: DaglatroRunState;
   ok: boolean;
@@ -8249,7 +8748,8 @@ export function useConsumableFromSlot(
       selectedHandCardIds,
       rng,
       discoveredJokerIds,
-      packHandOverride
+      packHandOverride,
+      unlockedFateUbwIds
     );
     if (!applied.ok) return { run: prevRun, ok: false, message: applied.message };
     const effect = buildConsumableVisualEffect(
@@ -8656,6 +9156,37 @@ export function getJokerLiveBadge(joker: ActiveJoker, run: DaglatroRunState): st
       );
       return hasDuo ? 'X3 DÚO' : 'X1.75 Mult';
     }
+    // ---- Fate: Unlimited Blade Works Live Badges ----
+    case 'ubw-shirou': {
+      const forjadaDeck = run.deck.filter((c) => getPlayingCardEdition(c) === 'forjada').length;
+      return `${forjadaDeck} Forjada`;
+    }
+    case 'ubw-rin':
+      return `$${joker.counter} Joya (+${joker.counter * 3}M)`;
+    case 'ubw-saber':
+      return `X${Number(Math.min(3.5, Math.max(1.4, joker.xMult)).toFixed(2))} Mult`;
+    case 'ubw-archer':
+      return joker.bonusChips > 0 ? `+${joker.bonusChips}C` : 'Par/Par X1.8';
+    case 'ubw-lancer':
+      return joker.midasTriggeredThisRound ? 'Usada' : 'Lista X2';
+    case 'ubw-caster':
+      return '4 desc. → Mando';
+    case 'ubw-rider': {
+      const stoneDeck = run.deck.filter((c) => getCardEnhancement(c) === 'stone').length;
+      return `${stoneDeck} Stone · X1.2`;
+    }
+    case 'ubw-gilgamesh': {
+      const over = Math.max(0, run.money - 10);
+      return `X${Number(Math.min(4, Math.max(1.2, 1.2 + over * 0.05)).toFixed(2))} Mult`;
+    }
+    case 'ubw-assassin':
+      return '3 cartas · +12C ×3';
+    case 'ubw-ubw': {
+      const enhancedCount = run.deck.filter(
+        (c) => getPlayingCardEdition(c) !== 'base' || getCardEnhancement(c) !== 'none'
+      ).length;
+      return `X${Number(Math.min(10, 2 + enhancedCount * 0.12).toFixed(2))} Mult`;
+    }
     // ---- Honkai: Star Rail Live Badges ----
     case 'hsr-robin':
       return `+${joker.bonusMult} Mult (${Math.min(5, joker.counter)}/5)`;
@@ -8708,8 +9239,8 @@ const VALID_DAGLATRO_PHASES = new Set<DaglatroPhase>([
   'victory',
   'game_over',
 ]);
-const VALID_JOKER_EDITIONS = new Set<CardEdition>(['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze', 'lenticular']);
-const VALID_CARD_EDITIONS = new Set<PlayingCardEdition>(['base', 'foil', 'holographic', 'polychrome', 'ablaze', 'lenticular']);
+const VALID_JOKER_EDITIONS = new Set<CardEdition>(['base', 'foil', 'holographic', 'polychrome', 'negative', 'ablaze', 'lenticular', 'forjada']);
+const VALID_CARD_EDITIONS = new Set<PlayingCardEdition>(['base', 'foil', 'holographic', 'polychrome', 'ablaze', 'lenticular', 'forjada']);
 const VALID_CARD_ENHANCEMENTS = new Set<CardEnhancement>([
   'none',
   'bonus',
@@ -8721,7 +9252,7 @@ const VALID_CARD_ENHANCEMENTS = new Set<CardEnhancement>([
   'gold',
   'lucky',
 ]);
-const VALID_CARD_SEALS = new Set<CardSeal>(['none', 'red', 'blue', 'gold', 'purple']);
+const VALID_CARD_SEALS = new Set<CardSeal>(['none', 'red', 'blue', 'gold', 'purple', 'command']);
 const VALID_SUITS = new Set<Suit>(SUITS);
 const VALID_POKER_HANDS = new Set<PokerHandName>(POKER_HAND_ORDER);
 
@@ -9310,6 +9841,7 @@ export function computeDaglatroStatsFromTransition(
               j.jokerId.startsWith('uma-') ||
               j.jokerId.startsWith('wf-') ||
               j.jokerId.startsWith('hsr-') ||
+              j.jokerId.startsWith('ubw-') ||
               j.jokerId.startsWith('prod-hsr-') ||
               j.jokerId === 'prod-22-de-marzo'
           )

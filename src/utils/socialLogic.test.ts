@@ -16,13 +16,16 @@ import {
   isValidFriendCode,
   MAX_CHAT_HISTORY_PER_FRIEND,
   MAX_CHAT_TEXT_LEN,
+  mergeRecommendedFriends,
   normalizeFriendCode,
   sanitizeChatHistoryMap,
   sanitizeChatMessage,
   sanitizePublicProfileSnapshot,
+  sanitizeRecommendedFriend,
   sortFriendsByPresence,
   updateFriendPresenceInList,
   upsertFriendRecord,
+  upsertRecommendedFriend,
   type ChatMessagePayload,
   type FriendRecord,
 } from './socialLogic';
@@ -325,4 +328,107 @@ test('packCatalog categorizes every pack into non-empty groups and moves VTubers
   const baseIds = baseGroups.flatMap((g) => g.packs.map((p) => p.id));
   assert.equal(baseIds.includes('vtubers'), false);
 });
+
+test('profilePanelStyle defaults to theme and recommendedFriends merges cleanly', () => {
+  const fresh = createDefaultPlayerProfile('Rex');
+  assert.equal(fresh.profilePanelStyle, 'theme');
+
+  const cleanedDefault = sanitizePublicProfileSnapshot({ playerId: 'FL-AAAA-BBBB', username: 'Rex' });
+  assert.equal(cleanedDefault?.profilePanelStyle, 'theme');
+
+  const cleanedClassic = sanitizePublicProfileSnapshot({
+    playerId: 'FL-AAAA-BBBB',
+    username: 'Rex',
+    profilePanelStyle: 'classic',
+  });
+  assert.equal(cleanedClassic?.profilePanelStyle, 'classic');
+
+  const added = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-CCCC-DDDD',
+        username: 'Mythra',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'added_you',
+      createdAt: 1000,
+    },
+    'FL-AAAA-BBBB'
+  );
+  assert.ok(added);
+  assert.equal(sanitizeRecommendedFriend({ summary: { playerId: 'FL-AAAA-BBBB', username: 'Me' } }, 'FL-AAAA-BBBB'), null);
+
+  const guestSame = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-CCCC-DDDD',
+        username: 'Mythra',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'guestbook',
+      createdAt: 2000,
+      note: '¡Buena vitrina!',
+    },
+    'FL-AAAA-BBBB'
+  );
+  const guestOther = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-EEEE-FFFF',
+        username: 'Mio',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'guestbook',
+      createdAt: 3000,
+      note: 'Hola!',
+    },
+    'FL-AAAA-BBBB'
+  );
+  const friendAlready = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-GGGG-HHHH',
+        username: 'Noah',
+        avatar: null,
+        equippedBadgeIds: [],
+        showBadges: false,
+      },
+      source: 'added_you',
+      createdAt: 4000,
+    },
+    'FL-AAAA-BBBB'
+  );
+  assert.ok(guestSame && guestOther && friendAlready);
+
+  const stored = upsertRecommendedFriend(upsertRecommendedFriend([], added), friendAlready);
+  const merged = mergeRecommendedFriends(
+    stored,
+    [guestSame, guestOther],
+    new Set(['FL-GGGG-HHHH']),
+    new Set(),
+    'FL-AAAA-BBBB'
+  );
+  assert.equal(merged.length, 2);
+  // 'added_you' always ranks ahead of 'guestbook' even if older, and is not downgraded by a guestbook note
+  assert.equal(merged[0].playerId, 'FL-CCCC-DDDD');
+  assert.equal(merged[0].source, 'added_you');
+  assert.equal(merged[1].playerId, 'FL-EEEE-FFFF');
+
+  // Dismissed players are excluded
+  const afterDismiss = mergeRecommendedFriends(
+    stored,
+    [guestSame, guestOther],
+    new Set(['FL-GGGG-HHHH']),
+    new Set(['FL-CCCC-DDDD']),
+    'FL-AAAA-BBBB'
+  );
+  assert.deepEqual(afterDismiss.map((r) => r.playerId), ['FL-EEEE-FFFF']);
+});
+
 

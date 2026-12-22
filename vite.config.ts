@@ -69,6 +69,18 @@ export default defineConfig(() => {
             if (id.includes('/src/data/pokemonCatalog') || id.includes('/src/data/pokemonStats')) {
               return 'catalog-pokemon';
             }
+            if (id.includes('/src/data/matematicasCatalog')) {
+              return 'catalog-matematicas';
+            }
+            if (id.includes('/src/data/vtubersCatalog')) {
+              return 'catalog-vtubers';
+            }
+            if (id.includes('/src/data/fateUbwCatalog')) {
+              return 'catalog-fate';
+            }
+            if (id.includes('/src/data/daglatroCatalog')) {
+              return 'catalog-daglatro';
+            }
             return undefined;
           },
         },

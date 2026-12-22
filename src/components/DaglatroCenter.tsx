@@ -167,6 +167,7 @@ interface DaglatroCenterProps {
   unlockedUmamusumeIds?: string[];
   unlockedWarframeIds?: string[];
   unlockedHonkaiIds?: string[];
+  unlockedFateUbwIds?: string[];
   onOpenHelp?: () => void;
   onReplayTutorial?: () => void;
   onUnmuteMasterIfNeeded?: () => void;
@@ -294,6 +295,8 @@ function getJokerEditionGlowCls(edition: CardEdition, faceDown = false): string 
       return 'daglatro-joker-ablaze-glow';
     case 'lenticular':
       return 'daglatro-joker-lenticular-glow';
+    case 'forjada':
+      return 'daglatro-joker-foil-glow';
     default:
       return '';
   }
@@ -314,6 +317,8 @@ function getJokerEditionOverlayCls(edition: CardEdition, faceDown = false): stri
       return 'daglatro-ablaze-sweep';
     case 'lenticular':
       return 'daglatro-lenticular-sweep';
+    case 'forjada':
+      return 'daglatro-foil-sweep';
     default:
       return '';
   }
@@ -372,6 +377,7 @@ const EDITION_BADGE_CLS: Record<Exclude<CardEdition, 'base'>, string> = {
   negative: 'bg-[#0B0F17] text-[#67E8F9] border border-[#22D3EE]/80',
   ablaze: 'bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#FACC15] text-[#111316] border border-[#FEF08A]/90 shadow-[0_0_12px_rgba(249,115,22,0.72)]',
   lenticular: 'bg-gradient-to-r from-[#F43F5E] via-[#A855F7] to-[#FACC15] text-white border border-[#FDA4AF]/90 shadow-[0_0_12px_rgba(244,63,94,0.68)]',
+  forjada: 'bg-gradient-to-r from-[#0F172A] via-[#0284C7] to-[#DC2626] text-[#E0F2FE] border border-[#7DD3FC]/85 shadow-[0_0_12px_rgba(56,189,248,0.65)]',
 };
 
 const ENHANCEMENT_BADGE_CLS: Record<Exclude<CardEnhancement, 'none'>, string> = {
@@ -502,6 +508,11 @@ function PlayingCardTile({
           backgroundImage:
             'repeating-linear-gradient(90deg, rgba(244,63,94,0.24) 0px, rgba(56,189,248,0.24) 3px), linear-gradient(130deg, rgba(244,63,94,0.38), rgba(168,85,247,0.34), rgba(250,204,21,0.32))',
         }
+      : edition === 'forjada'
+      ? {
+          backgroundImage:
+            'repeating-linear-gradient(-45deg, rgba(125,211,252,0.26) 0px, rgba(125,211,252,0.26) 2px, transparent 2px, transparent 7px), linear-gradient(135deg, rgba(2,132,199,0.36), rgba(220,38,38,0.28))',
+        }
       : undefined;
 
   const editionRingCls =
@@ -515,6 +526,8 @@ function PlayingCardTile({
       ? 'ring-2 ring-[#F97316] shadow-[0_0_16px_rgba(249,115,22,0.72),0_0_28px_rgba(220,38,38,0.46)]'
       : edition === 'lenticular'
       ? 'ring-2 ring-[#F43F5E] shadow-[0_0_16px_rgba(244,63,94,0.72),0_0_26px_rgba(168,85,247,0.48)]'
+      : edition === 'forjada'
+      ? 'ring-2 ring-[#38BDF8] shadow-[0_0_14px_rgba(56,189,248,0.7),0_0_24px_rgba(220,38,38,0.4)]'
       : '';
 
   const tooltipParts: string[] = [isStone ? 'Stone Card (+50 Chips)' : `${rankStr}${symbol}`];
@@ -657,6 +670,13 @@ function PlayingCardTile({
           />
         )}
 
+        {edition === 'forjada' && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none overflow-hidden daglatro-foil-sweep"
+          />
+        )}
+
         {seal !== 'none' && (
           <span
             title={`${SEAL_SPECS[seal].name}: ${SEAL_SPECS[seal].effectEs}`}
@@ -718,6 +738,7 @@ export function DaglatroCenter({
   unlockedUmamusumeIds = [],
   unlockedWarframeIds = [],
   unlockedHonkaiIds = [],
+  unlockedFateUbwIds = [],
   onOpenHelp,
   onReplayTutorial,
   onUnmuteMasterIfNeeded,
@@ -782,7 +803,8 @@ export function DaglatroCenter({
     unlockedJokerIds.length +
     unlockedUmamusumeIds.length +
     unlockedWarframeIds.length +
-    unlockedHonkaiIds.length;
+    unlockedHonkaiIds.length +
+    unlockedFateUbwIds.length;
   const runStartUnlockCtxRef = useRef<DeckUnlockContext>({
     discoveredCount: totalDiscoveredCount,
     deckWins: profile.deckWins,
@@ -2633,7 +2655,8 @@ export function DaglatroCenter({
       item.instanceId,
       activeSelectedIds,
       Math.random,
-      unlockedJokerIds
+      unlockedJokerIds,
+      unlockedFateUbwIds
     );
     if (res.ok) {
       const handledWheel = handleWheelResultFeedback(res.wheelResult);
@@ -2743,6 +2766,7 @@ export function DaglatroCenter({
       ...unlockedUmamusumeIds,
       ...unlockedWarframeIds,
       ...unlockedHonkaiIds,
+      ...unlockedFateUbwIds,
     ]);
     setSkippedBlindsInAnte({ ante: created.ante, small: false, big: false });
     setRun(applyActiveHandSort(created));
@@ -2850,6 +2874,7 @@ export function DaglatroCenter({
           unlockedUmamusumeCount={unlockedUmamusumeIds.length}
           unlockedWarframeCount={unlockedWarframeIds.length}
           unlockedHonkaiCount={unlockedHonkaiIds.length}
+          unlockedFateUbwCount={unlockedFateUbwIds.length}
           profile={profile}
           canCancel={hasActiveRun}
           onSelectMode={startRunWithMode}
@@ -2874,6 +2899,7 @@ export function DaglatroCenter({
             discoveredUmamusumeIds={unlockedUmamusumeIds}
             discoveredWarframeIds={unlockedWarframeIds}
             discoveredHonkaiIds={unlockedHonkaiIds}
+            discoveredFateUbwIds={unlockedFateUbwIds}
             onClose={() => setCollectionOpen(false)}
           />
         )}
@@ -3460,6 +3486,7 @@ export function DaglatroCenter({
                       spec?.isUmamusume ||
                         spec?.isWarframe ||
                         spec?.isHonkai ||
+                        spec?.isFateUbw ||
                         (baseCard && baseCard.series !== 'Balatro')
                     );
                     const editionGlowCls = getJokerEditionGlowCls(edition, j.faceDown);
@@ -3526,6 +3553,7 @@ export function DaglatroCenter({
                             ...unlockedUmamusumeIds,
                             ...unlockedWarframeIds,
                             ...unlockedHonkaiIds,
+                            ...unlockedFateUbwIds,
                           ]);
                           if (res.ok) {
                             soundEngine.playDaglatroCashOut();
@@ -4108,7 +4136,8 @@ export function DaglatroCenter({
                   Math.random,
                   unlockedUmamusumeIds,
                   unlockedWarframeIds,
-                  unlockedHonkaiIds
+                  unlockedHonkaiIds,
+                  unlockedFateUbwIds
                 );
                 if (res.ok) {
                   if (skippedBlind === 'small' || skippedBlind === 'big') {
@@ -4842,7 +4871,8 @@ export function DaglatroCenter({
                               Math.random,
                               unlockedUmamusumeIds,
                               unlockedWarframeIds,
-                              unlockedHonkaiIds
+                              unlockedHonkaiIds,
+                              unlockedFateUbwIds
                             )
                           );
                         });
@@ -4904,7 +4934,8 @@ export function DaglatroCenter({
                             unlockedJokerIds,
                             unlockedUmamusumeIds,
                             unlockedWarframeIds,
-                            unlockedHonkaiIds
+                            unlockedHonkaiIds,
+                            unlockedFateUbwIds
                           );
                           if (res.ok) {
                             soundEngine.playDaglatroBlindSkip();
@@ -5560,8 +5591,10 @@ export function DaglatroCenter({
                             ? `${unlockedWarframeIds.length}/25 WF Folio`
                             : spec.kind === 'honkai'
                             ? `${unlockedHonkaiIds.length}/${HONKAI_STANDARD_JOKER_COUNT} HSR Folio`
+                            : spec.kind === 'fate-ubw'
+                            ? `${unlockedFateUbwIds.length}/10 UBW Folio`
                             : spec.kind === 'folio'
-                            ? `${unlockedUmamusumeIds.length + unlockedWarframeIds.length + unlockedHonkaiIds.length} Folio`
+                            ? `${unlockedUmamusumeIds.length + unlockedWarframeIds.length + unlockedHonkaiIds.length + unlockedFateUbwIds.length} Folio`
                             : spec.kind === 'celestial'
                             ? 'Celestial'
                             : spec.kind === 'arcana'
@@ -5578,6 +5611,8 @@ export function DaglatroCenter({
                             ? 'text-[#FBBF24] font-bold'
                             : spec.kind === 'honkai'
                             ? 'text-[#E879F9] font-bold'
+                            : spec.kind === 'fate-ubw'
+                            ? 'text-[#F87171] font-bold'
                             : spec.kind === 'folio'
                             ? 'text-[#FFE600] font-bold'
                             : spec.kind === 'celestial'
@@ -5590,13 +5625,15 @@ export function DaglatroCenter({
                         const isFolioEmpty =
                           unlockedUmamusumeIds.length === 0 &&
                           unlockedWarframeIds.length === 0 &&
-                          unlockedHonkaiIds.length === 0;
+                          unlockedHonkaiIds.length === 0 &&
+                          unlockedFateUbwIds.length === 0;
                         const isPackDisabled =
                           slot.opened ||
                           (spec.kind === 'buffoon' && unlockedJokerIds.length === 0) ||
                           (spec.kind === 'umamusume' && unlockedUmamusumeIds.length === 0) ||
                           (spec.kind === 'warframe' && unlockedWarframeIds.length === 0) ||
                           (spec.kind === 'honkai' && unlockedHonkaiIds.length === 0) ||
+                          (spec.kind === 'fate-ubw' && unlockedFateUbwIds.length === 0) ||
                           (spec.kind === 'folio' && isFolioEmpty);
                         const tooltipKey = `shop-pack-${slot.slotId}`;
                         const tooltipTarget: HoveredTooltipTarget = {
@@ -5625,6 +5662,8 @@ export function DaglatroCenter({
                                 ? 'border-[#F59E0B]/80 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
                                 : spec.kind === 'honkai'
                                 ? 'border-[#A855F7]/80 shadow-[0_0_16px_rgba(168,85,247,0.24)]'
+                                : spec.kind === 'fate-ubw'
+                                ? 'border-[#DC2626]/80 shadow-[0_0_16px_rgba(220,38,38,0.26)]'
                                 : spec.kind === 'folio'
                                 ? 'border-[#FFE600]/85 shadow-[0_0_18px_rgba(255,230,0,0.22)]'
                                 : spec.kind === 'buffoon'
@@ -5654,6 +5693,7 @@ export function DaglatroCenter({
                                 spec.kind === 'umamusume' ||
                                 spec.kind === 'warframe' ||
                                 spec.kind === 'honkai' ||
+                                spec.kind === 'fate-ubw' ||
                                 spec.kind === 'folio'
                                   ? 'hazard'
                                   : 'primary'
@@ -5669,7 +5709,8 @@ export function DaglatroCenter({
                                   Math.random,
                                   unlockedUmamusumeIds,
                                   unlockedWarframeIds,
-                                  unlockedHonkaiIds
+                                  unlockedHonkaiIds,
+                                  unlockedFateUbwIds
                                 );
                                 if (res.ok) {
                                   setPackSelectedCardIds([]);
@@ -5690,6 +5731,8 @@ export function DaglatroCenter({
                                   ? 'Sin Warframes'
                                   : spec.kind === 'honkai' && unlockedHonkaiIds.length === 0
                                   ? 'Sin Honkai'
+                                  : spec.kind === 'fate-ubw' && unlockedFateUbwIds.length === 0
+                                  ? 'Sin Fate: UBW'
                                   : spec.kind === 'folio' && isFolioEmpty
                                   ? 'Sin Folio'
                                   : `Abrir $${cost}`}
@@ -5743,7 +5786,8 @@ export function DaglatroCenter({
                         unlockedJokerIds,
                         unlockedUmamusumeIds,
                         unlockedWarframeIds,
-                        unlockedHonkaiIds
+                        unlockedHonkaiIds,
+                        unlockedFateUbwIds
                       );
                       if (next === run) return;
                       setPendingTearPackId(
@@ -5958,7 +6002,8 @@ export function DaglatroCenter({
                                 unlockedJokerIds,
                                 unlockedUmamusumeIds,
                                 unlockedWarframeIds,
-                                unlockedHonkaiIds
+                                unlockedHonkaiIds,
+                                unlockedFateUbwIds
                               );
                               if (res.ok) {
                                 const addedJoker = res.run.jokers[res.run.jokers.length - 1];
@@ -6015,7 +6060,8 @@ export function DaglatroCenter({
                                 unlockedJokerIds,
                                 unlockedUmamusumeIds,
                                 unlockedWarframeIds,
-                                unlockedHonkaiIds
+                                unlockedHonkaiIds,
+                                unlockedFateUbwIds
                               );
                               if (res.ok) {
                                 soundEngine.playDaglatroCardSelect(true);
@@ -6130,7 +6176,8 @@ export function DaglatroCenter({
                               unlockedJokerIds,
                               unlockedUmamusumeIds,
                               unlockedWarframeIds,
-                              unlockedHonkaiIds
+                              unlockedHonkaiIds,
+                              unlockedFateUbwIds
                             );
                             if (res.ok) {
                               const handledWheel = handleWheelResultFeedback(res.wheelResult);
@@ -6692,6 +6739,11 @@ export function DaglatroCenter({
                         Honkai Folio
                       </span>
                     )}
+                    {spec?.isFateUbw && (
+                      <span className="px-1.5 py-0.5 font-bold bg-gradient-to-r from-[#B91C1C] via-[#EA580C] to-[#F59E0B] text-white">
+                        Fate: UBW Folio
+                      </span>
+                    )}
                     {spec && isPrimeWarframeId(spec.id) && (
                       <span className="px-1.5 py-0.5 font-bold bg-[#FDE047] text-[#111316]">
                         Prime
@@ -6807,6 +6859,11 @@ export function DaglatroCenter({
                     Honkai Folio
                   </span>
                 )}
+                {spec.isFateUbw && (
+                  <span className="px-1.5 py-0.5 font-bold bg-gradient-to-r from-[#B91C1C] via-[#EA580C] to-[#F59E0B] text-white">
+                    Fate: UBW Folio
+                  </span>
+                )}
                 {isPrimeWarframeId(spec.id) && (
                   <span className="px-1.5 py-0.5 font-bold bg-[#FDE047] text-[#111316]">
                     Prime
@@ -6857,6 +6914,7 @@ export function DaglatroCenter({
             umamusume: { label: 'Sobre Umamusume Folio', cls: 'bg-[#10B981] text-[#052E16]' },
             warframe: { label: 'Sobre Warframe Folio', cls: 'bg-gradient-to-r from-[#D97706] to-[#0891B2] text-white' },
             honkai: { label: 'Sobre Honkai Folio', cls: 'bg-gradient-to-r from-[#7E22CE] to-[#EAB308] text-white' },
+            'fate-ubw': { label: 'Sobre Fate: UBW Folio', cls: 'bg-gradient-to-r from-[#B91C1C] to-[#0284C7] text-white' },
             folio: { label: 'Sobre Folio Combinado', cls: 'bg-gradient-to-r from-[#10B981] via-[#FFE600] to-[#A855F7] text-[#111316]' },
             celestial: { label: 'Sobre Celestial', cls: 'bg-[#0284C7] text-white' },
             arcana: { label: 'Sobre Arcana', cls: 'bg-[#9333EA] text-white' },
@@ -6873,11 +6931,14 @@ export function DaglatroCenter({
               ? 'Sin cartas Warframe desbloqueadas en tu álbum todavía.'
               : spec.kind === 'honkai' && unlockedHonkaiIds.length === 0
               ? 'Sin cartas Honkai: Star Rail desbloqueadas en tu álbum todavía.'
+              : spec.kind === 'fate-ubw' && unlockedFateUbwIds.length === 0
+              ? 'Sin cartas Fate: UBW desbloqueadas en tu álbum todavía.'
               : spec.kind === 'folio' &&
                 unlockedUmamusumeIds.length === 0 &&
                 unlockedWarframeIds.length === 0 &&
-                unlockedHonkaiIds.length === 0
-              ? 'Sin cartas de Modo Folio (Umamusume, Warframe u HSR) desbloqueadas todavía.'
+                unlockedHonkaiIds.length === 0 &&
+                unlockedFateUbwIds.length === 0
+              ? 'Sin cartas de Modo Folio (Umamusume, Warframe, HSR o Fate: UBW) desbloqueadas todavía.'
               : null;
 
           return (
@@ -7185,6 +7246,7 @@ export function DaglatroCenter({
           discoveredUmamusumeIds={unlockedUmamusumeIds}
           discoveredWarframeIds={unlockedWarframeIds}
           discoveredHonkaiIds={unlockedHonkaiIds}
+          discoveredFateUbwIds={unlockedFateUbwIds}
           onClose={() => setCollectionOpen(false)}
         />
       )}

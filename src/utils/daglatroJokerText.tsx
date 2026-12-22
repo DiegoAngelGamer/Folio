@@ -30,7 +30,7 @@ export interface EffectTextSegment {
 }
 
 const TOKEN_PATTERN =
-  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Flush Five|Flush House|Five of a Kind|Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Planet X|Ceres|Eris|Stone Card|Steel Card|Glass Card|Gold Card|Lucky Card|Bonus Card|Mult Card|Wild Card|Red Seal|Gold Seal|Blue Seal|Purple Seal|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Lenticular|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
+  /(\+\$?\d+(?:\.\d+)?(?:\s*(?:Chips|Mult|C|M))?|X\d+(?:\.\d+)?(?:\s*Mult)?|\$\d+|-\$\d+|-\d+\s*(?:Chips|Mult)|[1-9]\d*\s+in\s+\d+|1\s+de\s+\d+|\b(?:Flush Five|Flush House|Five of a Kind|Pair|Two Pair|Three of a Kind|Four of a Kind|Full House|Straight Flush|Royal Flush|Straight|Flush|High Card|Planet X|Ceres|Eris|Stone Cards?|Steel Cards?|Glass Cards?|Gold Cards?|Lucky Cards?|Bonus Cards?|Mult Cards?|Wild Cards?|Red Seal|Gold Seal|Blue Seal|Purple Seal|Sello de Mando|Command Seal|Espectral Negativo|Foil|Holographic|Polychrome|Negative|En Llamas|Ablaze|Lenticular|Forjada|TRACED|Tarot|Planeta|Planet|Espectral|Spectral|Boss Blind|Small Blind|Big Blind|Diamonds|Hearts|Spades|Clubs|Diamantes|Corazones|Picas|Tréboles|Trébol)\b)/gi;
 
 export function decodeBasicHtmlEntities(raw: string = ''): string {
   return raw
@@ -642,6 +642,82 @@ export function getLiveJokerDescription(
       liveHighlights.push(val);
       if (deckLen === 22) liveHighlights.push('X22 Mult');
       text = `${text} (Ahora: ${val} · Mazo ${deckLen}/22${deckLen === 22 ? ' · X22 Mult ACTIVO' : ''})`;
+      break;
+    }
+    case 'ubw-shirou': {
+      const forjadaDeck =
+        run?.deck.filter((c) => getPlayingCardEdition(c) === 'forjada').length ?? 0;
+      const tag = `${forjadaDeck} Forjada en baraja`;
+      liveHighlights.push(tag);
+      text = `${text} (Ahora: ${tag})`;
+      break;
+    }
+    case 'ubw-rin': {
+      const gems = joker?.counter ?? 0;
+      const mVal = `+${gems * 3} Mult`;
+      liveHighlights.push(mVal);
+      const bossReady = run?.blindType === 'boss' && run?.handsPlayedThisRound === 0;
+      text = `${text} (Joya: $${gems} → ${mVal}${bossReady ? ' · Lista en esta mano' : ''})`;
+      break;
+    }
+    case 'ubw-saber': {
+      const x = Number(Math.min(3.5, Math.max(1.4, joker?.xMult ?? 1.4)).toFixed(2));
+      const xVal = `X${x} Mult`;
+      liveHighlights.push(xVal);
+      text = `${text} (Ahora: ${xVal})`;
+      break;
+    }
+    case 'ubw-archer': {
+      const c = joker?.bonusChips ?? 0;
+      const cVal = `+${c} Chips`;
+      liveHighlights.push(cVal);
+      text = `${text} (Acumulado: ${cVal})`;
+      break;
+    }
+    case 'ubw-lancer': {
+      const stateTag = joker?.midasTriggeredThisRound ? 'Ya usada esta ronda' : 'Lista X2';
+      liveHighlights.push(stateTag);
+      text = `${text} (Estado: ${stateTag})`;
+      break;
+    }
+    case 'ubw-caster': {
+      if (run && run.hand.length > 0) {
+        const unsealed = run.hand.filter((c) => (c.seal ?? 'none') === 'none').length;
+        const tag = `${unsealed} sin sello en mano`;
+        liveHighlights.push(tag);
+        text = `${text} (Ahora: ${tag})`;
+      }
+      break;
+    }
+    case 'ubw-rider': {
+      const stoneDeck =
+        run?.deck.filter((c) => getCardEnhancement(c) === 'stone').length ?? 0;
+      const tag = `${stoneDeck} Stone Cards en baraja`;
+      liveHighlights.push(tag);
+      text = `${text} (Ahora: ${tag})`;
+      break;
+    }
+    case 'ubw-gilgamesh': {
+      const over = Math.max(0, (run?.money ?? 0) - 10);
+      const g = Number(Math.min(4, Math.max(1.2, 1.2 + over * 0.05)).toFixed(2));
+      const gVal = `X${g} Mult`;
+      liveHighlights.push(gVal);
+      text = `${text} (Ahora: ${gVal})`;
+      break;
+    }
+    case 'ubw-assassin': {
+      liveHighlights.push('3 cartas');
+      break;
+    }
+    case 'ubw-ubw': {
+      const enhDeck =
+        run?.deck.filter(
+          (c) => getPlayingCardEdition(c) !== 'base' || getCardEnhancement(c) !== 'none'
+        ).length ?? 0;
+      const ubwFactor = Number(Math.min(10, 2 + enhDeck * 0.12).toFixed(2));
+      const xVal = `X${ubwFactor} Mult`;
+      liveHighlights.push(xVal);
+      text = `${text} (Ahora: ${xVal} · ${enhDeck} mejoradas)`;
       break;
     }
     default:

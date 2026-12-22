@@ -3621,7 +3621,21 @@ html.sw-render-mode .xmas-ambient-mote {
     touch-action: manipulation;
   }
 
+  /* Prevent iOS Safari from auto-zooming on focused form controls smaller than 16px */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
   .no-scrollbar {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Contain scroll inertia inside modals, drawers, and scroll panels */
+  .overflow-y-auto,
+  .overflow-auto {
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
 }

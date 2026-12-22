@@ -1,4 +1,5 @@
 import { BALATRO_CARDS, BALATRO_RARITY_BY_ID, type BalatroJokerRarity } from './balatroCatalog';
+import { FATE_UBW_PACK_ART } from './fateUbwPackArt';
 import { FOLIO_PACK_ART } from './folioPackArt';
 import { HONKAI_PACK_ART } from './honkaiPackArt';
 import { UMAMUSUME_PACK_ART } from './umamusumePackArt';
@@ -7,8 +8,8 @@ import type { CardDefinition, FinishId } from '../types/cards';
 
 export type DaglatroMode = 'normal' | 'folio';
 
-export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular';
-export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'ablaze' | 'lenticular';
+export type CardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular' | 'forjada';
+export type PlayingCardEdition = 'base' | 'foil' | 'holographic' | 'polychrome' | 'ablaze' | 'lenticular' | 'forjada';
 
 export interface EditionSpec {
   id: CardEdition;
@@ -70,7 +71,7 @@ export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
     id: 'ablaze',
     name: 'En Llamas (Ablaze)',
     shortLabel: 'LLAMAS',
-    effectEs: '+35 Chips y +6 Mult al activarse',
+    effectEs: '+20 Chips y +3 Mult al activarse',
     extraCost: 3,
     finishId: 'thermochromic',
     jokerOnly: false,
@@ -83,6 +84,15 @@ export const EDITION_SPECS: Record<CardEdition, EditionSpec> = {
     extraCost: 6,
     finishId: 'lenticular',
     jokerOnly: true,
+  },
+  forjada: {
+    id: 'forjada',
+    name: 'Forjada (Traced)',
+    shortLabel: 'FORJADA',
+    effectEs: '+12 Chips y 1 de 2 prob. de reactivarse (1 de 3 en Comodines)',
+    extraCost: 5,
+    finishId: 'starlight',
+    jokerOnly: false,
   },
 };
 
@@ -535,7 +545,7 @@ export const ENHANCEMENT_SPECS: Record<CardEnhancement, EnhancementSpec> = {
   },
 };
 
-export type CardSeal = 'none' | 'red' | 'blue' | 'gold' | 'purple';
+export type CardSeal = 'none' | 'red' | 'blue' | 'gold' | 'purple' | 'command';
 
 export interface SealSpec {
   id: CardSeal;
@@ -580,6 +590,13 @@ export const SEAL_SPECS: Record<CardSeal, SealSpec> = {
     shortLabel: 'P',
     effectEs: 'Crea 1 carta de Tarot aleatoria al ser descartada.',
     colorHex: '#A855F7',
+  },
+  command: {
+    id: 'command',
+    name: 'Sello de Mando',
+    shortLabel: 'CMD',
+    effectEs: 'Al puntuar: +15 Chips y X1.15 Mult. Con 0 Descartes restantes, crea 1 Planeta Negativo de tu mano.',
+    colorHex: '#DC2626',
   },
 };
 
@@ -1414,11 +1431,14 @@ export type BoosterPackId =
   | 'honkai-normal'
   | 'honkai-jumbo'
   | 'honkai-mega'
+  | 'fate-ubw-normal'
+  | 'fate-ubw-jumbo'
+  | 'fate-ubw-mega'
   | 'folio-normal'
   | 'folio-jumbo'
   | 'folio-mega';
 
-export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe' | 'honkai' | 'folio';
+export type BoosterPackKind = 'buffoon' | 'celestial' | 'arcana' | 'standard' | 'spectral' | 'umamusume' | 'warframe' | 'honkai' | 'fate-ubw' | 'folio';
 
 export interface BoosterPackSpec {
   id: BoosterPackId;
@@ -1698,6 +1718,39 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     imageUrl: HONKAI_PACK_ART.mega,
   },
   {
+    id: 'fate-ubw-normal',
+    kind: 'fate-ubw',
+    name: 'Fate: UBW Pack',
+    cost: 5,
+    optionCount: 2,
+    pickCount: 1,
+    shopWeight: 1.5,
+    descriptionEs: 'Elige 1 de entre 2 cartas de Fate: UBW desbloqueadas en Folio como Comodín (rara aparición Legendaria).',
+    imageUrl: FATE_UBW_PACK_ART.normal,
+  },
+  {
+    id: 'fate-ubw-jumbo',
+    kind: 'fate-ubw',
+    name: 'Jumbo Fate: UBW Pack',
+    cost: 7,
+    optionCount: 4,
+    pickCount: 1,
+    shopWeight: 0.75,
+    descriptionEs: 'Elige 1 de entre 4 cartas de Fate: UBW desbloqueadas en Folio como Comodín.',
+    imageUrl: FATE_UBW_PACK_ART.jumbo,
+  },
+  {
+    id: 'fate-ubw-mega',
+    kind: 'fate-ubw',
+    name: 'Mega Fate: UBW Pack',
+    cost: 9,
+    optionCount: 4,
+    pickCount: 2,
+    shopWeight: 0.22,
+    descriptionEs: 'Elige hasta 2 de entre 4 cartas de Fate: UBW desbloqueadas en Folio como Comodines.',
+    imageUrl: FATE_UBW_PACK_ART.mega,
+  },
+  {
     id: 'folio-normal',
     kind: 'folio',
     name: 'Folio Pack',
@@ -1705,7 +1758,7 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     optionCount: 2,
     pickCount: 1,
     shopWeight: 2.0,
-    descriptionEs: 'Elige 1 de entre 2 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    descriptionEs: 'Elige 1 de entre 2 Comodines del Modo Folio (Umamusume, Warframe, HSR o Fate: UBW) que hayas desbloqueado.',
     imageUrl: FOLIO_PACK_ART.normal,
   },
   {
@@ -1716,7 +1769,7 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     optionCount: 4,
     pickCount: 1,
     shopWeight: 1.0,
-    descriptionEs: 'Elige 1 de entre 4 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    descriptionEs: 'Elige 1 de entre 4 Comodines del Modo Folio (Umamusume, Warframe, HSR o Fate: UBW) que hayas desbloqueado.',
     imageUrl: FOLIO_PACK_ART.jumbo,
   },
   {
@@ -1727,7 +1780,7 @@ export const BOOSTER_PACK_SPECS: BoosterPackSpec[] = [
     optionCount: 4,
     pickCount: 2,
     shopWeight: 0.3,
-    descriptionEs: 'Elige hasta 2 de entre 4 Comodines del Modo Folio (Umamusume, Warframe u Honkai: Star Rail) que hayas desbloqueado.',
+    descriptionEs: 'Elige hasta 2 de entre 4 Comodines del Modo Folio (Umamusume, Warframe, HSR o Fate: UBW) que hayas desbloqueado.',
     imageUrl: FOLIO_PACK_ART.mega,
   },
 ];
@@ -2120,6 +2173,7 @@ export interface JokerSpec {
   isUmamusume?: boolean;
   isWarframe?: boolean;
   isHonkai?: boolean;
+  isFateUbw?: boolean;
   isSecretSurprise?: boolean;
   isPrime?: boolean;
   baseWarframeId?: string;
@@ -2232,6 +2286,7 @@ export const JOKER_SPECS: JokerSpec[] = BALATRO_CARDS.map((card, index) => {
 import { UMAMUSUME_JOKER_SPECS, UMAMUSUME_JOKER_MAP } from './umamusumeJokers';
 import { WARFRAME_JOKER_SPECS, WARFRAME_JOKER_MAP } from './warframeJokers';
 import { HONKAI_JOKER_SPECS, HONKAI_JOKER_MAP } from './honkaiJokers';
+import { FATE_UBW_JOKER_SPECS, FATE_UBW_JOKER_MAP } from './fateUbwJokers';
 
 export const JOKER_MAP: Record<string, JokerSpec> = Object.fromEntries(
   JOKER_SPECS.map((j) => [j.id, j])
@@ -2242,6 +2297,7 @@ export const ALL_JOKER_SPECS: JokerSpec[] = [
   ...UMAMUSUME_JOKER_SPECS,
   ...WARFRAME_JOKER_SPECS,
   ...HONKAI_JOKER_SPECS,
+  ...FATE_UBW_JOKER_SPECS,
 ];
 
 export const ALL_JOKER_MAP: Record<string, JokerSpec> = {
@@ -2249,6 +2305,7 @@ export const ALL_JOKER_MAP: Record<string, JokerSpec> = {
   ...UMAMUSUME_JOKER_MAP,
   ...WARFRAME_JOKER_MAP,
   ...HONKAI_JOKER_MAP,
+  ...FATE_UBW_JOKER_MAP,
 };
 
 export function getAnyJokerSpec(id: string): JokerSpec | undefined {

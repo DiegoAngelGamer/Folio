@@ -992,6 +992,7 @@ export function CardInspectorModal({
     balatro: 'Balatro',
     matematicas: 'Matemáticas',
     vtubers: 'VTubers',
+    'fate-ubw': 'Fate: UBW',
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };

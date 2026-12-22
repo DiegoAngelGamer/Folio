@@ -537,6 +537,17 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 2.1,
   },
   {
+    id: 'fate-ubw',
+    name: 'Sobre Fate: UBW',
+    subtitle: '5 cartas · Alta probabilidad Fate: Unlimited Blade Works y 1 Rara+ segura',
+    cost: 400,
+    cardCount: 5,
+    foilColor: '#7F1D1D',
+    accentHex: '#F59E0B',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
     id: 'pokemon',
     name: 'Sobre Pokémon',
     subtitle: '5 cartas · 82% Pokémon TCG + Archivo Base y 1 Rara+ segura',

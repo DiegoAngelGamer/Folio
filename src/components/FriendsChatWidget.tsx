@@ -342,7 +342,7 @@ export function FriendsChatWidget({
   if (!open) {
     return (
       <div
-        className="fixed bottom-4 right-4 z-[54] flex items-start"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[54] flex items-start"
         data-testid="friends-chat-bubble-wrap"
       >
         <button
@@ -389,7 +389,7 @@ export function FriendsChatWidget({
           title="Ocultar burbuja de chat (puedes abrirla desde Amigos)"
           aria-label="Ocultar burbuja de chat"
           data-testid="friends-chat-bubble-close-btn"
-          className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#FFFFFF] dark:bg-[#1E2532] text-[#334155] dark:text-[#E2E8F0] border border-[#111316] dark:border-[#475569] hover:bg-[#E11D48] hover:text-white hover:border-[#E11D48] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+          className="absolute -top-2 -right-2 w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-[#FFFFFF] dark:bg-[#1E2532] text-[#334155] dark:text-[#E2E8F0] border border-[#111316] dark:border-[#475569] hover:bg-[#E11D48] hover:text-white hover:border-[#E11D48] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -402,7 +402,7 @@ export function FriendsChatWidget({
     <aside
       aria-label="Chat de amigos"
       data-testid="friends-chat-panel"
-      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[54] w-[calc(100vw-24px)] sm:w-[378px] h-[min(548px,calc(100dvh-88px))] bg-[#F7F8FA] dark:bg-[#0F141E] text-[#111316] dark:text-[#F1F5F9] border-2 border-[#111316] dark:border-[#334155] shadow-[0_24px_64px_rgba(0,0,0,0.52)] chamfer-md flex flex-col overflow-hidden"
+      className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:bottom-4 sm:right-4 z-[54] w-[calc(100vw-24px)] sm:w-[378px] h-[min(548px,calc(100dvh-88px-env(safe-area-inset-bottom)))] bg-[#F7F8FA] dark:bg-[#0F141E] text-[#111316] dark:text-[#F1F5F9] border-2 border-[#111316] dark:border-[#334155] shadow-[0_24px_64px_rgba(0,0,0,0.52)] chamfer-md flex flex-col overflow-hidden"
     >
       {/* Top accent stripe */}
       <div
@@ -421,7 +421,7 @@ export function FriendsChatWidget({
                 onSelectFriend(null);
               }}
               aria-label="Volver a la lista de chats"
-              className="w-7 h-7 chamfer-sm bg-white/10 hover:bg-[#FFE600] hover:text-[#111316] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-8 h-8 sm:w-7 sm:h-7 chamfer-sm bg-white/10 hover:bg-[#FFE600] hover:text-[#111316] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>

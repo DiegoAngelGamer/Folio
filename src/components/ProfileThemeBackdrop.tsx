@@ -197,6 +197,31 @@ function getThemeGlyphs(themeId: string): ReactNode[] {
         // Glaive star
         svgGlyph(<path d="M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7z" />),
       ];
+    case 'forja-infinita':
+      return [
+        // Vertical blade silhouette
+        svgGlyph(
+          <>
+            <path d="M12 2l1.6 3.5V15h-3.2V5.5L12 2z" fill="currentColor" fillOpacity={0.2} />
+            <path d="M7.5 15h9M12 15v6.5" />
+          </>
+        ),
+        // Forged gear wheel
+        svgGlyph(
+          <>
+            <circle cx="12" cy="12" r="4.5" />
+            <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" />
+          </>
+        ),
+        // Crossed twin swords
+        svgGlyph(
+          <>
+            <path d="M5 19L19 5M15 5h4v4M19 19L5 5M5 9V5h4" />
+          </>
+        ),
+        // Ember diamond spark
+        svgGlyph(<path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3z" fill="currentColor" fillOpacity={0.18} />),
+      ];
     case 'concierto-ado':
       return [
         // Blue rose silhouette

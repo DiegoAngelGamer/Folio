@@ -84,6 +84,7 @@ import {
   getPinnedInstanceIds,
   getUnclaimedAchievements,
   getUnlockedBalatroJokerIds,
+  getUnlockedFateUbwCardIds,
   getUnlockedHonkaiCardIds,
   getUnlockedUmamusumeCardIds,
   getUnlockedWarframeCardIds,
@@ -94,6 +95,7 @@ import {
   isBalatroContentUnlocked,
   isChristmasEventActive,
   isDaglatroUnlocked,
+  PABLERICHI_GIFT_CARD_ID,
   recordPirateTokenFound,
   rollPack,
   SANTA_EVENT_DURATION_MS,
@@ -172,7 +174,9 @@ import { FriendProfileModal } from './components/FriendProfileModal';
 import { FriendsChatWidget } from './components/FriendsChatWidget';
 import { ProfileAvatarCrop } from './components/ProfileAvatarCrop';
 import { ProfileModal, type ProfileTab } from './components/ProfileModal';
+import { CloudSessionModal } from './components/CloudSessionModal';
 import { TradeInviteToast } from './components/TradeInviteToast';
+import { useCloudSync } from './hooks/useCloudSync';
 import { useSocialPresence } from './hooks/useSocialPresence';
 import { getUnlockedBadgeIds } from './utils/badgeLogic';
 import {
@@ -1122,6 +1126,24 @@ function FolioStudioApp() {
     activateSantaEvent();
   }, [activateSantaEvent]);
 
+  const handleActivatePablerichiGift = useCallback(() => {
+    const existing = state.cards.find((c) => c.cardId === PABLERICHI_GIFT_CARD_ID);
+    const targetCard: OwnedCardInstance = existing ?? {
+      ...createCardInstance(PABLERICHI_GIFT_CARD_ID, 'lenticular'),
+      instanceId: 'c_pablerichi_umbra_0001',
+      serial: 1,
+    };
+    if (!existing) {
+      setState((prev) =>
+        prev.cards.some((c) => c.cardId === PABLERICHI_GIFT_CARD_ID)
+          ? prev
+          : { ...prev, cards: [targetCard, ...prev.cards] }
+      );
+    }
+    soundEngine.playRarityChime('Mítica');
+    setInspectingCard(targetCard);
+  }, [state.cards]);
+
   // Launch Santa's Gift cleanly once pack/token pullout reveal closes
   useEffect(() => {
     if (
@@ -1277,6 +1299,43 @@ function FolioStudioApp() {
   });
 
   socialPublishHitRef.current = social.publishHit;
+
+  const cloudSaveVersionKey = useMemo(
+    () =>
+      `${state.cards.length}:${state.coins}:${state.packsOpened}:${state.unlockedAchievements.length}:${state.claimedBookRewards.length}:${state.fusionsCompleted ?? 0}:${state.tradesCompleted ?? 0}:${currentProfile.username}:${currentProfile.bio}:${currentProfile.profileThemeId ?? ''}:${currentProfile.bannerCardId ?? ''}:${currentProfile.bannerCardFlipX ? 1 : 0}:${currentProfile.profilePanelStyle ?? ''}:${expeditionState.completedCount ?? 0}:${social.friends.length}:${theme}`,
+    [
+      state.cards.length,
+      state.coins,
+      state.packsOpened,
+      state.unlockedAchievements.length,
+      state.claimedBookRewards.length,
+      state.fusionsCompleted,
+      state.tradesCompleted,
+      currentProfile.username,
+      currentProfile.bio,
+      currentProfile.profileThemeId,
+      currentProfile.bannerCardId,
+      currentProfile.bannerCardFlipX,
+      currentProfile.profilePanelStyle,
+      expeditionState.completedCount,
+      social.friends.length,
+      theme,
+    ]
+  );
+
+  const cloud = useCloudSync({
+    enabled: entered,
+    onCaptureSaveData: handleCaptureSaveData,
+    onRestoreSaveData: handleRestoreSaveData,
+    onSocialIdentityRestored: () => {
+      // Reload once after restoring social secret/friends/chats so Nostr identity & cache cleanly match
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 350);
+    },
+    onToast: showToast,
+    saveVersionKey: cloudSaveVersionKey,
+  });
 
   // Mirror received reaction counts into snapshot without cyclic hook dependency
   useEffect(() => {
@@ -1741,6 +1800,7 @@ function FolioStudioApp() {
   const unlockedUmamusumeCardIds = useMemo(() => getUnlockedUmamusumeCardIds(state), [state]);
   const unlockedWarframeCardIds = useMemo(() => getUnlockedWarframeCardIds(state), [state]);
   const unlockedHonkaiCardIds = useMemo(() => getUnlockedHonkaiCardIds(state), [state]);
+  const unlockedFateUbwCardIds = useMemo(() => getUnlockedFateUbwCardIds(state), [state]);
   const isArenaTutorialFullscreen =
     entered &&
     !isPackOpening &&
@@ -3753,6 +3813,7 @@ function FolioStudioApp() {
                   unlockedUmamusumeIds={unlockedUmamusumeCardIds}
                   unlockedWarframeIds={unlockedWarframeCardIds}
                   unlockedHonkaiIds={unlockedHonkaiCardIds}
+                  unlockedFateUbwIds={unlockedFateUbwCardIds}
                   onAwardBaseCoins={(amount: number) => {
                     if (amount <= 0) return;
                     commitState((prev) => ({
@@ -3899,10 +3960,12 @@ function FolioStudioApp() {
             daglatroProfile={liveDaglatroProfile}
             socialStatus={social.status}
             friends={social.friends}
+            recommendedFriends={social.recommendedFriends}
             isAddingFriend={social.isAddingFriend}
             socialError={social.lastError}
             socialSuccess={social.lastSuccess}
             onAddFriend={social.addFriend}
+            onDismissRecommendedFriend={social.dismissRecommendedFriend}
             onRemoveFriend={social.removeFriend}
             onOpenFriendProfile={handleOpenFriendProfile}
             onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
@@ -3951,7 +4014,9 @@ function FolioStudioApp() {
             onRestoreSaveData={handleRestoreSaveData}
             onActivateGoldenEvent={activateGoldenEvent}
             onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
+            onActivatePablerichiGift={handleActivatePablerichiGift}
             onResetAllData={handleResetAllData}
+            cloud={cloud}
             onOpenShowcase={() => {
               setAlbumInitialMode('showcase');
               setActiveNav('album');
@@ -3959,6 +4024,30 @@ function FolioStudioApp() {
             onClose={() => setSaveLoadOpen(false)}
           />
         )}
+
+        <CloudSessionModal
+          mode={
+            cloud.pendingHashAccountKey
+              ? 'magic_link'
+              : cloud.status === 'conflict'
+              ? 'conflict'
+              : cloud.status === 'other_active'
+              ? 'other_active'
+              : cloud.status === 'kicked'
+              ? 'kicked'
+              : null
+          }
+          otherSession={cloud.otherSession}
+          conflict={cloud.conflict}
+          pendingHashAccountKey={cloud.pendingHashAccountKey}
+          busy={cloud.status === 'connecting' || cloud.status === 'syncing'}
+          onTakeOver={() => void cloud.takeOverSession()}
+          onContinueOffline={cloud.continueOffline}
+          onUseCloud={() => void cloud.resolveConflictUseCloud()}
+          onUseLocal={() => void cloud.resolveConflictUseLocal()}
+          onConfirmMagicLink={() => void cloud.confirmPendingHashLogin()}
+          onDismissMagicLink={cloud.dismissPendingHashLogin}
+        />
 
         <FriendGiftRevealModal
           gift={revealedFriendGift?.gift ?? null}

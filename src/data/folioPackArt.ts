@@ -17,7 +17,7 @@ function buildFolioPackImageUrl(tier: FolioPackTier): string {
           title: 'MEGA FOLIO',
           sub: 'ELIGE 2 DE 4 COMODINES',
           tierLabel: 'ARCHIVO COMBINADO · MEGA',
-          sigil: 'UMA · WF · HSR',
+          sigil: 'UMA · WF · HSR · UBW',
         }
       : tier === 'jumbo'
       ? {
@@ -30,7 +30,7 @@ function buildFolioPackImageUrl(tier: FolioPackTier): string {
           title: 'JUMBO FOLIO',
           sub: 'ELIGE 1 DE 4 COMODINES',
           tierLabel: 'ARCHIVO COMBINADO · JUMBO',
-          sigil: 'UMA · WF · HSR',
+          sigil: 'UMA · WF · HSR · UBW',
         }
       : {
           bg1: '#101319',
@@ -42,7 +42,7 @@ function buildFolioPackImageUrl(tier: FolioPackTier): string {
           title: 'FOLIO PACK',
           sub: 'ELIGE 1 DE 2 COMODINES',
           tierLabel: 'MODO FOLIO · COLECCIÓN',
-          sigil: 'UMA · WF · HSR',
+          sigil: 'UMA · WF · HSR · UBW',
         };
 
   return svgToDataUrl(`

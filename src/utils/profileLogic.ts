@@ -103,7 +103,7 @@ export function createDefaultPlayerProfile(
     profileThemeId: 'folio-tactical',
     profileFrameId: 'tactical',
     profileLighting: { ...DEFAULT_PROFILE_LIGHTING },
-    profilePanelStyle: 'classic',
+    profilePanelStyle: 'theme',
     bannerCardId: null,
     bannerCardOffsetY: null,
     bannerCardFlipX: false,
@@ -191,7 +191,7 @@ export function ensurePlayerProfile(
         ? raw.profileFrameId
         : 'tactical',
     profileLighting: clampProfileLighting(raw.profileLighting),
-    profilePanelStyle: raw.profilePanelStyle === 'theme' ? 'theme' : 'classic',
+    profilePanelStyle: raw.profilePanelStyle === 'classic' ? 'classic' : 'theme',
     bannerCardId:
       typeof raw.bannerCardId === 'string' && raw.bannerCardId.trim().length > 0
         ? raw.bannerCardId.trim()

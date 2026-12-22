@@ -1,4 +1,5 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { getCardThumbCandidates } from '../utils/cardCanvasTexture';
 
 interface LowResCardThumbProps {
   src?: string;
@@ -10,96 +11,24 @@ interface LowResCardThumbProps {
   className?: string;
 }
 
-const MAX_CACHE_ENTRIES = 160;
-const MAX_CONCURRENT = 3;
+const MAX_CACHE_ENTRIES = 240;
+const resolvedThumbCache = new Map<string, string>();
 
-const thumbCache = new Map<string, string>();
-const inflight = new Map<string, Promise<string>>();
-let activeJobs = 0;
-const queue: Array<() => void> = [];
-
-function pumpQueue() {
-  while (activeJobs < MAX_CONCURRENT && queue.length > 0) {
-    const next = queue.shift();
-    if (next) next();
+function rememberResolvedThumb(key: string, value: string) {
+  if (resolvedThumbCache.has(key)) {
+    resolvedThumbCache.delete(key);
+  } else if (resolvedThumbCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = resolvedThumbCache.keys().next().value;
+    if (oldestKey) resolvedThumbCache.delete(oldestKey);
   }
+  resolvedThumbCache.set(key, value);
 }
 
-function setCachedThumb(key: string, value: string) {
-  if (thumbCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = thumbCache.keys().next().value;
-    if (oldestKey) thumbCache.delete(oldestKey);
-  }
-  thumbCache.set(key, value);
-}
-
-function buildLowResThumb(src: string, maxPx: number): Promise<string> {
-  const key = `${src}|${maxPx}`;
-  const existing = thumbCache.get(key);
-  if (existing) return Promise.resolve(existing);
-  const running = inflight.get(key);
-  if (running) return running;
-
-  const promise = new Promise<string>((resolve) => {
-    const start = () => {
-      activeJobs += 1;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.decoding = 'async';
-
-      const finish = (result: string) => {
-        setCachedThumb(key, result);
-        inflight.delete(key);
-        activeJobs = Math.max(0, activeJobs - 1);
-        pumpQueue();
-        resolve(result);
-      };
-
-      const timeout = window.setTimeout(() => {
-        finish(src);
-      }, 4000);
-
-      img.onload = () => {
-        window.clearTimeout(timeout);
-        try {
-          const natW = img.naturalWidth || maxPx;
-          const natH = img.naturalHeight || maxPx;
-          const scale = Math.min(1, maxPx / Math.max(natW, natH));
-          const w = Math.max(24, Math.round(natW * scale));
-          const h = Math.max(24, Math.round(natH * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            finish(src);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL('image/webp', 0.48);
-          finish(dataUrl && dataUrl.startsWith('data:image/') ? dataUrl : src);
-        } catch {
-          // CORS-tainted canvas: fall back cleanly to lazy low-priority original URL
-          finish(src);
-        }
-      };
-
-      img.onerror = () => {
-        window.clearTimeout(timeout);
-        finish(src);
-      };
-
-      img.src = src;
-    };
-
-    queue.push(start);
-    pumpQueue();
-  });
-
-  inflight.set(key, promise);
-  return promise;
-}
-
+/**
+ * Renders lightweight (~10-25 KB) card thumbnails without downloading multi-megabyte originals
+ * or stalling the main thread with canvas re-encoding. Uses Safebooru native thumbnails and
+ * resized WebP CDN candidates with automatic fallback on error.
+ */
 export const LowResCardThumb = memo(function LowResCardThumb({
   src,
   alt = '',
@@ -110,31 +39,22 @@ export const LowResCardThumb = memo(function LowResCardThumb({
   className = '',
 }: LowResCardThumbProps) {
   const cacheKey = src ? `${src}|${maxPx}` : '';
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => {
-    if (!src) return null;
-    return thumbCache.get(cacheKey) ?? null;
-  });
+  const candidates = useMemo(() => {
+    if (!src) return [];
+    const list = getCardThumbCandidates(src, maxPx);
+    const cached = resolvedThumbCache.get(cacheKey);
+    return cached ? [cached, ...list.filter((c) => c !== cached)] : list;
+  }, [src, maxPx, cacheKey]);
+
+  const [candIndex, setCandIndex] = useState(0);
+  const [loaded, setLoaded] = useState(() => Boolean(cacheKey && resolvedThumbCache.has(cacheKey)));
 
   useEffect(() => {
-    if (!src) {
-      setResolvedSrc(null);
-      return;
-    }
-    const cached = thumbCache.get(`${src}|${maxPx}`);
-    if (cached) {
-      setResolvedSrc(cached);
-      return;
-    }
-    let cancelled = false;
-    buildLowResThumb(src, maxPx).then((url) => {
-      if (!cancelled) setResolvedSrc(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [src, maxPx]);
+    setCandIndex(0);
+    setLoaded(Boolean(cacheKey && resolvedThumbCache.has(cacheKey)));
+  }, [cacheKey]);
 
-  if (!src) {
+  if (!src || candidates.length === 0 || candIndex >= candidates.length) {
     return (
       <div
         className={className}
@@ -143,25 +63,29 @@ export const LowResCardThumb = memo(function LowResCardThumb({
     );
   }
 
-  if (!resolvedSrc) {
-    return (
-      <div
-        className={`animate-pulse ${className}`}
-        style={{ background: `linear-gradient(135deg, ${paperHex}, ${accentHex}55)` }}
-      />
-    );
-  }
+  const activeSrc = candidates[candIndex];
 
   return (
     <img
-      src={resolvedSrc}
+      src={activeSrc}
       alt={alt}
       loading="lazy"
       decoding="async"
       fetchPriority="low"
+      referrerPolicy="no-referrer"
       draggable={false}
-      className={className}
-      style={{ objectPosition }}
+      onLoad={() => {
+        rememberResolvedThumb(cacheKey, activeSrc);
+        if (!loaded) setLoaded(true);
+      }}
+      onError={() => {
+        setCandIndex((idx) => idx + 1);
+      }}
+      className={`${loaded ? '' : 'animate-pulse '}${className}`}
+      style={{
+        objectPosition,
+        background: loaded ? undefined : `linear-gradient(135deg, ${paperHex}, ${accentHex}44)`,
+      }}
     />
   );
 });

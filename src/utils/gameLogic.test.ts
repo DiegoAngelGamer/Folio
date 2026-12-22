@@ -53,6 +53,8 @@ import {
   recordPirateTokenFound,
   rollMultiPackOutcomes,
   rollPack,
+  isSecretPablerichiCode,
+  PABLERICHI_GIFT_CARD_ID,
   rollPackOutcome,
   SANTA_GIFT_FINISH_POOL,
   SECRET_DDLC_CARD_ID,
@@ -61,7 +63,7 @@ import {
 } from './gameLogic';
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
-import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRODIGIOUS_CARDS } from '../data/catalog';
+import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRIVATE_GIFT_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
 import { ALL_PACKS, FINISHES, FINISH_MAP, LIMITED_FINISHES, PACKS } from '../data/finishes';
 import {
   MATEMATICAS_BASE_CARDS,
@@ -194,6 +196,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
       'prod-juan-bosco',
       'prod-uma-eishin-flash',
       'prod-neuro-evil-concert',
+      'prod-ubw-clash',
     ]
   );
 
@@ -991,7 +994,7 @@ test('last card of every Series pack is NEVER from Archivo Base while Base packs
   const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
   assert.deepEqual(
     seriesPacks,
-    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'pokemon', 'balatro']
+    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'fate-ubw', 'pokemon', 'balatro']
   );
 
   let seed = 777123;
@@ -2275,6 +2278,102 @@ test('Neuro & Evil Live Concert prodigious lenticular uses exact Imgur main art 
   assert.equal(isSpecialLenticularCandidate(card), true);
   assert.ok(card.artists.length >= 2);
 });
+
+test('Fate: Unlimited Blade Works series integrates cards, pack, book series, stats, and achievements', () => {
+  const ubwCards = ALL_COLLECTIBLE_CARDS.filter((c) => c.series === 'Fate: UBW');
+  assert.equal(ubwCards.length, 18);
+  assert.ok(ubwCards.every((c) => c.bookSeries === 'fate-ubw'));
+  assert.ok(ubwCards.every((c) => /^https:\/\/safebooru\.org\/images\//.test(c.imageUrl ?? '')));
+  assert.equal(new Set(ubwCards.map((c) => c.imageUrl)).size, 18);
+
+  const bookSeries = BOOK_SERIES.find((s) => s.id === 'fate-ubw');
+  assert.ok(bookSeries);
+  assert.equal(bookSeries.categories.length, 3);
+  assert.equal(
+    bookSeries.categories.reduce((acc, cat) => acc + cat.cardIds.length, 0),
+    18
+  );
+
+  const pack = PACKS.find((p) => p.id === 'fate-ubw');
+  assert.ok(pack);
+  assert.equal(isSeriesPack('fate-ubw'), true);
+
+  let seed = 42069;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let ubwDrops = 0;
+  for (let i = 0; i < 60; i++) {
+    const cards = rollPack('fate-ubw', detRng);
+    const lastDef = CARD_MAP[cards[cards.length - 1].cardId];
+    assert.notEqual(lastDef.series, 'Archivo Base');
+    ubwDrops += cards.filter((c) => CARD_MAP[c.cardId]?.series === 'Fate: UBW').length;
+  }
+  assert.ok(ubwDrops > 0, 'Expected Sobre Fate: UBW to drop Fate: UBW cards');
+
+  const instances = ubwCards.map((c) => createCardInstance(c.id, c.defaultFinishId, detRng));
+  const stats = computeCollectionStats(instances);
+  assert.equal(stats.fateUbwCount, 18);
+
+  const ach6 = ACHIEVEMENTS.find((a) => a.id === 'ach-ubw-6');
+  const achAll = ACHIEVEMENTS.find((a) => a.id === 'ach-ubw-all');
+  assert.ok(ach6 && achAll);
+  const mockState = {
+    coins: 0,
+    packsOpened: 0,
+    cards: instances,
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    claimedBookRewards: [],
+    albumSlots: {},
+    dailyStreak: 0,
+    lastDailyClaimDate: null,
+    showcaseConfig: { items: [], backgroundId: 'studio' },
+    favorites: [],
+  } as unknown as Parameters<typeof getAchievementProgress>[0];
+  assert.equal(getAchievementProgress(mockState, 'fateUbwCount'), 18);
+});
+
+test('Pablerichi exclusive Warframe lenticular relic stays out of album, packs, fusions, stats, and duplicate sales', () => {
+  assert.equal(isSecretPablerichiCode('pablerichi-umbra'), true);
+  assert.equal(isSecretPablerichiCode('  PABLERICHI-UMBRA  '), true);
+  assert.equal(isSecretPablerichiCode('wrong-code'), false);
+
+  const gift = CARD_MAP[PABLERICHI_GIFT_CARD_ID];
+  assert.ok(gift);
+  assert.equal(gift.isPrivateGift, true);
+  assert.equal(gift.isProdigious, true);
+  assert.equal(gift.isSecret, true);
+  assert.equal(gift.defaultFinishId, 'lenticular');
+  assert.equal(gift.bookSeries, undefined);
+  assert.equal(PRIVATE_GIFT_CARDS.includes(gift), true);
+  assert.equal(ALL_COLLECTIBLE_CARDS.some((c) => c.id === gift.id), false);
+  assert.equal(PRODIGIOUS_CARDS.some((c) => c.id === gift.id), false);
+  assert.equal(
+    BOOK_SERIES.some((s) => s.categories.some((cat) => cat.cardIds.includes(gift.id))),
+    false
+  );
+
+  // Even when owned, it contributes zero to stats, catalog totals, finishes, value, or duplicates
+  const giftCopy = {
+    ...createCardInstance(gift.id, 'lenticular'),
+    instanceId: 'c_pablerichi_umbra_0001',
+    serial: 1,
+  };
+  const baseStats = computeCollectionStats([]);
+  const withGiftStats = computeCollectionStats([giftCopy]);
+  assert.equal(withGiftStats.totalCopies, baseStats.totalCopies);
+  assert.equal(withGiftStats.uniqueCards, baseStats.uniqueCards);
+  assert.equal(withGiftStats.totalCatalogCards, baseStats.totalCatalogCards);
+  assert.equal(withGiftStats.uniqueFinishes, baseStats.uniqueFinishes);
+  assert.equal(withGiftStats.prodigiousCount, baseStats.prodigiousCount);
+  assert.equal(withGiftStats.warframeCount, baseStats.warframeCount);
+  assert.equal(withGiftStats.estimatedValue, baseStats.estimatedValue);
+  assert.equal(withGiftStats.maxSameCardCopies, 0);
+  assert.equal(getDuplicateGroups([giftCopy, { ...giftCopy, instanceId: 'dup' }], new Set()).length, 0);
+});
+
 
 
 

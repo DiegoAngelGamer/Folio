@@ -414,6 +414,17 @@ export const PROFILE_BADGES: ProfileBadgeDef[] = [
     border: '#F5D0FE',
   },
   {
+    id: 'badge-ubw-all',
+    name: 'Forja Infinita',
+    description: 'Completa las 18 cartas de Fate: Unlimited Blade Works.',
+    category: 'series',
+    icon: 'flame',
+    achievementId: 'ach-ubw-all',
+    bg: 'linear-gradient(135deg, #7F1D1D, #D97706)',
+    fg: '#FEF3C7',
+    border: '#FBBF24',
+  },
+  {
     id: 'badge-pokemon-20',
     name: 'Pokédex de Archivo',
     description: 'Reúne 20 cartas Pokémon.',

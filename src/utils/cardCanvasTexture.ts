@@ -344,18 +344,19 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
     if (isSafebooru) {
       const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
       const hostAndPath = `${parsed.host}${normalizedPath}`;
-      const sampleMatch = normalizedPath.match(
-        /^\/images\/(4369)\/(ad96604d8de11366b5e70486552a80c59db7209a)\.png$/i
-      );
-      const primarySil = sampleMatch
-        ? `https://i0.wp.com/${parsed.host}/samples/${sampleMatch[1]}/sample_${sampleMatch[2]}.jpg?ssl=1`
-        : `https://i0.wp.com/${hostAndPath}?ssl=1&w=480`;
-      return Array.from(
-        new Set([
-          primarySil,
-          ...getCardImageCandidates(url, options),
-        ])
-      );
+      const imgMatch = normalizedPath.match(/^\/images\/(\d+)\/([a-f0-9]+)\.(?:png|jpe?g|webp)$/i);
+      const out: string[] = [];
+      if (imgMatch) {
+        const [, dir, hash] = imgMatch;
+        const samplePath = `${parsed.host}/samples/${dir}/sample_${hash}.jpg`;
+        const thumbPath = `${parsed.host}/thumbnails/${dir}/thumbnail_${hash}.jpg`;
+        out.push(`https://i0.wp.com/${samplePath}?ssl=1&w=480`);
+        out.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=480`);
+        out.push(`https://i0.wp.com/${thumbPath}?ssl=1`);
+      } else {
+        out.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=480`);
+      }
+      return Array.from(new Set([...out, ...getCardImageCandidates(url, options)]));
     }
     if (parsed.hostname === 'media.gametora.com') {
       const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
@@ -399,6 +400,63 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
     // Ignore parse errors and fall back
   }
   return getCardImageCandidates(url, options);
+}
+
+/**
+ * Ultra-lightweight (~10-25 KB) candidate list for small thumbnails in lists, chat, badges,
+ * and mini previews so Safebooru 8-11 MB originals are never downloaded just to paint a 60-140px slot.
+ */
+export function getCardThumbCandidates(
+  url: string,
+  maxPx = 220,
+  options?: ProxyOptions
+): string[] {
+  if (!/^https?:\/\//i.test(url)) {
+    return getLocalAssetCandidates(url);
+  }
+  try {
+    const parsed = new URL(url);
+    const normalizedPath = parsed.pathname.replace(/^\/+/, '/');
+    const hostAndPath = `${parsed.host}${normalizedPath}`;
+    const isSafebooru =
+      parsed.hostname === 'safebooru.org' || parsed.hostname.endsWith('.safebooru.org');
+    const w = Math.max(96, Math.min(360, Math.round(maxPx * 1.4)));
+    const out: string[] = [];
+
+    if (isSafebooru) {
+      const imgMatch = normalizedPath.match(/^\/images\/(\d+)\/([a-f0-9]+)\.(?:png|jpe?g|webp)$/i);
+      if (imgMatch) {
+        const [, dir, hash] = imgMatch;
+        const thumbUrl = `https://${parsed.host}/thumbnails/${dir}/thumbnail_${hash}.jpg`;
+        const isExpressHost = options?.isExpressHost ?? detectExpressHost();
+        out.push(thumbUrl);
+        out.push(`https://i0.wp.com/${parsed.host}/thumbnails/${dir}/thumbnail_${hash}.jpg?ssl=1`);
+        if (isExpressHost) {
+          out.push(`/api/image-proxy?url=${encodeURIComponent(thumbUrl)}`);
+        }
+      }
+      out.push(`https://i0.wp.com/${hostAndPath}?ssl=1&w=${w}`);
+      out.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=72`);
+    } else if (
+      parsed.hostname === 'balatrowiki.org' ||
+      parsed.hostname === 'static.wikia.nocookie.net'
+    ) {
+      const isExpressHost = options?.isExpressHost ?? detectExpressHost();
+      if (isExpressHost) {
+        out.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
+      }
+      out.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=78`);
+      out.push(url);
+    } else {
+      out.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=75`);
+      const extraQuery = parsed.search ? `${parsed.search.slice(1)}&` : '';
+      out.push(`https://i0.wp.com/${hostAndPath}?${extraQuery}ssl=1&w=${w}`);
+    }
+
+    return Array.from(new Set([...out, ...getResilientImageCandidates(url, 'preview', options)]));
+  } catch {
+    return getResilientImageCandidates(url, 'preview', options);
+  }
 }
 
 export function getProxiedImageSrc(url: string, options?: ProxyOptions): string {

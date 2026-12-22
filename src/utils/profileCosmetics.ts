@@ -339,6 +339,18 @@ export const PROFILE_TITLES: ProfileTitleDef[] = [
     requirementHint: '8 cartas Warframe',
   },
   {
+    id: 'title-ubw',
+    label: 'Hueso de mi Espada',
+    description: 'Colecciona 6 cartas de Fate: Unlimited Blade Works.',
+    rarity: 'epico',
+    textColor: '#FDE68A',
+    gradient: 'linear-gradient(90deg, #F87171, #FDE047, #FB923C)',
+    bg: 'linear-gradient(120deg, rgba(69,10,10,0.95), rgba(154,52,18,0.76))',
+    border: '#F59E0B',
+    glow: '0 0 14px rgba(245,158,11,0.42)',
+    requirementHint: '6 cartas Fate: UBW',
+  },
+  {
     id: 'title-navidad',
     label: 'Espíritu Navideño',
     description: 'Abre al menos 1 sobre del Evento Navideño.',
@@ -444,6 +456,7 @@ export function getUnlockedTitleIds(
     if ((seriesCounts['Ace Attorney'] ?? 0) >= 8) unlocked.add('title-tribunal');
     if ((seriesCounts['Honkai: Star Rail'] ?? 0) >= 8) unlocked.add('title-hsr');
     if ((seriesCounts['Warframe'] ?? 0) >= 8) unlocked.add('title-warframe');
+    if ((seriesCounts['Fate: UBW'] ?? 0) >= 6) unlocked.add('title-ubw');
   }
 
   if (Array.isArray(profile.unlockedTitleIds)) {
@@ -710,6 +723,20 @@ export const PROFILE_THEMES: ProfileThemeDef[] = [
     requiredBookSeriesIds: ['warframe'],
   },
   {
+    id: 'forja-infinita',
+    name: 'Forja Infinita (UBW)',
+    description: 'Basado en Fate: Unlimited Blade Works: cielo de atardecer, brasas carmesí y acero dorado.',
+    category: 'serie',
+    cost: 14500,
+    isDarkTone: true,
+    backdropCss:
+      'radial-gradient(circle at 24% 16%, rgba(234,88,12,0.38), transparent 48%), radial-gradient(circle at 80% 82%, rgba(185,28,28,0.36), transparent 52%), linear-gradient(160deg, #1E0A0A 0%, #0F080A 56%, #241309 100%)',
+    accentBarCss: 'linear-gradient(90deg, #DC2626, #F59E0B, #FEF08A)',
+    accentHex: '#F59E0B',
+    borderHex: '#DC2626',
+    requiredBookSeriesIds: ['fate-ubw'],
+  },
+  {
     id: 'expreso-astral',
     name: 'Expreso Astral (HSR)',
     description: 'Basado en Honkai: Star Rail: nebulosa índigo y raíles estelares dorados.',
@@ -957,7 +984,7 @@ export function isFrameUnlocked(
 export type ProfilePanelStyle = 'classic' | 'theme';
 
 export function resolveProfilePanelStyle(value?: unknown): ProfilePanelStyle {
-  return value === 'theme' ? 'theme' : 'classic';
+  return value === 'classic' ? 'classic' : 'theme';
 }
 
 export function buildThemePanelBgSize(theme: ProfileThemeDef): string {
@@ -1033,6 +1060,7 @@ export const THEME_BANNER_CARD_MAP: Readonly<Record<string, string>> = {
   'hipodromo-dorado': 'uma-special-week',
   'concierto-ado': 'ado-concierto-estelar',
   'orbital-prime': 'wf-excalibur-prime',
+  'forja-infinita': 'ubw-ubw',
   'expreso-astral': 'hsr-firefly',
   'santuario-egida': 'xb-pyra',
 };

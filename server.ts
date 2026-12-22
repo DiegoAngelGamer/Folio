@@ -83,7 +83,11 @@ function isAllowedImageUrl(raw: string): URL | null {
     if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) return null;
     const normalizedPathname = parsed.pathname.replace(/^\/+/, '/');
     if (parsed.hostname === 'safebooru.org') {
-      if (!normalizedPathname.startsWith('/images/') && !normalizedPathname.startsWith('/samples/')) {
+      if (
+        !normalizedPathname.startsWith('/images/') &&
+        !normalizedPathname.startsWith('/samples/') &&
+        !normalizedPathname.startsWith('/thumbnails/')
+      ) {
         return null;
       }
     } else if (parsed.hostname === 'media.gametora.com') {

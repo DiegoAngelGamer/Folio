@@ -2534,7 +2534,7 @@ class SoundEngine {
     this.playWavUrl(cardDiscardOggUrl, 0.92);
   }
 
-  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular') {
+  playBalatroEdition(edition: 'base' | 'foil' | 'holographic' | 'polychrome' | 'negative' | 'ablaze' | 'lenticular' | 'forjada') {
     if (this.muted || edition === 'base') return;
     if (edition === 'foil') {
       const url = this.balatroFoilRoundRobin ? foil2OggUrl : foil1OggUrl;
@@ -2558,7 +2558,36 @@ class SoundEngine {
       this.playAblazeIgnite();
       return;
     }
+    if (edition === 'forjada') {
+      this.playDaglatroForjadaEdition();
+      return;
+    }
     this.playWavUrl(negativeOggUrl, 0.94);
+  }
+
+  playDaglatroForjadaEdition() {
+    if (this.muted) return;
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+    const out = this.createVoiceRouter(bus, 0.28, 0);
+    // Crisp metallic blade-ring overtones
+    const freqs = [1396.91, 2093.0, 2793.83];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.992, now + 0.34);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.06, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.32 - idx * 0.05);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    });
   }
 
   playDaglatroLenticularEdition() {

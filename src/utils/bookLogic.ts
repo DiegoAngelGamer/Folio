@@ -376,6 +376,9 @@ export const BOOK_CATEGORY_REWARDS: Record<string, number> = {
   'vt-iconos': 340,
   'vt-hololive-jp': 420,
   'vt-hololive-myth': 400,
+  'ubw-masters': 380,
+  'ubw-servants': 420,
+  'ubw-np': 460,
 };
 
 export const BOOK_SERIES_REWARDS: Record<string, number> = {
@@ -394,6 +397,7 @@ export const BOOK_SERIES_REWARDS: Record<string, number> = {
   'archivo-base': 1200,
   especial: 500,
   vtubers: 1200,
+  'fate-ubw': 1250,
 };
 
 export function getCategoryRewardKey(categoryId: string): string {

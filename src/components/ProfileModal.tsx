@@ -5,6 +5,7 @@ import {
   Award,
   Camera,
   Check,
+  Cloud,
   Compass,
   Copy,
   Edit3,
@@ -94,6 +95,7 @@ import {
 import {
   formatLastSeenLabel,
   type FriendRecord,
+  type RecommendedFriendEntry,
 } from '../utils/socialLogic';
 import type { SocialConnectionStatus } from '../hooks/useSocialPresence';
 import { ensureShowcaseConfig, MAX_SHOWCASE_CARDS } from '../utils/showcaseLogic';
@@ -110,6 +112,7 @@ import { ProfileThemesTab } from './ProfileThemesTab';
 import { ProfileTitleTag } from './ProfileTitleTag';
 import { ResilientImage } from './ResilientImage';
 import { SaveLoadModal } from './SaveLoadModal';
+import type { CloudSyncController } from '../hooks/useCloudSync';
 import { ShowcaseDisplay } from './ShowcaseDisplay';
 import { ChamferPanel, RegistrationMarks, TacticalButton } from './TacticalUI';
 import { WishlistPickerModal } from './WishlistPickerModal';
@@ -127,10 +130,12 @@ interface ProfileModalProps {
   daglatroProfile: DaglatroProfileState;
   socialStatus?: SocialConnectionStatus;
   friends?: FriendRecord[];
+  recommendedFriends?: RecommendedFriendEntry[];
   isAddingFriend?: boolean;
   socialError?: string;
   socialSuccess?: string;
   onAddFriend?: (code: string) => boolean;
+  onDismissRecommendedFriend?: (playerId: string) => void;
   onRemoveFriend?: (playerId: string) => void;
   onOpenFriendProfile?: (friend: FriendRecord) => void;
   onInviteFriendToTrade?: (friend: FriendRecord) => void;
@@ -158,7 +163,9 @@ interface ProfileModalProps {
   onRestoreSaveData: (payload: FullGameSavePayload) => void;
   onActivateGoldenEvent?: () => void;
   onActivateChristmasTokenEvent?: () => void;
+  onActivatePablerichiGift?: () => void;
   onResetAllData: () => void;
+  cloud?: CloudSyncController;
   onOpenShowcase?: () => void;
   onClose: () => void;
 }
@@ -174,10 +181,12 @@ export function ProfileModal({
   daglatroProfile,
   socialStatus = 'offline',
   friends = [],
+  recommendedFriends = [],
   isAddingFriend = false,
   socialError = '',
   socialSuccess = '',
   onAddFriend,
+  onDismissRecommendedFriend,
   onRemoveFriend,
   onOpenFriendProfile,
   onInviteFriendToTrade,
@@ -205,7 +214,9 @@ export function ProfileModal({
   onRestoreSaveData,
   onActivateGoldenEvent,
   onActivateChristmasTokenEvent,
+  onActivatePablerichiGift,
   onResetAllData,
+  cloud,
   onOpenShowcase,
   onClose,
 }: ProfileModalProps) {
@@ -215,7 +226,7 @@ export function ProfileModal({
   const [copiedFriendCode, setCopiedFriendCode] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [pickingWishlist, setPickingWishlist] = useState(false);
-  const [friendsSubTab, setFriendsSubTab] = useState<'list' | 'add'>('list');
+  const [friendsSubTab, setFriendsSubTab] = useState<'list' | 'recommended' | 'add'>('list');
   const [badgesSubTab, setBadgesSubTab] = useState<'badges' | 'titles'>('badges');
   const [titleFilter, setTitleFilter] = useState<'all' | 'unlocked' | TitleRarity>('all');
 
@@ -978,6 +989,41 @@ export function ProfileModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {cloud && (
+              <button
+                type="button"
+                data-testid="profile-cloud-status-btn"
+                onClick={() => {
+                  soundEngine.playUiSwitch('tab');
+                  setIsPublicPreview(false);
+                  setEditingIdentity(false);
+                  setActiveTab('save');
+                }}
+                title="Cuenta y sincronización en la nube"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 chamfer-sm border text-[11px] font-mono-num font-bold cursor-pointer transition-colors ${
+                  cloud.status === 'synced'
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30'
+                    : cloud.status === 'conflict' || cloud.status === 'other_active' || cloud.status === 'kicked'
+                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-100 hover:bg-amber-500/35'
+                    : 'bg-white/10 border-white/25 text-white/90 hover:bg-white/20'
+                }`}
+              >
+                <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {cloud.status === 'synced'
+                    ? 'Nube OK'
+                    : cloud.status === 'syncing' || cloud.status === 'connecting'
+                    ? 'Sincronizando…'
+                    : cloud.status === 'conflict'
+                    ? 'Conflicto'
+                    : cloud.status === 'other_active' || cloud.status === 'kicked'
+                    ? 'En otro equipo'
+                    : cloud.accountKey
+                    ? 'Nube off'
+                    : 'Sincronizar'}
+                </span>
+              </button>
+            )}
             {isEditMode ? (
               <button
                 type="button"
@@ -1998,11 +2044,11 @@ export function ProfileModal({
           {/* TAB: AMIGOS ONLINE */}
           {activeTab === 'friends' && (
             <div className="p-4 sm:p-6 space-y-5" data-testid="profile-friends-tab-panel">
-              {/* Toggle: Lista / Agregar amigo */}
+              {/* Toggle: Lista / Recomendados / Agregar amigo */}
               <div
-                className="grid grid-cols-2 gap-2.5"
+                className="grid grid-cols-3 gap-2"
                 role="tablist"
-                aria-label="Cambiar entre Lista de amigos y Agregar amigo"
+                aria-label="Cambiar entre Lista de amigos, Recomendados y Agregar amigo"
               >
                 <button
                   type="button"
@@ -2013,16 +2059,16 @@ export function ProfileModal({
                     soundEngine.playUiSwitch('tab');
                     setFriendsSubTab('list');
                   }}
-                  className={`flex items-center justify-center gap-2.5 px-4 py-3 chamfer-md border-2 font-display text-sm sm:text-base font-bold transition-all cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-3 chamfer-md border-2 font-display text-xs sm:text-base font-bold transition-all cursor-pointer ${
                     friendsSubTab === 'list'
                       ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600] shadow-[0_6px_18px_rgba(255,230,0,0.16)]'
                       : 'bg-white/90 dark:bg-[#151B27]/90 text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#2E384A] hover:border-[#111316] dark:hover:border-[#FFE600]'
                   }`}
                 >
                   <Users className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
-                  <span>Lista</span>
+                  <span className="truncate">Lista</span>
                   <span
-                    className={`font-mono-num text-[11px] font-bold px-2 py-0.5 chamfer-sm ${
+                    className={`font-mono-num text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 chamfer-sm ${
                       friendsSubTab === 'list'
                         ? 'bg-white/15 dark:bg-black/15 text-white dark:text-[#111316]'
                         : 'bg-slate-100 dark:bg-[#1E2635] text-[#475569] dark:text-[#CBD5E1]'
@@ -2035,22 +2081,221 @@ export function ProfileModal({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={friendsSubTab === 'recommended'}
+                  data-testid="friends-subtab-recommended"
+                  onClick={() => {
+                    soundEngine.playUiSwitch('tab');
+                    setFriendsSubTab('recommended');
+                  }}
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-3 chamfer-md border-2 font-display text-xs sm:text-base font-bold transition-all cursor-pointer ${
+                    friendsSubTab === 'recommended'
+                      ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600] shadow-[0_6px_18px_rgba(255,230,0,0.16)]'
+                      : 'bg-white/90 dark:bg-[#151B27]/90 text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#2E384A] hover:border-[#111316] dark:hover:border-[#FFE600]'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Recomendados</span>
+                  {recommendedFriends.length > 0 && (
+                    <span
+                      className={`font-mono-num text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 chamfer-sm ${
+                        friendsSubTab === 'recommended'
+                          ? 'bg-white/15 dark:bg-black/15 text-white dark:text-[#111316]'
+                          : 'bg-[#E11D48] text-white'
+                      }`}
+                    >
+                      {recommendedFriends.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={friendsSubTab === 'add'}
                   data-testid="friends-subtab-add"
                   onClick={() => {
                     soundEngine.playUiSwitch('tab');
                     setFriendsSubTab('add');
                   }}
-                  className={`flex items-center justify-center gap-2.5 px-4 py-3 chamfer-md border-2 font-display text-sm sm:text-base font-bold transition-all cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-3 chamfer-md border-2 font-display text-xs sm:text-base font-bold transition-all cursor-pointer ${
                     friendsSubTab === 'add'
                       ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316] border-[#111316] dark:border-[#FFE600] shadow-[0_6px_18px_rgba(255,230,0,0.16)]'
                       : 'bg-white/90 dark:bg-[#151B27]/90 text-[#334155] dark:text-[#CBD5E1] border-[#CBD5E1] dark:border-[#2E384A] hover:border-[#111316] dark:hover:border-[#FFE600]'
                   }`}
                 >
                   <UserPlus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
-                  <span>Agregar amigo</span>
+                  <span className="truncate">Agregar amigo</span>
                 </button>
               </div>
+
+              {friendsSubTab === 'recommended' && (
+                <ChamferPanel
+                  variant="light"
+                  cut="md"
+                  showMarks
+                  innerClassName="p-4 sm:p-5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE2EA] dark:border-[#283244] pb-2">
+                    <div>
+                      <h4 className="font-display text-sm font-bold flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
+                        <span>Recomendados</span>
+                        <span className="font-mono-num text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                          ({recommendedFriends.length})
+                        </span>
+                      </h4>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                        Gente que te agregó o firmó tu libro y aún no tienes en tu lista. Aunque se cierre la notificación, aquí puedes agregarles de vuelta.
+                      </p>
+                    </div>
+                  </div>
+
+                  {socialError && (
+                    <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {socialError}
+                    </p>
+                  )}
+                  {socialSuccess && (
+                    <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {socialSuccess}
+                    </p>
+                  )}
+
+                  {recommendedFriends.length === 0 ? (
+                    <div className="py-10 text-center space-y-3 border border-dashed border-[#CBD5E1] dark:border-[#334155] chamfer-sm">
+                      <Sparkles className="w-7 h-7 mx-auto text-[#94A3B8]" aria-hidden="true" />
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] max-w-sm mx-auto">
+                        No tienes recomendaciones pendientes ahora mismo. Cuando alguien te agregue o firme tu libro de visitas, aparecerá aquí para que puedas devolverle el saludo.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {onExploreRandom && (
+                          <button
+                            type="button"
+                            disabled={isExploring || socialStatus !== 'online'}
+                            onClick={() => {
+                              soundEngine.playUiSwitch('select');
+                              onExploreRandom();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 chamfer-sm bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] text-white text-xs font-display font-bold cursor-pointer hover:brightness-110 disabled:opacity-50"
+                          >
+                            <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Explorar vitrinas</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiSwitch('tab');
+                            setFriendsSubTab('add');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 chamfer-sm bg-[#FFE600] text-[#111316] border border-[#111316] text-xs font-display font-bold cursor-pointer hover:brightness-105"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Agregar amigo</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3" data-testid="recommended-friends-list">
+                      {recommendedFriends.map((rec) => {
+                        const rawAvatarCard = rec.summary.avatar?.card ?? null;
+                        const avatarCard =
+                          rawAvatarCard &&
+                          CARD_MAP[rawAvatarCard.cardId] &&
+                          FINISH_MAP[rawAvatarCard.finishId]
+                            ? rawAvatarCard
+                            : null;
+                        const badges: ProfileBadgeDef[] = rec.summary.showBadges
+                          ? rec.summary.equippedBadgeIds
+                              .map((id) => PROFILE_BADGE_MAP[id])
+                              .filter((b): b is ProfileBadgeDef => Boolean(b))
+                          : [];
+                        const whenLabel = new Date(rec.createdAt).toLocaleDateString('es-ES', {
+                          day: '2-digit',
+                          month: 'short',
+                        });
+                        return (
+                          <div
+                            key={rec.playerId}
+                            data-testid={`recommended-friend-card-${rec.playerId}`}
+                            className="p-3.5 chamfer-sm bg-[#10141D] border border-[#2E384A] hover:border-[#FFE600]/80 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <ProfileAvatarCrop
+                                avatar={rec.summary.avatar?.config ?? null}
+                                card={avatarCard}
+                                username={rec.summary.username}
+                                sizeClass="w-12 h-12 shrink-0"
+                                shape="circle"
+                                compact
+                                className="border-2 border-[#FFE600]/65"
+                              />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-display text-sm font-bold text-white truncate">
+                                    {rec.summary.username}
+                                  </span>
+                                  {badges.length > 0 && (
+                                    <ProfileBadgesRow badges={badges} size="xs" />
+                                  )}
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm text-[9.5px] font-mono-num font-bold uppercase tracking-wider border ${
+                                      rec.source === 'added_you'
+                                        ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/40'
+                                        : 'bg-[#38BDF8]/15 text-[#7DD3FC] border-[#38BDF8]/40'
+                                    }`}
+                                  >
+                                    {rec.source === 'added_you' ? 'Te agregó' : 'Firmó tu libro'}
+                                  </span>
+                                  <span className="font-mono-num text-[10px] text-[#94A3B8]">
+                                    {whenLabel}
+                                  </span>
+                                </div>
+                                {rec.summary.equippedTitleId && (
+                                  <ProfileTitleTag titleId={rec.summary.equippedTitleId} size="xs" />
+                                )}
+                                {rec.note && (
+                                  <p className="text-[11px] text-[#CBD5E1] italic truncate">
+                                    «{rec.note}»
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 justify-end">
+                              <button
+                                type="button"
+                                disabled={isAddingFriend || socialStatus !== 'online'}
+                                data-testid={`recommended-add-back-${rec.playerId}`}
+                                onClick={() => {
+                                  soundEngine.playCardSnap();
+                                  onAddFriend?.(rec.playerId);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 chamfer-sm bg-[#FFE600] hover:brightness-105 text-[#111316] border border-[#111316] text-xs font-display font-bold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-all"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Agregar de vuelta</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Descartar a ${rec.summary.username}`}
+                                data-testid={`recommended-dismiss-${rec.playerId}`}
+                                onClick={() => {
+                                  soundEngine.playUiSwitch('select');
+                                  onDismissRecommendedFriend?.(rec.playerId);
+                                }}
+                                className="w-9 h-9 chamfer-sm bg-white/10 hover:bg-rose-600/80 text-[#CBD5E1] hover:text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </ChamferPanel>
+              )}
 
               {friendsSubTab === 'add' && (
               <>
@@ -3359,7 +3604,9 @@ export function ProfileModal({
                 onActivateGoldenEvent={onActivateGoldenEvent}
                 onActivateChristmasTokenEvent={onActivateChristmasTokenEvent}
                 onActivateDevBadge={handleActivateDevBadge}
+                onActivatePablerichiGift={onActivatePablerichiGift}
                 onResetAllData={onResetAllData}
+                cloud={cloud}
                 onClose={onClose}
               />
             </div>

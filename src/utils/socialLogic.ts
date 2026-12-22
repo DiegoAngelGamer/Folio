@@ -467,7 +467,7 @@ export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapsh
       ? obj.profileFrameId
       : 'tactical';
   const profileLighting = clampProfileLighting(obj.profileLighting);
-  const profilePanelStyle: 'classic' | 'theme' = obj.profilePanelStyle === 'theme' ? 'theme' : 'classic';
+  const profilePanelStyle: 'classic' | 'theme' = obj.profilePanelStyle === 'classic' ? 'classic' : 'theme';
   const bannerCardId =
     typeof obj.bannerCardId === 'string' && SAFE_ID_REGEX.test(obj.bannerCardId)
       ? obj.bannerCardId
@@ -694,7 +694,7 @@ export function buildPublicProfileSnapshot(
     profileThemeId: profile.profileThemeId ?? 'folio-tactical',
     profileFrameId: profile.profileFrameId ?? 'tactical',
     profileLighting: clampProfileLighting(profile.profileLighting ?? DEFAULT_PROFILE_LIGHTING),
-    profilePanelStyle: profile.profilePanelStyle === 'theme' ? 'theme' : 'classic',
+    profilePanelStyle: profile.profilePanelStyle === 'classic' ? 'classic' : 'theme',
     bannerCardId: profile.bannerCardId ?? null,
     bannerCardOffsetY:
       typeof profile.bannerCardOffsetY === 'number' && Number.isFinite(profile.bannerCardOffsetY)
@@ -911,4 +911,100 @@ export function sanitizeChatHistoryMap(raw: unknown): Record<string, ChatMessage
   }
   return out;
 }
+
+export type RecommendedFriendSource = 'added_you' | 'guestbook';
+
+export interface RecommendedFriendEntry {
+  playerId: string;
+  summary: PublicProfileSummary;
+  source: RecommendedFriendSource;
+  createdAt: number;
+  note?: string;
+}
+
+export const MAX_RECOMMENDED_FRIENDS = 50;
+
+const RECOMMENDED_SOURCE_PRIORITY: Record<RecommendedFriendSource, number> = {
+  added_you: 2,
+  guestbook: 1,
+};
+
+export function sanitizeRecommendedFriend(
+  raw: unknown,
+  ownPlayerId?: string
+): RecommendedFriendEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const summary = sanitizePublicProfileSummary(obj.summary);
+  if (!summary) return null;
+  const ownClean = ownPlayerId ? normalizeFriendCode(ownPlayerId) : '';
+  if (ownClean && summary.playerId === ownClean) return null;
+  const source: RecommendedFriendSource = obj.source === 'guestbook' ? 'guestbook' : 'added_you';
+  const rawTs =
+    typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+      ? Math.floor(obj.createdAt)
+      : Date.now();
+  const createdAt = Math.min(Date.now() + 5 * 60_000, Math.max(0, rawTs));
+  const note = typeof obj.note === 'string' ? cleanText(obj.note, 90) : '';
+  return {
+    playerId: summary.playerId,
+    summary,
+    source,
+    createdAt,
+    ...(note ? { note } : {}),
+  };
+}
+
+export function upsertRecommendedFriend(
+  list: readonly RecommendedFriendEntry[],
+  entry: RecommendedFriendEntry
+): RecommendedFriendEntry[] {
+  const existing = list.find((item) => item.playerId === entry.playerId);
+  let chosen = entry;
+  if (existing) {
+    const existingPri = RECOMMENDED_SOURCE_PRIORITY[existing.source];
+    const incomingPri = RECOMMENDED_SOURCE_PRIORITY[entry.source];
+    if (existingPri > incomingPri) {
+      chosen = {
+        ...existing,
+        summary: entry.createdAt >= existing.createdAt ? entry.summary : existing.summary,
+      };
+    } else if (existingPri === incomingPri && existing.createdAt > entry.createdAt) {
+      chosen = {
+        ...existing,
+        summary: existing.summary,
+      };
+    }
+  }
+  const next = [chosen, ...list.filter((item) => item.playerId !== entry.playerId)];
+  next.sort((a, b) => {
+    const priDiff = RECOMMENDED_SOURCE_PRIORITY[b.source] - RECOMMENDED_SOURCE_PRIORITY[a.source];
+    if (priDiff !== 0) return priDiff;
+    return b.createdAt - a.createdAt;
+  });
+  return next.slice(0, MAX_RECOMMENDED_FRIENDS);
+}
+
+export function mergeRecommendedFriends(
+  stored: readonly RecommendedFriendEntry[],
+  guestbookAuthors: readonly RecommendedFriendEntry[],
+  existingFriendIds: ReadonlySet<string>,
+  dismissedIds: ReadonlySet<string>,
+  ownPlayerId?: string
+): RecommendedFriendEntry[] {
+  const ownClean = ownPlayerId ? normalizeFriendCode(ownPlayerId) : '';
+  let merged: RecommendedFriendEntry[] = [];
+  for (const item of stored) {
+    if (item.playerId === ownClean) continue;
+    if (existingFriendIds.has(item.playerId) || dismissedIds.has(item.playerId)) continue;
+    merged = upsertRecommendedFriend(merged, item);
+  }
+  for (const item of guestbookAuthors) {
+    if (item.playerId === ownClean) continue;
+    if (existingFriendIds.has(item.playerId) || dismissedIds.has(item.playerId)) continue;
+    merged = upsertRecommendedFriend(merged, item);
+  }
+  return merged;
+}
+
 

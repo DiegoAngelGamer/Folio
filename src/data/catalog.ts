@@ -20,6 +20,12 @@ import {
   VTUBERS_CARDS,
   VTUBERS_CATEGORY_CARD_IDS,
 } from './vtubersCatalog';
+import {
+  FATE_UBW_BOOK_SERIES,
+  FATE_UBW_CARD_IDS,
+  FATE_UBW_CARDS,
+  FATE_UBW_CATEGORY_CARD_IDS,
+} from './fateUbwCatalog';
 
 export {
   BALATRO_CARDS,
@@ -38,6 +44,10 @@ export {
   VTUBERS_CARD_IDS,
   VTUBERS_CARDS,
   VTUBERS_CATEGORY_CARD_IDS,
+  FATE_UBW_BOOK_SERIES,
+  FATE_UBW_CARD_IDS,
+  FATE_UBW_CARDS,
+  FATE_UBW_CATEGORY_CARD_IDS,
 };
 
 export const XENOBLADE_CARDS: CardDefinition[] = [
@@ -4457,6 +4467,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
   },
   MATEMATICAS_BOOK_SERIES,
   VTUBERS_BOOK_SERIES,
+  FATE_UBW_BOOK_SERIES,
   {
     id: 'archivo-base',
     code: 'SERIE 10',
@@ -5278,6 +5289,7 @@ export const PRODIGIOUS_CARDS: CardDefinition[] = [
       {
         name: 'Archivo UCA · Colección Cátedra',
         role: 'Fotografía principal y variantes alternativas (Flip ⇄)',
+        profileUrl: 'https://produccioncientifica.uca.es/',
       },
     ],
     hiddenUvRune: 'PRODIGIO · CRIATURA DEL SERRÍN · MEDINA SIDONIA · DA IWA',
@@ -5389,6 +5401,120 @@ export const PRODIGIOUS_CARDS: CardDefinition[] = [
     hiddenUvRune: 'PRODIGIO · THE VERMONT HOLLYWOOD · 19 DIC 2026 · 12:19 PST',
     thermalSecret: 'FULL CODE · DO NOT REBOOT · NEVER',
   },
+  {
+    id: 'prod-ubw-clash',
+    setNumber: 'PRD-13',
+    title: 'Colina de Espadas',
+    subtitle: 'Edición Prodigiosa · Excalibur vs Gate of Babylon',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'dual-aegis',
+    imageUrl: 'https://safebooru.org/images/1921/9965b90ccf5ca8f455fae7a6f10979c16491fa58.jpg',
+    imagePosition: '50% 42%',
+    imageScale: 1.04,
+    lenticularPhaseUrls: {
+      left: 'https://safebooru.org/images/3154/cf743a46de0d208a806b6fd4fafda2387e37a8db.jpg',
+      right: 'https://safebooru.org/images/2707/b07e6911476e417d851bb2baa096e3343228208d.png',
+      leftPosition: '50% 24%',
+      rightPosition: '50% 24%',
+      leftScale: 1.05,
+      rightScale: 1.05,
+      leftLabel: 'Excalibur (←)',
+      centerLabel: 'Colina de Espadas',
+      rightLabel: 'Gate of Babylon (→)',
+    },
+    visualOnly: true,
+    isProdigious: true,
+    prodigiousSourceCardId: 'ubw-ubw',
+    prodigiousSourceCardIds: ['ubw-excalibur', 'ubw-ubw', 'ubw-babylon'],
+    prodigiousSourceLabel: 'Excalibur, Unlimited Blade Works y Gate of Babylon',
+    prodigiousRequiredCopies: 20,
+    accentHex: '#EA580C',
+    paperHex: '#180B08',
+    inkHex: '#FFF7ED',
+    lore: 'Lámina lenticular prodigiosa dedicada a los tesoros supremos de Fate: Unlimited Blade Works. Al inclinar la carta el atardecer de acero se divide entre el destello dorado de Excalibur a la izquierda y la lluvia eterna de Gate of Babylon a la derecha.',
+    quote: {
+      text: 'Acero y luz chocan bajo un cielo infinito de engranajes y oro.',
+      attribution: 'Quinta Guerra del Santo Grial · Fuyuki',
+    },
+    artists: [
+      {
+        name: 'Archivo Safebooru #2003693',
+        role: 'Colina de Espadas (Centro)',
+        profileUrl: 'https://safebooru.org/index.php?page=post&s=view&id=2003693',
+      },
+      {
+        name: 'Archivo Safebooru',
+        role: 'Excalibur (←) y Gate of Babylon (→)',
+        profileUrl: 'https://safebooru.org/images/3154/cf743a46de0d208a806b6fd4fafda2387e37a8db.jpg',
+      },
+    ],
+    hiddenUvRune: 'PRODIGIO · EXCALIBUR · UNLIMITED BLADE WORKS · BABYLON',
+    thermalSecret: 'COLINA DE ACERO · TESOROS DE LA GUERRA',
+  },
+];
+
+/**
+ * Out-of-catalog personal gift cards unlocked exclusively via private command.
+ * Intentionally excluded from ALL_COLLECTIBLE_CARDS, PRODIGIOUS_CARDS, BOOK_SERIES,
+ * packs, fusions, stats, and achievements.
+ */
+export const PRIVATE_GIFT_CARDS: CardDefinition[] = [
+  {
+    id: 'prod-pablerichi-umbra',
+    setNumber: 'PAB-01',
+    title: 'Excalibur Umbra · Pablerichi',
+    subtitle: 'Reliquia Personal · Edición Única Lenticular',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'imperial-gold',
+    imageUrl: 'https://safebooru.org/images/2482/d4ceeeb5e41cf63a49e9da1446e86a846545485d.png',
+    imagePosition: '50% 22%',
+    imageScale: 1.04,
+    lenticularPhaseUrls: {
+      left: 'https://safebooru.org/images/4386/7f25e2af2bb9c1745fa8ffdf687381339140a997.jpg',
+      right: 'https://safebooru.org/images/2575/689a6c91a75df591a6b91ba8821145cff4eef1a9.png',
+      leftPosition: '50% 24%',
+      rightPosition: '50% 26%',
+      leftScale: 1.04,
+      rightScale: 1.03,
+      leftLabel: 'Máscara Quebrada (←)',
+      centerLabel: 'Umbra · Pablerichi',
+      rightLabel: 'Hoja de Lua (→)',
+    },
+    visualOnly: true,
+    isSecret: true,
+    isProdigious: true,
+    isPrivateGift: true,
+    prodigiousExcludeFromPacks: true,
+    accentHex: '#F59E0B',
+    paperHex: '#0A0B0F',
+    inkHex: '#FEFCE8',
+    quote: {
+      text: '«Hay amistades que ni el Vacío ni los siglos consiguen quebrar. Esta reliquia es solo tuya, Tenno.»',
+      attribution: 'Para Pablerichi · Con aprecio',
+    },
+    lore: 'Ejemplar único fuera de catálogo creado exclusivamente para Pablerichi. No pertenece a ninguna serie ni suma en el álbum, logros o sobres: existe únicamente como reliquia personal de Excalibur Umbra para disfrutarla y lucirla en tu vitrina.',
+    artists: [
+      {
+        name: 'fixro2n',
+        role: 'Arte principal (Umbra & Tenno)',
+        profileUrl: 'https://www.pixiv.net/artworks/69542663',
+      },
+      {
+        name: 'locoartsuu (@locoartsuu)',
+        role: 'Fase izquierda (Máscara Quebrada)',
+        profileUrl: 'https://twitter.com/locoartsuu/status/1996098729422848486',
+      },
+      {
+        name: 'rapo_01',
+        role: 'Fase derecha (Hoja de Lua)',
+        profileUrl: 'https://www.pixiv.net/artworks/70525827',
+      },
+    ],
+    hiddenUvRune: 'PARA PABLERICHI · EJEMPLAR #0001 · UMBRA ETERNO',
+    thermalSecret: 'AMISTAD FORJADA EN ORO Y VACÍO · TENNO',
+  },
 ];
 
 export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
@@ -5405,6 +5531,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
   ...BALATRO_CARDS,
   ...MATEMATICAS_CARDS,
   ...VTUBERS_CARDS,
+  ...FATE_UBW_CARDS,
   ...GENERIC_CARDS,
   ...SECRET_ESPECIAL_CARDS,
   ...PRODIGIOUS_CARDS,
@@ -5413,6 +5540,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
 export const CARD_MAP: Record<string, CardDefinition> = [
   ...ALL_COLLECTIBLE_CARDS,
   WILDCARD_CARD,
+  ...PRIVATE_GIFT_CARDS,
 ].reduce((acc, card) => {
   acc[card.id] = card;
   return acc;
@@ -6460,6 +6588,22 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardCoins: 160,
     target: 1,
     metric: 'showcaseThemeCustomized',
+  },
+  {
+    id: 'ach-ubw-6',
+    title: 'Trazado de Acero',
+    description: 'Consigue 6 cartas distintas de Fate: Unlimited Blade Works.',
+    rewardCoins: 95,
+    target: 6,
+    metric: 'fateUbwCount',
+  },
+  {
+    id: 'ach-ubw-all',
+    title: 'Forja Infinita',
+    description: 'Reúne las 18 cartas distintas de Fate: Unlimited Blade Works.',
+    rewardCoins: 240,
+    target: 18,
+    metric: 'fateUbwCount',
   },
 ];
 
