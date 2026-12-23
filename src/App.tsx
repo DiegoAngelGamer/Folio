@@ -169,6 +169,15 @@ import {
   SantaEventCountdownBanner,
 } from './components/ChristmasTokenEventUI';
 import { CreditsModal } from './components/CreditsModal';
+import { VersionModal } from './components/VersionModal';
+import {
+  FOLIO_CHANGELOG,
+  FOLIO_CURRENT_VERSION,
+  getCurrentUpdateToken,
+  hasUnseenVersionUpdate,
+  markCurrentVersionSeen,
+  readLastSeenUpdateToken,
+} from './data/changelog';
 import { FriendGiftRevealModal } from './components/FriendGiftRevealModal';
 import { FriendProfileModal } from './components/FriendProfileModal';
 import { FriendsChatWidget } from './components/FriendsChatWidget';
@@ -325,6 +334,10 @@ function FolioStudioApp() {
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [versionOpen, setVersionOpen] = useState(false);
+  const [hasUnseenUpdate, setHasUnseenUpdate] = useState<boolean>(() =>
+    hasUnseenVersionUpdate(readLastSeenUpdateToken(), getCurrentUpdateToken())
+  );
   const [saveLoadOpen, setSaveLoadOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>('friends');
   const [profileTabSwitchNonce, setProfileTabSwitchNonce] = useState(0);
@@ -1832,6 +1845,7 @@ function FolioStudioApp() {
     hasInspectingCard: Boolean(inspectingCard),
     wildcardOpen,
     creditsOpen,
+    versionOpen,
     saveLoadOpen: saveLoadOpen || Boolean(viewingFriendId),
     hasActiveHelpSection: activeHelpSection !== null || goldenAnnouncementOpen,
     isTutorialFullscreen,
@@ -3046,6 +3060,88 @@ function FolioStudioApp() {
               </div>
             </div>
           </div>
+
+          {/* Bottom-Left Endfield Revision Manifest Stamp */}
+          <div className="relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 flex items-end justify-start">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playUiSwitch('tab');
+                if (hasUnseenUpdate) {
+                  markCurrentVersionSeen(getCurrentUpdateToken());
+                  setHasUnseenUpdate(false);
+                }
+                setVersionOpen(true);
+              }}
+              data-testid="title-version-btn"
+              title={
+                hasUnseenUpdate
+                  ? `Nueva actualización disponible (${FOLIO_CURRENT_VERSION})`
+                  : `Historial de versiones (${FOLIO_CURRENT_VERSION})`
+              }
+              className={`endfield-title-rev-btn group chamfer-sm inline-flex items-stretch text-left cursor-pointer border backdrop-blur-md ${
+                hasUnseenUpdate
+                  ? 'endfield-title-rev-btn--new bg-[#111316]/94 text-[#F8FAFC] border-[#FFE600]/80 hover:border-[#FFE600]'
+                  : 'bg-white/82 dark:bg-[#141820]/84 text-[#111316] dark:text-[#F1F5F9] border-[#111316]/20 dark:border-white/15 hover:border-[#111316] dark:hover:border-[#FFE600]'
+              }`}
+            >
+              {/* Crisp Endfield vertical rail */}
+              <span
+                aria-hidden="true"
+                className={`w-[3px] shrink-0 ${
+                  hasUnseenUpdate
+                    ? 'bg-[#FFE600]'
+                    : 'bg-[#111316]/45 dark:bg-[#94A3B8]/55 group-hover:bg-[#FFE600]'
+                }`}
+              />
+              <span className="px-3.5 py-2 flex flex-col justify-center gap-0.5 min-w-[205px] max-w-[280px]">
+                <span className="flex items-center justify-between gap-3">
+                  <span
+                    className={`font-mono-num text-[10px] tracking-[0.14em] uppercase ${
+                      hasUnseenUpdate
+                        ? 'text-[#FFE600] font-semibold'
+                        : 'text-[#64748B] dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    {hasUnseenUpdate ? 'NUEVA REVISIÓN' : 'REGISTRO'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`font-mono-num text-xs leading-none transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                      hasUnseenUpdate
+                        ? 'text-[#FFE600]'
+                        : 'text-[#64748B] dark:text-[#94A3B8] group-hover:text-[#111316] dark:group-hover:text-[#FFE600]'
+                    }`}
+                  >
+                    ↗
+                  </span>
+                </span>
+                <span className="flex items-baseline gap-2 min-w-0">
+                  <span className="font-mono-num text-xs font-bold tracking-wide shrink-0">
+                    {FOLIO_CURRENT_VERSION}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-2.5 h-px shrink-0 self-center ${
+                      hasUnseenUpdate
+                        ? 'bg-[#FFE600]/65'
+                        : 'bg-[#94A3B8]/70 dark:bg-white/25'
+                    }`}
+                  />
+                  <span
+                    className={`font-display text-[11px] font-medium truncate ${
+                      hasUnseenUpdate
+                        ? 'text-white/90'
+                        : 'text-[#475569] dark:text-[#CBD5E1]'
+                    }`}
+                  >
+                    {FOLIO_CHANGELOG[0].title}
+                  </span>
+                </span>
+              </span>
+            </button>
+          </div>
           {toastMessage && (
             <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-40 flex flex-col items-end sm:max-w-sm pointer-events-none [&>*]:pointer-events-auto">
               <div role="status" aria-live="polite" className="animate-tactical-enter">
@@ -3057,6 +3153,12 @@ function FolioStudioApp() {
             </div>
           )}
           {cardInspectorModal}
+          {versionOpen && (
+            <VersionModal
+              open={versionOpen}
+              onClose={() => setVersionOpen(false)}
+            />
+          )}
         </main>
       </ErrorBoundary>
     );
@@ -3261,6 +3363,42 @@ function FolioStudioApp() {
               >
                 Créditos
               </TacticalButton>
+              {hasUnseenUpdate ? (
+                <span className="relative inline-flex shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="version-gold-aura pointer-events-none absolute -inset-1 chamfer-btn bg-[#FFE600]/45 blur-[6px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiSwitch('tab');
+                      markCurrentVersionSeen(getCurrentUpdateToken());
+                      setHasUnseenUpdate(false);
+                      setVersionOpen(true);
+                    }}
+                    data-testid="header-version-btn"
+                    title={`Nueva actualización disponible (${FOLIO_CURRENT_VERSION})`}
+                    className="version-gold-btn relative chamfer-btn px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs font-display font-bold tracking-[0.06em] inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    VERSIÓN
+                  </button>
+                </span>
+              ) : (
+                <TacticalButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    soundEngine.playUiSwitch('tab');
+                    setVersionOpen(true);
+                  }}
+                  data-testid="header-version-btn"
+                  title={`Historial de versiones (${FOLIO_CURRENT_VERSION})`}
+                >
+                  VERSIÓN
+                </TacticalButton>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3944,6 +4082,14 @@ function FolioStudioApp() {
             open={creditsOpen}
             balatroUnlocked={isBalatroRevealed}
             onClose={() => setCreditsOpen(false)}
+          />
+        )}
+
+        {/* Version Changelog Modal */}
+        {versionOpen && (
+          <VersionModal
+            open={versionOpen}
+            onClose={() => setVersionOpen(false)}
           />
         )}
 

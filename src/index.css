@@ -314,6 +314,231 @@
   animation: card-snap-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Endfield-style luminous golden glow for unseen Folio updates */
+@keyframes version-gold-pulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.035, 1.08, 1);
+  }
+}
+
+@keyframes version-gold-sweep {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-22deg);
+  }
+  42%, 100% {
+    transform: translate3d(290%, 0, 0) skewX(-22deg);
+  }
+}
+
+.version-gold-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #FFE600 0%, #FACC15 48%, #F59E0B 100%);
+  color: #111316;
+  border: 1px solid #B45309;
+  box-shadow:
+    0 0 14px rgba(255, 214, 0, 0.55),
+    0 0 28px rgba(245, 158, 11, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  transition: transform 0.14s var(--ease-tactical), box-shadow 0.18s var(--ease-tactical);
+}
+
+.version-gold-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 46%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  animation: version-gold-sweep 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.version-gold-btn:hover {
+  box-shadow:
+    0 0 18px rgba(255, 230, 0, 0.78),
+    0 0 36px rgba(245, 158, 11, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.version-gold-btn:active {
+  transform: scale3d(0.975, 0.975, 1);
+}
+
+.version-gold-aura {
+  animation: version-gold-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes version-backdrop-drift {
+  0% {
+    transform: scale(1.06) translate3d(-1.2%, -0.8%, 0);
+  }
+  50% {
+    transform: scale(1.11) translate3d(1.2%, 0.9%, 0);
+  }
+  100% {
+    transform: scale(1.06) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+@keyframes version-backdrop-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.45;
+  }
+  52% {
+    transform: translate3d(160%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(160%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.version-backdrop-drift {
+  animation: version-backdrop-drift 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.version-backdrop-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 230, 0, 0.08) 38%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(56, 189, 248, 0.1) 62%,
+    transparent 100%
+  );
+  animation: version-backdrop-sheen 9.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes version-backdrop-wipe {
+  0% {
+    transform: translate3d(-115%, 0, 0) skewX(-16deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(175%, 0, 0) skewX(-16deg);
+    opacity: 0;
+  }
+}
+
+.version-backdrop-layer {
+  transition:
+    opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.82s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.68s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform, filter;
+}
+
+.version-backdrop-wipe {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 230, 0, 0.14) 40%,
+    rgba(255, 255, 255, 0.32) 52%,
+    transparent 100%
+  );
+  animation: version-backdrop-wipe 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.version-backdrop-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+/* Endfield-inspired bottom-left revision manifest button on the Title Screen */
+.endfield-title-rev-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.18s var(--ease-tactical),
+    border-color 0.2s var(--ease-tactical),
+    background-color 0.2s var(--ease-tactical),
+    box-shadow 0.22s var(--ease-tactical);
+}
+
+.endfield-title-rev-btn:hover {
+  transform: translate3d(2px, -1px, 0);
+}
+
+.endfield-title-rev-btn:active {
+  transform: translate3d(0, 0, 0) scale3d(0.985, 0.985, 1);
+}
+
+.endfield-title-rev-btn--new {
+  box-shadow:
+    0 0 0 1px rgba(255, 230, 0, 0.42),
+    0 8px 28px rgba(245, 158, 11, 0.18),
+    -4px 0 18px rgba(255, 230, 0, 0.24);
+}
+
+.endfield-title-rev-btn--new::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 230, 0, 0.24) 50%,
+    transparent 100%
+  );
+  animation: version-gold-sweep 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version-gold-btn::after,
+  .version-gold-aura,
+  .version-backdrop-drift,
+  .version-backdrop-sheen,
+  .version-backdrop-wipe,
+  .endfield-title-rev-btn--new::after {
+    animation: none;
+  }
+  .version-backdrop-layer {
+    transition: opacity 0.2s ease;
+  }
+}
+
+/* Crisp Endfield-style white technical grid stage for the Version modal card showcase */
+.endfield-white-grid {
+  background-color: #F7F9FB;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.92) 0%, rgba(241, 245, 249, 0.48) 58%, rgba(226, 232, 240, 0.82) 100%),
+    linear-gradient(to right, rgba(17, 19, 22, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 19, 22, 0.065) 1px, transparent 1px),
+    linear-gradient(to right, rgba(17, 19, 22, 0.13) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 19, 22, 0.13) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+}
+
 @keyframes card-shockwave {
   0% {
     opacity: 0.78;

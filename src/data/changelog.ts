@@ -1,0 +1,175 @@
+import { ALL_COLLECTIBLE_CARDS } from './catalog';
+
+export interface VersionChangeItem {
+  category: 'Serie' | 'Carta' | 'Social' | 'Jugabilidad' | 'Sistema';
+  text: string;
+}
+
+export type VersionBackdropTone = 'sapphire' | 'crimson';
+
+export interface VersionEntry {
+  version: string;
+  shortLabel: string;
+  date: string;
+  title: string;
+  summary: string;
+  featuredCardIds: string[];
+  backdropUrl: string;
+  backdropTone: VersionBackdropTone;
+  changes: VersionChangeItem[];
+}
+
+export const VERSION_BACKDROP_V25_URL =
+  'https://safebooru.org/images/46/3b3985e20698350429e0cfedf69dc79ba191a2d1.jpg';
+export const VERSION_BACKDROP_LEGACY_URL =
+  'https://safebooru.org/images/1921/9965b90ccf5ca8f455fae7a6f10979c16491fa58.jpg';
+
+export const LAST_SEEN_VERSION_STORAGE_KEY = 'folio.lastSeenVersion';
+
+export const FOLIO_CHANGELOG: readonly VersionEntry[] = [
+  {
+    version: 'v2.6.1',
+    shortLabel: 'v2.6.1',
+    date: '23 dic 2026',
+    title: 'Vivarium Prodigiosa y Arte Único',
+    summary:
+      'Vivarium asciende a edición Prodigiosa lenticular con fanart específico en ambos giros y 26 canciones de Ado estrenan arte propio.',
+    featuredCardIds: ['prod-ado-vivarium', 'ado-cover-charles'],
+    backdropUrl: VERSION_BACKDROP_V25_URL,
+    backdropTone: 'sapphire',
+    changes: [
+      {
+        category: 'Carta',
+        text: 'Vivarium ahora es Prodigiosa lenticular (PRD-14) con su portada oficial al centro y dos artes alternativos de Vivarium al inclinar la carta.',
+      },
+      {
+        category: 'Serie',
+        text: 'Las 7 pistas restantes de Kyōgen (Freedom, Fireworks, Domestic de Violence, Lucky Bruto, KokoroToIuNaNoFukakai, Motherland y Kagakushu) estrenan arte individual.',
+      },
+      {
+        category: 'Serie',
+        text: 'Uta no Uta (ADO-30 a ADO-34), Zanmu (Nukegara y 0) y las 12 canciones de Utattemita 1 y 2 abandonan las portadas repetidas de álbum.',
+      },
+    ],
+  },
+  {
+    version: 'v2.6.0',
+    shortLabel: 'v2.6',
+    date: '23 dic 2026',
+    title: 'Discografía de Ado',
+    summary:
+      'La serie de Ado crece de 12 a 90 cartas con portadas oficiales organizadas por álbumes, singles y covers.',
+    featuredCardIds: ['ado-single-vivarium', 'ado-cover-charles'],
+    backdropUrl: VERSION_BACKDROP_V25_URL,
+    backdropTone: 'sapphire',
+    changes: [
+      {
+        category: 'Serie',
+        text: 'Seis nuevas subcategorías: Kyōgen, Uta no Uta, Zanmu, Singles y Era Reciente, Utattemita y Charles y Covers Icónicos.',
+      },
+      {
+        category: 'Carta',
+        text: 'Vivarium llega como carta lenticular normal con transición de Kigeki al Estadio Nacional en Shinzou.',
+      },
+      {
+        category: 'Carta',
+        text: 'Charles encabeza los covers icónicos en edición especial Starlight con cita propia y créditos a Balloon y Tatsuya Kitani.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Carga directa y rápida de portadas oficiales en alta resolución, nuevas recompensas de álbum y logro actualizado a 90 cartas.',
+      },
+    ],
+  },
+  {
+    version: 'v2.5.0',
+    shortLabel: 'v2.5',
+    date: '22 dic 2026',
+    title: 'Amigos recomendados y conexión',
+    summary:
+      'Mejora en el descubrimiento de amigos para detectar jugadores que ya te habían añadido.',
+    featuredCardIds: ['ado-patient-a'],
+    backdropUrl: VERSION_BACKDROP_V25_URL,
+    backdropTone: 'sapphire',
+    changes: [
+      {
+        category: 'Social',
+        text: 'Recuperación automática de amistades existentes en la pestaña Recomendados.',
+      },
+      {
+        category: 'Social',
+        text: 'Botón de actualización manual e hidratación automática de perfiles e insignias.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Sincronización más limpia de invitaciones, regalos y mensajes entre dispositivos.',
+      },
+    ],
+  },
+  {
+    version: 'v2.4.0',
+    shortLabel: 'v2.4',
+    date: '21 dic 2026',
+    title: 'Fate: Unlimited Blade Works',
+    summary:
+      'Nueva serie de Fate: UBW con Jokers legendarios, sinergias completas en DAGlatro y balance de cartas en llamas.',
+    featuredCardIds: ['prod-ubw-clash', 'ubw-rin'],
+    backdropUrl: VERSION_BACKDROP_LEGACY_URL,
+    backdropTone: 'crimson',
+    changes: [
+      {
+        category: 'Serie',
+        text: 'Masters, Servants y Fantasmas Nobles disponibles en su propio sobre dedicado.',
+      },
+      {
+        category: 'Jugabilidad',
+        text: 'Jokers de Fate: UBW integrados y probados en sinergias con descripciones e insignias.',
+      },
+      {
+        category: 'Jugabilidad',
+        text: 'Rebalance de cartas en llamas y nueva carta prodigiosa lenticular.',
+      },
+    ],
+  },
+];
+
+export const FOLIO_CURRENT_VERSION: string = FOLIO_CHANGELOG[0].version;
+
+/**
+ * Computes a stable signature combining the latest declared version and the
+ * collectible card count so adding new cards OR bumping the version automatically
+ * lights up the VERSIÓN button in gold until the player opens the changelog.
+ */
+export function getCurrentUpdateToken(
+  version: string = FOLIO_CURRENT_VERSION,
+  catalogCount: number = ALL_COLLECTIBLE_CARDS.length
+): string {
+  return `${version}:${catalogCount}`;
+}
+
+export function readLastSeenUpdateToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(LAST_SEEN_VERSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function hasUnseenVersionUpdate(
+  seenToken: string | null,
+  currentToken: string = getCurrentUpdateToken()
+): boolean {
+  return seenToken !== currentToken;
+}
+
+export function markCurrentVersionSeen(
+  currentToken: string = getCurrentUpdateToken()
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_SEEN_VERSION_STORAGE_KEY, currentToken);
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}

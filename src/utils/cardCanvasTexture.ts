@@ -193,8 +193,14 @@ export function getCardImageCandidates(url: string, options?: ProxyOptions): str
     parsed.hostname === 'balatrowiki.org' ||
     parsed.hostname === 'static.wikia.nocookie.net';
   const isWikimediaHost = parsed.hostname === 'upload.wikimedia.org';
+  const isAppleMusicHost = parsed.hostname === 'is1-ssl.mzstatic.com';
+  const isTwitterMediaHost = parsed.hostname === 'pbs.twimg.com';
 
-  if (isBalatroHost) {
+  if (isAppleMusicHost || isTwitterMediaHost) {
+    candidates.push(url);
+    candidates.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&q=100`);
+    candidates.push(`https://i0.wp.com/${hostAndPath}?ssl=1`);
+  } else if (isBalatroHost) {
     if (isExpressHost) {
       candidates.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
     }
@@ -260,6 +266,8 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       parsed.hostname === 'balatrowiki.org' ||
       parsed.hostname === 'static.wikia.nocookie.net';
     const isWikimediaHost = parsed.hostname === 'upload.wikimedia.org';
+    const isAppleMusicHost = parsed.hostname === 'is1-ssl.mzstatic.com';
+    const isTwitterMediaHost = parsed.hostname === 'pbs.twimg.com';
     const customProxy = options?.customProxy ?? getConfiguredCustomProxy();
     const isExpressHost = options?.isExpressHost ?? detectExpressHost();
 
@@ -268,7 +276,17 @@ export function getCardPreviewCandidates(url: string, options?: ProxyOptions): s
       previewList.push(formatCustomProxyUrl(customProxy, url));
     }
 
-    if (isBalatroHost) {
+    if (isAppleMusicHost) {
+      const sized600 = url.replace(/\/\d+x\d+bb\.(jpe?g|png|webp)$/i, '/600x600bb.$1');
+      previewList.push(sized600);
+      previewList.push(url);
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
+    } else if (isTwitterMediaHost) {
+      const sizedMedium = url.replace(/([?&])name=(?:orig|large|4096x4096)/i, '$1name=medium');
+      previewList.push(sizedMedium);
+      previewList.push(url);
+      previewList.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=680&q=85`);
+    } else if (isBalatroHost) {
       if (isExpressHost) {
         previewList.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
       }
@@ -396,6 +414,10 @@ export function getCardSilhouetteCandidates(url: string, options?: ProxyOptions)
       );
       return Array.from(new Set([...wikiCandidates, ...getCardImageCandidates(url, options)]));
     }
+    if (parsed.hostname === 'is1-ssl.mzstatic.com') {
+      const sized400 = url.replace(/\/\d+x\d+bb\.(jpe?g|png|webp)$/i, '/400x400bb.$1');
+      return Array.from(new Set([sized400, url, ...getCardImageCandidates(url, options)]));
+    }
   } catch {
     // Ignore parse errors and fall back
   }
@@ -446,6 +468,16 @@ export function getCardThumbCandidates(
         out.push(`/api/image-proxy?url=${encodeURIComponent(url)}`);
       }
       out.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=78`);
+      out.push(url);
+    } else if (parsed.hostname === 'is1-ssl.mzstatic.com') {
+      const thumbSize = w <= 260 ? 240 : 400;
+      const sized = url.replace(/\/\d+x\d+bb\.(jpe?g|png|webp)$/i, `/${thumbSize}x${thumbSize}bb.$1`);
+      out.push(sized);
+      out.push(url);
+    } else if (parsed.hostname === 'pbs.twimg.com') {
+      const sizeName = w <= 260 ? 'small' : 'medium';
+      const sized = url.replace(/([?&])name=(?:orig|large|medium|4096x4096)/i, `$1name=${sizeName}`);
+      out.push(sized);
       out.push(url);
     } else {
       out.push(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=75`);

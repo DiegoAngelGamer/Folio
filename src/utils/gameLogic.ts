@@ -911,6 +911,8 @@ export function pickCardForFinish(
       return specialHsr[Math.floor(rng() * specialHsr.length)];
     }
     if (packType === 'ado' && specialAdo.length > 0 && rng() < 0.82) {
+      const vivarium = specialAdo.find((c) => c.id === 'prod-ado-vivarium');
+      if (vivarium && rng() < 0.45) return vivarium;
       return specialAdo[Math.floor(rng() * specialAdo.length)];
     }
     if (packType === 'umamusume' && specialUma.length > 0 && rng() < 0.82) {

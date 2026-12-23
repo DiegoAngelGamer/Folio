@@ -27,6 +27,8 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'cdnb.artstation.com',
   'upload.wikimedia.org',
   'produccioncientifica.uca.es',
+  'is1-ssl.mzstatic.com',
+  'pbs.twimg.com',
 ]);
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -147,6 +149,14 @@ function isAllowedImageUrl(raw: string): URL | null {
       }
     } else if (parsed.hostname === 'produccioncientifica.uca.es') {
       if (!/^\/img\/uploaded\/[a-zA-Z0-9._-]+\.(?:jpe?g|png|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'is1-ssl.mzstatic.com') {
+      if (!/^\/image\/thumb\/[a-zA-Z0-9._/-]+\.(?:jpe?g|png|webp)$/i.test(normalizedPathname)) {
+        return null;
+      }
+    } else if (parsed.hostname === 'pbs.twimg.com') {
+      if (!/^\/media\/[a-zA-Z0-9_-]+(?:\.(?:jpe?g|png|webp))?$/i.test(normalizedPathname)) {
         return null;
       }
     }

@@ -5,6 +5,10 @@ import {
   BALATRO_LEGENDARY_IDS,
   BALATRO_RARITY_BY_ID,
 } from './balatroCatalog';
+import {
+  ADO_DISCOGRAPHY_CARDS,
+  ADO_DISCOGRAPHY_CATEGORIES,
+} from './adoDiscographyCatalog';
 import { POKEMON_CARDS, POKEMON_PIKACHU_COSTUME_IDS } from './pokemonCatalog';
 import {
   MATEMATICAS_BASE_CARDS,
@@ -2174,6 +2178,7 @@ export const ADO_CARDS: CardDefinition[] = [
     hiddenUvRune: 'EXPEDIENTE CLINICO · PATIENT A',
     thermalSecret: 'DIAGNÓSTICO: BURLA INCURABLE',
   },
+  ...ADO_DISCOGRAPHY_CARDS,
 ];
 
 export const UMAMUSUME_CARDS: CardDefinition[] = [
@@ -4269,7 +4274,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
     id: 'ado',
     code: 'SERIE 06',
     title: 'Serie Ado',
-    subtitle: 'Doce láminas de conciertos bajo focos, rosas azules, retratos y visiones alternativas.',
+    subtitle: 'Láminas ilustradas y discografía oficial organizada por álbumes, singles y covers icónicos.',
     categories: [
       {
         id: 'ado-escenario',
@@ -4289,6 +4294,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
         subtitle: 'Cuatro visiones artísticas puramente visuales de estética onírica y críptica.',
         cardIds: ['ado-hilo-carmesi', 'ado-voragine-azul', 'ado-eco-neon', 'ado-patient-a'],
       },
+      ...ADO_DISCOGRAPHY_CATEGORIES,
     ],
   },
   {
@@ -5452,6 +5458,64 @@ export const PRODIGIOUS_CARDS: CardDefinition[] = [
     hiddenUvRune: 'PRODIGIO · EXCALIBUR · UNLIMITED BLADE WORKS · BABYLON',
     thermalSecret: 'COLINA DE ACERO · TESOROS DE LA GUERRA',
   },
+  {
+    id: 'prod-ado-vivarium',
+    setNumber: 'PRD-14',
+    title: 'Vivarium',
+    subtitle: 'Edición Prodigiosa · Ado (2026)',
+    series: 'Prodigioso',
+    defaultFinishId: 'lenticular',
+    customShaderTheme: 'aether-aqua',
+    imageUrl:
+      'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/9b/eb/f0/9bebf048-a1af-4489-f75a-e943b09d83b5/26UMGIM06978.rgb.jpg/1200x1200bb.jpg',
+    imagePosition: '50% 50%',
+    imageScale: 1.0,
+    lenticularPhaseUrls: {
+      left: 'https://safebooru.org/images/1325/172f15d40a39346b474a689d043b59305faf078c.jpg',
+      right: 'https://safebooru.org/images/1325/b60d4ede6ae51e694b71525a321b1ab0621dc5f8.jpg',
+      leftPosition: '50% 24%',
+      rightPosition: '50% 24%',
+      leftScale: 1.04,
+      rightScale: 1.04,
+      leftLabel: 'Vivarium · Fanart (←)',
+      centerLabel: 'Vivarium · Portada Oficial',
+      rightLabel: 'Vivarium · Fanart (→)',
+    },
+    visualOnly: true,
+    isProdigious: true,
+    prodigiousSourceCardId: 'ado-single-vivarium',
+    prodigiousSourceCardIds: ['ado-single-vivarium'],
+    prodigiousSourceLabel: 'Vivarium (Sobre Ado)',
+    prodigiousRequiredCopies: 20,
+    accentHex: '#38BDF8',
+    paperHex: '#081529',
+    inkHex: '#F0F9FF',
+    lore: 'Lámina lenticular prodigiosa dedicada a Vivarium, el single de 2026 cuya portada oficial muestra por primera vez a Ado de espaldas en el pequeño armario donde grababa sus canciones. Al inclinar la carta, la fotografía real se transforma en dos visiones alternativas de Vivarium.',
+    quote: {
+      text: 'Desde aquel pequeño armario nació una voz capaz de llenar estadios enteros.',
+      attribution: 'Vivarium · 2026',
+    },
+    artists: [
+      {
+        name: 'Universal Music Japan · Portada Oficial',
+        role: 'Fotografía oficial de Vivarium (Centro)',
+        profileUrl:
+          'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/9b/eb/f0/9bebf048-a1af-4489-f75a-e943b09d83b5/26UMGIM06978.rgb.jpg/1200x1200bb.jpg',
+      },
+      {
+        name: 'Archivo Safebooru',
+        role: 'Arte alternativo de Vivarium (Flip ←)',
+        profileUrl: 'https://safebooru.org/images/1325/172f15d40a39346b474a689d043b59305faf078c.jpg',
+      },
+      {
+        name: 'Archivo Safebooru',
+        role: 'Arte alternativo de Vivarium (Flip →)',
+        profileUrl: 'https://safebooru.org/images/1325/b60d4ede6ae51e694b71525a321b1ab0621dc5f8.jpg',
+      },
+    ],
+    hiddenUvRune: 'PRODIGIO · VIVARIUM · ADO · 2026',
+    thermalSecret: 'DEL ARMARIO AL MUNDO · VIVARIUM',
+  },
 ];
 
 /**
@@ -5830,9 +5894,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach-ado-all',
     title: 'Concierto bajo la rosa azul',
-    description: 'Reúne las 12 cartas distintas de la serie Ado.',
-    rewardCoins: 205,
-    target: 12,
+    description: 'Reúne las 90 cartas distintas de la serie Ado.',
+    rewardCoins: 240,
+    target: 90,
     metric: 'adoCount',
   },
   {

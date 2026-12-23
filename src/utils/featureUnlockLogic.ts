@@ -35,6 +35,7 @@ export interface PlayerIdleContext {
   hasInspectingCard: boolean;
   wildcardOpen: boolean;
   creditsOpen: boolean;
+  versionOpen?: boolean;
   saveLoadOpen: boolean;
   hasActiveHelpSection: boolean;
   isTutorialFullscreen: boolean;
@@ -49,6 +50,7 @@ export function isPlayerFreeForUnlock(ctx: PlayerIdleContext): boolean {
     !ctx.hasInspectingCard &&
     !ctx.wildcardOpen &&
     !ctx.creditsOpen &&
+    !ctx.versionOpen &&
     !ctx.saveLoadOpen &&
     !ctx.hasActiveHelpSection &&
     !ctx.isTutorialFullscreen &&

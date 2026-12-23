@@ -197,6 +197,7 @@ test('only ddlc-sx4-monika, sacred math polymaths, and prodigious cards have len
       'prod-uma-eishin-flash',
       'prod-neuro-evil-concert',
       'prod-ubw-clash',
+      'prod-ado-vivarium',
     ]
   );
 

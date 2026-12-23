@@ -11,6 +11,7 @@ import {
   PRODIGIOUS_CARDS,
   VTUBERS_CARDS,
 } from '../data/catalog';
+import { ADO_DISCOGRAPHY_CARDS } from '../data/adoDiscographyCatalog';
 import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
 import {
   getBookSeriesSummary,
@@ -481,26 +482,54 @@ test('Honkai: Star Rail series contains 27 illustrated cards across 5 subcategor
   );
 });
 
-test('Ado series contains 12 illustrated cards across 3 subcategories including Ado (Patient A)', () => {
+test('Ado series contains 90 cards across 9 subcategories including official discography, Charles, and non-prodigious lenticular Vivarium', () => {
   const ado = BOOK_SERIES.find((s) => s.id === 'ado');
   assert.ok(ado);
+  const expectedCategoryIds = [
+    'ado-escenario',
+    'ado-retratos',
+    'ado-visiones',
+    'ado-kyougen',
+    'ado-uta-onepiece',
+    'ado-zanmu',
+    'ado-singles',
+    'ado-utattemita',
+    'ado-covers-especiales',
+  ];
   assert.deepEqual(
     ado.categories.map((c) => c.id),
-    ['ado-escenario', 'ado-retratos', 'ado-visiones']
+    expectedCategoryIds
   );
 
-  const escenarioIds = ado.categories[0].cardIds;
-  const retratosIds = ado.categories[1].cardIds;
-  const visionesIds = ado.categories[2].cardIds;
+  const [
+    escenarioCat,
+    retratosCat,
+    visionesCat,
+    kyougenCat,
+    utaCat,
+    zanmuCat,
+    singlesCat,
+    utattemitaCat,
+    coversCat,
+  ] = ado.categories;
 
-  assert.equal(escenarioIds.length, 4);
-  assert.equal(retratosIds.length, 4);
-  assert.equal(visionesIds.length, 4);
+  assert.equal(escenarioCat.cardIds.length, 4);
+  assert.equal(retratosCat.cardIds.length, 4);
+  assert.equal(visionesCat.cardIds.length, 4);
+  assert.equal(kyougenCat.cardIds.length, 14);
+  assert.equal(utaCat.cardIds.length, 8);
+  assert.equal(zanmuCat.cardIds.length, 16);
+  assert.equal(singlesCat.cardIds.length, 20);
+  assert.equal(utattemitaCat.cardIds.length, 14);
+  assert.equal(coversCat.cardIds.length, 6);
 
-  const allAdoIds = [...escenarioIds, ...retratosIds, ...visionesIds];
-  assert.equal(allAdoIds.length, 12);
+  const originalIds = [...escenarioCat.cardIds, ...retratosCat.cardIds, ...visionesCat.cardIds];
+  const discographyIds = ado.categories.slice(3).flatMap((c) => c.cardIds);
+  const allAdoIds = [...originalIds, ...discographyIds];
+  assert.equal(allAdoIds.length, 90);
+  assert.equal(new Set(allAdoIds).size, 90);
 
-  for (const id of allAdoIds) {
+  for (const id of originalIds) {
     const card = CARD_MAP[id];
     assert.ok(card, `missing card ${id}`);
     assert.equal(card.series, 'Ado');
@@ -511,7 +540,25 @@ test('Ado series contains 12 illustrated cards across 3 subcategories including 
     assert.equal(card.svgMotif, undefined);
   }
 
-  for (const id of ['ado-concierto-estelar', ...visionesIds]) {
+  const seenUrls = new Set<string>();
+  for (const id of discographyIds) {
+    const card = CARD_MAP[id];
+    assert.ok(card, `missing discography card ${id}`);
+    assert.equal(card.series, 'Ado');
+    assert.equal(card.bookSeries, 'ado');
+    assert.ok(
+      card.imageUrl?.startsWith('https://is1-ssl.mzstatic.com/image/thumb/') ||
+        card.imageUrl?.startsWith('https://safebooru.org/images/') ||
+        card.imageUrl?.startsWith('https://pbs.twimg.com/media/'),
+      `expected verified Apple Music, Safebooru, or Twitter media URL for ${id}, got ${card.imageUrl}`
+    );
+    assert.equal(seenUrls.has(card.imageUrl!), false, `duplicate imageUrl found on ${id}: ${card.imageUrl}`);
+    seenUrls.add(card.imageUrl!);
+    assert.equal(card.svgMotif, undefined);
+    assert.equal(card.isProdigious, undefined, `${id} should not be prodigious`);
+  }
+
+  for (const id of ['ado-concierto-estelar', ...visionesCat.cardIds]) {
     assert.equal(CARD_MAP[id].visualOnly, true, `${id} should be visualOnly`);
   }
 
@@ -521,10 +568,39 @@ test('Ado series contains 12 illustrated cards across 3 subcategories including 
   assert.equal(isMaxRarityCard(CARD_MAP['ado-concierto-estelar']), true);
   assert.equal(isMaxRarityCard(CARD_MAP['ado-grito-cobalto']), false);
 
+  // Special Charles centerpiece
+  const charles = CARD_MAP['ado-cover-charles'];
+  assert.ok(charles);
+  assert.equal(coversCat.cardIds[0], 'ado-cover-charles');
+  assert.equal(charles.defaultFinishId, 'starlight');
+  assert.equal(charles.visualOnly, true);
+  assert.equal(isMaxRarityCard(charles), true);
+
+  // Base Vivarium single + Prodigious lenticular Vivarium (PRD-14)
+  const vivariumBase = CARD_MAP['ado-single-vivarium'];
+  assert.ok(vivariumBase);
+  assert.equal(vivariumBase.defaultFinishId, 'starlight');
+  assert.equal(Boolean(vivariumBase.isProdigious), false);
+  assert.equal(vivariumBase.lenticularPhaseUrls, undefined);
+
+  const vivariumProd = CARD_MAP['prod-ado-vivarium'];
+  assert.ok(vivariumProd);
+  assert.equal(PRODIGIOUS_CARDS.some((c) => c.id === 'prod-ado-vivarium'), true);
+  assert.equal(vivariumProd.setNumber, 'PRD-14');
+  assert.equal(vivariumProd.isProdigious, true);
+  assert.equal(vivariumProd.defaultFinishId, 'lenticular');
+  assert.equal(vivariumProd.prodigiousSourceCardId, 'ado-single-vivarium');
+  assert.ok(vivariumProd.imageUrl?.startsWith('https://is1-ssl.mzstatic.com/'));
+  assert.ok(vivariumProd.lenticularPhaseUrls?.left?.startsWith('https://safebooru.org/images/'));
+  assert.ok(vivariumProd.lenticularPhaseUrls?.right?.startsWith('https://safebooru.org/images/'));
+  assert.notEqual(vivariumProd.lenticularPhaseUrls?.left, vivariumProd.lenticularPhaseUrls?.right);
+
   assert.equal(getBookSlotView(CARD_MAP['ado-patient-a'], [], {}).displayLabel, '???');
   assert.equal(getBookSlotView(CARD_MAP['ado-grito-cobalto'], [], {}).displayLabel, 'Ado · Grito Cobalto');
 
-  const owned = allAdoIds.map((id, idx) => createCardInstance(id, 'holo', () => 0.05 + idx * 0.05));
+  const owned = allAdoIds.map((id, idx) =>
+    createCardInstance(id, CARD_MAP[id].defaultFinishId, () => 0.05 + ((idx % 18) * 0.05))
+  );
   const fullSlots: Record<string, string> = {};
   owned.forEach((inst) => {
     fullSlots[inst.cardId] = inst.instanceId;
@@ -532,16 +608,12 @@ test('Ado series contains 12 illustrated cards across 3 subcategories including 
 
   const adoEval = evaluateBookCompletionRewards([ado], owned, fullSlots, []);
   assert.deepEqual(adoEval.newlyClaimedKeys, [
-    'cat:ado-escenario',
-    'cat:ado-retratos',
-    'cat:ado-visiones',
+    ...expectedCategoryIds.map((id) => `cat:${id}`),
     'series:ado',
   ]);
   assert.equal(
     adoEval.totalCoins,
-    BOOK_CATEGORY_REWARDS['ado-escenario'] +
-      BOOK_CATEGORY_REWARDS['ado-retratos'] +
-      BOOK_CATEGORY_REWARDS['ado-visiones'] +
+    expectedCategoryIds.reduce((sum, id) => sum + BOOK_CATEGORY_REWARDS[id], 0) +
       BOOK_SERIES_REWARDS.ado
   );
 });
@@ -649,12 +721,13 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
   assert.equal(
     illustratedCards.length,
-    184 +
+    185 +
       POKEMON_CARDS.length +
       BALATRO_CARDS.length +
       MATEMATICAS_SCIENTIST_CARDS.length +
       VTUBERS_CARDS.length +
-      FATE_UBW_CARDS.length
+      FATE_UBW_CARDS.length +
+      ADO_DISCOGRAPHY_CARDS.length
   );
   for (const card of illustratedCards) {
     assert.ok(card.artists.length >= 1, `${card.id} should declare structured artists`);
