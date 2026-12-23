@@ -5,7 +5,7 @@ export interface VersionChangeItem {
   text: string;
 }
 
-export type VersionBackdropTone = 'sapphire' | 'crimson';
+export type VersionBackdropTone = 'sapphire' | 'crimson' | 'aurora';
 
 export interface VersionEntry {
   version: string;
@@ -19,6 +19,8 @@ export interface VersionEntry {
   changes: VersionChangeItem[];
 }
 
+export const VERSION_BACKDROP_V262_URL =
+  'https://safebooru.org/images/1634/4338ed108c70605a5cc0ca66a47912795e78940b.jpg';
 export const VERSION_BACKDROP_V25_URL =
   'https://safebooru.org/images/46/3b3985e20698350429e0cfedf69dc79ba191a2d1.jpg';
 export const VERSION_BACKDROP_LEGACY_URL =
@@ -27,6 +29,35 @@ export const VERSION_BACKDROP_LEGACY_URL =
 export const LAST_SEEN_VERSION_STORAGE_KEY = 'folio.lastSeenVersion';
 
 export const FOLIO_CHANGELOG: readonly VersionEntry[] = [
+  {
+    version: 'v2.6.2',
+    shortLabel: 'v2.6.2',
+    date: '23 dic 2026',
+    title: 'Red Social, Sobres Compartidos y Filtros',
+    summary:
+      'Descubre amigos de amigos en Recomendados, reacciona con emojis en el chat, mira qué cartas le han salido a tu amigo al abrir tu sobre diario y filtra directamente Fate: UBW, VTubers y Matemáticas.',
+    featuredCardIds: ['ddlc-yuri', 'ddlc-yuri-e'],
+    backdropUrl: VERSION_BACKDROP_V262_URL,
+    backdropTone: 'aurora',
+    changes: [
+      {
+        category: 'Social',
+        text: 'Recomendados ahora incluye amigos de tus amigos; puedes activar o desactivar tu visibilidad en esa red desde Ajustes.',
+      },
+      {
+        category: 'Social',
+        text: 'Reacciona con emojis a cualquier mensaje del chat o haz doble clic sobre la burbuja para lanzar un ❤️ directo.',
+      },
+      {
+        category: 'Social',
+        text: 'Cuando tu amigo abre tu sobre diario, la ventanita del regalo en el chat muestra las 3 cartas exactas que le tocaron.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Corregidos los filtros de Colección y Mesa de Intercambio para incluir directamente Fate: UBW, VTubers y Matemáticas.',
+      },
+    ],
+  },
   {
     version: 'v2.6.1',
     shortLabel: 'v2.6.1',

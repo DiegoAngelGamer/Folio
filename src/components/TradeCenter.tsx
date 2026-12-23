@@ -59,7 +59,22 @@ interface TradeCenterProps {
 }
 
 const SELECTOR_FILTERS: Array<
-  'Todas' | RarityTier | 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Prodigioso'
+  | 'Todas'
+  | RarityTier
+  | 'Xenoblade'
+  | 'DDLC'
+  | 'Ace Attorney'
+  | 'Honkai: Star Rail'
+  | 'Ado'
+  | 'Umamusume'
+  | 'BioShock'
+  | 'Warframe'
+  | 'Fate: UBW'
+  | 'VTubers'
+  | 'Pokémon'
+  | 'Balatro'
+  | 'Matemáticas'
+  | 'Prodigioso'
 > = [
   'Todas',
   'Xenoblade',
@@ -70,8 +85,11 @@ const SELECTOR_FILTERS: Array<
   'Umamusume',
   'BioShock',
   'Warframe',
+  'Fate: UBW',
+  'VTubers',
   'Pokémon',
   'Balatro',
+  'Matemáticas',
   'Prodigioso',
   'Estándar',
   'Especial',
@@ -303,11 +321,15 @@ export function TradeCenter({
           selectorFilter === 'Umamusume' ||
           selectorFilter === 'BioShock' ||
           selectorFilter === 'Warframe' ||
+          selectorFilter === 'Fate: UBW' ||
+          selectorFilter === 'VTubers' ||
           selectorFilter === 'Pokémon' ||
           selectorFilter === 'Balatro' ||
-          selectorFilter === 'Prodigioso'
+          selectorFilter === 'Matemáticas'
         ) {
           if (def.series !== selectorFilter) return false;
+        } else if (selectorFilter === 'Prodigioso') {
+          if (!def.isProdigious) return false;
         } else if (selectorFilter === 'Especial') {
           if (FINISH_MAP[c.finishId].tier !== 'Especial' && def.series !== 'Especial') {
             return false;

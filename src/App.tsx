@@ -350,6 +350,7 @@ function FolioStudioApp() {
   const [revealedFriendGift, setRevealedFriendGift] = useState<{
     gift: FriendGiftPayload;
     cards: OwnedCardInstance[];
+    openedByName?: string | null;
   } | null>(null);
   const socialPublishHitRef = useRef<
     ((kind: HitKind, headline: string, cardId?: string, finishId?: FinishId) => Promise<void>) | null
@@ -1578,7 +1579,7 @@ function FolioStudioApp() {
     (gift: FriendGiftPayload) => {
       if (social.openedGiftIds.includes(gift.id)) return;
       const cards = rollFriendPackCards(gift.series);
-      social.markFriendGiftOpened(gift.id);
+      social.markFriendGiftOpened(gift, cards);
       commitState((prev) => {
         const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
         return {
@@ -4200,6 +4201,7 @@ function FolioStudioApp() {
         <FriendGiftRevealModal
           gift={revealedFriendGift?.gift ?? null}
           cards={revealedFriendGift?.cards ?? []}
+          openedByName={revealedFriendGift?.openedByName ?? null}
           onClose={() => setRevealedFriendGift(null)}
           onInspectCard={(card) => setInspectingCard(card)}
         />
@@ -4266,6 +4268,7 @@ function FolioStudioApp() {
           }}
           onSelectFriend={(fid) => setActiveChatFriendId(fid)}
           onSendMessage={social.sendChatMessage}
+          onReactToMessage={social.reactToChatMessage}
           onOpenFriendProfile={handleOpenFriendProfile}
           onInviteFriendToTrade={handleLaunchInviteTradeWithFriend}
           onOpenFriendsMenu={handleOpenFriendsMenuFromChat}
@@ -4273,7 +4276,15 @@ function FolioStudioApp() {
           giftStreakByFriend={social.giftStreakByFriend}
           onSendFriendGift={handleSendFriendGift}
           openedGiftIds={social.openedGiftIds}
+          sentGiftOpenedByGiftId={social.sentGiftOpenedByGiftId}
           onOpenFriendGift={handleOpenFriendGift}
+          onViewSentGiftCards={(gift, receipt) =>
+            setRevealedFriendGift({
+              gift,
+              cards: receipt.cards,
+              openedByName: receipt.openerName || 'tu amigo',
+            })
+          }
           openGiftMenuNonce={openGiftMenuNonce}
         />
 

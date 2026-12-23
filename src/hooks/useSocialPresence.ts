@@ -34,11 +34,13 @@ import {
   getLocalDateKey,
   MAX_COOP_BOARDS,
   MAX_PENDING_FRIEND_GIFTS,
+  MAX_SENT_GIFT_OPENED_RECEIPTS,
   mergeHitsFeed,
   normalizeCoopBoardId,
   sanitizeCoopContribution,
   sanitizeCoopInvite,
   sanitizeFriendGift,
+  sanitizeFriendGiftOpenedReceipt,
   sanitizeHitEvent,
   upsertCoopContribution,
   type CoopBoardInvite,
@@ -46,6 +48,7 @@ import {
   type CoopCardItem,
   type CoopMemberContribution,
   type FriendGiftMotifId,
+  type FriendGiftOpenedReceipt,
   type FriendGiftPayload,
   type FriendGiftStreakEntry,
   type FriendshipWeeklyCounters,
@@ -55,7 +58,10 @@ import {
 } from '../utils/friendshipHubLogic';
 import {
   appendChatMessage,
+  applyChatMessageReaction,
+  deriveFriendOfFriendCandidates,
   extractPublicProfileSummary,
+  isFriendOfFriendDiscoveryEnabled,
   isInviteExpired,
   isRecommendedSummaryIncomplete,
   isValidFriendCode,
@@ -63,6 +69,7 @@ import {
   normalizeFriendCode,
   removeFriendRecord,
   sanitizeChatHistoryMap,
+  sanitizeChatReactionEmoji,
   sanitizePublicProfileSnapshot,
   sanitizeRecommendedFriend,
   sortFriendsByPresence,
@@ -70,7 +77,9 @@ import {
   upsertFriendRecord,
   upsertRecommendedFriend,
   type ChatMessagePayload,
+  type FriendCircleRecord,
   type FriendRecord,
+  type HydratedRecommendedProfile,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
   type PublicProfileSummary,
@@ -129,6 +138,8 @@ const DEFAULT_STORED_EXTRAS: StoredSocialExtras = {
 export interface StoredFriendshipHub {
   pendingGifts: FriendGiftPayload[];
   openedGiftIds: string[];
+  sentGiftOpenedByGiftId: Record<string, FriendGiftOpenedReceipt>;
+  pendingGiftOpenReceipts: FriendGiftOpenedReceipt[];
   hitsFeed: HitEventPayload[];
   hitReactionsByHit: Record<string, Record<string, HitReactionId[]>>;
   coopBoards: Record<string, CoopBoardView>;
@@ -142,6 +153,8 @@ function createDefaultHub(): StoredFriendshipHub {
   return {
     pendingGifts: [],
     openedGiftIds: [],
+    sentGiftOpenedByGiftId: {},
+    pendingGiftOpenReceipts: [],
     hitsFeed: [],
     hitReactionsByHit: {},
     coopBoards: {},
@@ -150,6 +163,19 @@ function createDefaultHub(): StoredFriendshipHub {
     weekly: createEmptyWeeklyCounters(),
     claimedMissionKeys: [],
   };
+}
+
+function trimSentGiftOpenedMap(
+  map: Record<string, FriendGiftOpenedReceipt>
+): Record<string, FriendGiftOpenedReceipt> {
+  const entries = Object.values(map);
+  if (entries.length <= MAX_SENT_GIFT_OPENED_RECEIPTS) return map;
+  entries.sort((a, b) => b.openedAt - a.openedAt);
+  const next: Record<string, FriendGiftOpenedReceipt> = {};
+  for (const item of entries.slice(0, MAX_SENT_GIFT_OPENED_RECEIPTS)) {
+    next[item.giftId] = item;
+  }
+  return next;
 }
 
 function hydrateHub(): StoredFriendshipHub {
@@ -175,6 +201,25 @@ function hydrateHub(): StoredFriendshipHub {
   for (const raw of Array.isArray(loaded.pendingGifts) ? loaded.pendingGifts : []) {
     const clean = sanitizeFriendGift(raw);
     if (clean && !openedSet.has(clean.id)) pendingGifts.push(clean);
+  }
+
+  let sentGiftOpenedByGiftId: Record<string, FriendGiftOpenedReceipt> = {};
+  if (loaded.sentGiftOpenedByGiftId && typeof loaded.sentGiftOpenedByGiftId === 'object') {
+    for (const raw of Object.values(loaded.sentGiftOpenedByGiftId)) {
+      const clean = sanitizeFriendGiftOpenedReceipt(raw);
+      if (clean) sentGiftOpenedByGiftId[clean.giftId] = clean;
+    }
+    sentGiftOpenedByGiftId = trimSentGiftOpenedMap(sentGiftOpenedByGiftId);
+  }
+
+  const pendingGiftOpenReceipts: FriendGiftOpenedReceipt[] = [];
+  for (const raw of Array.isArray(loaded.pendingGiftOpenReceipts)
+    ? loaded.pendingGiftOpenReceipts
+    : []) {
+    const clean = sanitizeFriendGiftOpenedReceipt(raw);
+    if (clean && !pendingGiftOpenReceipts.some((r) => r.giftId === clean.giftId)) {
+      pendingGiftOpenReceipts.push(clean);
+    }
   }
 
   let hitsFeed: HitEventPayload[] = [];
@@ -205,6 +250,8 @@ function hydrateHub(): StoredFriendshipHub {
   return {
     pendingGifts: pendingGifts.slice(0, MAX_PENDING_FRIEND_GIFTS),
     openedGiftIds,
+    sentGiftOpenedByGiftId,
+    pendingGiftOpenReceipts: pendingGiftOpenReceipts.slice(-20),
     hitsFeed,
     hitReactionsByHit:
       loaded.hitReactionsByHit && typeof loaded.hitReactionsByHit === 'object'
@@ -321,8 +368,11 @@ export function useSocialPresence({
   const [chatByFriend, setChatByFriend] = useState<Record<string, ChatMessagePayload[]>>(() =>
     sanitizeChatHistoryMap(loadChatHistory<ChatMessagePayload>())
   );
+  const chatByFriendRef = useRef<Record<string, ChatMessagePayload[]>>(chatByFriend);
+  chatByFriendRef.current = chatByFriend;
   const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({});
   const activeChatFriendIdRef = useRef<string | null>(null);
+  const reactionTimestampsRef = useRef<Map<string, number>>(new Map());
   const [extras, setExtras] = useState<StoredSocialExtras>(() => {
     const loaded = loadSocialExtras<StoredSocialExtras>(DEFAULT_STORED_EXTRAS);
     const cleanNotes: GuestbookNote[] = [];
@@ -372,7 +422,11 @@ export function useSocialPresence({
   hubRef.current = hub;
   const [isExploring, setIsExploring] = useState(false);
   const [isRefreshingRecommendations, setIsRefreshingRecommendations] = useState(false);
-  const [hydratedRecSummaries, setHydratedRecSummaries] = useState<Record<string, PublicProfileSummary>>({});
+  const [friendCircles, setFriendCircles] = useState<Record<string, FriendCircleRecord>>({});
+  const [hydratedRecProfiles, setHydratedRecProfiles] = useState<
+    Record<string, HydratedRecommendedProfile>
+  >({});
+  const [hydrateSettledTick, setHydrateSettledTick] = useState(0);
   const attemptedHydrateIdsRef = useRef<Set<string>>(new Set());
   const [lastError, setLastError] = useState<string>('');
   const [lastSuccess, setLastSuccess] = useState<string>('');
@@ -539,6 +593,18 @@ export function useSocialPresence({
         }
         callbacksRef.current.onChatMessageReceived?.(message, isActive);
       },
+      onChatReaction: (rx) => {
+        const tsKey = `${rx.messageId}:${rx.fromId}`;
+        const prevTs = reactionTimestampsRef.current.get(tsKey) ?? 0;
+        if (rx.updatedAt < prevTs) return;
+        reactionTimestampsRef.current.set(tsKey, rx.updatedAt);
+        setChatByFriend((prev) => {
+          const next = applyChatMessageReaction(prev, rx.fromId, rx.messageId, rx.fromId, rx.emoji);
+          if (next === prev) return prev;
+          persistChat(next);
+          return next;
+        });
+      },
       onGuestbookNoteReceived: (note) => {
         if (extrasRef.current.deletedGuestbookIds.includes(note.id)) return;
         const alreadyKnown = extrasRef.current.myGuestbookNotes.some((n) => n.id === note.id);
@@ -640,6 +706,20 @@ export function useSocialPresence({
           callbacksRef.current.onFriendGiftReceived?.(gift);
         }
       },
+      onFriendGiftOpened: (receipt) => {
+        if (receipt.fromId !== playerIdRef.current || receipt.openerId === playerIdRef.current) return;
+        updateHub((prev) => {
+          const existing = prev.sentGiftOpenedByGiftId[receipt.giftId];
+          if (existing && existing.openedAt >= receipt.openedAt) return prev;
+          return {
+            ...prev,
+            sentGiftOpenedByGiftId: trimSentGiftOpenedMap({
+              ...prev.sentGiftOpenedByGiftId,
+              [receipt.giftId]: receipt,
+            }),
+          };
+        });
+      },
       onHitEventReceived: (hit) => {
         const known = hubRef.current.hitsFeed.some((h) => h.id === hit.id);
         updateHub((prev) => {
@@ -718,6 +798,20 @@ export function useSocialPresence({
           return { ...prev, coopBoards: nextBoards };
         });
       },
+      onFriendCircle: (circle) => {
+        setFriendCircles((prev) => {
+          const existing = prev[circle.playerId];
+          if (existing && existing.updatedAt > circle.updatedAt) return prev;
+          if (
+            existing &&
+            existing.updatedAt === circle.updatedAt &&
+            existing.friendIds.join(',') === circle.friendIds.join(',')
+          ) {
+            return prev;
+          }
+          return { ...prev, [circle.playerId]: circle };
+        });
+      },
     });
 
     clientRef.current = client;
@@ -781,6 +875,36 @@ export function useSocialPresence({
 
     return () => window.clearTimeout(timerId);
   }, [enabled, status, snapshot]);
+
+  // Flush any pending daily-gift opened receipts once Nostr connection is online
+  useEffect(() => {
+    if (!enabled || status !== 'online') return;
+    const client = clientRef.current;
+    const queue = hubRef.current.pendingGiftOpenReceipts;
+    if (!client || queue.length === 0) return;
+
+    let cancelled = false;
+    void Promise.all(
+      queue.map(async (receipt) => ({
+        giftId: receipt.giftId,
+        ok: await client.publishFriendGiftOpened(receipt),
+      }))
+    ).then((results) => {
+      if (cancelled) return;
+      const delivered = new Set(results.filter((r) => r.ok).map((r) => r.giftId));
+      if (delivered.size === 0) return;
+      updateHub((prev) => {
+        const nextPending = prev.pendingGiftOpenReceipts.filter(
+          (item) => !delivered.has(item.giftId)
+        );
+        if (nextPending.length === prev.pendingGiftOpenReceipts.length) return prev;
+        return { ...prev, pendingGiftOpenReceipts: nextPending };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, status, hub.pendingGiftOpenReceipts.length, updateHub]);
 
   const addFriend = useCallback(
     (rawCode: string): boolean => {
@@ -859,6 +983,12 @@ export function useSocialPresence({
         const next = removeFriendRecord(prev, cleanCode);
         persistFriends(next);
         clientRef.current?.updateFriendIds(next.map((f) => f.playerId));
+        return next;
+      });
+      setFriendCircles((prev) => {
+        if (!prev[cleanCode]) return prev;
+        const next = { ...prev };
+        delete next[cleanCode];
         return next;
       });
     },
@@ -994,13 +1124,63 @@ export function useSocialPresence({
     [status, persistChat]
   );
 
+  const reactToChatMessage = useCallback(
+    async (targetCode: string, messageId: string, rawEmoji: string): Promise<boolean> => {
+      const cleanTarget = normalizeFriendCode(targetCode);
+      const myId = playerIdRef.current;
+      const emoji = sanitizeChatReactionEmoji(rawEmoji);
+      if (!cleanTarget || !myId || !messageId || !emoji) return false;
+
+      const list = chatByFriendRef.current[cleanTarget] ?? [];
+      const existing = list.find((m) => m.id === messageId);
+      if (!existing) return false;
+
+      const updatedAt = Date.now();
+      const currentMine = existing.reactions?.[myId] ?? '';
+      const nextEmoji = currentMine === emoji ? '' : emoji;
+      reactionTimestampsRef.current.set(`${messageId}:${myId}`, updatedAt);
+
+      setChatByFriend((prev) => {
+        const next = applyChatMessageReaction(prev, cleanTarget, messageId, myId, nextEmoji);
+        if (next === prev) return prev;
+        chatByFriendRef.current = next;
+        persistChat(next);
+        return next;
+      });
+
+      const client = clientRef.current;
+      if (client && status === 'online') {
+        void client.sendChatReaction(cleanTarget, messageId, nextEmoji, updatedAt);
+      }
+      return true;
+    },
+    [status, persistChat]
+  );
+
   const totalUnreadChat = Object.values(unreadByFriend).reduce((sum, n) => sum + n, 0);
 
   const myReactionCounts = computeReactionCountsFromMap(extras.receivedReactionsBySender);
 
+  const hydratedRecSummaries: Record<string, PublicProfileSummary> = {};
+  for (const [pid, entry] of Object.entries(hydratedRecProfiles)) {
+    hydratedRecSummaries[pid] = entry.summary;
+  }
+
+  const myFriendsSlim = friends.map((f) => ({
+    playerId: f.playerId,
+    username: f.profile.username,
+  }));
+  const dismissedIdsSet = new Set(extras.dismissedRecommendedIds);
+
+  const rawFofCandidates = deriveFriendOfFriendCandidates({
+    ownPlayerId: normalizedPlayerId,
+    myFriends: myFriendsSlim,
+    circlesByFriendId: friendCircles,
+    dismissedIds: dismissedIdsSet,
+  });
+
   const recommendedFriends = (() => {
     const existingIds = new Set(friends.map((f) => f.playerId));
-    const dismissedIds = new Set(extras.dismissedRecommendedIds);
     const historicalCandidates: RecommendedFriendEntry[] = [];
 
     for (const note of extras.myGuestbookNotes) {
@@ -1115,20 +1295,33 @@ export function useSocialPresence({
       });
     }
 
+    const verifiedFofCandidates = deriveFriendOfFriendCandidates({
+      ownPlayerId: normalizedPlayerId,
+      myFriends: myFriendsSlim,
+      circlesByFriendId: friendCircles,
+      dismissedIds: dismissedIdsSet,
+      hydratedProfiles: hydratedRecProfiles,
+      requireHydratedProfile: true,
+    });
+
     return mergeRecommendedFriends(
       extras.recommendedFriends,
-      historicalCandidates,
+      [...historicalCandidates, ...verifiedFofCandidates],
       existingIds,
-      dismissedIds,
+      dismissedIdsSet,
       normalizedPlayerId,
       hydratedRecSummaries
     );
   })();
 
-  const missingSummaryKey = recommendedFriends
+  const missingSummaryIds = recommendedFriends
     .filter((r) => isRecommendedSummaryIncomplete(r.summary))
-    .map((r) => r.playerId)
-    .join(',');
+    .map((r) => r.playerId);
+  const missingFofIds = rawFofCandidates
+    .slice(0, 24)
+    .filter((r) => !hydratedRecProfiles[r.playerId])
+    .map((r) => r.playerId);
+  const missingSummaryKey = Array.from(new Set([...missingSummaryIds, ...missingFofIds])).join(',');
 
   useEffect(() => {
     if (!enabled || status !== 'online' || !missingSummaryKey) return;
@@ -1141,30 +1334,40 @@ export function useSocialPresence({
     if (targets.length === 0) return;
 
     let cancelled = false;
+    let remaining = targets.length;
     targets.forEach((targetId, index) => {
       attemptedHydrateIdsRef.current.add(targetId);
       window.setTimeout(() => {
         if (cancelled || clientRef.current !== client) return;
         void client.lookupProfile(targetId).then((found) => {
-          if (cancelled || !found) return;
-          const summary = extractPublicProfileSummary(found.profile);
-          setHydratedRecSummaries((prev) => ({
-            ...prev,
-            [targetId]: summary,
-          }));
+          if (cancelled) return;
+          if (found) {
+            const summary = extractPublicProfileSummary(found.profile);
+            const showInFriendsOfFriends = isFriendOfFriendDiscoveryEnabled(found.profile);
+            setHydratedRecProfiles((prev) => ({
+              ...prev,
+              [targetId]: { summary, showInFriendsOfFriends },
+            }));
+          }
+          remaining -= 1;
+          if (remaining === 0) {
+            setHydrateSettledTick((t) => t + 1);
+          }
         });
-      }, index * 220);
+      }, index * 200);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [enabled, status, missingSummaryKey]);
+  }, [enabled, status, missingSummaryKey, hydrateSettledTick]);
 
   const refreshRecommendations = useCallback(() => {
     const client = clientRef.current;
     if (!client || status !== 'online') return;
     attemptedHydrateIdsRef.current.clear();
+    setHydratedRecProfiles({});
+    setHydrateSettledTick((t) => t + 1);
     setIsRefreshingRecommendations(true);
     client.refreshRecommendationsInbox();
     window.setTimeout(() => {
@@ -1342,14 +1545,44 @@ export function useSocialPresence({
   );
 
   const markFriendGiftOpened = useCallback(
-    (giftId: string) => {
+    (giftOrId: FriendGiftPayload | string, pulledCards?: OwnedCardInstance[]) => {
+      const gift = typeof giftOrId === 'string' ? null : giftOrId;
+      const giftId = typeof giftOrId === 'string' ? giftOrId : giftOrId.id;
+      const myId = playerIdRef.current;
+      let receipt: FriendGiftOpenedReceipt | null = null;
+      if (gift && myId && gift.fromId && gift.fromId !== myId && pulledCards && pulledCards.length > 0) {
+        receipt = sanitizeFriendGiftOpenedReceipt({
+          giftId: gift.id,
+          fromId: gift.fromId,
+          openerId: myId,
+          openerName: snapshotRef.current.username || 'Coleccionista',
+          cards: pulledCards,
+          openedAt: Date.now(),
+        });
+      }
+
       updateHub((prev) => ({
         ...prev,
         pendingGifts: prev.pendingGifts.filter((g) => g.id !== giftId),
         openedGiftIds: Array.from(new Set([...prev.openedGiftIds, giftId])).slice(-150),
+        pendingGiftOpenReceipts: receipt
+          ? [...prev.pendingGiftOpenReceipts.filter((r) => r.giftId !== receipt.giftId), receipt].slice(-20)
+          : prev.pendingGiftOpenReceipts,
       }));
+
+      const client = clientRef.current;
+      if (receipt && client && status === 'online') {
+        void client.publishFriendGiftOpened(receipt).then((ok) => {
+          if (!ok) return;
+          updateHub((prev) => {
+            const nextPending = prev.pendingGiftOpenReceipts.filter((r) => r.giftId !== receipt.giftId);
+            if (nextPending.length === prev.pendingGiftOpenReceipts.length) return prev;
+            return { ...prev, pendingGiftOpenReceipts: nextPending };
+          });
+        });
+      }
     },
-    [updateHub]
+    [status, updateHub]
   );
 
   const publishHit = useCallback(
@@ -1577,6 +1810,7 @@ export function useSocialPresence({
     isRefreshingRecommendations,
     pendingFriendGifts: hub.pendingGifts,
     openedGiftIds: hub.openedGiftIds,
+    sentGiftOpenedByGiftId: hub.sentGiftOpenedByGiftId,
     hitsFeed: hub.hitsFeed,
     hitReactionsByHit: hub.hitReactionsByHit,
     coopBoards: hub.coopBoards,
@@ -1595,6 +1829,7 @@ export function useSocialPresence({
     sendTradeInvite,
     respondTradeInvite,
     sendChatMessage,
+    reactToChatMessage,
     markChatRead,
     setActiveChatFriendId,
     dismissFriendNotice,

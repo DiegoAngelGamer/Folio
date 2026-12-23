@@ -6,6 +6,7 @@ import {
   FOLIO_CURRENT_VERSION,
   VERSION_BACKDROP_LEGACY_URL,
   VERSION_BACKDROP_V25_URL,
+  VERSION_BACKDROP_V262_URL,
   getCurrentUpdateToken,
   hasUnseenVersionUpdate,
 } from '../data/changelog';
@@ -13,7 +14,9 @@ import {
 test('FOLIO_CHANGELOG references valid collectible cards, unique versions, and era-specific backdrops', () => {
   assert.ok(FOLIO_CHANGELOG.length >= 1);
   assert.equal(FOLIO_CURRENT_VERSION, FOLIO_CHANGELOG[0].version);
+  assert.equal(FOLIO_CURRENT_VERSION, 'v2.6.2');
   assert.notEqual(VERSION_BACKDROP_V25_URL, VERSION_BACKDROP_LEGACY_URL);
+  assert.notEqual(VERSION_BACKDROP_V262_URL, VERSION_BACKDROP_V25_URL);
 
   const versions = new Set<string>();
   for (const entry of FOLIO_CHANGELOG) {
@@ -26,6 +29,8 @@ test('FOLIO_CHANGELOG references valid collectible cards, unique versions, and e
     assert.ok(entry.backdropUrl.startsWith('https://'));
     if (entry.version.startsWith('v2.4')) {
       assert.equal(entry.backdropUrl, VERSION_BACKDROP_LEGACY_URL);
+    } else if (entry.version === 'v2.6.2') {
+      assert.equal(entry.backdropUrl, VERSION_BACKDROP_V262_URL);
     } else {
       assert.equal(entry.backdropUrl, VERSION_BACKDROP_V25_URL);
     }

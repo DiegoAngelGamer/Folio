@@ -3,13 +3,18 @@ import {
   extractPublicProfileSummary,
   isInviteExpired,
   isValidFriendCode,
+  MAX_SOCIAL_FRIENDS,
   normalizeFriendCode,
   sanitizeCardSnapshot,
   sanitizeChatMessage,
+  sanitizeChatReactionEvent,
+  sanitizeFriendCircleRecord,
   sanitizePublicProfileSnapshot,
   sanitizePublicProfileSummary,
   SOCIAL_INVITE_TTL_MS,
   type ChatMessagePayload,
+  type ChatMessageReactionEvent,
+  type FriendCircleRecord,
   type IncomingFriendNotice,
   type PublicProfileSnapshot,
   type PublicProfileSummary,
@@ -28,9 +33,11 @@ import {
   sanitizeCoopContribution,
   sanitizeCoopInvite,
   sanitizeFriendGift,
+  sanitizeFriendGiftOpenedReceipt,
   sanitizeHitEvent,
   type CoopBoardInvite,
   type CoopMemberContribution,
+  type FriendGiftOpenedReceipt,
   type FriendGiftPayload,
   type HitEventPayload,
   type HitReactionId,
@@ -125,13 +132,25 @@ interface ChatMessageWirePayload {
   message: ChatMessagePayload;
 }
 
+interface ChatReactionWirePayload {
+  type: 'chat_reaction';
+  reaction: ChatMessageReactionEvent;
+}
+
+interface FriendGiftOpenedWirePayload {
+  type: 'gift_opened';
+  receipt: FriendGiftOpenedReceipt;
+}
+
 type SignalPayload =
   | PresencePayload
   | PresenceProbePayload
   | FriendNoticeWirePayload
   | TradeInviteWirePayload
   | TradeInviteResponseWirePayload
-  | ChatMessageWirePayload;
+  | ChatMessageWirePayload
+  | ChatReactionWirePayload
+  | FriendGiftOpenedWirePayload;
 
 export interface NostrSocialCallbacks {
   onStatusChange: (status: SocialTransportStatus) => void;
@@ -148,6 +167,7 @@ export interface NostrSocialCallbacks {
     status: 'sent' | 'offline' | 'accepted' | 'declined';
   }) => void;
   onChatMessage?: (message: ChatMessagePayload) => void;
+  onChatReaction?: (event: ChatMessageReactionEvent) => void;
   onGuestbookNoteReceived?: (note: GuestbookNote) => void;
   onReactionReceived?: (event: {
     targetCode: string;
@@ -156,6 +176,7 @@ export interface NostrSocialCallbacks {
     updatedAt: number;
   }) => void;
   onFriendGiftReceived?: (gift: FriendGiftPayload) => void;
+  onFriendGiftOpened?: (receipt: FriendGiftOpenedReceipt) => void;
   onHitEventReceived?: (hit: HitEventPayload) => void;
   onHitReactionReceived?: (event: {
     hitId: string;
@@ -165,6 +186,7 @@ export interface NostrSocialCallbacks {
   }) => void;
   onCoopInviteReceived?: (invite: CoopBoardInvite) => void;
   onCoopContributionReceived?: (contrib: CoopMemberContribution) => void;
+  onFriendCircle?: (circle: FriendCircleRecord) => void;
 }
 
 interface RelayEntry {
@@ -218,6 +240,10 @@ function giftTopic(targetId: string): string {
   return `folio-gift1-${targetId}`;
 }
 
+function giftOpenedTopic(targetId: string): string {
+  return `folio-giftopen1-${targetId}`;
+}
+
 function hitTopic(playerId: string): string {
   return `folio-hit1-${playerId}`;
 }
@@ -236,6 +262,10 @@ function coopInviteTopic(targetId: string): string {
 
 function friendAddedTopic(targetId: string): string {
   return `folio-fadd1-${targetId}`;
+}
+
+function chatReactionTopic(targetId: string): string {
+  return `folio-crx1-${targetId}`;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -261,6 +291,10 @@ function nowSec(): number {
 
 function profileDTag(playerId: string): string {
   return `folio-p1-${playerId}`;
+}
+
+function friendCircleDTag(playerId: string): string {
+  return `folio-fl1-${playerId}`;
 }
 
 function presenceTopic(playerId: string): string {
@@ -403,6 +437,7 @@ export class NostrSocialClient {
   private heartbeatTimer = 0;
   private sweepTimer = 0;
   private lastPublishedProfileJson = '';
+  private lastPublishedCircleKey = '';
   private lookupSeq = 0;
 
   private readonly onVisibilityChange = () => {
@@ -575,10 +610,11 @@ export class NostrSocialClient {
         ]);
       }
 
-      // Immediately announce presence & profile on connect
+      // Immediately announce presence, profile & friend circle on connect
       if (this.snapshot) {
         void this.publishProfileSnapshot(this.snapshot, false);
       }
+      void this.publishFriendCircle(this.friendIds, false);
       void this.publishPresence(true);
       this.probeAllFriends();
       this.schedulePersistentFriendBackfill();
@@ -684,6 +720,11 @@ export class NostrSocialClient {
     ]);
     this.sendToRelay(entry, [
       'REQ',
+      'folio-my-giftopen',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftOpenedTopic(this.playerId)], limit: 120 },
+    ]);
+    this.sendToRelay(entry, [
+      'REQ',
       'folio-my-cinv',
       { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [coopInviteTopic(this.playerId)], limit: 50 },
     ]);
@@ -691,6 +732,11 @@ export class NostrSocialClient {
       'REQ',
       'folio-my-fadd',
       { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [friendAddedTopic(this.playerId)], limit: 100 },
+    ]);
+    this.sendToRelay(entry, [
+      'REQ',
+      'folio-my-crx',
+      { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [chatReactionTopic(this.playerId)], limit: 120 },
     ]);
     const hitTopics = [
       hitTopic(this.playerId),
@@ -701,6 +747,17 @@ export class NostrSocialClient {
       'folio-hits',
       { kinds: [KIND_PROFILE_SNAPSHOT], '#t': hitTopics, limit: 60 },
     ]);
+    if (this.friendIds.length > 0) {
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-friend-circles',
+        {
+          kinds: [KIND_PROFILE_SNAPSHOT],
+          '#d': this.friendIds.slice(0, MAX_SOCIAL_FRIENDS).map((id) => friendCircleDTag(id)),
+          limit: MAX_SOCIAL_FRIENDS,
+        },
+      ]);
+    }
   }
 
   refreshRecommendationsInbox(): boolean {
@@ -708,7 +765,15 @@ export class NostrSocialClient {
     let sent = 0;
     for (const entry of this.relays) {
       if (!entry.open) continue;
-      for (const subId of ['folio-my-fadd', 'folio-my-gifts', 'folio-my-cinv', 'folio-my-gb', 'folio-my-rx']) {
+      for (const subId of [
+        'folio-my-fadd',
+        'folio-my-gifts',
+        'folio-my-giftopen',
+        'folio-my-cinv',
+        'folio-my-gb',
+        'folio-my-rx',
+        'folio-friend-circles',
+      ]) {
         this.sendToRelay(entry, ['CLOSE', subId]);
       }
       this.sendToRelay(entry, [
@@ -720,6 +785,11 @@ export class NostrSocialClient {
         'REQ',
         'folio-my-gifts',
         { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftTopic(this.playerId)], limit: 80 },
+      ]);
+      this.sendToRelay(entry, [
+        'REQ',
+        'folio-my-giftopen',
+        { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [giftOpenedTopic(this.playerId)], limit: 120 },
       ]);
       this.sendToRelay(entry, [
         'REQ',
@@ -736,8 +806,20 @@ export class NostrSocialClient {
         'folio-my-rx',
         { kinds: [KIND_PROFILE_SNAPSHOT], '#t': [reactionTopic(this.playerId)], limit: 150 },
       ]);
+      if (this.friendIds.length > 0) {
+        this.sendToRelay(entry, [
+          'REQ',
+          'folio-friend-circles',
+          {
+            kinds: [KIND_PROFILE_SNAPSHOT],
+            '#d': this.friendIds.slice(0, MAX_SOCIAL_FRIENDS).map((id) => friendCircleDTag(id)),
+            limit: MAX_SOCIAL_FRIENDS,
+          },
+        ]);
+      }
       sent++;
     }
+    void this.publishFriendCircle(this.friendIds, false);
     this.schedulePersistentFriendBackfill();
     return sent > 0;
   }
@@ -815,6 +897,18 @@ export class NostrSocialClient {
         'folio-hits',
         { kinds: [KIND_PROFILE_SNAPSHOT], '#t': hitTopics, limit: 60 },
       ]);
+      this.sendToRelay(entry, ['CLOSE', 'folio-friend-circles']);
+      if (this.friendIds.length > 0) {
+        this.sendToRelay(entry, [
+          'REQ',
+          'folio-friend-circles',
+          {
+            kinds: [KIND_PROFILE_SNAPSHOT],
+            '#d': this.friendIds.slice(0, MAX_SOCIAL_FRIENDS).map((id) => friendCircleDTag(id)),
+            limit: MAX_SOCIAL_FRIENDS,
+          },
+        ]);
+      }
     }
   }
 
@@ -834,6 +928,7 @@ export class NostrSocialClient {
     const added = clean.filter((id) => !this.friendIds.includes(id));
     this.friendIds = clean;
     this.syncFriendSubscriptions();
+    void this.publishFriendCircle(this.friendIds, false);
     this.schedulePersistentFriendBackfill();
     for (const id of added) {
       void this.probeFriendPresence(id);
@@ -885,6 +980,37 @@ export class NostrSocialClient {
     );
     if (ok) {
       this.lastPublishedProfileJson = jsonKey;
+    }
+    return ok;
+  }
+
+  async publishFriendCircle(friendIds: readonly string[], force = false): Promise<boolean> {
+    if (!this.playerId || !this.keypair) return false;
+    const sortedUnique = Array.from(
+      new Set(
+        friendIds
+          .map((id) => normalizeFriendCode(id))
+          .filter((id) => id && id !== this.playerId)
+      )
+    )
+      .sort()
+      .slice(0, MAX_SOCIAL_FRIENDS);
+    const circleKey = sortedUnique.join(',');
+    if (!force && circleKey === this.lastPublishedCircleKey) {
+      return true;
+    }
+    const payload: FriendCircleRecord = {
+      playerId: this.playerId,
+      friendIds: sortedUnique,
+      updatedAt: Date.now(),
+    };
+    const ok = await this.signAndBroadcastEvent(
+      KIND_PROFILE_SNAPSHOT,
+      [['d', friendCircleDTag(this.playerId)]],
+      payload
+    );
+    if (ok) {
+      this.lastPublishedCircleKey = circleKey;
     }
     return ok;
   }
@@ -1110,6 +1236,45 @@ export class NostrSocialClient {
     return ok ? candidate : null;
   }
 
+  async sendChatReaction(
+    targetCode: string,
+    messageId: string,
+    rawEmoji: string,
+    updatedAt = Date.now()
+  ): Promise<ChatMessageReactionEvent | null> {
+    const cleanTarget = normalizeFriendCode(targetCode);
+    if (!cleanTarget || cleanTarget === this.playerId || !this.keypair) return null;
+    const cleanEvent = sanitizeChatReactionEvent({
+      messageId,
+      targetCode: cleanTarget,
+      fromId: this.playerId,
+      emoji: rawEmoji,
+      updatedAt,
+    });
+    if (!cleanEvent) return null;
+
+    const ephemeralPayload: ChatReactionWirePayload = {
+      type: 'chat_reaction',
+      reaction: cleanEvent,
+    };
+    const [ephemeralOk, persistentOk] = await Promise.all([
+      this.signAndBroadcastEvent(
+        KIND_EPHEMERAL_SIGNAL,
+        [['t', inboxTopic(cleanTarget)]],
+        ephemeralPayload
+      ),
+      this.signAndBroadcastEvent(
+        KIND_PROFILE_SNAPSHOT,
+        [
+          ['d', `folio-crx1-${cleanEvent.messageId}-${this.playerId}`],
+          ['t', chatReactionTopic(cleanTarget)],
+        ],
+        ephemeralPayload
+      ),
+    ]);
+    return ephemeralOk || persistentOk ? cleanEvent : null;
+  }
+
   async publishReaction(
     targetCode: string,
     reactions: ShowcaseReactionId[]
@@ -1253,6 +1418,32 @@ export class NostrSocialClient {
       clean
     );
     return ok ? clean : null;
+  }
+
+  async publishFriendGiftOpened(receipt: FriendGiftOpenedReceipt): Promise<boolean> {
+    if (!this.playerId || !this.keypair) return false;
+    const clean = sanitizeFriendGiftOpenedReceipt(receipt);
+    if (!clean || clean.openerId !== this.playerId || clean.fromId === this.playerId) return false;
+    const wirePayload: FriendGiftOpenedWirePayload = {
+      type: 'gift_opened',
+      receipt: clean,
+    };
+    const [ephemeralOk, persistentOk] = await Promise.all([
+      this.signAndBroadcastEvent(
+        KIND_EPHEMERAL_SIGNAL,
+        [['t', inboxTopic(clean.fromId)]],
+        wirePayload
+      ),
+      this.signAndBroadcastEvent(
+        KIND_PROFILE_SNAPSHOT,
+        [
+          ['d', `folio-giftopen1-${clean.giftId}-${this.playerId}`],
+          ['t', giftOpenedTopic(clean.fromId)],
+        ],
+        wirePayload
+      ),
+    ]);
+    return ephemeralOk || persistentOk;
   }
 
   async publishHitEvent(hit: HitEventPayload): Promise<HitEventPayload | null> {
@@ -1512,9 +1703,12 @@ export class NostrSocialClient {
       subId === 'folio-my-gb' ||
       subId === 'folio-my-rx' ||
       subId === 'folio-my-gifts' ||
+      subId === 'folio-my-giftopen' ||
       subId === 'folio-my-cinv' ||
       subId === 'folio-my-fadd' ||
-      subId === 'folio-hits'
+      subId === 'folio-my-crx' ||
+      subId === 'folio-hits' ||
+      subId === 'folio-friend-circles'
     ) {
       void this.handleExtrasEvent(subId, rawEvt);
       return;
@@ -1550,9 +1744,12 @@ export class NostrSocialClient {
       subId === 'folio-my-gb' ||
       subId === 'folio-my-rx' ||
       subId === 'folio-my-gifts' ||
+      subId === 'folio-my-giftopen' ||
       subId === 'folio-my-cinv' ||
       subId === 'folio-my-fadd' ||
-      subId === 'folio-hits'
+      subId === 'folio-my-crx' ||
+      subId === 'folio-hits' ||
+      subId === 'folio-friend-circles'
     ) {
       if (!this.rememberEventId(evt.id)) return;
     }
@@ -1571,6 +1768,21 @@ export class NostrSocialClient {
       return;
     }
 
+    if (subId === 'folio-my-giftopen') {
+      if (!parsed || typeof parsed !== 'object') return;
+      const msg = parsed as Partial<FriendGiftOpenedWirePayload>;
+      if (msg.type !== 'gift_opened') return;
+      const receipt = sanitizeFriendGiftOpenedReceipt(msg.receipt);
+      if (!receipt || receipt.fromId !== this.playerId || receipt.openerId === this.playerId) return;
+      const knownOwner = this.friendOwnerPubkey.get(receipt.openerId);
+      if (knownOwner && evt.pubkey !== knownOwner) return;
+      if (!knownOwner) {
+        this.friendOwnerPubkey.set(receipt.openerId, evt.pubkey);
+      }
+      this.callbacks.onFriendGiftOpened?.(receipt);
+      return;
+    }
+
     if (subId === 'folio-hits') {
       const hit = sanitizeHitEvent(parsed);
       if (!hit) return;
@@ -1582,6 +1794,21 @@ export class NostrSocialClient {
       const inv = sanitizeCoopInvite(parsed);
       if (!inv || inv.fromId === this.playerId) return;
       this.callbacks.onCoopInviteReceived?.(inv);
+      return;
+    }
+
+    if (subId === 'folio-my-crx') {
+      if (!parsed || typeof parsed !== 'object') return;
+      const msg = parsed as Partial<ChatReactionWirePayload>;
+      if (msg.type !== 'chat_reaction') return;
+      const cleanRx = sanitizeChatReactionEvent(msg.reaction);
+      if (!cleanRx || cleanRx.targetCode !== this.playerId || cleanRx.fromId === this.playerId) return;
+      const knownOwner = this.friendOwnerPubkey.get(cleanRx.fromId);
+      if (knownOwner && evt.pubkey !== knownOwner) return;
+      if (!knownOwner) {
+        this.friendOwnerPubkey.set(cleanRx.fromId, evt.pubkey);
+      }
+      this.callbacks.onChatReaction?.(cleanRx);
       return;
     }
 
@@ -1599,6 +1826,21 @@ export class NostrSocialClient {
         from: summary,
         createdAt,
       });
+      return;
+    }
+
+    if (subId === 'folio-friend-circles') {
+      const circle = sanitizeFriendCircleRecord(parsed);
+      if (!circle || circle.playerId === this.playerId) return;
+      if (!this.friendIds.includes(circle.playerId)) return;
+      const dTag = getTagValue(evt.tags, 'd');
+      if (dTag !== friendCircleDTag(circle.playerId)) return;
+      const knownOwner = this.friendOwnerPubkey.get(circle.playerId);
+      if (knownOwner && evt.pubkey !== knownOwner) return;
+      if (!knownOwner) {
+        this.friendOwnerPubkey.set(circle.playerId, evt.pubkey);
+      }
+      this.callbacks.onFriendCircle?.(circle);
       return;
     }
 
@@ -1842,6 +2084,32 @@ export class NostrSocialClient {
         this.friendOnlineState.set(cleanMsg.fromId, true);
         this.callbacks.onFriendPresence(cleanMsg.fromId, true, Date.now());
         this.callbacks.onChatMessage?.(cleanMsg);
+        return;
+      }
+
+      if (msg.type === 'chat_reaction') {
+        const cleanRx = sanitizeChatReactionEvent(msg.reaction);
+        if (!cleanRx || cleanRx.targetCode !== this.playerId || cleanRx.fromId === this.playerId) return;
+        const knownOwner = this.friendOwnerPubkey.get(cleanRx.fromId);
+        if (knownOwner && evt.pubkey !== knownOwner) return;
+        if (!knownOwner) {
+          this.friendOwnerPubkey.set(cleanRx.fromId, evt.pubkey);
+        }
+        if (!this.checkSenderRateLimit(`chatrx:${cleanRx.fromId}`, 24)) return;
+        this.callbacks.onChatReaction?.(cleanRx);
+        return;
+      }
+
+      if (msg.type === 'gift_opened') {
+        const receipt = sanitizeFriendGiftOpenedReceipt(msg.receipt);
+        if (!receipt || receipt.fromId !== this.playerId || receipt.openerId === this.playerId) return;
+        const knownOwner = this.friendOwnerPubkey.get(receipt.openerId);
+        if (knownOwner && evt.pubkey !== knownOwner) return;
+        if (!knownOwner) {
+          this.friendOwnerPubkey.set(receipt.openerId, evt.pubkey);
+        }
+        if (!this.checkSenderRateLimit(`giftopen:${receipt.openerId}`, 12)) return;
+        this.callbacks.onFriendGiftOpened?.(receipt);
       }
     }
   }

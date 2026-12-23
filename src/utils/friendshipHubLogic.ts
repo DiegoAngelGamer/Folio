@@ -128,6 +128,7 @@ export const FRIEND_GIFT_SERIES_OPTIONS: readonly { id: string; label: string }[
 export const MAX_FRIEND_GIFT_NOTE_LEN = 100;
 export const FRIEND_GIFT_CARD_COUNT = 3;
 export const MAX_PENDING_FRIEND_GIFTS = 30;
+export const MAX_SENT_GIFT_OPENED_RECEIPTS = 150;
 
 export interface FriendGiftPayload {
   id: string;
@@ -139,6 +140,15 @@ export interface FriendGiftPayload {
   note: string;
   dateKey: string;
   createdAt: number;
+}
+
+export interface FriendGiftOpenedReceipt {
+  giftId: string;
+  fromId: string;
+  openerId: string;
+  openerName: string;
+  cards: OwnedCardInstance[];
+  openedAt: number;
 }
 
 export function canSendDailyGiftToday(
@@ -384,6 +394,67 @@ export function sanitizeFriendGift(raw: unknown): FriendGiftPayload | null {
       ? Math.min(Date.now() + 5 * 60_000, Math.max(0, Math.floor(obj.createdAt)))
       : Date.now();
   return { id, fromId, fromName, toId, series: validSeries, motif, note, dateKey, createdAt };
+}
+
+export function sanitizeFriendGiftOpenedReceipt(raw: unknown): FriendGiftOpenedReceipt | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const giftId = typeof obj.giftId === 'string' && SAFE_ID_RE.test(obj.giftId) ? obj.giftId : '';
+  const fromId = normalizeCodeLite(obj.fromId);
+  const openerId = normalizeCodeLite(obj.openerId);
+  if (!giftId || !fromId || !openerId || fromId === openerId) return null;
+
+  const openerName = cleanText(obj.openerName, 24) || 'Coleccionista';
+  const rawCards = Array.isArray(obj.cards) ? obj.cards : [];
+  const cards: OwnedCardInstance[] = [];
+  const seenInstances = new Set<string>();
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < rawCards.length; i += 1) {
+    const item = rawCards[i];
+    if (!item || typeof item !== 'object') continue;
+    const c = item as Record<string, unknown>;
+    const cardId = typeof c.cardId === 'string' && CARD_MAP[c.cardId] ? c.cardId : '';
+    const finishId =
+      typeof c.finishId === 'string' && c.finishId in FINISH_MAP
+        ? (c.finishId as FinishId)
+        : null;
+    if (!cardId || !finishId) continue;
+
+    const rawInstId =
+      typeof c.instanceId === 'string' && SAFE_ID_RE.test(c.instanceId)
+        ? c.instanceId
+        : `fgopen_${giftId}_${i}`;
+    if (seenInstances.has(rawInstId)) continue;
+    seenInstances.add(rawInstId);
+
+    const serial =
+      typeof c.serial === 'number' && Number.isFinite(c.serial) && c.serial >= 1
+        ? Math.min(999_999, Math.floor(c.serial))
+        : 1;
+    const pulledAt =
+      typeof c.pulledAt === 'string' && c.pulledAt.trim().length > 0
+        ? c.pulledAt.trim().slice(0, 40)
+        : nowIso;
+
+    cards.push({
+      instanceId: rawInstId,
+      cardId,
+      finishId,
+      serial,
+      pulledAt,
+    });
+    if (cards.length >= FRIEND_GIFT_CARD_COUNT) break;
+  }
+
+  if (cards.length === 0) return null;
+
+  const openedAt =
+    typeof obj.openedAt === 'number' && Number.isFinite(obj.openedAt)
+      ? Math.min(Date.now() + 5 * 60_000, Math.max(0, Math.floor(obj.openedAt)))
+      : Date.now();
+
+  return { giftId, fromId, openerId, openerName, cards, openedAt };
 }
 
 const GIFT_FINISH_POOL: ReadonlyArray<{ id: FinishId; weight: number }> = [

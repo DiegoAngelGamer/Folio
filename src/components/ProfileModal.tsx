@@ -694,10 +694,13 @@ export function ProfileModal({
       | 'showWishlist'
       | 'showFriendCode'
       | 'discoverableInExplore'
+      | 'showInFriendsOfFriends'
   ) => {
     soundEngine.playUiSwitch('select');
     const current =
-      field === 'showBadges' || field === 'showWishlist'
+      field === 'showBadges' ||
+      field === 'showWishlist' ||
+      field === 'showInFriendsOfFriends'
         ? profile.visibility[field] !== false
         : field === 'discoverableInExplore' || field === 'showFriendCode'
         ? profile.visibility[field] === true
@@ -2150,7 +2153,7 @@ export function ProfileModal({
                         </span>
                       </h4>
                       <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                        Gente que te agregó, te envió regalos, mensajes, firmas o reacciones y aún no está en tu lista. Quien ya te tuviera de antes aparecerá en cuanto vuelva a conectarse a Folio.
+                        Gente que te agregó, te envió regalos, mensajes, firmas o reacciones, y amigos de tus amigos que aún no están en tu lista.
                       </p>
                     </div>
                     {onRefreshRecommendedFriends && (
@@ -2233,10 +2236,15 @@ export function ProfileModal({
                               .map((id) => PROFILE_BADGE_MAP[id])
                               .filter((b): b is ProfileBadgeDef => Boolean(b))
                           : [];
-                        const whenLabel = new Date(rec.createdAt).toLocaleDateString('es-ES', {
-                          day: '2-digit',
-                          month: 'short',
-                        });
+                        const whenLabel =
+                          rec.createdAt > 0
+                            ? new Date(rec.createdAt).toLocaleDateString('es-ES', {
+                                day: '2-digit',
+                                month: 'short',
+                              })
+                            : '';
+                        const isFriendOfFriend = rec.source === 'friend_of_friend';
+                        const mutualCount = rec.mutualFriendNames?.length ?? 0;
                         return (
                           <div
                             key={rec.playerId}
@@ -2288,10 +2296,18 @@ export function ProfileModal({
                                                     label: 'Reaccionó',
                                                     cls: 'bg-[#FB7185]/15 text-[#FDA4AF] border-[#FB7185]/40',
                                                   }
-                                                : {
-                                                    label: 'Firmó tu libro',
-                                                    cls: 'bg-[#38BDF8]/15 text-[#7DD3FC] border-[#38BDF8]/40',
-                                                  };
+                                                : rec.source === 'friend_of_friend'
+                                                  ? {
+                                                      label:
+                                                        mutualCount > 1
+                                                          ? `${mutualCount} en común`
+                                                          : 'Amigo de amigo',
+                                                      cls: 'bg-[#6366F1]/20 text-[#A5B4FC] border-[#6366F1]/45',
+                                                    }
+                                                  : {
+                                                      label: 'Firmó tu libro',
+                                                      cls: 'bg-[#38BDF8]/15 text-[#7DD3FC] border-[#38BDF8]/40',
+                                                    };
                                     return (
                                       <span
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm text-[9.5px] font-mono-num font-bold uppercase tracking-wider border ${sourceMeta.cls}`}
@@ -2300,16 +2316,24 @@ export function ProfileModal({
                                       </span>
                                     );
                                   })()}
-                                  <span className="font-mono-num text-[10px] text-[#94A3B8]">
-                                    {whenLabel}
-                                  </span>
+                                  {whenLabel && !isFriendOfFriend && (
+                                    <span className="font-mono-num text-[10px] text-[#94A3B8]">
+                                      {whenLabel}
+                                    </span>
+                                  )}
                                 </div>
                                 {rec.summary.equippedTitleId && (
                                   <ProfileTitleTag titleId={rec.summary.equippedTitleId} size="xs" />
                                 )}
                                 {rec.note && (
-                                  <p className="text-[11px] text-[#CBD5E1] italic truncate">
-                                    «{rec.note}»
+                                  <p
+                                    className={`text-[11px] truncate ${
+                                      isFriendOfFriend
+                                        ? 'text-[#C7D2FE] font-medium'
+                                        : 'text-[#CBD5E1] italic'
+                                    }`}
+                                  >
+                                    {isFriendOfFriend ? rec.note : `«${rec.note}»`}
                                   </p>
                                 )}
                               </div>
@@ -2327,7 +2351,7 @@ export function ProfileModal({
                                 className="inline-flex items-center gap-1.5 px-3 py-2 chamfer-sm bg-[#FFE600] hover:brightness-105 text-[#111316] border border-[#111316] text-xs font-display font-bold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-all"
                               >
                                 <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Agregar de vuelta</span>
+                                <span>{isFriendOfFriend ? 'Agregar amigo' : 'Agregar de vuelta'}</span>
                               </button>
                               <button
                                 type="button"
@@ -3489,10 +3513,13 @@ export function ProfileModal({
                       { key: 'showBio', label: 'Descripción', desc: 'Texto personal bajo tu nombre.' },
                       { key: 'showFriendCode', label: 'Mostrar clave de amigo', desc: 'Desactivado por defecto: oculta tu ID en tu perfil y en la lista de amigos.' },
                       { key: 'discoverableInExplore', label: 'Vitrina descubrible en Explorar', desc: 'Desactivado por defecto: solo visible para amigos. Actívalo para salir al azar.' },
+                      { key: 'showInFriendsOfFriends', label: 'Aparecer en amigos de amigos', desc: 'Activado por defecto: permite que amigos de tus amigos te vean en Recomendados.' },
                     ] as const
                   ).map((item) => {
                     const enabled =
-                      item.key === 'showBadges' || item.key === 'showWishlist'
+                      item.key === 'showBadges' ||
+                      item.key === 'showWishlist' ||
+                      item.key === 'showInFriendsOfFriends'
                         ? profile.visibility[item.key] !== false
                         : item.key === 'discoverableInExplore' || item.key === 'showFriendCode'
                         ? profile.visibility[item.key] === true

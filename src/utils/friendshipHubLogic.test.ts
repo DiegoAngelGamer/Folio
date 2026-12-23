@@ -21,6 +21,7 @@ import {
   rollFriendPackCards,
   sanitizeCoopContribution,
   sanitizeFriendGift,
+  sanitizeFriendGiftOpenedReceipt,
   sanitizeHitEvent,
   STREAK_FLAME_TIERS,
   upsertCoopContribution,
@@ -239,4 +240,55 @@ test('per-friend gift streak tracking and evolving flame tiers', () => {
   const milestones = [0, 1, 3, 7, 14, 30, 60, 100, 180, 365];
   const ids = milestones.map((d) => resolveStreakFlameTier(d).current.id);
   assert.equal(new Set(ids).size, 10);
+});
+
+test('sanitizeFriendGiftOpenedReceipt validates pulled cards, rejects self-open, and caps at 3 cards', () => {
+  assert.equal(
+    sanitizeFriendGiftOpenedReceipt({
+      giftId: 'fg_1',
+      fromId: 'FL-AAAA-BBBB',
+      openerId: 'FL-AAAA-BBBB',
+      openerName: 'Self',
+      cards: [{ instanceId: 'i1', cardId: sampleCardId, finishId: 'holo', serial: 12 }],
+      openedAt: 1000,
+    }),
+    null
+  );
+
+  assert.equal(
+    sanitizeFriendGiftOpenedReceipt({
+      giftId: 'fg_2',
+      fromId: 'FL-AAAA-BBBB',
+      openerId: 'FL-CCCC-DDDD',
+      openerName: 'Amigo',
+      cards: [{ instanceId: 'i1', cardId: 'nonexistent-card', finishId: 'holo', serial: 12 }],
+      openedAt: 1000,
+    }),
+    null
+  );
+
+  const clean = sanitizeFriendGiftOpenedReceipt({
+    giftId: 'fg_valid_1',
+    fromId: 'fl-aaaa-bbbb',
+    openerId: 'fl-cccc-dddd',
+    openerName: 'María',
+    cards: [
+      { instanceId: 'c1', cardId: sampleCardId, finishId: 'corazones', serial: 7 },
+      { instanceId: 'c2', cardId: 'fake-card', finishId: 'holo', serial: 8 },
+      { instanceId: 'c3', cardId: sampleCardId, finishId: 'starlight', serial: 42 },
+      { instanceId: 'c4', cardId: sampleCardId, finishId: 'lenticular', serial: 99 },
+      { instanceId: 'c5', cardId: sampleCardId, finishId: 'holo', serial: 100 },
+    ],
+    openedAt: 5000,
+  });
+
+  assert.ok(clean);
+  assert.equal(clean.fromId, 'FL-AAAA-BBBB');
+  assert.equal(clean.openerId, 'FL-CCCC-DDDD');
+  assert.equal(clean.openerName, 'María');
+  assert.equal(clean.cards.length, 3);
+  assert.deepEqual(
+    clean.cards.map((c) => c.finishId),
+    ['corazones', 'starlight', 'lenticular']
+  );
 });

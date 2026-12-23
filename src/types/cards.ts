@@ -513,6 +513,7 @@ export interface ProfileVisibilitySettings {
   showWishlist?: boolean;
   showFriendCode?: boolean; // default false: oculta la clave de amigo en perfil y lista
   discoverableInExplore?: boolean; // default false: solo para amigos
+  showInFriendsOfFriends?: boolean; // default true: permite aparecer en amigos de amigos en Recomendados
   visibleStats: Record<ProfileStatKey, boolean>;
 }
 

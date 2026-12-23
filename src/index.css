@@ -4178,5 +4178,44 @@ html.sw-render-mode .theme-icon-float-c {
   border-color: color-mix(in srgb, var(--profile-theme-border, #FFE600) 42%, rgba(255, 255, 255, 0.16));
 }
 
+@keyframes chat-heart-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.35) rotate(-14deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(-50%, -62%, 0) scale(1.28) rotate(8deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(-50%, -72%, 0) scale(1.0) rotate(-3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -115%, 0) scale(1.12) rotate(0deg);
+  }
+}
 
+.animate-chat-heart-pop {
+  animation: chat-heart-pop 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
 
+@keyframes chat-reaction-pill-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-chat-reaction-pill-in {
+  animation: chat-reaction-pill-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}

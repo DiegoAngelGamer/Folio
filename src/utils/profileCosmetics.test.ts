@@ -63,6 +63,7 @@ test('ensurePlayerProfile defaults discoverableInExplore to false and sets defau
   assert.equal(fresh.visibility.discoverableInExplore, false);
   assert.equal(fresh.visibility.showFriendCode, false);
   assert.equal(fresh.visibility.showWishlist, true);
+  assert.equal(fresh.visibility.showInFriendsOfFriends, true);
   assert.equal(fresh.equippedTitleId, 'title-pionero');
   assert.equal(fresh.profileThemeId, 'folio-tactical');
   assert.equal(fresh.profileFrameId, 'tactical');
@@ -71,6 +72,7 @@ test('ensurePlayerProfile defaults discoverableInExplore to false and sets defau
   assert.equal(restored.visibility.discoverableInExplore, false);
   assert.equal(restored.visibility.showFriendCode, false);
   assert.equal(restored.visibility.showWishlist, true);
+  assert.equal(restored.visibility.showInFriendsOfFriends, true);
   assert.deepEqual(restored.wishlist, []);
 });
 

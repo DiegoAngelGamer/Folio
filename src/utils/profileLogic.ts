@@ -82,6 +82,7 @@ export function createDefaultProfileVisibility(): ProfileVisibilitySettings {
     showWishlist: true,
     showFriendCode: false,
     discoverableInExplore: false,
+    showInFriendsOfFriends: true,
     visibleStats,
   };
 }
@@ -274,6 +275,10 @@ export function ensurePlayerProfile(
       showWishlist: typeof rawVis?.showWishlist === 'boolean' ? rawVis.showWishlist : true,
       showFriendCode: Boolean(rawVis?.showFriendCode),
       discoverableInExplore: Boolean(rawVis?.discoverableInExplore),
+      showInFriendsOfFriends:
+        typeof rawVis?.showInFriendsOfFriends === 'boolean'
+          ? rawVis.showInFriendsOfFriends
+          : true,
       visibleStats,
     },
   };

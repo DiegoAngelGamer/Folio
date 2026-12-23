@@ -10,8 +10,13 @@ import {
 } from './packCatalog';
 import {
   appendChatMessage,
+  applyChatMessageReaction,
   buildPublicProfileSnapshot,
+  deriveFriendOfFriendCandidates,
   formatLastSeenLabel,
+  formatMutualFriendsNote,
+  groupMessageReactions,
+  isFriendOfFriendDiscoveryEnabled,
   isInviteExpired,
   isRecommendedSummaryIncomplete,
   isValidFriendCode,
@@ -21,6 +26,8 @@ import {
   normalizeFriendCode,
   sanitizeChatHistoryMap,
   sanitizeChatMessage,
+  sanitizeChatReactionEvent,
+  sanitizeFriendCircleRecord,
   sanitizePublicProfileSnapshot,
   sanitizeRecommendedFriend,
   sortFriendsByPresence,
@@ -575,4 +582,237 @@ test('recommendedFriends supports gift, chat, coop, reaction sources, preserves 
   assert.ok(merged[3].summary.avatar);
 });
 
+test('friends-of-friends discovery defaults to enabled, aggregates mutual friends, and respects opt-out', () => {
+  const ownId = 'FL-AAAA-BBBB';
+  const fresh = createDefaultPlayerProfile('Me');
+  assert.equal(fresh.visibility.showInFriendsOfFriends, true);
+
+  assert.equal(isFriendOfFriendDiscoveryEnabled(undefined), true);
+  assert.equal(isFriendOfFriendDiscoveryEnabled({}), true);
+  assert.equal(isFriendOfFriendDiscoveryEnabled({ showInFriendsOfFriends: true }), true);
+  assert.equal(isFriendOfFriendDiscoveryEnabled({ showInFriendsOfFriends: false }), false);
+
+  const defaultSnap = sanitizePublicProfileSnapshot({ playerId: 'FL-CCCC-DDDD', username: 'Ana' });
+  assert.equal(defaultSnap?.showInFriendsOfFriends, true);
+  const optedOutSnap = sanitizePublicProfileSnapshot({
+    playerId: 'FL-EEEE-FFFF',
+    username: 'PrivateUser',
+    showInFriendsOfFriends: false,
+  });
+  assert.equal(optedOutSnap?.showInFriendsOfFriends, false);
+
+  const circleA = sanitizeFriendCircleRecord({
+    playerId: 'fl-2222-2222',
+    friendIds: [
+      ownId, // self must be excluded
+      'FL-3333-3333', // existing friend must be excluded
+      'FL-4444-4444', // shared mutual candidate
+      'FL-4444-4444', // duplicate in same circle
+      'FL-5555-5555', // single mutual candidate
+      'FL-6666-6666', // opted-out candidate
+      'FL-7777-7777', // dismissed candidate
+      'FL-8888-8888', // unhydrated candidate
+      'invalid-code',
+    ],
+    updatedAt: 5000,
+  });
+  const circleB = sanitizeFriendCircleRecord({
+    playerId: 'FL-3333-3333',
+    friendIds: ['FL-4444-4444', 'FL-2222-2222'],
+    updatedAt: 7000,
+  });
+  assert.ok(circleA && circleB);
+
+  const myFriends = [
+    { playerId: 'FL-2222-2222', username: 'Ana' },
+    { playerId: 'FL-3333-3333', username: 'Luis' },
+  ];
+  const circlesByFriendId = {
+    'FL-2222-2222': circleA,
+    'FL-3333-3333': circleB,
+  };
+  const hydratedProfiles = {
+    'FL-4444-4444': {
+      summary: {
+        playerId: 'FL-4444-4444',
+        username: 'Marta',
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      showInFriendsOfFriends: true,
+    },
+    'FL-5555-5555': {
+      summary: {
+        playerId: 'FL-5555-5555',
+        username: 'Carlos',
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      showInFriendsOfFriends: true,
+    },
+    'FL-6666-6666': {
+      summary: {
+        playerId: 'FL-6666-6666',
+        username: 'Oculto',
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      showInFriendsOfFriends: false,
+    },
+  };
+
+  // Without requireHydratedProfile, unhydrated candidate appears for lookup discovery,
+  // while opted-out, self, existing friends, and dismissed IDs are excluded
+  const rawList = deriveFriendOfFriendCandidates({
+    ownPlayerId: ownId,
+    myFriends,
+    circlesByFriendId,
+    dismissedIds: new Set(['FL-7777-7777']),
+    hydratedProfiles,
+    requireHydratedProfile: false,
+  });
+  assert.deepEqual(
+    rawList.map((c) => c.playerId),
+    ['FL-4444-4444', 'FL-5555-5555', 'FL-8888-8888']
+  );
+
+  // With requireHydratedProfile=true, only verified opted-in candidates appear
+  const verified = deriveFriendOfFriendCandidates({
+    ownPlayerId: ownId,
+    myFriends,
+    circlesByFriendId,
+    dismissedIds: new Set(['FL-7777-7777']),
+    hydratedProfiles,
+    requireHydratedProfile: true,
+  });
+  assert.deepEqual(
+    verified.map((c) => [c.playerId, c.summary.username, c.mutualFriendNames]),
+    [
+      ['FL-4444-4444', 'Marta', ['Ana', 'Luis']],
+      ['FL-5555-5555', 'Carlos', ['Ana']],
+    ]
+  );
+  assert.equal(verified[0].note, 'Amigo de Ana y Luis');
+  assert.equal(verified[1].note, 'Amigo de Ana');
+  assert.equal(formatMutualFriendsNote(['Ana', 'Luis', 'Sofía']), 'Amigo de Ana, Luis y 1 más');
+
+  // Higher-priority direct sources rank above friend_of_friend and keep mutual metadata
+  const directReaction = sanitizeRecommendedFriend(
+    {
+      summary: {
+        playerId: 'FL-5555-5555',
+        username: 'Carlos',
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      source: 'reaction',
+      createdAt: 1000,
+      note: 'Reaccionó a tu vitrina',
+    },
+    ownId
+  );
+  assert.ok(directReaction);
+  const merged = mergeRecommendedFriends(
+    [],
+    [...verified, directReaction],
+    new Set(['FL-2222-2222', 'FL-3333-3333']),
+    new Set(),
+    ownId
+  );
+  assert.deepEqual(
+    merged.map((m) => [m.playerId, m.source]),
+    [
+      ['FL-5555-5555', 'reaction'],
+      ['FL-4444-4444', 'friend_of_friend'],
+    ]
+  );
+  assert.deepEqual(merged[0].mutualFriendIds, ['FL-2222-2222']);
+});
+
+test('chat message emoji reactions validate, replace, toggle off, persist, and group cleanly', () => {
+  const me = 'FL-AAAA-BBBB';
+  const friend = 'FL-CCCC-DDDD';
+
+  // Rejects invalid emoji and self-reaction event
+  assert.equal(
+    sanitizeChatReactionEvent({
+      messageId: 'msg_1',
+      targetCode: friend,
+      fromId: me,
+      emoji: 'NOT_AN_EMOJI',
+      updatedAt: 1000,
+    }),
+    null
+  );
+  assert.equal(
+    sanitizeChatReactionEvent({
+      messageId: 'msg_1',
+      targetCode: me,
+      fromId: me,
+      emoji: '❤️',
+      updatedAt: 1000,
+    }),
+    null
+  );
+  // Accepts removal event (emoji: '')
+  const removeEvt = sanitizeChatReactionEvent({
+    messageId: 'msg_1',
+    targetCode: friend,
+    fromId: me,
+    emoji: '',
+    updatedAt: 2000,
+  });
+  assert.ok(removeEvt);
+  assert.equal(removeEvt.emoji, '');
+
+  let history: Record<string, ChatMessagePayload[]> = appendChatMessage({}, friend, {
+    id: 'msg_1',
+    fromId: friend,
+    toId: me,
+    text: '¡Qué buena carta!',
+    card: null,
+    createdAt: 1000,
+  });
+
+  // Add heart reaction from me
+  history = applyChatMessageReaction(history, friend, 'msg_1', me, '❤️');
+  assert.deepEqual(history[friend][0].reactions, { [me]: '❤️' });
+
+  // Add same heart reaction from friend -> grouped count 2, mine true
+  history = applyChatMessageReaction(history, friend, 'msg_1', friend, '❤️');
+  assert.deepEqual(groupMessageReactions(history[friend][0].reactions, me), [
+    { emoji: '❤️', count: 2, mine: true },
+  ]);
+
+  // Replace my reaction with fire -> two distinct groups
+  history = applyChatMessageReaction(history, friend, 'msg_1', me, '🔥');
+  assert.deepEqual(groupMessageReactions(history[friend][0].reactions, me), [
+    { emoji: '🔥', count: 1, mine: true },
+    { emoji: '❤️', count: 1, mine: false },
+  ]);
+
+  // Persistence round-trip preserves sanitized reactions and strips invalid ones
+  const persisted = sanitizeChatHistoryMap({
+    [friend]: [
+      {
+        ...history[friend][0],
+        reactions: { ...history[friend][0].reactions, 'FL-EEEE-FFFF': 'INVALID' },
+      },
+    ],
+  });
+  assert.deepEqual(persisted[friend][0].reactions, { [me]: '🔥', [friend]: '❤️' });
+
+  // Remove both reactions -> reactions field omitted
+  history = applyChatMessageReaction(history, friend, 'msg_1', me, '');
+  history = applyChatMessageReaction(history, friend, 'msg_1', friend, '');
+  assert.equal(history[friend][0].reactions, undefined);
+});
 

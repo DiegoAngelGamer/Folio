@@ -14,6 +14,7 @@ import { ChamferPanel, TacticalButton } from './TacticalUI';
 interface FriendGiftRevealModalProps {
   gift: FriendGiftPayload | null;
   cards: OwnedCardInstance[];
+  openedByName?: string | null;
   onClose: () => void;
   onInspectCard?: (card: OwnedCardInstance) => void;
 }
@@ -21,11 +22,13 @@ interface FriendGiftRevealModalProps {
 export function FriendGiftRevealModal({
   gift,
   cards,
+  openedByName,
   onClose,
   onInspectCard,
 }: FriendGiftRevealModalProps) {
   if (!gift) return null;
 
+  const isViewingFriendPulls = Boolean(openedByName);
   const motif = FRIEND_GIFT_MOTIF_MAP[gift.motif] ?? FRIEND_GIFT_MOTIF_MAP.estrellas;
   const seriesLabel =
     FRIEND_GIFT_SERIES_OPTIONS.find((s) => s.id === gift.series)?.label ?? gift.series;
@@ -36,7 +39,11 @@ export function FriendGiftRevealModal({
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
-      aria-label={`Sobre de amigo de ${gift.fromName}`}
+      aria-label={
+        isViewingFriendPulls
+          ? `Cartas que le salieron a ${openedByName}`
+          : `Sobre de amigo de ${gift.fromName}`
+      }
       data-testid="friend-gift-reveal-modal"
       onClick={onClose}
     >
@@ -53,10 +60,16 @@ export function FriendGiftRevealModal({
           <div className="min-w-0 space-y-1 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/25 text-[10px] font-mono-num font-bold uppercase tracking-widest">
               <Gift className="w-3 h-3" aria-hidden="true" />
-              <span>Sobre diario de amigo · {motif.emoji} {motif.label}</span>
+              <span>
+                {isViewingFriendPulls
+                  ? `Sobre diario abierto · ${motif.emoji} ${motif.label}`
+                  : `Sobre diario de amigo · ${motif.emoji} ${motif.label}`}
+              </span>
             </div>
             <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight">
-              ¡Regalo de {gift.fromName}!
+              {isViewingFriendPulls
+                ? `Cartas que le salieron a ${openedByName}`
+                : `¡Regalo de ${gift.fromName}!`}
             </h3>
             <p className="text-xs text-white/90 font-medium">
               Serie elegida: <strong>{seriesLabel}</strong>
@@ -85,7 +98,11 @@ export function FriendGiftRevealModal({
           {pulledHeart && (
             <div className="flex items-center justify-center gap-2 px-4 py-2 chamfer-sm bg-rose-500/20 border border-rose-400/70 text-rose-200 text-xs font-bold">
               <Heart className="w-4 h-4 text-rose-400 fill-rose-400" aria-hidden="true" />
-              <span>¡Suerte de amistad! Has sacado el acabado especial «Corazones de Amistad».</span>
+              <span>
+                {isViewingFriendPulls
+                  ? `¡Suerte de amistad! A ${openedByName} le tocó el acabado especial «Corazones de Amistad».`
+                  : '¡Suerte de amistad! Has sacado el acabado especial «Corazones de Amistad».'}
+              </span>
             </div>
           )}
 
@@ -158,7 +175,9 @@ export function FriendGiftRevealModal({
               }}
             >
               <CheckIcon />
-              <span>¡Añadidas a mi colección! Cerrar</span>
+              <span>
+                {isViewingFriendPulls ? 'Cerrar' : '¡Añadidas a mi colección! Cerrar'}
+              </span>
             </TacticalButton>
           </div>
         </div>

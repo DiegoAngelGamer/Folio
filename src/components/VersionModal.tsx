@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowLeft, Image as ImageIcon, X } from 'lucide-react';
 import { ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
 import {
@@ -31,6 +31,14 @@ const BACKDROP_GRADIENTS: Record<
     glow:
       'radial-gradient(circle at 86% 18%, rgba(251, 146, 60, 0.22) 0%, transparent 46%), radial-gradient(circle at 12% 92%, rgba(220, 38, 38, 0.2) 0%, transparent 50%)',
   },
+  aurora: {
+    outer:
+      'radial-gradient(ellipse 78% 72% at 62% 40%, rgba(167, 139, 250, 0.24) 0%, rgba(15, 20, 34, 0.45) 48%, rgba(8, 10, 16, 0.89) 100%), linear-gradient(128deg, rgba(8, 10, 16, 0.86) 0%, rgba(18, 22, 38, 0.54) 45%, rgba(56, 189, 248, 0.16) 100%)',
+    panel:
+      'linear-gradient(112deg, rgba(10, 13, 22, 0.92) 0%, rgba(14, 18, 30, 0.78) 55%, rgba(16, 22, 36, 0.52) 100%), linear-gradient(180deg, rgba(9, 12, 19, 0.56) 0%, rgba(12, 16, 26, 0.24) 45%, rgba(8, 10, 16, 0.88) 100%)',
+    glow:
+      'radial-gradient(circle at 86% 18%, rgba(255, 230, 0, 0.16) 0%, transparent 44%), radial-gradient(circle at 14% 90%, rgba(167, 139, 250, 0.22) 0%, transparent 48%)',
+  },
 };
 
 interface VersionModalProps {
@@ -41,6 +49,7 @@ interface VersionModalProps {
 export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => {
   const [activeVersion, setActiveVersion] = useState<string>(FOLIO_CHANGELOG[0].version);
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
+  const [inspectingBackdrop, setInspectingBackdrop] = useState<boolean>(false);
 
   const selectedEntry: VersionEntry = useMemo(
     () => FOLIO_CHANGELOG.find((entry) => entry.version === activeVersion) ?? FOLIO_CHANGELOG[0],
@@ -71,15 +80,25 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
   }, [activeVersion]);
 
   useEffect(() => {
+    if (!open) {
+      setInspectingBackdrop(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (inspectingBackdrop) {
+          setInspectingBackdrop(false);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, inspectingBackdrop, onClose]);
 
   if (!open) return null;
 
@@ -89,12 +108,18 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
       role="dialog"
       aria-modal="true"
       aria-labelledby="version-modal-title"
-      onClick={onClose}
+      onClick={() => {
+        if (inspectingBackdrop) {
+          setInspectingBackdrop(false);
+        } else {
+          onClose();
+        }
+      }}
       data-testid="version-modal"
     >
       {/* Full-viewport atmospheric art backdrop with smooth crossfade between eras */}
       <div
-        aria-hidden="true"
+        aria-hidden={!inspectingBackdrop}
         className="pointer-events-none fixed inset-0 overflow-hidden bg-[#090B10]"
       >
         {uniqueBackdrops.map((url) => {
@@ -102,9 +127,11 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
           return (
             <div
               key={url}
-              className={`version-backdrop-layer absolute inset-0 ${
+              className={`version-backdrop-layer absolute inset-0 transition-all duration-500 ${
                 isActive
-                  ? 'opacity-60 scale-100 blur-[2px]'
+                  ? inspectingBackdrop
+                    ? 'opacity-35 scale-105 blur-[18px]'
+                    : 'opacity-60 scale-100 blur-[2px]'
                   : 'opacity-0 scale-105 blur-[10px]'
               }`}
             >
@@ -118,21 +145,86 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
             </div>
           );
         })}
+
+        {/* Full uncropped artwork layer when inspecting backdrop */}
+        {inspectingBackdrop && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center p-3 sm:p-8"
+            data-testid="version-backdrop-inspect-view"
+          >
+            <ResilientImage
+              src={selectedEntry.backdropUrl}
+              quality="hd"
+              loading="eager"
+              alt={`Fondo de ${selectedEntry.version}`}
+              className="max-w-full max-h-full w-auto h-auto object-contain shadow-[0_24px_80px_rgba(0,0,0,0.85)] border border-white/15"
+            />
+          </div>
+        )}
+
         {/* Multi-stop diagonal color gradient + deep vignette */}
         <div
-          className="absolute inset-0 transition-opacity duration-700"
+          className={`absolute inset-0 transition-opacity duration-500 ${
+            inspectingBackdrop ? 'opacity-15' : 'opacity-100'
+          }`}
           style={{ background: activeGradient.outer }}
         />
-        <div className="version-backdrop-scanlines absolute inset-0 opacity-70" />
-        <div className="version-backdrop-sheen absolute inset-y-0 left-0 w-[42%]" />
         <div
-          key={`outer-wipe-${selectedEntry.backdropUrl}`}
-          className="version-backdrop-wipe absolute inset-y-0 left-0 w-[44%]"
+          className={`version-backdrop-scanlines absolute inset-0 transition-opacity duration-500 ${
+            inspectingBackdrop ? 'opacity-0' : 'opacity-70'
+          }`}
         />
+        <div
+          className={`version-backdrop-sheen absolute inset-y-0 left-0 w-[42%] transition-opacity duration-500 ${
+            inspectingBackdrop ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
+        {!inspectingBackdrop && (
+          <div
+            key={`outer-wipe-${selectedEntry.backdropUrl}`}
+            className="version-backdrop-wipe absolute inset-y-0 left-0 w-[44%]"
+          />
+        )}
       </div>
 
+      {/* Floating Exit Controls while Inspecting Backdrop */}
+      {inspectingBackdrop && (
+        <div
+          className="fixed bottom-5 inset-x-0 z-30 flex items-center justify-center px-4 pointer-events-none"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 sm:gap-3 px-4 py-2.5 bg-[#0D1119]/90 backdrop-blur-md border border-white/25 text-white shadow-[0_18px_50px_rgba(0,0,0,0.7)] chamfer-sm">
+            <span className="font-mono-num text-xs text-[#FFE600] font-semibold">
+              {selectedEntry.version}
+            </span>
+            <span className="text-xs text-[#CBD5E1] hidden sm:inline">
+              {selectedEntry.title}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInspectingBackdrop(false)}
+              data-testid="version-backdrop-back-btn"
+              className="px-3 py-1.5 text-xs font-medium bg-[#FFE600] text-[#111316] hover:brightness-110 transition-all cursor-pointer inline-flex items-center gap-1.5 chamfer-sm"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Volver a notas</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar registro de versión"
+              className="w-8 h-8 inline-flex items-center justify-center border border-white/25 text-[#CBD5E1] hover:border-[#FFE600] hover:text-[#FFE600] transition-colors cursor-pointer chamfer-sm"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
-        className="relative z-10 w-full max-w-5xl max-h-[90dvh] flex flex-col bg-[#F7F8FA]/95 dark:bg-[#10141D]/92 backdrop-blur-md text-[#111316] dark:text-[#F1F5F9] border border-white/25 dark:border-[#FFE600]/30 shadow-[0_32px_90px_rgba(0,0,0,0.68)] overflow-hidden chamfer-md"
+        className={`relative z-10 w-full max-w-5xl max-h-[90dvh] flex flex-col bg-[#F7F8FA]/95 dark:bg-[#10141D]/92 backdrop-blur-md text-[#111316] dark:text-[#F1F5F9] border border-white/25 dark:border-[#FFE600]/30 shadow-[0_32px_90px_rgba(0,0,0,0.68)] overflow-hidden chamfer-md transition-all duration-300 ${
+          inspectingBackdrop ? 'opacity-0 pointer-events-none scale-[0.97]' : 'opacity-100 scale-100'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Minimal Endfield Header */}
@@ -152,15 +244,26 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar registro de versión"
-            data-testid="version-close-btn"
-            className="w-9 h-9 inline-flex items-center justify-center border border-[#CBD2D9] dark:border-white/20 text-[#525866] dark:text-[#CBD2D9] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600] transition-colors cursor-pointer shrink-0 chamfer-sm"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setInspectingBackdrop(true)}
+              data-testid="version-view-backdrop-btn"
+              className="h-9 px-3 inline-flex items-center justify-center gap-1.5 border border-[#CBD2D9] dark:border-white/20 text-xs font-medium text-[#525866] dark:text-[#CBD2D9] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600] transition-colors cursor-pointer whitespace-nowrap chamfer-sm"
+            >
+              <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ver fondo</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar registro de versión"
+              data-testid="version-close-btn"
+              className="w-9 h-9 inline-flex items-center justify-center border border-[#CBD2D9] dark:border-white/20 text-[#525866] dark:text-[#CBD2D9] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600] transition-colors cursor-pointer shrink-0 chamfer-sm"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Two-Column Endfield Layout */}
@@ -210,7 +313,7 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
             <div className="relative z-10 space-y-6 text-[#F8FAFC]">
               {/* Interactive Version Switcher */}
               <div
-                className="flex items-center gap-5 border-b border-white/18"
+                className="flex items-center gap-5 border-b border-white/18 overflow-x-auto no-scrollbar"
                 role="tablist"
                 aria-label="Historial de versiones"
               >

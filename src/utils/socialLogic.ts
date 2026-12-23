@@ -32,6 +32,49 @@ export const MAX_CHAT_TEXT_LEN = 360;
 export const MAX_CHAT_HISTORY_PER_FRIEND = 60;
 export const MAX_CHAT_FRIENDS_STORED = 40;
 
+export const CHAT_QUICK_REACTION_EMOJIS = [
+  '❤️',
+  '😂',
+  '😮',
+  '😢',
+  '🔥',
+  '👏',
+  '🎉',
+  '👍',
+] as const;
+
+export const CHAT_EXTRA_REACTION_EMOJIS = [
+  '😍',
+  '🥰',
+  '✨',
+  '💀',
+  '😭',
+  '🙏',
+  '💯',
+  '👑',
+  '🤩',
+  '😎',
+  '🤔',
+  '👀',
+  '🤝',
+  '🥳',
+  '🌟',
+  '💎',
+] as const;
+
+export const CHAT_ALLOWED_REACTION_EMOJIS = new Set<string>([
+  ...CHAT_QUICK_REACTION_EMOJIS,
+  ...CHAT_EXTRA_REACTION_EMOJIS,
+]);
+
+export interface ChatMessageReactionEvent {
+  messageId: string;
+  targetCode: string;
+  fromId: string;
+  emoji: string; // empty string removes the sender's reaction
+  updatedAt: number;
+}
+
 export interface ChatMessagePayload {
   id: string;
   fromId: string;
@@ -41,6 +84,7 @@ export interface ChatMessagePayload {
   gift?: FriendGiftPayload | null;
   createdAt: number;
   senderSummary?: PublicProfileSummary;
+  reactions?: Record<string, string>; // key: playerId (FL-XXXX-XXXX), value: emoji
 }
 
 export interface PublicProfileStatEntry {
@@ -79,6 +123,7 @@ export interface PublicProfileSnapshot {
   bannerElement?: string | null;
   discoverableInExplore?: boolean;
   showFriendCode?: boolean;
+  showInFriendsOfFriends?: boolean;
   showWishlist?: boolean;
   wishlist?: ProfileWishlistItem[];
   ownedCardIds?: string[];
@@ -483,6 +528,7 @@ export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapsh
       : null;
   const discoverableInExplore = Boolean(obj.discoverableInExplore);
   const showFriendCode = Boolean(obj.showFriendCode);
+  const showInFriendsOfFriends = obj.showInFriendsOfFriends !== false;
   const showWishlist = obj.showWishlist !== false;
   const wishlist = showWishlist ? sanitizeWishlist(obj.wishlist) : [];
   const ownedCardIds = sanitizeCardIdArray(obj.ownedCardIds);
@@ -508,6 +554,7 @@ export function sanitizePublicProfileSnapshot(raw: unknown): PublicProfileSnapsh
     bannerElement,
     discoverableInExplore,
     showFriendCode,
+    showInFriendsOfFriends,
     showWishlist,
     wishlist,
     ownedCardIds,
@@ -704,6 +751,7 @@ export function buildPublicProfileSnapshot(
     bannerElement: profile.bannerElement ?? null,
     discoverableInExplore: Boolean(profile.visibility.discoverableInExplore),
     showFriendCode: Boolean(profile.visibility.showFriendCode),
+    showInFriendsOfFriends: profile.visibility.showInFriendsOfFriends !== false,
     showWishlist,
     wishlist: showWishlist ? sanitizeWishlist(profile.wishlist) : [],
     ownedCardIds: ownedSummary.ownedCardIds,
@@ -836,6 +884,7 @@ export function sanitizeChatMessage(raw: unknown): ChatMessagePayload | null {
   const senderSummary = obj.senderSummary
     ? sanitizePublicProfileSummary(obj.senderSummary) ?? undefined
     : undefined;
+  const reactions = sanitizeChatReactionsMap(obj.reactions);
 
   return {
     id,
@@ -846,7 +895,130 @@ export function sanitizeChatMessage(raw: unknown): ChatMessagePayload | null {
     ...(gift ? { gift } : {}),
     createdAt,
     ...(senderSummary ? { senderSummary } : {}),
+    ...(reactions ? { reactions } : {}),
   };
+}
+
+export function sanitizeChatReactionEmoji(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return CHAT_ALLOWED_REACTION_EMOJIS.has(trimmed) ? trimmed : '';
+}
+
+export function sanitizeChatReactionsMap(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [rawPid, rawEmoji] of Object.entries(obj)) {
+    const pid = normalizeFriendCode(rawPid);
+    const emoji = sanitizeChatReactionEmoji(rawEmoji);
+    if (!pid || !emoji) continue;
+    out[pid] = emoji;
+    count += 1;
+    if (count >= 20) break;
+  }
+  return count > 0 ? out : undefined;
+}
+
+export function sanitizeChatReactionEvent(raw: unknown): ChatMessageReactionEvent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const messageId =
+    typeof obj.messageId === 'string' && SAFE_ID_REGEX.test(obj.messageId) ? obj.messageId : '';
+  const targetCode = normalizeFriendCode(typeof obj.targetCode === 'string' ? obj.targetCode : '');
+  const fromId = normalizeFriendCode(typeof obj.fromId === 'string' ? obj.fromId : '');
+  if (!messageId || !targetCode || !fromId || targetCode === fromId) return null;
+  const rawEmoji = typeof obj.emoji === 'string' ? obj.emoji.trim() : '';
+  const emoji = rawEmoji === '' ? '' : sanitizeChatReactionEmoji(rawEmoji);
+  if (rawEmoji !== '' && !emoji) return null;
+  const rawTs =
+    typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+      ? Math.floor(obj.updatedAt)
+      : Date.now();
+  const maxFuture = Date.now() + 5 * 60_000;
+  const updatedAt = Math.min(maxFuture, Math.max(0, rawTs));
+  return { messageId, targetCode, fromId, emoji, updatedAt };
+}
+
+/**
+ * Sets or removes (when emoji is '') a user's emoji reaction on a specific message in chat history.
+ * Returns the original history reference if the message is absent or the reaction is unchanged.
+ */
+export function applyChatMessageReaction(
+  history: Record<string, ChatMessagePayload[]>,
+  peerId: string,
+  messageId: string,
+  fromId: string,
+  rawEmoji: string
+): Record<string, ChatMessagePayload[]> {
+  const cleanPeer = normalizeFriendCode(peerId);
+  const cleanFrom = normalizeFriendCode(fromId);
+  if (!cleanPeer || !cleanFrom || !messageId) return history;
+  const list = history[cleanPeer];
+  if (!Array.isArray(list) || list.length === 0) return history;
+  const idx = list.findIndex((m) => m.id === messageId);
+  if (idx === -1) return history;
+
+  const emoji = rawEmoji === '' ? '' : sanitizeChatReactionEmoji(rawEmoji);
+  if (rawEmoji !== '' && !emoji) return history;
+
+  const msg = list[idx];
+  const currentMap = msg.reactions ?? {};
+  const prevEmoji = currentMap[cleanFrom] ?? '';
+  if (prevEmoji === emoji) return history;
+
+  const nextMap: Record<string, string> = { ...currentMap };
+  if (emoji === '') {
+    delete nextMap[cleanFrom];
+  } else {
+    nextMap[cleanFrom] = emoji;
+  }
+
+  const nextMsg: ChatMessagePayload = { ...msg };
+  if (Object.keys(nextMap).length > 0) {
+    nextMsg.reactions = nextMap;
+  } else {
+    delete nextMsg.reactions;
+  }
+
+  const nextList = [...list];
+  nextList[idx] = nextMsg;
+  return {
+    ...history,
+    [cleanPeer]: nextList,
+  };
+}
+
+export interface GroupedMessageReaction {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
+export function groupMessageReactions(
+  reactions: Readonly<Record<string, string>> | undefined,
+  myPlayerId: string
+): GroupedMessageReaction[] {
+  if (!reactions) return [];
+  const cleanMe = normalizeFriendCode(myPlayerId);
+  const byEmoji = new Map<string, { count: number; mine: boolean }>();
+  for (const [rawPid, rawEmoji] of Object.entries(reactions)) {
+    const emoji = sanitizeChatReactionEmoji(rawEmoji);
+    if (!emoji) continue;
+    const pid = normalizeFriendCode(rawPid);
+    const entry = byEmoji.get(emoji) ?? { count: 0, mine: false };
+    entry.count += 1;
+    if (cleanMe && pid === cleanMe) entry.mine = true;
+    byEmoji.set(emoji, entry);
+  }
+  return Array.from(byEmoji.entries())
+    .map(([emoji, data]) => ({ emoji, count: data.count, mine: data.mine }))
+    .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      if (a.mine !== b.mine) return a.mine ? -1 : 1;
+      return 0;
+    });
 }
 
 /**
@@ -912,13 +1084,49 @@ export function sanitizeChatHistoryMap(raw: unknown): Record<string, ChatMessage
   return out;
 }
 
+export function isFriendOfFriendDiscoveryEnabled(
+  target: { showInFriendsOfFriends?: boolean } | null | undefined
+): boolean {
+  return target?.showInFriendsOfFriends !== false;
+}
+
+export interface FriendCircleRecord {
+  playerId: string;
+  friendIds: string[];
+  updatedAt: number;
+}
+
+export function sanitizeFriendCircleRecord(raw: unknown): FriendCircleRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const playerId = normalizeFriendCode(typeof obj.playerId === 'string' ? obj.playerId : '');
+  if (!playerId) return null;
+  const rawList = Array.isArray(obj.friendIds) ? obj.friendIds : [];
+  const seen = new Set<string>();
+  const friendIds: string[] = [];
+  for (const item of rawList) {
+    const clean = normalizeFriendCode(typeof item === 'string' ? item : '');
+    if (!clean || clean === playerId || seen.has(clean)) continue;
+    seen.add(clean);
+    friendIds.push(clean);
+    if (friendIds.length >= MAX_SOCIAL_FRIENDS) break;
+  }
+  const rawTs =
+    typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+      ? Math.floor(obj.updatedAt)
+      : 0;
+  const updatedAt = Math.min(Date.now() + 5 * 60_000, Math.max(0, rawTs));
+  return { playerId, friendIds, updatedAt };
+}
+
 export type RecommendedFriendSource =
   | 'added_you'
   | 'gift'
   | 'chat'
   | 'coop'
   | 'guestbook'
-  | 'reaction';
+  | 'reaction'
+  | 'friend_of_friend';
 
 export interface RecommendedFriendEntry {
   playerId: string;
@@ -926,17 +1134,20 @@ export interface RecommendedFriendEntry {
   source: RecommendedFriendSource;
   createdAt: number;
   note?: string;
+  mutualFriendIds?: string[];
+  mutualFriendNames?: string[];
 }
 
 export const MAX_RECOMMENDED_FRIENDS = 50;
 
 const RECOMMENDED_SOURCE_PRIORITY: Record<RecommendedFriendSource, number> = {
-  added_you: 6,
-  gift: 5,
-  chat: 4,
-  coop: 3,
-  guestbook: 2,
-  reaction: 1,
+  added_you: 7,
+  gift: 6,
+  chat: 5,
+  coop: 4,
+  guestbook: 3,
+  reaction: 2,
+  friend_of_friend: 1,
 };
 
 const VALID_RECOMMENDED_SOURCES = new Set<RecommendedFriendSource>([
@@ -946,6 +1157,7 @@ const VALID_RECOMMENDED_SOURCES = new Set<RecommendedFriendSource>([
   'coop',
   'guestbook',
   'reaction',
+  'friend_of_friend',
 ]);
 
 function summaryRichnessScore(summary: PublicProfileSummary): number {
@@ -977,6 +1189,114 @@ function pickBestSummary(
   return preferSecondOnTie ? second : first;
 }
 
+export function formatMutualFriendsNote(mutualFriendNames: readonly string[]): string {
+  const clean = Array.from(
+    new Set(mutualFriendNames.map((n) => n.trim()).filter(Boolean))
+  );
+  if (clean.length === 0) return 'Amigo de un amigo';
+  if (clean.length === 1) return `Amigo de ${clean[0]}`;
+  if (clean.length === 2) return `Amigo de ${clean[0]} y ${clean[1]}`;
+  return `Amigo de ${clean[0]}, ${clean[1]} y ${clean.length - 2} más`;
+}
+
+export interface HydratedRecommendedProfile {
+  summary: PublicProfileSummary;
+  showInFriendsOfFriends: boolean;
+}
+
+export interface DeriveFriendOfFriendInput {
+  ownPlayerId: string;
+  myFriends: readonly { playerId: string; username: string }[];
+  circlesByFriendId: Readonly<Record<string, FriendCircleRecord>>;
+  dismissedIds?: ReadonlySet<string>;
+  hydratedProfiles?: Readonly<Record<string, HydratedRecommendedProfile>>;
+  requireHydratedProfile?: boolean;
+}
+
+export function deriveFriendOfFriendCandidates(
+  input: DeriveFriendOfFriendInput
+): RecommendedFriendEntry[] {
+  const {
+    ownPlayerId,
+    myFriends,
+    circlesByFriendId,
+    dismissedIds,
+    hydratedProfiles,
+    requireHydratedProfile = false,
+  } = input;
+  const ownClean = normalizeFriendCode(ownPlayerId);
+  const myFriendIds = new Set<string>();
+  const myFriendNames = new Map<string, string>();
+  for (const f of myFriends) {
+    const clean = normalizeFriendCode(f.playerId);
+    if (!clean || clean === ownClean) continue;
+    myFriendIds.add(clean);
+    myFriendNames.set(clean, cleanText(f.username, 24).trim() || clean);
+  }
+
+  const byCandidate = new Map<
+    string,
+    { mutualIds: string[]; mutualNames: string[]; updatedAt: number }
+  >();
+
+  for (const friendId of myFriendIds) {
+    const circle = circlesByFriendId[friendId];
+    if (!circle || !Array.isArray(circle.friendIds)) continue;
+    const mutualName = myFriendNames.get(friendId) || friendId;
+    for (const rawCandidateId of circle.friendIds) {
+      const candidateId = normalizeFriendCode(rawCandidateId);
+      if (!candidateId || candidateId === ownClean) continue;
+      if (myFriendIds.has(candidateId)) continue;
+      if (dismissedIds?.has(candidateId)) continue;
+
+      let agg = byCandidate.get(candidateId);
+      if (!agg) {
+        agg = { mutualIds: [], mutualNames: [], updatedAt: circle.updatedAt || 0 };
+        byCandidate.set(candidateId, agg);
+      }
+      if (!agg.mutualIds.includes(friendId)) {
+        agg.mutualIds.push(friendId);
+        agg.mutualNames.push(mutualName);
+      }
+      if (circle.updatedAt > agg.updatedAt) {
+        agg.updatedAt = circle.updatedAt;
+      }
+    }
+  }
+
+  const out: RecommendedFriendEntry[] = [];
+  for (const [candidateId, agg] of byCandidate.entries()) {
+    const hydrated = hydratedProfiles?.[candidateId];
+    if (requireHydratedProfile && !hydrated) continue;
+    if (hydrated && !isFriendOfFriendDiscoveryEnabled(hydrated)) continue;
+
+    out.push({
+      playerId: candidateId,
+      summary: hydrated?.summary ?? {
+        playerId: candidateId,
+        username: 'Coleccionista',
+        avatar: null,
+        equippedBadgeIds: [],
+        equippedTitleId: null,
+        showBadges: false,
+      },
+      source: 'friend_of_friend',
+      createdAt: agg.updatedAt,
+      note: formatMutualFriendsNote(agg.mutualNames),
+      mutualFriendIds: agg.mutualIds,
+      mutualFriendNames: agg.mutualNames,
+    });
+  }
+
+  out.sort((a, b) => {
+    const countDiff = (b.mutualFriendIds?.length ?? 0) - (a.mutualFriendIds?.length ?? 0);
+    if (countDiff !== 0) return countDiff;
+    return b.createdAt - a.createdAt;
+  });
+
+  return out;
+}
+
 export function sanitizeRecommendedFriend(
   raw: unknown,
   ownPlayerId?: string
@@ -997,12 +1317,48 @@ export function sanitizeRecommendedFriend(
       : Date.now();
   const createdAt = Math.min(Date.now() + 5 * 60_000, Math.max(0, rawTs));
   const note = typeof obj.note === 'string' ? cleanText(obj.note, 90) : '';
+  const mutualFriendIds = Array.isArray(obj.mutualFriendIds)
+    ? Array.from(
+        new Set(
+          obj.mutualFriendIds
+            .map((id) => normalizeFriendCode(typeof id === 'string' ? id : ''))
+            .filter((id) => id && id !== ownClean && id !== summary.playerId)
+        )
+      ).slice(0, 20)
+    : undefined;
+  const mutualFriendNames = Array.isArray(obj.mutualFriendNames)
+    ? Array.from(
+        new Set(
+          obj.mutualFriendNames
+            .map((name) => cleanText(name, 24).trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 20)
+    : undefined;
   return {
     playerId: summary.playerId,
     summary,
     source,
     createdAt,
     ...(note ? { note } : {}),
+    ...(mutualFriendIds && mutualFriendIds.length > 0 ? { mutualFriendIds } : {}),
+    ...(mutualFriendNames && mutualFriendNames.length > 0 ? { mutualFriendNames } : {}),
+  };
+}
+
+function mergeMutualMeta(
+  first: RecommendedFriendEntry,
+  second: RecommendedFriendEntry
+): { mutualFriendIds?: string[]; mutualFriendNames?: string[] } {
+  const ids = Array.from(
+    new Set([...(first.mutualFriendIds ?? []), ...(second.mutualFriendIds ?? [])])
+  ).slice(0, 20);
+  const names = Array.from(
+    new Set([...(first.mutualFriendNames ?? []), ...(second.mutualFriendNames ?? [])])
+  ).slice(0, 20);
+  return {
+    ...(ids.length > 0 ? { mutualFriendIds: ids } : {}),
+    ...(names.length > 0 ? { mutualFriendNames: names } : {}),
   };
 }
 
@@ -1017,23 +1373,35 @@ export function upsertRecommendedFriend(
     const incomingPri = RECOMMENDED_SOURCE_PRIORITY[entry.source];
     const preferIncomingByTime = entry.createdAt >= existing.createdAt;
     const bestSummary = pickBestSummary(existing.summary, entry.summary, preferIncomingByTime);
+    const mergedMutual = mergeMutualMeta(existing, entry);
     if (existingPri > incomingPri) {
       chosen = {
         ...existing,
         summary: bestSummary,
         note: existing.note ?? entry.note,
+        ...mergedMutual,
       };
     } else if (incomingPri > existingPri) {
       chosen = {
         ...entry,
         summary: bestSummary,
         note: entry.note ?? existing.note,
+        ...mergedMutual,
+      };
+    } else if (existing.source === 'friend_of_friend' && entry.source === 'friend_of_friend') {
+      const mergedNames = mergedMutual.mutualFriendNames ?? [];
+      chosen = {
+        ...(preferIncomingByTime ? entry : existing),
+        summary: bestSummary,
+        note: formatMutualFriendsNote(mergedNames),
+        ...mergedMutual,
       };
     } else {
       chosen = {
         ...(preferIncomingByTime ? entry : existing),
         summary: bestSummary,
         note: preferIncomingByTime ? (entry.note ?? existing.note) : (existing.note ?? entry.note),
+        ...mergedMutual,
       };
     }
   }
@@ -1041,6 +1409,10 @@ export function upsertRecommendedFriend(
   next.sort((a, b) => {
     const priDiff = RECOMMENDED_SOURCE_PRIORITY[b.source] - RECOMMENDED_SOURCE_PRIORITY[a.source];
     if (priDiff !== 0) return priDiff;
+    if (a.source === 'friend_of_friend' && b.source === 'friend_of_friend') {
+      const mutualDiff = (b.mutualFriendIds?.length ?? 0) - (a.mutualFriendIds?.length ?? 0);
+      if (mutualDiff !== 0) return mutualDiff;
+    }
     return b.createdAt - a.createdAt;
   });
   return next.slice(0, MAX_RECOMMENDED_FRIENDS);
