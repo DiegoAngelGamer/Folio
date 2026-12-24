@@ -128,7 +128,7 @@ const ART = {
 
   // Covers
   charles:
-    'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/e7/02/9e/e7029eaf-9141-fda1-7f5f-fb4f5d67bc91/25UMGIM44235.rgb.jpg/1200x1200bb.jpg',
+    'https://pbs.twimg.com/media/GMQPYe8boAAJxEI?format=jpg&name=medium',
   senbonzakura:
     'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/72/21/9e/72219e69-8be3-b67e-f357-1e60a552a7ab/21UM1IM44484.rgb.jpg/1200x1200bb.jpg',
   unravel:
@@ -1812,8 +1812,8 @@ const ADO_SPECIAL_COVERS_CARDS: CardDefinition[] = [
     defaultFinishId: 'starlight',
     customShaderTheme: 'void-violet',
     imageUrl: ART.charles,
-    imagePosition: '50% 50%',
-    imageScale: 1.0,
+    imagePosition: '50% 25%',
+    imageScale: 1.04,
     visualOnly: true,
     accentHex: '#818CF8',
     paperHex: '#0B1028',
@@ -1825,8 +1825,8 @@ const ADO_SPECIAL_COVERS_CARDS: CardDefinition[] = [
     },
     artists: [
       {
-        name: 'Universal Music Japan · Portada Oficial',
-        role: 'Single Oficial · Charles (Fall Apart)',
+        name: 'Arte seleccionado · Charles (Ado)',
+        role: 'Ilustración · Charles (Fall Apart)',
         profileUrl: ART.charles,
       },
       {
