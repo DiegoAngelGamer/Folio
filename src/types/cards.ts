@@ -76,6 +76,7 @@ export type BookSeriesId =
   | 'matematicas'
   | 'vtubers'
   | 'fate-ubw'
+  | 'jigokuraku'
   | 'archivo-base'
   | 'especial';
 
@@ -112,7 +113,7 @@ export interface CardDefinition {
   setNumber: string;
   title: string;
   subtitle: string;
-  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'VTubers' | 'Fate: UBW' | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
+  series: 'Xenoblade' | 'DDLC' | 'Ace Attorney' | 'Honkai: Star Rail' | 'Ado' | 'Umamusume' | 'BioShock' | 'Warframe' | 'Pokémon' | 'Balatro' | 'Matemáticas' | 'VTubers' | 'Fate: UBW' | "Hell's Paradise" | 'Archivo Base' | 'Comodín' | 'Especial' | 'Prodigioso';
   bookSeries?: BookSeriesId;
   bookCategory?: string;
   defaultFinishId: FinishId;
@@ -183,7 +184,7 @@ export interface OwnedCardInstance {
   pulledAt: string;
 }
 
-export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'fate-ubw' | 'pokemon' | 'balatro' | 'matematicas' | 'vtubers' | 'navideno' | 'navideno-poke-balatro';
+export type PackTypeId = 'standard' | 'collector' | 'aegis' | 'ddlc' | 'ace-attorney' | 'hsr' | 'ado' | 'umamusume' | 'warframe' | 'fate-ubw' | 'jigokuraku' | 'pokemon' | 'balatro' | 'matematicas' | 'vtubers' | 'navideno' | 'navideno-poke-balatro';
 
 export interface PackSpec {
   id: PackTypeId;
@@ -247,6 +248,7 @@ export interface AchievementDef {
     | 'matematicasCount'
     | 'vtubersCount'
     | 'fateUbwCount'
+    | 'jigokurakuCount'
     | 'balatroLegendaryCount'
     | 'balatroUnlocked'
     | 'pokemonPikachuCount'

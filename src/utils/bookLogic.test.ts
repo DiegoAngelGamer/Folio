@@ -6,6 +6,7 @@ import {
   BOOK_SERIES,
   CARD_MAP,
   FATE_UBW_CARDS,
+  JIGOKURAKU_CARDS,
   MATEMATICAS_SCIENTIST_CARDS,
   POKEMON_CARDS,
   PRODIGIOUS_CARDS,
@@ -727,6 +728,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
       MATEMATICAS_SCIENTIST_CARDS.length +
       VTUBERS_CARDS.length +
       FATE_UBW_CARDS.length +
+      JIGOKURAKU_CARDS.length +
       ADO_DISCOGRAPHY_CARDS.length
   );
   for (const card of illustratedCards) {

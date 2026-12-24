@@ -1205,7 +1205,8 @@ export class NostrSocialClient {
   async sendChatMessage(
     targetCode: string,
     rawText: string,
-    card?: OwnedCardInstance | null
+    card?: OwnedCardInstance | null,
+    createdAtOverride?: number
   ): Promise<ChatMessagePayload | null> {
     const cleanTarget = normalizeFriendCode(targetCode);
     if (!cleanTarget || cleanTarget === this.playerId || !this.snapshot) return null;
@@ -1213,13 +1214,17 @@ export class NostrSocialClient {
     if (!cleanSnap) return null;
 
     const cleanCard = card ? sanitizeCardSnapshot(card) : null;
+    const createdAt =
+      typeof createdAtOverride === 'number' && Number.isFinite(createdAtOverride) && createdAtOverride > 0
+        ? Math.floor(createdAtOverride)
+        : Date.now();
     const candidate = sanitizeChatMessage({
       id: randomId('msg'),
       fromId: this.playerId,
       toId: cleanTarget,
       text: rawText,
       card: cleanCard,
-      createdAt: Date.now(),
+      createdAt,
       senderSummary: extractPublicProfileSummary(cleanSnap),
     });
     if (!candidate) return null;

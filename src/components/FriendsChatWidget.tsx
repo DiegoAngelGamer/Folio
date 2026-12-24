@@ -243,10 +243,11 @@ export function FriendsChatWidget({
     [activeFriendId, peers]
   );
 
-  const activeMessages = useMemo(
-    () => (activeFriendId ? chatByFriend[activeFriendId] ?? [] : []),
-    [activeFriendId, chatByFriend]
-  );
+  const activeMessages = useMemo(() => {
+    const raw = activeFriendId ? chatByFriend[activeFriendId] ?? [] : [];
+    if (raw.length <= 1) return raw;
+    return [...raw].sort((a, b) => (a.createdAt - b.createdAt) || a.id.localeCompare(b.id));
+  }, [activeFriendId, chatByFriend]);
 
   // Reset picker & error when switching conversations or closing
   useEffect(() => {

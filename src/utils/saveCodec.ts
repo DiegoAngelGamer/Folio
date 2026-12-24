@@ -208,6 +208,7 @@ const CANONICAL_PACK_IDS: PackTypeId[] = [
   'navideno-poke-balatro',
   'vtubers',
   'fate-ubw',
+  'jigokuraku',
 ];
 const PACK_IDS: PackTypeId[] = Array.from(
   new Set<PackTypeId>([...CANONICAL_PACK_IDS, ...ALL_PACKS.map((p) => p.id)])

@@ -30,6 +30,12 @@ import {
   FATE_UBW_CARDS,
   FATE_UBW_CATEGORY_CARD_IDS,
 } from './fateUbwCatalog';
+import {
+  JIGOKURAKU_BOOK_SERIES,
+  JIGOKURAKU_CARD_IDS,
+  JIGOKURAKU_CARDS,
+  JIGOKURAKU_CATEGORY_CARD_IDS,
+} from './jigokurakuCatalog';
 
 export {
   BALATRO_CARDS,
@@ -52,6 +58,10 @@ export {
   FATE_UBW_CARD_IDS,
   FATE_UBW_CARDS,
   FATE_UBW_CATEGORY_CARD_IDS,
+  JIGOKURAKU_BOOK_SERIES,
+  JIGOKURAKU_CARD_IDS,
+  JIGOKURAKU_CARDS,
+  JIGOKURAKU_CATEGORY_CARD_IDS,
 };
 
 export const XENOBLADE_CARDS: CardDefinition[] = [
@@ -4474,6 +4484,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
   MATEMATICAS_BOOK_SERIES,
   VTUBERS_BOOK_SERIES,
   FATE_UBW_BOOK_SERIES,
+  JIGOKURAKU_BOOK_SERIES,
   {
     id: 'archivo-base',
     code: 'SERIE 10',
@@ -5596,6 +5607,7 @@ export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [
   ...MATEMATICAS_CARDS,
   ...VTUBERS_CARDS,
   ...FATE_UBW_CARDS,
+  ...JIGOKURAKU_CARDS,
   ...GENERIC_CARDS,
   ...SECRET_ESPECIAL_CARDS,
   ...PRODIGIOUS_CARDS,
@@ -6668,6 +6680,22 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardCoins: 240,
     target: 18,
     metric: 'fateUbwCount',
+  },
+  {
+    id: 'ach-jigo-6',
+    title: 'Expedición a Kotaku',
+    description: "Consigue 6 cartas distintas de Hell's Paradise (Jigokuraku).",
+    rewardCoins: 95,
+    target: 6,
+    metric: 'jigokurakuCount',
+  },
+  {
+    id: 'ach-jigo-all',
+    title: 'Elixir de Shinsenkyo',
+    description: "Reúne las 21 cartas distintas de Hell's Paradise (Jigokuraku).",
+    rewardCoins: 240,
+    target: 21,
+    metric: 'jigokurakuCount',
   },
 ];
 

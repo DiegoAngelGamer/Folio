@@ -816,3 +816,49 @@ test('chat message emoji reactions validate, replace, toggle off, persist, and g
   assert.equal(history[friend][0].reactions, undefined);
 });
 
+test('appendChatMessage preserves causal order under clock drift and breaks same-ms ties deterministically', () => {
+  const me = 'FL-AAAA-BBBB';
+  const friend = 'FL-CCCC-DDDD';
+
+  let history: Record<string, ChatMessagePayload[]> = {};
+  // First message arrives at t=10_000
+  history = appendChatMessage(
+    history,
+    friend,
+    { id: 'm1', fromId: me, toId: friend, text: 'primero', card: null, createdAt: 10_000 },
+    { preserveCausalOrder: true, nowMs: 10_000 }
+  );
+  // Friend reply arrives live, but friend's clock is 60s behind (t=-50_000 relative)
+  history = appendChatMessage(
+    history,
+    friend,
+    { id: 'm2', fromId: friend, toId: me, text: 'segundo', card: null, createdAt: 5_000 },
+    { preserveCausalOrder: true, nowMs: 10_500 }
+  );
+  // Another message arrives live while previous message timestamp is slightly in the future
+  history = appendChatMessage(
+    history,
+    friend,
+    { id: 'm3', fromId: me, toId: friend, text: 'tercero', card: null, createdAt: 10_400 },
+    { preserveCausalOrder: true, nowMs: 10_400 }
+  );
+  assert.deepEqual(
+    history[friend].map((m) => m.id),
+    ['m1', 'm2', 'm3']
+  );
+  assert.ok(history[friend][0].createdAt < history[friend][1].createdAt);
+  assert.ok(history[friend][1].createdAt < history[friend][2].createdAt);
+
+  // sanitizeChatHistoryMap sorts deterministically by createdAt then id
+  const sanitized = sanitizeChatHistoryMap({
+    [friend]: [
+      { id: 'z_msg', fromId: me, toId: friend, text: 'b', card: null, createdAt: 5000 },
+      { id: 'a_msg', fromId: friend, toId: me, text: 'a', card: null, createdAt: 5000 },
+      { id: 'early', fromId: me, toId: friend, text: '0', card: null, createdAt: 1000 },
+    ],
+  });
+  assert.deepEqual(
+    sanitized[friend].map((m) => m.id),
+    ['early', 'a_msg', 'z_msg']
+  );
+});

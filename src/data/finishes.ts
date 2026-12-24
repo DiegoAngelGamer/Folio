@@ -548,6 +548,17 @@ export const PACKS: PackSpec[] = [
     rarityBoost: 2.1,
   },
   {
+    id: 'jigokuraku',
+    name: "Sobre Hell's Paradise",
+    subtitle: "5 cartas · Alta probabilidad Hell's Paradise / Jigokuraku y 1 Rara+ segura",
+    cost: 400,
+    cardCount: 5,
+    foilColor: '#064E3B',
+    accentHex: '#F97316',
+    guaranteedMinOrder: 9,
+    rarityBoost: 2.1,
+  },
+  {
     id: 'pokemon',
     name: 'Sobre Pokémon',
     subtitle: '5 cartas · 82% Pokémon TCG + Archivo Base y 1 Rara+ segura',

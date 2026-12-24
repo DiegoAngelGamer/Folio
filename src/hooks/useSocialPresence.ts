@@ -373,6 +373,7 @@ export function useSocialPresence({
   const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({});
   const activeChatFriendIdRef = useRef<string | null>(null);
   const reactionTimestampsRef = useRef<Map<string, number>>(new Map());
+  const lastChatTsByPeerRef = useRef<Map<string, number>>(new Map());
   const [extras, setExtras] = useState<StoredSocialExtras>(() => {
     const loaded = loadSocialExtras<StoredSocialExtras>(DEFAULT_STORED_EXTRAS);
     const cleanNotes: GuestbookNote[] = [];
@@ -577,9 +578,18 @@ export function useSocialPresence({
         if (!message.text && !message.card && !message.gift) return;
 
         const peerId = message.fromId;
+        const arrivalNow = Date.now();
         setChatByFriend((prev) => {
-          const next = appendChatMessage(prev, peerId, message);
+          const next = appendChatMessage(prev, peerId, message, {
+            preserveCausalOrder: true,
+            nowMs: arrivalNow,
+          });
           if (next === prev) return prev;
+          const peerList = next[peerId];
+          const lastTs = peerList?.[peerList.length - 1]?.createdAt ?? arrivalNow;
+          const prevRefTs = lastChatTsByPeerRef.current.get(peerId) ?? 0;
+          if (lastTs > prevRefTs) lastChatTsByPeerRef.current.set(peerId, lastTs);
+          chatByFriendRef.current = next;
           persistChat(next);
           return next;
         });
@@ -691,9 +701,15 @@ export function useSocialPresence({
             gift,
             createdAt: gift.createdAt,
           };
+          const giftArrivalNow = Date.now();
+          const isRecentGift = Math.abs(giftArrivalNow - gift.createdAt) < 2 * 60_000;
           setChatByFriend((prev) => {
-            const next = appendChatMessage(prev, gift.fromId, giftMsg);
+            const next = appendChatMessage(prev, gift.fromId, giftMsg, {
+              preserveCausalOrder: isRecentGift,
+              nowMs: giftArrivalNow,
+            });
             if (next === prev) return prev;
+            chatByFriendRef.current = next;
             persistChat(next);
             return next;
           });
@@ -1110,12 +1126,22 @@ export function useSocialPresence({
       const client = clientRef.current;
       if (!cleanTarget || !client || status !== 'online') return null;
 
-      const sent = await client.sendChatMessage(cleanTarget, text, card);
+      const existingList = chatByFriendRef.current[cleanTarget] ?? [];
+      const existingMax = existingList.reduce(
+        (max, m) => (m.createdAt > max ? m.createdAt : max),
+        0
+      );
+      const refMax = lastChatTsByPeerRef.current.get(cleanTarget) ?? 0;
+      const sendTs = Math.max(Date.now(), existingMax + 1, refMax + 1);
+      lastChatTsByPeerRef.current.set(cleanTarget, sendTs);
+
+      const sent = await client.sendChatMessage(cleanTarget, text, card, sendTs);
       if (!sent) return null;
 
       setChatByFriend((prev) => {
         const next = appendChatMessage(prev, cleanTarget, sent);
         if (next === prev) return prev;
+        chatByFriendRef.current = next;
         persistChat(next);
         return next;
       });
@@ -1534,8 +1560,12 @@ export function useSocialPresence({
         createdAt: sent.createdAt,
       };
       setChatByFriend((prev) => {
-        const next = appendChatMessage(prev, cleanTarget, giftMsg);
+        const next = appendChatMessage(prev, cleanTarget, giftMsg, {
+          preserveCausalOrder: true,
+          nowMs: Date.now(),
+        });
         if (next === prev) return prev;
+        chatByFriendRef.current = next;
         persistChat(next);
         return next;
       });

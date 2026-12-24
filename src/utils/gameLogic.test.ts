@@ -73,6 +73,7 @@ import {
   MATEMATICAS_UNIVERSAL_IDS,
 } from '../data/matematicasCatalog';
 import { VTUBERS_BOOK_SERIES, VTUBERS_CARD_IDS, VTUBERS_CARDS } from '../data/vtubersCatalog';
+import { JIGOKURAKU_BOOK_SERIES, JIGOKURAKU_CARDS } from '../data/jigokurakuCatalog';
 import { getMathSymbolVectorScene, isMathVectorMotif } from './mathVectorSymbols';
 import { evaluateBookCompletionRewards } from './bookLogic';
 import {
@@ -995,7 +996,7 @@ test('last card of every Series pack is NEVER from Archivo Base while Base packs
   const seriesPacks = PACKS.filter((p) => isSeriesPack(p.id)).map((p) => p.id);
   assert.deepEqual(
     seriesPacks,
-    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'fate-ubw', 'pokemon', 'balatro']
+    ['aegis', 'ddlc', 'ace-attorney', 'hsr', 'ado', 'umamusume', 'warframe', 'fate-ubw', 'jigokuraku', 'pokemon', 'balatro']
   );
 
   let seed = 777123;
@@ -2375,6 +2376,108 @@ test('Pablerichi exclusive Warframe lenticular relic stays out of album, packs, 
   assert.equal(withGiftStats.estimatedValue, baseStats.estimatedValue);
   assert.equal(withGiftStats.maxSameCardCopies, 0);
   assert.equal(getDuplicateGroups([giftCopy, { ...giftCopy, instanceId: 'dup' }], new Set()).length, 0);
+});
+
+test("Hell's Paradise (Jigokuraku) integrates pack, thermochromic Gabimaru (E), dedicated Yamada Asaemon family subcategory, all Shinsenkyo immortals, stats, and achievements", () => {
+  assert.equal(JIGOKURAKU_CARDS.length, 21);
+  assert.ok(PACKS.some((p) => p.id === 'jigokuraku'));
+  assert.equal(isSeriesPack('jigokuraku'), true);
+  assert.ok(BOOK_SERIES.some((s) => s.id === 'jigokuraku'));
+
+  // Gabimaru (E) variant must exist with thermochromic finish
+  const gabimaruE = CARD_MAP['jigo-gabimaru-e'];
+  assert.ok(gabimaruE);
+  assert.equal(gabimaruE.title, 'Gabimaru (E)');
+  assert.equal(gabimaruE.series, "Hell's Paradise");
+  assert.equal(gabimaruE.defaultFinishId, 'thermochromic');
+  assert.equal(gabimaruE.visualOnly, true);
+
+  // Dedicated subcategory solely for the Yamada Asaemon family including Sagiri and Tensa
+  const yamadaCat = JIGOKURAKU_BOOK_SERIES.categories.find((c) => c.id === 'jigo-yamada-asaemon');
+  assert.ok(yamadaCat);
+  assert.ok(yamadaCat.cardIds.includes('jigo-sagiri'));
+  assert.ok(yamadaCat.cardIds.includes('jigo-tensa'));
+  assert.equal(yamadaCat.cardIds.length, 7);
+  for (const cardId of yamadaCat.cardIds) {
+    const def = CARD_MAP[cardId];
+    assert.ok(def, `Missing Yamada Asaemon card ${cardId}`);
+    assert.ok(
+      def.title.startsWith('Yamada Asaemon '),
+      `Subcategory jigo-yamada-asaemon should only contain Yamada Asaemon family members, found ${def.title}`
+    );
+  }
+
+  // Exact user-provided Safebooru artwork overrides
+  assert.equal(
+    CARD_MAP['jigo-tensa']?.imageUrl,
+    'https://safebooru.org//images/2565/1fe5c125a1e3a26aad693109b08d6c1bef1b97bb.jpg'
+  );
+  assert.equal(
+    CARD_MAP['jigo-gabimaru']?.imageUrl,
+    'https://safebooru.org//images/1306/4cae7ee2e524975e8eb0224534ba0cc6eca586f5.png'
+  );
+  assert.equal(
+    CARD_MAP['jigo-shion']?.imageUrl,
+    'https://safebooru.org//images/4146/a780f88931a02b2707c9a314e04157767751ccd0.jpg'
+  );
+  assert.equal(
+    CARD_MAP['jigo-mei']?.imageUrl,
+    'https://safebooru.org//images/4249/62a81f3c42270f26c0fc9bf36efa5efcba6aefc0.jpg'
+  );
+  assert.equal(
+    CARD_MAP['jigo-nurugai']?.imageUrl,
+    'https://safebooru.org//images/4135/3c525f069fbee740764cda3d40bf075dc5640f14.jpg'
+  );
+  assert.equal(
+    CARD_MAP['jigo-fuchi']?.imageUrl,
+    'https://safebooru.org//images/4147/89bcd71b48619539979d7c40cdc12f700ebc3cf1.jpg?4332989'
+  );
+
+  // All 7 Lord Tensen + Mei must be present in jigo-tensen
+  const tensenCat = JIGOKURAKU_BOOK_SERIES.categories.find((c) => c.id === 'jigo-tensen');
+  assert.ok(tensenCat);
+  assert.deepEqual(tensenCat.cardIds, [
+    'jigo-mei',
+    'jigo-rien',
+    'jigo-gui-fa',
+    'jigo-mu-dan',
+    'jigo-zhu-jin',
+    'jigo-tao-fa',
+    'jigo-ju-fa',
+    'jigo-ran',
+  ]);
+
+  // Unique high-res Safebooru URLs across the entire series
+  const urls = JIGOKURAKU_CARDS.map((c) => c.imageUrl);
+  assert.equal(new Set(urls).size, JIGOKURAKU_CARDS.length);
+  for (const url of urls) {
+    assert.ok(url?.startsWith('https://safebooru.org/'));
+  }
+
+  // Stats, achievements, and book completion rewards
+  const ownedAll = JIGOKURAKU_CARDS.map((c, i) =>
+    createCardInstance(c.id, c.defaultFinishId, () => ((i + 1) % 97) / 100)
+  );
+  const stats = computeCollectionStats(ownedAll);
+  assert.equal(stats.jigokurakuCount, 21);
+
+  const unlocked = evaluateNewAchievements({
+    ...createInitialCollectorState(),
+    cards: ownedAll,
+  });
+  assert.ok(unlocked.includes('ach-jigo-6'));
+  assert.ok(unlocked.includes('ach-jigo-all'));
+
+  const rewards = evaluateBookCompletionRewards(
+    [JIGOKURAKU_BOOK_SERIES],
+    ownedAll,
+    Object.fromEntries(ownedAll.map((inst) => [inst.cardId, inst.instanceId])),
+    []
+  );
+  assert.ok(rewards.newlyClaimedKeys.includes('cat:jigo-yamada-asaemon'));
+  assert.ok(rewards.newlyClaimedKeys.includes('cat:jigo-tensen'));
+  assert.ok(rewards.newlyClaimedKeys.includes('series:jigokuraku'));
+  assert.ok(rewards.totalCoins > 0);
 });
 
 

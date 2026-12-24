@@ -70,6 +70,7 @@ const SELECTOR_FILTERS: Array<
   | 'BioShock'
   | 'Warframe'
   | 'Fate: UBW'
+  | "Hell's Paradise"
   | 'VTubers'
   | 'Pokémon'
   | 'Balatro'
@@ -86,6 +87,7 @@ const SELECTOR_FILTERS: Array<
   'BioShock',
   'Warframe',
   'Fate: UBW',
+  "Hell's Paradise",
   'VTubers',
   'Pokémon',
   'Balatro',
@@ -322,6 +324,7 @@ export function TradeCenter({
           selectorFilter === 'BioShock' ||
           selectorFilter === 'Warframe' ||
           selectorFilter === 'Fate: UBW' ||
+          selectorFilter === "Hell's Paradise" ||
           selectorFilter === 'VTubers' ||
           selectorFilter === 'Pokémon' ||
           selectorFilter === 'Balatro' ||

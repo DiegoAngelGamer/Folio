@@ -425,6 +425,17 @@ export const PROFILE_BADGES: ProfileBadgeDef[] = [
     border: '#FBBF24',
   },
   {
+    id: 'badge-jigokuraku-all',
+    name: 'Elixir de Shinsenkyo',
+    description: "Completa las 21 cartas de Hell's Paradise (Jigokuraku).",
+    category: 'series',
+    icon: 'flame',
+    achievementId: 'ach-jigo-all',
+    bg: 'linear-gradient(135deg, #064E3B, #C2410C)',
+    fg: '#FEF3C7',
+    border: '#FB923C',
+  },
+  {
     id: 'badge-pokemon-20',
     name: 'Pokédex de Archivo',
     description: 'Reúne 20 cartas Pokémon.',

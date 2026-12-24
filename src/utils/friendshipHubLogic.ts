@@ -121,6 +121,7 @@ export const FRIEND_GIFT_SERIES_OPTIONS: readonly { id: string; label: string }[
   { id: 'Honkai: Star Rail', label: 'Honkai: Star Rail' },
   { id: 'Umamusume', label: 'Umamusume' },
   { id: 'Warframe', label: 'Warframe' },
+  { id: "Hell's Paradise", label: "Hell's Paradise" },
   { id: 'Balatro', label: 'Balatro' },
   { id: 'Matemáticas', label: 'Matemáticas' },
 ];

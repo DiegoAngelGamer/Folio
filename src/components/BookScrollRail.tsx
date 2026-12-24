@@ -81,6 +81,7 @@ export function getSeriesIcon(seriesId: string): LucideIcon {
     case 'xenoblade-2':
     case 'xenoblade-3':
     case 'fate-ubw':
+    case 'jigokuraku':
       return Swords;
     case 'ddlc':
       return Heart;

@@ -993,6 +993,7 @@ export function CardInspectorModal({
     matematicas: 'Matemáticas',
     vtubers: 'VTubers',
     'fate-ubw': 'Fate: UBW',
+    jigokuraku: "Hell's Paradise",
     'archivo-base': 'Archivo Base',
     especial: 'Especial',
   };

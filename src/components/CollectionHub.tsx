@@ -38,6 +38,7 @@ const TIER_FILTERS: Array<
   | 'BioShock'
   | 'Warframe'
   | 'Fate: UBW'
+  | "Hell's Paradise"
   | 'VTubers'
   | 'Pokémon'
   | 'Balatro'
@@ -54,6 +55,7 @@ const TIER_FILTERS: Array<
   'BioShock',
   'Warframe',
   'Fate: UBW',
+  "Hell's Paradise",
   'VTubers',
   'Pokémon',
   'Balatro',
@@ -192,6 +194,7 @@ export const CollectionHub = memo(function CollectionHub({
         filter === 'BioShock' ||
         filter === 'Warframe' ||
         filter === 'Fate: UBW' ||
+        filter === "Hell's Paradise" ||
         filter === 'VTubers' ||
         filter === 'Pokémon' ||
         filter === 'Balatro' ||
@@ -285,6 +288,7 @@ export const CollectionHub = memo(function CollectionHub({
       { label: 'Matemáticas', owned: stats.matematicasCount, total: totalCatalogBySeries.get('Matemáticas') ?? 0 },
       { label: 'VTubers', owned: stats.vtubersCount, total: totalCatalogBySeries.get('VTubers') ?? 0 },
       { label: 'Fate: UBW', owned: stats.fateUbwCount, total: totalCatalogBySeries.get('Fate: UBW') ?? 0 },
+      { label: "Hell's Paradise", owned: stats.jigokurakuCount, total: totalCatalogBySeries.get("Hell's Paradise") ?? 0 },
       { label: 'Pokémon', owned: stats.pokemonCount, total: stats.totalPokemonCatalogCards },
       ...(isBalatroUnlocked
         ? [{ label: 'Balatro', owned: stats.balatroCount, total: stats.totalBalatroCatalogCards }]

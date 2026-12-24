@@ -1021,14 +1021,23 @@ export function groupMessageReactions(
     });
 }
 
+export function compareChatMessages(a: ChatMessagePayload, b: ChatMessagePayload): number {
+  if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+  return a.id.localeCompare(b.id);
+}
+
 /**
  * Appends a chat message into a friend's history list, deduplicating by message ID,
  * keeping chronological order, and capping length to MAX_CHAT_HISTORY_PER_FRIEND.
+ * When `options.preserveCausalOrder` is true (live incoming/outgoing messages),
+ * the effective timestamp is anchored against local arrival time and the last
+ * message in the thread so clock skew between peers never scrambles message order.
  */
 export function appendChatMessage(
   history: Record<string, ChatMessagePayload[]>,
   peerId: string,
-  message: ChatMessagePayload
+  message: ChatMessagePayload,
+  options?: { preserveCausalOrder?: boolean; nowMs?: number }
 ): Record<string, ChatMessagePayload[]> {
   const cleanPeer = normalizeFriendCode(peerId);
   if (!cleanPeer) return history;
@@ -1036,8 +1045,22 @@ export function appendChatMessage(
   if (current.some((m) => m.id === message.id)) {
     return history;
   }
-  const merged = [...current, message]
-    .sort((a, b) => a.createdAt - b.createdAt)
+
+  let entry = message;
+  if (options?.preserveCausalOrder) {
+    const nowMs =
+      typeof options.nowMs === 'number' && Number.isFinite(options.nowMs)
+        ? Math.floor(options.nowMs)
+        : Date.now();
+    const lastTs = current.reduce((max, m) => (m.createdAt > max ? m.createdAt : max), 0);
+    const causalTs = Math.max(nowMs, lastTs + 1);
+    if (entry.createdAt !== causalTs) {
+      entry = { ...entry, createdAt: causalTs };
+    }
+  }
+
+  const merged = [...current, entry]
+    .sort(compareChatMessages)
     .slice(-MAX_CHAT_HISTORY_PER_FRIEND);
 
   const next: Record<string, ChatMessagePayload[]> = {
@@ -1077,7 +1100,7 @@ export function sanitizeChatHistoryMap(raw: unknown): Record<string, ChatMessage
       }
     }
     if (cleanList.length > 0) {
-      cleanList.sort((a, b) => a.createdAt - b.createdAt);
+      cleanList.sort(compareChatMessages);
       out[peerId] = cleanList.slice(-MAX_CHAT_HISTORY_PER_FRIEND);
     }
   }

@@ -351,6 +351,18 @@ export const PROFILE_TITLES: ProfileTitleDef[] = [
     requirementHint: '6 cartas Fate: UBW',
   },
   {
+    id: 'title-jigokuraku',
+    label: 'El Vacío de Kotaku',
+    description: "Colecciona 6 cartas de Hell's Paradise (Jigokuraku).",
+    rarity: 'epico',
+    textColor: '#FED7AA',
+    gradient: 'linear-gradient(90deg, #34D399, #FB923C, #FEF08A)',
+    bg: 'linear-gradient(120deg, rgba(6,78,59,0.95), rgba(154,52,18,0.78))',
+    border: '#F97316',
+    glow: '0 0 14px rgba(249,115,22,0.42)',
+    requirementHint: "6 cartas Hell's Paradise",
+  },
+  {
     id: 'title-navidad',
     label: 'Espíritu Navideño',
     description: 'Abre al menos 1 sobre del Evento Navideño.',
@@ -457,6 +469,7 @@ export function getUnlockedTitleIds(
     if ((seriesCounts['Honkai: Star Rail'] ?? 0) >= 8) unlocked.add('title-hsr');
     if ((seriesCounts['Warframe'] ?? 0) >= 8) unlocked.add('title-warframe');
     if ((seriesCounts['Fate: UBW'] ?? 0) >= 6) unlocked.add('title-ubw');
+    if ((seriesCounts["Hell's Paradise"] ?? 0) >= 6) unlocked.add('title-jigokuraku');
   }
 
   if (Array.isArray(profile.unlockedTitleIds)) {
@@ -735,6 +748,20 @@ export const PROFILE_THEMES: ProfileThemeDef[] = [
     accentHex: '#F59E0B',
     borderHex: '#DC2626',
     requiredBookSeriesIds: ['fate-ubw'],
+  },
+  {
+    id: 'shinsenkyo',
+    name: 'Shinsenkyo (Jigokuraku)',
+    description: "Basado en Hell's Paradise: jade botánico, pétalos carmesí y fuego ascético.",
+    category: 'serie',
+    cost: 14000,
+    isDarkTone: true,
+    backdropCss:
+      'radial-gradient(circle at 22% 16%, rgba(16,185,129,0.32), transparent 48%), radial-gradient(circle at 82% 80%, rgba(249,115,22,0.34), transparent 52%), linear-gradient(160deg, #062119 0%, #0C0E10 56%, #24110A 100%)',
+    accentBarCss: 'linear-gradient(90deg, #10B981, #F97316, #FDE047)',
+    accentHex: '#FB923C',
+    borderHex: '#10B981',
+    requiredBookSeriesIds: ['jigokuraku'],
   },
   {
     id: 'expreso-astral',

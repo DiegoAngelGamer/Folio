@@ -14,6 +14,7 @@ import {
   FATE_UBW_CARDS,
   GENERIC_CARDS,
   HSR_CARDS,
+  JIGOKURAKU_CARDS,
   MATEMATICAS_BASE_CARDS,
   MATEMATICAS_SCIENTIST_CARDS,
   MATEMATICAS_UNIVERSAL_IDS,
@@ -898,6 +899,7 @@ export function pickCardForFinish(
     const specialUma = specialPool.filter((c) => getEffectivePackSeries(c) === 'Umamusume');
     const specialWf = specialPool.filter((c) => getEffectivePackSeries(c) === 'Warframe');
     const specialUbw = specialPool.filter((c) => getEffectivePackSeries(c) === 'Fate: UBW');
+    const specialJigo = specialPool.filter((c) => getEffectivePackSeries(c) === "Hell's Paradise");
 
     if (packType === 'ddlc' && specialDdlc.length > 0 && rng() < 0.82) {
       const monikaSx4 = specialDdlc.find((c) => c.id === 'ddlc-sx4-monika');
@@ -923,6 +925,9 @@ export function pickCardForFinish(
     }
     if (packType === 'fate-ubw' && specialUbw.length > 0 && rng() < 0.82) {
       return specialUbw[Math.floor(rng() * specialUbw.length)];
+    }
+    if (packType === 'jigokuraku' && specialJigo.length > 0 && rng() < 0.82) {
+      return specialJigo[Math.floor(rng() * specialJigo.length)];
     }
     if (packType === 'aegis' && specialXb.length > 0 && rng() < 0.65) {
       return specialXb[Math.floor(rng() * specialXb.length)];
@@ -971,6 +976,7 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -984,6 +990,7 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -997,6 +1004,7 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -1010,6 +1018,7 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -1023,6 +1032,7 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -1036,6 +1046,7 @@ export function pickCardForFinish(
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
@@ -1049,6 +1060,21 @@ export function pickCardForFinish(
       UMAMUSUME_CARDS,
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
+      JIGOKURAKU_CARDS,
+    ]);
+  }
+
+  if (packType === 'jigokuraku') {
+    return pickSeriesPackPool(JIGOKURAKU_CARDS, [
+      allXenoblade,
+      DDLC_CARDS,
+      ACE_ATTORNEY_CARDS,
+      HSR_CARDS,
+      ADO_CARDS,
+      UMAMUSUME_CARDS,
+      BIOSHOCK_CARDS,
+      WARFRAME_CARDS,
+      FATE_UBW_CARDS,
     ]);
   }
 
@@ -1062,33 +1088,36 @@ export function pickCardForFinish(
       BIOSHOCK_CARDS,
       WARFRAME_CARDS,
       FATE_UBW_CARDS,
+      JIGOKURAKU_CARDS,
     ]);
   }
 
   if (packType === 'collector') {
-    if (roll < 0.46) return pickFromPool(GENERIC_CARDS, finishId, rng); // 46% Archivo Base
-    if (roll < 0.52) return pickFromPool(allXenoblade, finishId, rng); // 6% Xenoblade
-    if (roll < 0.58) return pickFromPool(DDLC_CARDS, finishId, rng); // 6% DDLC
-    if (roll < 0.64) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 6% Ace Attorney
-    if (roll < 0.70) return pickFromPool(HSR_CARDS, finishId, rng); // 6% Honkai: Star Rail
-    if (roll < 0.76) return pickFromPool(ADO_CARDS, finishId, rng); // 6% Ado
-    if (roll < 0.82) return pickFromPool(UMAMUSUME_CARDS, finishId, rng); // 6% Umamusume
-    if (roll < 0.88) return pickFromPool(BIOSHOCK_CARDS, finishId, rng); // 6% BioShock
-    if (roll < 0.94) return pickFromPool(WARFRAME_CARDS, finishId, rng); // 6% Warframe
-    return pickFromPool(FATE_UBW_CARDS, finishId, rng); // 6% Fate: UBW
+    if (roll < 0.40) return pickFromPool(GENERIC_CARDS, finishId, rng); // 40% Archivo Base
+    if (roll < 0.46) return pickFromPool(allXenoblade, finishId, rng); // 6% Xenoblade
+    if (roll < 0.52) return pickFromPool(DDLC_CARDS, finishId, rng); // 6% DDLC
+    if (roll < 0.58) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng); // 6% Ace Attorney
+    if (roll < 0.64) return pickFromPool(HSR_CARDS, finishId, rng); // 6% Honkai: Star Rail
+    if (roll < 0.70) return pickFromPool(ADO_CARDS, finishId, rng); // 6% Ado
+    if (roll < 0.76) return pickFromPool(UMAMUSUME_CARDS, finishId, rng); // 6% Umamusume
+    if (roll < 0.82) return pickFromPool(BIOSHOCK_CARDS, finishId, rng); // 6% BioShock
+    if (roll < 0.88) return pickFromPool(WARFRAME_CARDS, finishId, rng); // 6% Warframe
+    if (roll < 0.94) return pickFromPool(FATE_UBW_CARDS, finishId, rng); // 6% Fate: UBW
+    return pickFromPool(JIGOKURAKU_CARDS, finishId, rng); // 6% Hell's Paradise
   }
 
-  // Standard pack ('standard'): 55% Archivo Base vs 5% each franchise
-  if (roll < 0.55) return pickFromPool(GENERIC_CARDS, finishId, rng);
-  if (roll < 0.60) return pickFromPool(allXenoblade, finishId, rng);
-  if (roll < 0.65) return pickFromPool(DDLC_CARDS, finishId, rng);
-  if (roll < 0.70) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
-  if (roll < 0.75) return pickFromPool(HSR_CARDS, finishId, rng);
-  if (roll < 0.80) return pickFromPool(ADO_CARDS, finishId, rng);
-  if (roll < 0.85) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
-  if (roll < 0.90) return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
-  if (roll < 0.95) return pickFromPool(WARFRAME_CARDS, finishId, rng);
-  return pickFromPool(FATE_UBW_CARDS, finishId, rng);
+  // Standard pack ('standard'): 50% Archivo Base vs 5% each franchise
+  if (roll < 0.50) return pickFromPool(GENERIC_CARDS, finishId, rng);
+  if (roll < 0.55) return pickFromPool(allXenoblade, finishId, rng);
+  if (roll < 0.60) return pickFromPool(DDLC_CARDS, finishId, rng);
+  if (roll < 0.65) return pickFromPool(ACE_ATTORNEY_CARDS, finishId, rng);
+  if (roll < 0.70) return pickFromPool(HSR_CARDS, finishId, rng);
+  if (roll < 0.75) return pickFromPool(ADO_CARDS, finishId, rng);
+  if (roll < 0.80) return pickFromPool(UMAMUSUME_CARDS, finishId, rng);
+  if (roll < 0.85) return pickFromPool(BIOSHOCK_CARDS, finishId, rng);
+  if (roll < 0.90) return pickFromPool(WARFRAME_CARDS, finishId, rng);
+  if (roll < 0.95) return pickFromPool(FATE_UBW_CARDS, finishId, rng);
+  return pickFromPool(JIGOKURAKU_CARDS, finishId, rng);
 }
 
 export function createCardInstance(
@@ -1556,6 +1585,7 @@ export interface CollectionStats {
   matematicasCount: number;
   vtubersCount: number;
   fateUbwCount: number;
+  jigokurakuCount: number;
   hasUmaSpeedLegend: boolean;
   hasPatientA: boolean;
   fiveFranchiseCount: number;
@@ -1590,6 +1620,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   const matematicasSet = new Set<string>();
   const vtubersSet = new Set<string>();
   const fateUbwSet = new Set<string>();
+  const jigokurakuSet = new Set<string>();
   const prodigiousSet = new Set<string>();
   const favoriteSet = new Set<string>();
   const copyCountsByCard = new Map<string, number>();
@@ -1653,6 +1684,8 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
       vtubersSet.add(item.cardId);
     } else if (def?.series === 'Fate: UBW') {
       fateUbwSet.add(item.cardId);
+    } else if (def?.series === "Hell's Paradise") {
+      jigokurakuSet.add(item.cardId);
     }
     if (def && item.finishId === def.defaultFinishId) {
       favoriteSet.add(item.cardId);
@@ -1710,6 +1743,7 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     matematicasCount: matematicasSet.size,
     vtubersCount: vtubersSet.size,
     fateUbwCount: fateUbwSet.size,
+    jigokurakuCount: jigokurakuSet.size,
     hasUmaSpeedLegend,
     hasPatientA,
     fiveFranchiseCount,
@@ -1778,6 +1812,8 @@ export function getAchievementProgress(
       return stats.vtubersCount;
     case 'fateUbwCount':
       return stats.fateUbwCount;
+    case 'jigokurakuCount':
+      return stats.jigokurakuCount;
     case 'pokemonCount':
       return stats.pokemonCount;
     case 'balatroCount':
