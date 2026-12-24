@@ -1,6 +1,7 @@
 import { NORMAL_BOOK_SERIES, POKEMON_BOOK_SERIES } from '../data/catalog';
 import type {
   CollectorState,
+  FriendshipSealId,
   OwnedCardInstance,
   PlayerProfileState,
   ProfileAvatarConfig,
@@ -232,12 +233,8 @@ export function ensurePlayerProfile(
     unlockedTitleIds: Array.isArray(raw.unlockedTitleIds)
       ? Array.from(new Set(raw.unlockedTitleIds.filter((id): id is string => typeof id === 'string' && id.length > 0)))
       : [],
-    heartFinishTokens:
-      typeof raw.heartFinishTokens === 'number' &&
-      Number.isFinite(raw.heartFinishTokens) &&
-      raw.heartFinishTokens >= 0
-        ? Math.floor(raw.heartFinishTokens)
-        : 0,
+    heartFinishTokens: 0,
+    friendshipSeals: sanitizeFriendshipSeals(raw.friendshipSeals, raw.heartFinishTokens),
     friendGiftLastSentDate:
       typeof raw.friendGiftLastSentDate === 'string' ? raw.friendGiftLastSentDate : '',
     friendGiftStreak:
@@ -429,4 +426,35 @@ export function buildProfileStatEntry(
         masked: false,
       };
   }
+}
+
+const VALID_FRIENDSHIP_SEALS: readonly FriendshipSealId[] = [
+  'sello-corazon',
+  'sello-lazo',
+  'sello-petalo',
+  'sello-estelar',
+];
+
+export function sanitizeFriendshipSeals(
+  rawSeals: unknown,
+  legacyHeartTokens?: unknown
+): Partial<Record<FriendshipSealId, number>> {
+  const out: Partial<Record<FriendshipSealId, number>> = {};
+  if (rawSeals && typeof rawSeals === 'object') {
+    const obj = rawSeals as Record<string, unknown>;
+    for (const id of VALID_FRIENDSHIP_SEALS) {
+      const val = obj[id];
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        out[id] = Math.floor(val);
+      }
+    }
+  }
+  const legacy =
+    typeof legacyHeartTokens === 'number' && Number.isFinite(legacyHeartTokens) && legacyHeartTokens > 0
+      ? Math.floor(legacyHeartTokens)
+      : 0;
+  if (legacy > 0) {
+    out['sello-corazon'] = (out['sello-corazon'] ?? 0) + legacy;
+  }
+  return out;
 }

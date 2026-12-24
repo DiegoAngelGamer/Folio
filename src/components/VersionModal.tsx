@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Image as ImageIcon, X } from 'lucide-react';
 import { ALL_COLLECTIBLE_CARDS, CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
@@ -44,12 +44,21 @@ const BACKDROP_GRADIENTS: Record<
 interface VersionModalProps {
   open: boolean;
   onClose: () => void;
+  onInspectOlderVersion?: () => void;
+  onInspectBackdrop?: () => void;
 }
 
-export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => {
+export const VersionModal: React.FC<VersionModalProps> = ({
+  open,
+  onClose,
+  onInspectOlderVersion,
+  onInspectBackdrop,
+}) => {
   const [activeVersion, setActiveVersion] = useState<string>(FOLIO_CHANGELOG[0].version);
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
   const [inspectingBackdrop, setInspectingBackdrop] = useState<boolean>(false);
+  const changelogScrollRef = useRef<HTMLDivElement>(null);
+  const modalBodyScrollRef = useRef<HTMLDivElement>(null);
 
   const selectedEntry: VersionEntry = useMemo(
     () => FOLIO_CHANGELOG.find((entry) => entry.version === activeVersion) ?? FOLIO_CHANGELOG[0],
@@ -77,6 +86,12 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
 
   useEffect(() => {
     setFeaturedIndex(0);
+    if (changelogScrollRef.current) {
+      changelogScrollRef.current.scrollTop = 0;
+    }
+    if (modalBodyScrollRef.current) {
+      modalBodyScrollRef.current.scrollTop = 0;
+    }
   }, [activeVersion]);
 
   useEffect(() => {
@@ -222,7 +237,7 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
       )}
 
       <div
-        className={`relative z-10 w-full max-w-5xl max-h-[90dvh] flex flex-col bg-[#F7F8FA]/95 dark:bg-[#10141D]/92 backdrop-blur-md text-[#111316] dark:text-[#F1F5F9] border border-white/25 dark:border-[#FFE600]/30 shadow-[0_32px_90px_rgba(0,0,0,0.68)] overflow-hidden chamfer-md transition-all duration-300 ${
+        className={`relative z-10 w-full max-w-5xl h-[90dvh] max-h-[90dvh] lg:h-[min(86dvh,760px)] flex flex-col bg-[#F7F8FA]/95 dark:bg-[#10141D]/92 backdrop-blur-md text-[#111316] dark:text-[#F1F5F9] border border-white/25 dark:border-[#FFE600]/30 shadow-[0_32px_90px_rgba(0,0,0,0.68)] overflow-hidden chamfer-md transition-all duration-300 ${
           inspectingBackdrop ? 'opacity-0 pointer-events-none scale-[0.97]' : 'opacity-100 scale-100'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -247,7 +262,10 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setInspectingBackdrop(true)}
+              onClick={() => {
+                setInspectingBackdrop(true);
+                onInspectBackdrop?.();
+              }}
               data-testid="version-view-backdrop-btn"
               className="h-9 px-3 inline-flex items-center justify-center gap-1.5 border border-[#CBD2D9] dark:border-white/20 text-xs font-medium text-[#525866] dark:text-[#CBD2D9] hover:border-[#111316] dark:hover:border-[#FFE600] hover:text-[#111316] dark:hover:text-[#FFE600] transition-colors cursor-pointer whitespace-nowrap chamfer-sm"
             >
@@ -267,9 +285,12 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
         </div>
 
         {/* Two-Column Endfield Layout */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 min-h-0">
-          {/* Left Column: Minimalist Editorial Changelog over crossfading artwork gradient */}
-          <div className="relative lg:col-span-7 flex flex-col justify-between px-5 sm:px-8 py-6 sm:py-7 border-b lg:border-b-0 lg:border-r border-[#CBD2D9]/80 dark:border-white/10 overflow-hidden bg-[#0E131D]">
+        <div
+          ref={modalBodyScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain tactical-scroll lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)]"
+        >
+          {/* Left Column: Minimalist Editorial Changelog over stationary crossfading artwork gradient */}
+          <div className="relative lg:col-span-7 lg:h-full lg:min-h-0 border-b lg:border-b-0 lg:border-r border-[#CBD2D9]/80 dark:border-white/10 overflow-hidden bg-[#0E131D]">
             {/* Blended crossfading artworks inside the editorial panel */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
               {uniqueBackdrops.map((url) => {
@@ -310,14 +331,19 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
               />
             </div>
 
-            <div className="relative z-10 space-y-6 text-[#F8FAFC]">
+            <div
+              ref={changelogScrollRef}
+              data-testid="version-changelog-scroll"
+              className="relative z-10 flex flex-col justify-between px-5 sm:px-8 py-6 sm:py-7 lg:h-full lg:overflow-y-auto lg:overscroll-contain tactical-scroll"
+            >
+              <div className="space-y-6 text-[#F8FAFC]">
               {/* Interactive Version Switcher */}
               <div
                 className="flex items-center gap-5 border-b border-white/18 overflow-x-auto no-scrollbar"
                 role="tablist"
                 aria-label="Historial de versiones"
               >
-                {FOLIO_CHANGELOG.map((entry) => {
+                {FOLIO_CHANGELOG.map((entry, entryIdx) => {
                   const isCurrent = entry.version === selectedEntry.version;
                   return (
                     <button
@@ -325,7 +351,12 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
                       type="button"
                       role="tab"
                       aria-selected={isCurrent}
-                      onClick={() => setActiveVersion(entry.version)}
+                      onClick={() => {
+                        setActiveVersion(entry.version);
+                        if (entryIdx > 0) {
+                          onInspectOlderVersion?.();
+                        }
+                      }}
                       data-testid={`version-tab-${entry.version}`}
                       className={`relative pb-2.5 font-mono-num text-xs tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         isCurrent
@@ -380,16 +411,17 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, onClose }) => 
             </div>
 
             {/* Quiet Archive Footer */}
-            <div className="relative z-10 pt-6 flex items-center justify-between gap-4 text-xs text-[#CBD5E1]/80">
+            <div className="pt-6 shrink-0 flex items-center justify-between gap-4 text-xs text-[#CBD5E1]/80">
               <span className="font-mono-num tabular-nums">
                 {ALL_COLLECTIBLE_CARDS.length} cartas en archivo
               </span>
               <span>{selectedEntry.version} · {selectedEntry.date}</span>
             </div>
+            </div>
           </div>
 
           {/* Right Column: Crisp White Technical Grid Card Pedestal */}
-          <div className="lg:col-span-5 endfield-white-grid relative flex flex-col items-center justify-center px-6 py-10 sm:py-12 min-h-[380px] overflow-hidden select-none">
+          <div className="lg:col-span-5 lg:h-full lg:min-h-0 endfield-white-grid relative flex flex-col items-center justify-center px-6 py-8 sm:py-10 min-h-[380px] overflow-hidden select-none">
             {/* Subtle Endfield Corner Registration Marks */}
             <span
               aria-hidden="true"

@@ -470,6 +470,96 @@ vec4 voronoiGlass(vec2 uv, float scale) {
   return vec4(d1, d2 - d1, idHash.x, idHash.y);
 }
 
+// Analytical heart SDF (unit height ~1.0, pointing downward when y<0)
+float sdHeartFoil(vec2 p) {
+  p.x = abs(p.x);
+  p.y += 0.36;
+  if (p.y + p.x > 1.0) {
+    vec2 q = p - vec2(0.25, 0.75);
+    return sqrt(dot(q, q)) - 0.35355339;
+  }
+  vec2 a = p - vec2(0.0, 1.0);
+  vec2 b = p - 0.5 * max(p.x + p.y, 0.0);
+  return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
+}
+
+// Soft sakura petal SDF with delicate top cleft notch
+float sdSakuraPetal(vec2 p) {
+  p.y *= 0.88;
+  float taper = smoothstep(-0.62, 0.58, p.y);
+  p.x /= max(0.32, 0.62 + 0.58 * taper);
+  float base = length(p * vec2(1.0, 1.08)) - 0.44;
+  float notch = 0.14 - length((p - vec2(0.0, 0.50)) * vec2(1.35, 1.05));
+  return max(base, notch);
+}
+
+// Distance from point p to line segment a..b for luminous constellation threads
+float sdStarSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// Parallax heart foil layer evaluator: returns vec3(fill, bevelRim, specular)
+vec3 evalHeartLayer(vec2 uv, vec2 tiltNorm, float scale, float speed, float seed, float timeVal) {
+  vec2 aspectUv = vec2(uv.x, uv.y * 1.38);
+  aspectUv += tiltNorm * (0.012 + seed * 0.014);
+  aspectUv.y -= timeVal * speed;
+  vec2 grid = aspectUv * scale;
+  vec2 cell = floor(grid);
+  vec2 f = fract(grid) - 0.5;
+  vec2 rnd = hash22(cell + vec2(seed * 17.3, seed * 31.7));
+  if (rnd.x < 0.34) return vec3(0.0);
+
+  vec2 jitter = (rnd - 0.5) * 0.34;
+  float sway = sin(timeVal * (0.9 + rnd.y * 1.1) + rnd.x * 18.0) * 0.05;
+  vec2 p = f - jitter - vec2(sway, 0.0);
+  float ang = (rnd.x - 0.5) * 0.55 + sin(timeVal * 0.8 + rnd.y * 9.0) * 0.16;
+  float ca = cos(ang);
+  float sa = sin(ang);
+  p = mat2(ca, -sa, sa, ca) * p;
+
+  float sz = 0.24 + rnd.y * 0.22;
+  float d = sdHeartFoil(p / sz) * sz;
+  float fill = smoothstep(0.018, -0.018, d);
+  float rimArg = (d + 0.014) * 52.0;
+  float rim = exp(-(rimArg * rimArg));
+  vec2 specOff = p - vec2(-sz * 0.22, sz * 0.24) + tiltNorm * 0.04;
+  float spec = fill * exp(-dot(specOff, specOff) / max(0.002, sz * sz * 0.18));
+  float twinkle = 0.65 + 0.35 * sin(timeVal * 2.1 + rnd.y * 24.0 + tiltNorm.x * 5.0);
+  return vec3(fill, rim, spec) * twinkle;
+}
+
+// Parallax tumbling sakura petal layer: returns vec3(fill, shadeEdge, highlight)
+vec3 evalPetalLayer(vec2 uv, vec2 tiltNorm, float scale, float speed, float seed, float timeVal) {
+  vec2 aspectUv = vec2(uv.x, uv.y * 1.38);
+  aspectUv += tiltNorm * (0.01 + seed * 0.016);
+  aspectUv += vec2(-timeVal * speed * 0.72, timeVal * speed);
+  vec2 grid = aspectUv * scale;
+  vec2 cell = floor(grid);
+  vec2 f = fract(grid) - 0.5;
+  vec2 rnd = hash22(cell + vec2(seed * 43.1, seed * 19.3));
+  if (rnd.x < 0.38) return vec3(0.0);
+
+  vec2 jitter = (rnd - 0.5) * 0.38;
+  float flutter = sin(timeVal * (1.2 + rnd.y * 1.3) + rnd.x * 20.0);
+  vec2 p = f - jitter - vec2(flutter * 0.06, cos(timeVal * 0.9 + rnd.y * 11.0) * 0.04);
+  float ang = rnd.y * 6.28318 + timeVal * (0.45 + rnd.x * 0.7);
+  float ca = cos(ang);
+  float sa = sin(ang);
+  p = mat2(ca, -sa, sa, ca) * p;
+  p.x *= 0.85 + 0.35 * abs(flutter);
+
+  float sz = 0.22 + rnd.y * 0.20;
+  float d = sdSakuraPetal(p / sz) * sz;
+  float fill = smoothstep(0.02, -0.02, d);
+  float edgeArg = (d + 0.015) * 44.0;
+  float edge = exp(-(edgeArg * edgeArg));
+  float vein = fill * smoothstep(-0.35, 0.45, p.y / max(sz, 0.001));
+  return vec3(fill, edge, vein);
+}
+
 // Color-dodge energy-preserving foil blend with highlight protection for luminous artwork
 vec3 blendColorDodge(vec3 base, vec3 foil, float amount) {
   float lum = luma(base);
@@ -2000,6 +2090,258 @@ void main() {
     col = mix(col, vec3(0.12, 0.06, 0.025), innerGroove * 0.68);
     col = mix(col, frameWood, woodFrame);
     if (uLightsOff > 0.5) col *= 0.48;
+  } else if (uFinishMode == 27) {
+    // 27: CORAZONES DE AMISTAD (Upgraded!) — 3D Parallax Rose-Gold Heart Foil, Heartbeat Pulse & Pearlescent Sweep
+    float hPulse = 0.5 + 0.5 * pow(0.5 + 0.5 * sin(uTime * 2.4), 4.0);
+    float tiltMag = clamp(length(tiltNorm), 0.0, 1.3);
+
+    // Three depth planes of embossed hearts floating smoothly upward with tilt parallax
+    vec3 hBack = evalHeartLayer(vUv, tiltNorm, 3.1, 0.022, 1.0, uTime);
+    vec3 hMid  = evalHeartLayer(vUv + vec2(0.17, 0.09), tiltNorm, 4.9, 0.036, 2.3, uTime);
+    vec3 hFore = evalHeartLayer(vUv + vec2(0.41, 0.27), tiltNorm, 7.6, 0.052, 3.9, uTime);
+
+    // Iridescent rose-gold / champagne / blush pearlescent foil sweep
+    float hSweepCoord = vUv.x * 0.78 + vUv.y * 0.62 + tiltNorm.x * 0.42 - tiltNorm.y * 0.28;
+    float hb1Arg = (fract(hSweepCoord * 0.9 + 0.3) - 0.5) * 4.8;
+    float hb2Arg = (fract(hSweepCoord * 1.4 - 0.15) - 0.5) * 11.0;
+    float hBand1 = exp(-(hb1Arg * hb1Arg));
+    float hBand2 = exp(-(hb2Arg * hb2Arg));
+    vec3 rosePearl = mix(
+      vec3(0.99, 0.42, 0.58),
+      mix(vec3(1.00, 0.84, 0.56), vec3(0.99, 0.72, 0.88), 0.5 + 0.5 * sin(hSweepCoord * 5.2 + uTime * 0.5)),
+      0.48 + 0.32 * sin(vUv.y * 4.2 - tiltNorm.y * 2.5)
+    );
+    vec3 rubyGlow = vec3(0.98, 0.18, 0.42);
+    vec3 champGold = vec3(1.00, 0.88, 0.58);
+
+    // Keep character art crisp and luminous with gentle warm rose luster
+    vec3 heartBase = base;
+    if (uLightsOff > 0.5) {
+      heartBase = base * 0.56 + vec3(0.16, 0.03, 0.08);
+    }
+    heartBase = blendColorDodge(heartBase, rosePearl * (0.20 + 0.26 * hBand1 + 0.18 * hBand2), 0.52);
+
+    // Soft rose bokeh hearts + crisp mid-plane embossed hearts + sparkling foreground hearts
+    vec3 hGlow = rubyGlow * hBack.x * (0.20 + 0.14 * hPulse)
+               + mix(rosePearl, champGold, 0.38) * hBack.y * 0.28
+               + mix(vec3(1.0, 0.56, 0.74), champGold, 0.24) * hMid.x * (0.26 + 0.16 * tiltMag)
+               + champGold * hMid.y * (0.55 + 0.32 * hPulse)
+               + vec3(1.0, 0.96, 0.94) * hMid.z * 0.72
+               + vec3(1.0, 0.74, 0.84) * hFore.x * 0.22
+               + vec3(1.0, 0.92, 0.78) * (hFore.y * 0.56 + hFore.z * 0.86);
+
+    // Fine rose-champagne micro glitter & 4-point star sparkles
+    float hGlitter = microGlitter(vUv, tiltNorm, 66.0, 0.54, 1.35);
+    float hStars = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 11.0);
+    hGlow += mix(vec3(1.0, 0.72, 0.84), champGold, 0.5) * hGlitter * (0.48 + 0.24 * hPulse);
+    hGlow += vec3(1.0, 0.95, 0.92) * hStars * (0.52 + 0.28 * hPulse);
+
+    // Sculpted rose-gold filigree border with glowing heart accents at corners
+    float hEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float hFrameOuter = smoothstep(0.044, 0.030, hEdge);
+    float hInnerArg = (hEdge - 0.052) * 185.0;
+    float hInnerLine = exp(-(hInnerArg * hInnerArg));
+    float hCornerD = min(
+      min(sdHeartFoil((vUv - vec2(0.08, 0.07)) / 0.055) * 0.055, sdHeartFoil((vUv - vec2(0.92, 0.07)) / 0.055) * 0.055),
+      min(sdHeartFoil((vUv - vec2(0.08, 0.93)) / 0.055) * 0.055, sdHeartFoil((vUv - vec2(0.92, 0.93)) / 0.055) * 0.055)
+    );
+    float hCornerGem = smoothstep(0.008, -0.004, hCornerD);
+    float hCornerHalo = exp(-max(0.0, hCornerD) * 58.0) * (0.38 + 0.32 * hPulse);
+
+    vec3 hBezel = mix(vec3(0.86, 0.22, 0.44), champGold, 0.38 + 0.52 * hBand1);
+    hBezel += vec3(1.0, 0.92, 0.88) * (fresnel * 0.48 + hBand2 * 0.32);
+
+    col = heartBase + hGlow * (uLightsOff > 0.5 ? 1.15 : 0.92);
+    col = mix(col, hBezel, hFrameOuter * 0.78);
+    col += champGold * (hInnerLine * (0.48 + 0.36 * hPulse) + hCornerGem * 0.92);
+    col += rubyGlow * hCornerHalo * 0.58;
+  } else if (uFinishMode == 28) {
+    // 28: LAZO CARMESÍ — Woven Satin Crimson & Champagne-Gold Silk Ribbons with Jacquard Sheen
+    float ribSweep = vUv.x * 0.65 - vUv.y * 0.55 + tiltNorm.x * 0.24 - tiltNorm.y * 0.16;
+    float jacquardA = abs(sin((vUv.x + vUv.y * 1.38) * 54.0));
+    float jacquardB = abs(sin((vUv.x - vUv.y * 1.38) * 54.0));
+    float jacquardWeave = smoothstep(0.65, 0.96, jacquardA * jacquardB);
+
+    // Diagonal crossed satin ribbons with woven edge gold piping
+    float rCoord1 = (vUv.x - 0.18) * 0.78 + (vUv.y - 0.22) * 0.62;
+    float rCoord2 = (vUv.x - 0.82) * -0.78 + (vUv.y - 0.78) * 0.62;
+    float rWidth1 = abs(rCoord1 - 0.16);
+    float rWidth2 = abs(rCoord2 - 0.16);
+    float ribMask1 = smoothstep(0.068, 0.056, rWidth1);
+    float ribMask2 = smoothstep(0.068, 0.056, rWidth2);
+    float re1Arg = (rWidth1 - 0.056) * 210.0;
+    float re2Arg = (rWidth2 - 0.056) * 210.0;
+    float ribEdge1 = exp(-(re1Arg * re1Arg));
+    float ribEdge2 = exp(-(re2Arg * re2Arg));
+
+    // Curved satin ribbon highlight shifting with pointer/tilt
+    float ss1Arg = ((vUv.x - vUv.y * 0.45) - (0.5 + tiltNorm.x * 0.42)) * 4.5;
+    float ss2Arg = ((vUv.x + vUv.y * 0.45) - (0.5 - tiltNorm.y * 0.42)) * 5.2;
+    float silkSheen1 = exp(-(ss1Arg * ss1Arg));
+    float silkSheen2 = exp(-(ss2Arg * ss2Arg));
+    float threadGrain = sin((vUv.x - vUv.y) * 260.0) * 0.06 + 0.94;
+
+    vec3 crimsonDeep = vec3(0.56, 0.05, 0.16);
+    vec3 crimsonBright = vec3(0.92, 0.18, 0.34);
+    vec3 satinGold = vec3(0.98, 0.84, 0.52);
+
+    vec3 lacqBase = base;
+    if (uLightsOff > 0.5) lacqBase *= 0.52;
+    // Delicate jacquard silk reflection across the whole card surface
+    lacqBase += mix(crimsonBright, satinGold, 0.38) * jacquardWeave * (0.06 + 0.14 * silkSheen1);
+
+    // Translucent satin ribbons with metallic gold piping so art still shines underneath
+    vec3 ribbonCol1 = mix(crimsonDeep, crimsonBright, 0.35 + 0.65 * silkSheen1) * threadGrain;
+    vec3 ribbonCol2 = mix(crimsonDeep, vec3(0.88, 0.28, 0.42), 0.35 + 0.65 * silkSheen2) * threadGrain;
+
+    col = mix(lacqBase, mix(lacqBase * 0.72 + ribbonCol1 * 0.55, ribbonCol1, 0.28), ribMask1 * 0.82);
+    col = mix(col, mix(col * 0.74 + ribbonCol2 * 0.52, ribbonCol2, 0.26), ribMask2 * 0.78);
+    col += satinGold * (ribEdge1 + ribEdge2) * (0.52 + 0.40 * fresnel + 0.28 * silkSheen1);
+
+    // Fine velvet burgundy border with double gold stitch trim
+    float lzEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float lzBorder = smoothstep(0.036, 0.024, lzEdge);
+    float lzStArg = (lzEdge - 0.044) * 200.0;
+    float lzStitch = exp(-(lzStArg * lzStArg));
+    float lzGlArg = (fract(ribSweep * 1.1 + 0.4) - 0.5) * 9.0;
+    float lzGlint = exp(-(lzGlArg * lzGlArg));
+    float lzDust = microGlitter(vUv, tiltNorm, 58.0, 0.62, 0.9);
+    col = mix(col, mix(crimsonDeep, crimsonBright, 0.3 + 0.5 * lzGlint), lzBorder * 0.84);
+    col += satinGold * (lzStitch * 0.72 + lzDust * 0.44 + lzBorder * fresnel * 0.32);
+  } else if (uFinishMode == 29) {
+    // 29: BRISA DE PÉTALOS — Drifting Sakura Petals in 3 Parallax Planes with Dawn Mother-of-Pearl Sheen
+    float pTiltMag = clamp(length(tiltNorm), 0.0, 1.3);
+    vec3 pBack = evalPetalLayer(vUv, tiltNorm, 3.3, 0.028, 1.4, uTime);
+    vec3 pMid  = evalPetalLayer(vUv + vec2(0.29, 0.14), tiltNorm, 5.2, 0.046, 2.8, uTime);
+    vec3 pFore = evalPetalLayer(vUv + vec2(0.57, 0.41), tiltNorm, 7.8, 0.068, 4.2, uTime);
+
+    // Warm dawn mother-of-pearl sheen shifting smoothly across blush, peach & soft lilac
+    float dawnCoord = vUv.x * 0.72 + vUv.y * 0.58 + tiltNorm.x * 0.38 - tiltNorm.y * 0.24;
+    float dawnWave = 0.5 + 0.5 * sin(dawnCoord * 4.4 + uTime * 0.4);
+    vec3 pearlBlush = mix(vec3(1.00, 0.78, 0.88), vec3(1.00, 0.90, 0.84), dawnWave);
+    vec3 sakuraDeep = vec3(0.96, 0.46, 0.66);
+    vec3 lilacMist  = vec3(0.84, 0.76, 1.00);
+    vec3 dawnSheen = mix(pearlBlush, lilacMist, smoothstep(0.15, 0.88, vUv.y) * 0.42);
+    float skBandArg = (fract(dawnCoord * 0.82 + 0.25) - 0.5) * 4.2;
+    float sheenBand = exp(-(skBandArg * skBandArg));
+
+    vec3 skBase = base;
+    if (uLightsOff > 0.5) skBase = base * 0.58 + vec3(0.11, 0.06, 0.10);
+    skBase = blendColorDodge(skBase, dawnSheen * (0.16 + 0.24 * sheenBand), 0.46);
+
+    vec3 petalLight = vec3(1.00, 0.93, 0.96);
+    vec3 pGlow = mix(sakuraDeep, pearlBlush, 0.52) * pBack.x * 0.26
+               + pearlBlush * pBack.y * 0.20
+               + mix(sakuraDeep, petalLight, pMid.z * 0.75) * pMid.x * (0.36 + 0.16 * pTiltMag)
+               + petalLight * pMid.y * 0.38
+               + mix(pearlBlush, vec3(1.0), pFore.z) * pFore.x * 0.34
+               + vec3(1.0, 0.98, 0.99) * pFore.y * 0.52;
+
+    // Morning dew micro-glints & pearlescent breeze streak
+    float dewSpark = microGlitter(vUv + vec2(-uTime * 0.015, uTime * 0.012), tiltNorm, 64.0, 0.56, 1.2);
+    float dewStars = starGlint(vUv, tiltNorm, 12.0);
+    pGlow += vec3(1.0, 0.96, 0.98) * (dewSpark * 0.48 + dewStars * 0.42);
+
+    float skEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float skFrame = smoothstep(0.036, 0.024, skEdge);
+    float skRimArg = (skEdge - 0.044) * 190.0;
+    float skRimLine = exp(-(skRimArg * skRimArg));
+    vec3 skFrameCol = mix(sakuraDeep, petalLight, 0.48 + 0.42 * sheenBand);
+
+    col = skBase + pGlow * (uLightsOff > 0.5 ? 1.08 : 0.88);
+    col = mix(col, skFrameCol, skFrame * 0.74);
+    col += vec3(1.0, 0.96, 0.98) * (skRimLine * 0.45 + skFrame * fresnel * 0.38);
+  } else if (uFinishMode == 30) {
+    // 30: VÍNCULO ESTELAR — Twin Orbiting Constellations Connected by Luminous Cyan & Rose-Gold Star Threads
+    vec2 cUv = vec2(vUv.x, vUv.y * 1.38);
+    vec2 cCenter = vec2(0.5, 0.69);
+    float cTiltMag = clamp(length(tiltNorm), 0.0, 1.3);
+
+    // Subtle twilight indigo nebula tint (intensifies dramatically with lights off!)
+    float nebula = fbm(vUv * 4.4 + tiltNorm * 0.16 + vec2(uTime * 0.03, -uTime * 0.02));
+    vec3 indigoWash = mix(vec3(0.08, 0.16, 0.38), vec3(0.32, 0.12, 0.38), nebula);
+    vec3 stBase = mix(base, base * 0.62 + indigoWash * 0.55, uLightsOff > 0.5 ? 0.62 : 0.22);
+
+    vec3 cyanStar = vec3(0.42, 0.90, 1.00);
+    vec3 goldStar = vec3(1.00, 0.86, 0.48);
+    vec3 roseStar = vec3(1.00, 0.56, 0.80);
+
+    // Orbit angle responds to both time and live card tilt
+    float orbA = uTime * 0.18 + tiltNorm.x * 0.28;
+    float orbB = -uTime * 0.16 + tiltNorm.y * 0.26;
+    mat2 rotA = mat2(cos(orbA), -sin(orbA), sin(orbA), cos(orbA));
+    mat2 rotB = mat2(cos(orbB), -sin(orbB), sin(orbB), cos(orbB));
+
+    // Constellation A (Celestial Cyan) nodes
+    vec2 a0 = cCenter + rotA * vec2(-0.24,  0.34);
+    vec2 a1 = cCenter + rotA * vec2(-0.08,  0.22);
+    vec2 a2 = cCenter + rotA * vec2(-0.20,  0.04);
+    vec2 a3 = cCenter + rotA * vec2(-0.04, -0.14);
+    vec2 a4 = cCenter + rotA * vec2(-0.26, -0.26);
+
+    // Constellation B (Rose-Gold) nodes
+    vec2 b0 = cCenter + rotB * vec2( 0.24, -0.34);
+    vec2 b1 = cCenter + rotB * vec2( 0.08, -0.22);
+    vec2 b2 = cCenter + rotB * vec2( 0.20, -0.04);
+    vec2 b3 = cCenter + rotB * vec2( 0.04,  0.14);
+    vec2 b4 = cCenter + rotB * vec2( 0.26,  0.26);
+
+    // Parallax offset per constellation for rich depth
+    vec2 pA = cUv + tiltNorm * 0.022;
+    vec2 pB = cUv - tiltNorm * 0.022;
+
+    float dLineA = min(
+      min(sdStarSeg(pA, a0, a1), sdStarSeg(pA, a1, a2)),
+      min(sdStarSeg(pA, a2, a3), sdStarSeg(pA, a3, a4))
+    );
+    float dLineB = min(
+      min(sdStarSeg(pB, b0, b1), sdStarSeg(pB, b1, b2)),
+      min(sdStarSeg(pB, b2, b3), sdStarSeg(pB, b3, b4))
+    );
+    // Bridge thread uniting the twin constellations at the center
+    float dBridge = sdStarSeg(cUv, a2, b2);
+
+    float lineA = exp(-dLineA * 220.0) + 0.22 * exp(-dLineA * 56.0);
+    float lineB = exp(-dLineB * 220.0) + 0.22 * exp(-dLineB * 56.0);
+    float bridgeGlow = exp(-dBridge * 170.0) + 0.34 * exp(-dBridge * 42.0);
+
+    float dNodeA = min(
+      min(length(pA - a0), length(pA - a1)),
+      min(min(length(pA - a2), length(pA - a3)), length(pA - a4))
+    );
+    float dNodeB = min(
+      min(length(pB - b0), length(pB - b1)),
+      min(min(length(pB - b2), length(pB - b3)), length(pB - b4))
+    );
+    float nodeA = exp(-dNodeA * 105.0) + 0.35 * exp(-dNodeA * 32.0);
+    float nodeB = exp(-dNodeB * 105.0) + 0.35 * exp(-dNodeB * 32.0);
+
+    // Subtle concentric astrolabe halo ring around the nexus
+    float nexusR = length(cUv - cCenter);
+    float nexusPulse = 0.55 + 0.45 * sin(uTime * 2.1);
+    float orb1Arg = (nexusR - 0.33) * 85.0;
+    float orb2Arg = (nexusR - 0.19) * 110.0;
+    float orbRing1 = exp(-(orb1Arg * orb1Arg)) * (0.28 + 0.22 * cTiltMag);
+    float orbRing2 = exp(-(orb2Arg * orb2Arg)) * (0.22 + 0.18 * nexusPulse);
+
+    float stDust = microGlitter(vUv, tiltNorm, 76.0, 0.54, 1.4);
+    float stCross = starGlint(vUv + tiltNorm * 0.012, tiltNorm, 13.0);
+
+    vec3 stGlow = cyanStar * (lineA * 0.62 + nodeA * 0.96 + orbRing1 * 0.45)
+                + mix(goldStar, roseStar, 0.42) * (lineB * 0.62 + nodeB * 0.96 + orbRing2 * 0.45)
+                + mix(cyanStar, goldStar, 0.5 + 0.5 * sin(uTime * 1.4)) * bridgeGlow * (0.48 + 0.32 * nexusPulse)
+                + mix(cyanStar, goldStar, 0.55) * stDust * 0.58
+                + vec3(1.0, 0.97, 0.90) * stCross * 0.68;
+
+    float stEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float stFrame = smoothstep(0.040, 0.026, stEdge);
+    float stInArg = (stEdge - 0.048) * 195.0;
+    float stInner = exp(-(stInArg * stInArg));
+    vec3 stBezel = mix(cyanStar, goldStar, 0.5 + 0.5 * sin(vUv.x * 5.0 - vUv.y * 4.0 + tiltNorm.x * 2.5));
+
+    col = stBase + stGlow * (uLightsOff > 0.5 ? 1.32 : 0.88);
+    col = mix(col, stBezel * (0.55 + 0.45 * fresnel), stFrame * 0.78);
+    col += mix(vec3(1.0), stBezel, 0.45) * (stInner * (0.45 + 0.30 * nexusPulse));
   }
 
   // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles and Pyra fire for theme 9)
@@ -2049,6 +2391,14 @@ void main() {
       ? vec3(0.99, 0.78, 0.26)
       : uFinishMode == 26
       ? vec3(0.76, 0.48, 0.22)
+      : uFinishMode == 27
+      ? mix(vec3(0.99, 0.42, 0.60), vec3(1.00, 0.86, 0.54), 0.5 + 0.5 * sin(vUv.y * 5.0 + uTime * 0.9))
+      : uFinishMode == 28
+      ? mix(vec3(0.90, 0.16, 0.34), vec3(0.98, 0.82, 0.48), 0.45)
+      : uFinishMode == 29
+      ? mix(vec3(1.00, 0.78, 0.88), vec3(0.88, 0.80, 1.00), 0.42)
+      : uFinishMode == 30
+      ? mix(vec3(0.42, 0.90, 1.00), vec3(1.00, 0.84, 0.46), 0.5 + 0.5 * sin(vUv.x * 5.0 - vUv.y * 4.0))
       : (uFinishMode == 20 && uThemeMode == 12)
       ? mix(vec3(0.95, 0.84, 0.56), vec3(0.24, 0.70, 0.52), smoothstep(0.55, 0.96, fresnel) * 0.32)
       : (uThemeMode == 8 || uThemeMode == 9)

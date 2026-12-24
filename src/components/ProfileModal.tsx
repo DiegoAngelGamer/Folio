@@ -28,6 +28,7 @@ import {
   Settings,
   Sparkles,
   Star,
+  Terminal,
   Trash2,
   User,
   UserPlus,
@@ -39,6 +40,7 @@ import { FINISH_MAP } from '../data/finishes';
 import { getBookSeriesProgressMap, getOptimalBookCardIds } from '../utils/bookLogic';
 import type {
   CollectorState,
+  FinishId,
   OwnedCardInstance,
   PlayerProfileState,
   ProfileAvatarConfig,
@@ -104,6 +106,7 @@ import type { FullGameSavePayload } from '../utils/saveCodec';
 import { soundEngine } from '../utils/soundEngine';
 import { CardSearchInput } from './CardSearchInput';
 import { CollectibleCard } from './CollectibleCard';
+import { DevToolsPanel } from './DevToolsPanel';
 import { FriendshipHubPanel, type FriendshipHubPanelProps } from './FriendshipHubPanel';
 import { ProfileAvatarCrop } from './ProfileAvatarCrop';
 import { ProfileBadgeIcon, ProfileBadgesRow } from './ProfileBadgeIcon';
@@ -118,7 +121,7 @@ import { ShowcaseDisplay } from './ShowcaseDisplay';
 import { ChamferPanel, RegistrationMarks, TacticalButton } from './TacticalUI';
 import { WishlistPickerModal } from './WishlistPickerModal';
 
-export type ProfileTab = 'profile' | 'friends' | 'community' | 'badges' | 'themes' | 'avatar' | 'settings' | 'save';
+export type ProfileTab = 'profile' | 'friends' | 'community' | 'badges' | 'themes' | 'avatar' | 'settings' | 'save' | 'dev';
 
 interface ProfileModalProps {
   open: boolean;
@@ -167,6 +170,7 @@ interface ProfileModalProps {
   onActivateGoldenEvent?: () => void;
   onActivateChristmasTokenEvent?: () => void;
   onActivatePablerichiGift?: () => void;
+  onGrantDevCards?: (cardId: string, finishId: FinishId, count: number) => void;
   onResetAllData: () => void;
   cloud?: CloudSyncController;
   onOpenShowcase?: () => void;
@@ -220,6 +224,7 @@ export function ProfileModal({
   onActivateGoldenEvent,
   onActivateChristmasTokenEvent,
   onActivatePablerichiGift,
+  onGrantDevCards,
   onResetAllData,
   cloud,
   onOpenShowcase,
@@ -871,6 +876,9 @@ export function ProfileModal({
     { id: 'avatar', label: 'Foto de perfil', icon: Camera },
     { id: 'settings', label: 'Ajustes', icon: Settings },
     { id: 'save', label: 'Partida', icon: HardDrive },
+    ...(profile.developerBadgeUnlocked && onGrantDevCards
+      ? [{ id: 'dev' as ProfileTab, label: 'Dev', icon: Terminal }]
+      : []),
   ];
 
   const isEditMode = activeTab !== 'friends' && activeTab !== 'community';
@@ -3689,6 +3697,13 @@ export function ProfileModal({
                 cloud={cloud}
                 onClose={onClose}
               />
+            </div>
+          )}
+
+          {/* TAB 5: DEVELOPER TOOLS (only shown when developer badge is unlocked; powers strictly gated by server secrets) */}
+          {activeTab === 'dev' && profile.developerBadgeUnlocked && onGrantDevCards && (
+            <div data-testid="profile-dev-tab-panel">
+              <DevToolsPanel onGrantDevCards={onGrantDevCards} />
             </div>
           )}
         </div>

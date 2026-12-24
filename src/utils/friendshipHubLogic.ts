@@ -1,6 +1,6 @@
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
-import type { FinishId, OwnedCardInstance } from '../types/cards';
+import type { FinishId, FriendshipSealId, OwnedCardInstance, RarityTier } from '../types/cards';
 import { normalizeCodeLite } from './profileSocialExtras';
 
 // ---------------------------------------------------------------------------
@@ -566,6 +566,9 @@ export function isHitWorthyPull(cardId: string, finishId: FinishId): boolean {
     finishId === 'navidena' ||
     finishId === 'fuegos-artificiales' ||
     finishId === 'corazones' ||
+    finishId === 'lazo-carmesi' ||
+    finishId === 'petalo-sakura' ||
+    finishId === 'constelacion-duo' ||
     finishId === 'die-cut' ||
     finishId === 'starlight'
   ) {
@@ -763,12 +766,103 @@ export interface FriendshipWeeklyCounters {
   hitReactionsThisWeek: number;
 }
 
+export interface FriendshipSealDef {
+  id: FriendshipSealId;
+  name: string;
+  shortLabel: string;
+  finishId: FinishId;
+  rarity: RarityTier;
+  accentHex: string;
+  glowHex: string;
+  waxFrom: string;
+  waxTo: string;
+  symbol: 'heart' | 'ribbon' | 'petal' | 'star';
+  sourceHint: string;
+  description: string;
+}
+
+export const FRIENDSHIP_SEALS: readonly FriendshipSealDef[] = [
+  {
+    id: 'sello-lazo',
+    name: 'Sello Lazo',
+    shortLabel: 'Lazo',
+    finishId: 'lazo-carmesi',
+    rarity: 'Rara',
+    accentHex: '#E11D48',
+    glowHex: '#FDA4AF',
+    waxFrom: '#9F1239',
+    waxTo: '#FB7185',
+    symbol: 'ribbon',
+    sourceHint: 'Intercambio semanal, Buena vibra en vitrinas o Pluma social',
+    description: 'Infusión satinada carmesí con trama jacquard y doble costura dorada.',
+  },
+  {
+    id: 'sello-corazon',
+    name: 'Sello Corazón',
+    shortLabel: 'Corazón',
+    finishId: 'corazones',
+    rarity: 'Ultra Rara',
+    accentHex: '#F43F5E',
+    glowHex: '#FDE047',
+    waxFrom: '#BE123C',
+    waxTo: '#F472B6',
+    symbol: 'heart',
+    sourceHint: 'Racha de amistad (3 días) o Pequeña comunidad (3 amigos)',
+    description: 'Infusión nacarada 3D de corazones en relieve, bisel oro rosa y pulso rubí.',
+  },
+  {
+    id: 'sello-petalo',
+    name: 'Sello Pétalo',
+    shortLabel: 'Pétalo',
+    finishId: 'petalo-sakura',
+    rarity: 'Ultra Rara',
+    accentHex: '#F472B6',
+    glowHex: '#FCE7F3',
+    waxFrom: '#DB2777',
+    waxTo: '#F9A8D4',
+    symbol: 'petal',
+    sourceHint: 'Cartero de sobres semanal o Pared compartida (Vitrina Co-op)',
+    description: 'Infusión primaveral con pétalos de cerezo flotantes y nácar de amanecer.',
+  },
+  {
+    id: 'sello-estelar',
+    name: 'Sello Estelar',
+    shortLabel: 'Estelar',
+    finishId: 'constelacion-duo',
+    rarity: 'Mítica',
+    accentHex: '#38BDF8',
+    glowHex: '#FDE047',
+    waxFrom: '#0369A1',
+    waxTo: '#6366F1',
+    symbol: 'star',
+    sourceHint: 'Pequeña comunidad (reúne 3 amigos)',
+    description: 'Infusión mítica de constelaciones gemelas en cian celestial y oro rosa.',
+  },
+] as const;
+
+export const FRIENDSHIP_SEAL_MAP: Record<FriendshipSealId, FriendshipSealDef> =
+  FRIENDSHIP_SEALS.reduce(
+    (acc, seal) => {
+      acc[seal.id] = seal;
+      return acc;
+    },
+    {} as Record<FriendshipSealId, FriendshipSealDef>
+  );
+
+export function getTotalFriendshipSeals(
+  seals?: Partial<Record<FriendshipSealId, number>>
+): number {
+  if (!seals) return 0;
+  return FRIENDSHIP_SEALS.reduce((sum, s) => sum + Math.max(0, Math.floor(seals[s.id] ?? 0)), 0);
+}
+
 export interface FriendshipMissionReward {
   coins?: number;
   themeId?: string;
   frameId?: string;
   titleId?: string;
   heartFinishTokens?: number;
+  sealRewards?: Partial<Record<FriendshipSealId, number>>;
   label: string;
 }
 
@@ -788,7 +882,11 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     title: 'Intercambio semanal',
     description: 'Completa 1 intercambio con un amigo esta semana.',
     target: 1,
-    reward: { coins: 2500, label: '2.500 monedas' },
+    reward: {
+      coins: 2500,
+      sealRewards: { 'sello-lazo': 1 },
+      label: '1 Sello Lazo + 2.500 monedas',
+    },
   },
   {
     id: 'w-react-3',
@@ -796,7 +894,12 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     title: 'Buena vibra en vitrinas',
     description: 'Reacciona a 3 vitrinas de amigos esta semana.',
     target: 3,
-    reward: { frameId: 'lazo-amistad', coins: 800, label: 'Marco «Lazo de Amistad» + 800 monedas' },
+    reward: {
+      frameId: 'lazo-amistad',
+      coins: 800,
+      sealRewards: { 'sello-lazo': 1 },
+      label: 'Marco «Lazo de Amistad» + 1 Sello Lazo + 800 monedas',
+    },
   },
   {
     id: 'w-gift-2',
@@ -807,7 +910,8 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     reward: {
       themeId: 'pastel-amistad',
       coins: 1000,
-      label: 'Fondo «Cielo Pastel de Amistad» + 1.000 monedas',
+      sealRewards: { 'sello-petalo': 1 },
+      label: 'Fondo «Cielo Pastel de Amistad» + 1 Sello Pétalo + 1.000 monedas',
     },
   },
   {
@@ -816,7 +920,11 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     title: 'Fan del Muro de Hits',
     description: 'Aplaude o reacciona a 3 hits en el Muro esta semana.',
     target: 3,
-    reward: { titleId: 'title-hypeador', coins: 1500, label: 'Título «Hypeador Oficial» + 1.500 monedas' },
+    reward: {
+      titleId: 'title-hypeador',
+      coins: 1500,
+      label: 'Título «Hypeador Oficial» + 1.500 monedas',
+    },
   },
   {
     id: 'm-coop-1',
@@ -824,7 +932,11 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     title: 'Pared compartida',
     description: 'Aporta al menos 1 carta a una Vitrina Cooperativa.',
     target: 1,
-    reward: { frameId: 'galeria-duo', label: 'Marco exclusivo «Galería Dúo»' },
+    reward: {
+      frameId: 'galeria-duo',
+      sealRewards: { 'sello-petalo': 1 },
+      label: 'Marco exclusivo «Galería Dúo» + 1 Sello Pétalo',
+    },
   },
   {
     id: 'm-gift-streak-3',
@@ -833,8 +945,8 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     description: 'Alcanza una racha de 3 días seguidos enviando sobres de amigo.',
     target: 3,
     reward: {
-      heartFinishTokens: 1,
-      label: 'Acabado especial «Corazones de Amistad» (1 carta)',
+      sealRewards: { 'sello-corazon': 1 },
+      label: '1 Sello Corazón (Corazones de Amistad)',
     },
   },
   {
@@ -843,7 +955,11 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     title: 'Pluma social',
     description: 'Deja 3 recados en el libro de firmas de otros coleccionistas.',
     target: 3,
-    reward: { themeId: 'salon-corazones', label: 'Fondo exclusivo «Salón de Corazones»' },
+    reward: {
+      themeId: 'salon-corazones',
+      sealRewards: { 'sello-lazo': 1 },
+      label: 'Fondo exclusivo «Salón de Corazones» + 1 Sello Lazo',
+    },
   },
   {
     id: 'm-friends-3',
@@ -854,8 +970,8 @@ export const FRIENDSHIP_MISSIONS: readonly FriendshipMissionDef[] = [
     reward: {
       titleId: 'title-alma-fiesta',
       coins: 2000,
-      heartFinishTokens: 1,
-      label: 'Título «Alma de la Fiesta» + 2.000 monedas + 1 Corazones',
+      sealRewards: { 'sello-corazon': 1, 'sello-estelar': 1 },
+      label: 'Título «Alma de la Fiesta» + 2.000 monedas + 1 Sello Corazón + 1 Sello Estelar',
     },
   },
 ];

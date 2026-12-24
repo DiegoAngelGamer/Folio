@@ -19,6 +19,8 @@ export interface VersionEntry {
   changes: VersionChangeItem[];
 }
 
+export const VERSION_BACKDROP_V27_URL =
+  'https://safebooru.org/images/3859/e1745dcd50882a41d9e104d08a4a396efb8d2d6a.jpg';
 export const VERSION_BACKDROP_V262_URL =
   'https://safebooru.org/images/1634/4338ed108c70605a5cc0ca66a47912795e78940b.jpg';
 export const VERSION_BACKDROP_V25_URL =
@@ -29,6 +31,47 @@ export const VERSION_BACKDROP_LEGACY_URL =
 export const LAST_SEEN_VERSION_STORAGE_KEY = 'folio.lastSeenVersion';
 
 export const FOLIO_CHANGELOG: readonly VersionEntry[] = [
+  {
+    version: 'v2.7.0',
+    shortLabel: 'v2.7',
+    date: '24 dic 2026',
+    title: "Hell's Paradise y Nuevos Filtros",
+    summary:
+      "Llega la colección completa de Hell's Paradise (Jigokuraku), el nuevo sistema de Sellos de Amistad con Sellado de cartas en Fusión, Corazones de Amistad renovado con 3 acabados exclusivos nuevos y el nuevo menú de filtrado y ordenación en Colección.",
+    featuredCardIds: ['hsr-the-herta', 'jigo-gabimaru-e', 'jigo-sagiri'],
+    backdropUrl: VERSION_BACKDROP_V27_URL,
+    backdropTone: 'aurora',
+    changes: [
+      {
+        category: 'Serie',
+        text: "Nueva serie Hell's Paradise / Jigokuraku (21 cartas) con su propio sobre dedicado, subcategoría de la familia Yamada Asaemon (incluyendo a Sagiri y Tensa) y todos los Inmortales de Shinsenkyo.",
+      },
+      {
+        category: 'Social',
+        text: 'Rediseñado el acabado Corazones de Amistad con corazones 3D en paralaje, bisel de oro rosa y pulso luminoso; se añaden 3 acabados exclusivos de misiones de amistad (Lazo Carmesí, Brisa de Pétalos y Vínculo Estelar). Ahora las misiones entregan Sellos y Fusión estrena «Sellado de cartas» (con su propia ayuda) para estampar la carta y sustituir su acabado previo en directo con ondas luminosas.',
+      },
+      {
+        category: 'Carta',
+        text: 'Nueva variante Gabimaru (E) con efecto Termocrómico y arte actualizado para Tensa, Gabimaru, Shion, Mei, Nurugai y Fuchi.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Colección estrena menú de filtrado en pestañas desplegables de varias columnas (Serie, Rareza y Acabado) con selección múltiple, Lenticular siempre primero y casilla «No mostrar acabados de evento».',
+      },
+      {
+        category: 'Social',
+        text: 'Corregido el orden de los mensajes del chat entre jugadores cuando había desfase horario o mensajes en el mismo instante.',
+      },
+      {
+        category: 'Jugabilidad',
+        text: 'Reducida fuertemente la probabilidad de aparición del token al abrir sobres.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Botón «Ver fondo» disponible en el menú de versión para admirar la ilustración completa de cada etapa sin recortes.',
+      },
+    ],
+  },
   {
     version: 'v2.6.2',
     shortLabel: 'v2.6.2',

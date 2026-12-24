@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 .folio-social-store.json*
+.folio-dev-secrets.json*

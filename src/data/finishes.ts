@@ -386,7 +386,58 @@ export const CORAZONES_FINISH: FinishSpec = {
   edgeColor: '#F43F5E',
   lightLeakColor: '#FB7185',
   description:
-    'Acabado especial de evento de amistad. Un velo nacarado rosa y oro con destellos de corazones flotantes que brillan al inclinar la carta.',
+    'Exclusivo del Sello Corazón (Misiones de Amistad). Capas paralaje de corazones nacarados en relieve 3D, bisel de oro rosa con pulso luminoso y velo iridiscente champán-rubí al inclinar la carta.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'friendship',
+};
+
+export const LAZO_CARMESI_FINISH: FinishSpec = {
+  id: 'lazo-carmesi',
+  order: 29,
+  name: 'Lazo Carmesí',
+  englishName: 'Crimson Ribbon',
+  tier: 'Rara',
+  weight: 0,
+  sellValue: 480,
+  edgeColor: '#BE123C',
+  lightLeakColor: '#FDA4AF',
+  description:
+    'Exclusivo del Sello Lazo (Misiones de Amistad). Cintas satinadas carmesí y oro champán entrelazadas con reflejos de seda, trama jacquard y ribete doble dorado.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'friendship',
+};
+
+export const PETALO_SAKURA_FINISH: FinishSpec = {
+  id: 'petalo-sakura',
+  order: 30,
+  name: 'Brisa de Pétalos',
+  englishName: 'Sakura Drift',
+  tier: 'Ultra Rara',
+  weight: 0,
+  sellValue: 960,
+  edgeColor: '#F472B6',
+  lightLeakColor: '#FCE7F3',
+  description:
+    'Exclusivo del Sello Pétalo (Misiones de Amistad). Pétalos de cerezo en tres planos de profundidad flotando al viento con nácar de amanecer y rocío destellante.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  limitedEvent: 'friendship',
+};
+
+export const CONSTELACION_DUO_FINISH: FinishSpec = {
+  id: 'constelacion-duo',
+  order: 31,
+  name: 'Vínculo Estelar',
+  englishName: 'Twin Constellation',
+  tier: 'Mítica',
+  weight: 0,
+  sellValue: 2200,
+  edgeColor: '#38BDF8',
+  lightLeakColor: '#FDE047',
+  description:
+    'Exclusivo del Sello Estelar (Misiones de Amistad). Dos constelaciones gemelas en cian celestial y oro rosa unidas por hilos de luz con pulso estelar y brillo nocturno.',
   interactiveTool: 'tilt',
   isSecret: true,
   limitedEvent: 'friendship',
@@ -400,6 +451,9 @@ export const SECRET_FINISHES: FinishSpec[] = [
   NAVIDENA_FINISH,
   FUEGOS_ARTIFICIALES_FINISH,
   CORAZONES_FINISH,
+  LAZO_CARMESI_FINISH,
+  PETALO_SAKURA_FINISH,
+  CONSTELACION_DUO_FINISH,
 ];
 
 export const LIMITED_FINISHES: FinishSpec[] = [...SECRET_FINISHES];

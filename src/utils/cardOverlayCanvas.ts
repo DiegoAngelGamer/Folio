@@ -775,6 +775,12 @@ function drawCardFooterOnCanvas(
       ? '#FCD34D'
       : finishId === 'corazones'
       ? '#FBCFE8'
+      : finishId === 'lazo-carmesi'
+      ? '#FECDD3'
+      : finishId === 'petalo-sakura'
+      ? '#FCE7F3'
+      : finishId === 'constelacion-duo'
+      ? '#BAE6FD'
       : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
 
@@ -821,6 +827,27 @@ function drawCardFooterOnCanvas(
     heartsGrad.addColorStop(0.75, '#FDE047');
     heartsGrad.addColorStop(1, '#F9A8D4');
     ctx.fillStyle = heartsGrad;
+  } else if (finishId === 'lazo-carmesi') {
+    const ribbonGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    ribbonGrad.addColorStop(0, '#FFE4E6');
+    ribbonGrad.addColorStop(0.42, '#E11D48');
+    ribbonGrad.addColorStop(0.76, '#FCD34D');
+    ribbonGrad.addColorStop(1, '#FDA4AF');
+    ctx.fillStyle = ribbonGrad;
+  } else if (finishId === 'petalo-sakura') {
+    const sakuraGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    sakuraGrad.addColorStop(0, '#FFFFFF');
+    sakuraGrad.addColorStop(0.38, '#FBCFE8');
+    sakuraGrad.addColorStop(0.72, '#F472B6');
+    sakuraGrad.addColorStop(1, '#E9D5FF');
+    ctx.fillStyle = sakuraGrad;
+  } else if (finishId === 'constelacion-duo') {
+    const starGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    starGrad.addColorStop(0, '#67E8F9');
+    starGrad.addColorStop(0.42, '#FFFFFF');
+    starGrad.addColorStop(0.74, '#FDE047');
+    starGrad.addColorStop(1, '#F9A8D4');
+    ctx.fillStyle = starGrad;
   } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
     goldGrad.addColorStop(0, '#FDE68A');

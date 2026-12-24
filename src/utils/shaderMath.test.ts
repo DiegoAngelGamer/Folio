@@ -173,20 +173,28 @@ test('computeThermalSecretReveal activates monotonically from local heat thresho
   assert.equal(computeThermalSecretReveal(1.0), 1);
 });
 
-test('Limited Editions map uniquely in FINISH_SHADER_INDEX (21..26) and qualify as high-energy finishes', () => {
+test('Limited Editions map uniquely in FINISH_SHADER_INDEX (21..30) and qualify as high-energy finishes', () => {
   const allIndices = ALL_FINISHES.map((f) => FINISH_SHADER_INDEX[f.id]);
-  assert.equal(allIndices.length, 27);
-  assert.equal(new Set(allIndices).size, 27);
+  assert.equal(allIndices.length, 31);
+  assert.equal(new Set(allIndices).size, 31);
   assert.equal(FINISH_SHADER_INDEX['oro-macizo'], 21);
   assert.equal(FINISH_SHADER_INDEX['bajo-cero'], 22);
   assert.equal(FINISH_SHADER_INDEX['nevada'], 23);
   assert.equal(FINISH_SHADER_INDEX['navidena'], 24);
   assert.equal(FINISH_SHADER_INDEX['fuegos-artificiales'], 25);
   assert.equal(FINISH_SHADER_INDEX['tallado-madera'], 26);
+  assert.equal(FINISH_SHADER_INDEX.corazones, 27);
+  assert.equal(FINISH_SHADER_INDEX['lazo-carmesi'], 28);
+  assert.equal(FINISH_SHADER_INDEX['petalo-sakura'], 29);
+  assert.equal(FINISH_SHADER_INDEX['constelacion-duo'], 30);
   assert.equal(isHighEnergyFinish('oro-macizo'), true);
   assert.equal(isHighEnergyFinish('bajo-cero'), true);
   assert.equal(isHighEnergyFinish('nevada'), true);
   assert.equal(isHighEnergyFinish('navidena'), true);
   assert.equal(isHighEnergyFinish('fuegos-artificiales'), true);
   assert.equal(isHighEnergyFinish('tallado-madera'), true);
+  assert.equal(isHighEnergyFinish('corazones'), true);
+  assert.equal(isHighEnergyFinish('lazo-carmesi'), true);
+  assert.equal(isHighEnergyFinish('petalo-sakura'), true);
+  assert.equal(isHighEnergyFinish('constelacion-duo'), true);
 });

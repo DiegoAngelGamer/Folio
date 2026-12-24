@@ -1598,10 +1598,27 @@ export interface CollectionStats {
   hasSecretSahur: boolean;
   estimatedValue: number;
   tierCounts: Record<string, number>;
+  uniqueSeriesCount: number;
+  friendshipFinishCardsCount: number;
+  sealedExclusiveFinishCardsCount: number;
 }
+
+const FRIENDSHIP_FINISH_ID_SET = new Set<FinishId>([
+  'corazones',
+  'lazo-carmesi',
+  'petalo-sakura',
+  'constelacion-duo',
+]);
+
+const SEAL_EXCLUSIVE_FINISH_ID_SET = new Set<FinishId>([
+  'lazo-carmesi',
+  'petalo-sakura',
+  'constelacion-duo',
+]);
 
 export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionStats {
   const uniqueCardSet = new Set<string>();
+  const uniqueSeriesSet = new Set<string>();
   const pokemonSet = new Set<string>();
   const pokemonPikachuSet = new Set<string>();
   const pikachuCostumeSet = new Set<string>(POKEMON_PIKACHU_COSTUME_IDS);
@@ -1635,10 +1652,21 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
   let estimatedValue = 0;
   let maxSameCardCopies = 0;
   let countedCopies = 0;
+  let friendshipFinishCardsCount = 0;
+  let sealedExclusiveFinishCardsCount = 0;
   for (const item of cards) {
     const def = CARD_MAP[item.cardId];
     if (def?.isPrivateGift) continue;
     countedCopies += 1;
+    if (def?.series) {
+      uniqueSeriesSet.add(def.series);
+    }
+    if (FRIENDSHIP_FINISH_ID_SET.has(item.finishId)) {
+      friendshipFinishCardsCount += 1;
+    }
+    if (SEAL_EXCLUSIVE_FINISH_ID_SET.has(item.finishId)) {
+      sealedExclusiveFinishCardsCount += 1;
+    }
     if (def?.series === 'Pokémon') {
       pokemonSet.add(item.cardId);
       if (pikachuCostumeSet.has(item.cardId)) {
@@ -1756,6 +1784,9 @@ export function computeCollectionStats(cards: OwnedCardInstance[]): CollectionSt
     hasSecretSahur,
     estimatedValue,
     tierCounts,
+    uniqueSeriesCount: uniqueSeriesSet.size,
+    friendshipFinishCardsCount,
+    sealedExclusiveFinishCardsCount,
   };
 }
 
@@ -2174,6 +2205,143 @@ export function getAchievementProgress(
         count
       );
     }
+    case 'socialFriendsCount': {
+      const floor = state.unlockedAchievements.includes('ach-social-squad-3')
+        ? 3
+        : state.unlockedAchievements.includes('ach-social-first-friend')
+        ? 1
+        : 0;
+      return Math.max(floor, state.socialSnapshot?.friendsCount ?? 0);
+    }
+    case 'socialGiftsSent': {
+      const floor = state.unlockedAchievements.includes('ach-social-gift-1') ? 1 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.friendGiftsSent ?? 0,
+        state.profile?.friendGiftsSent ?? 0,
+        (state.profile?.friendGiftStreak ?? 0) > 0 ? 1 : 0
+      );
+    }
+    case 'socialMaxGiftStreak': {
+      const floor = state.unlockedAchievements.includes('ach-social-gift-streak-3') ? 3 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.maxGiftStreak ?? 0,
+        state.profile?.friendGiftStreak ?? 0
+      );
+    }
+    case 'socialGiftsOpened': {
+      const floor = state.unlockedAchievements.includes('ach-social-gift-open-3') ? 3 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.friendGiftsOpened ?? 0,
+        state.profile?.friendGiftsOpened ?? 0
+      );
+    }
+    case 'socialGuestbookSent': {
+      const floor = state.unlockedAchievements.includes('ach-social-guestbook-1') ? 1 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.guestbookNotesSent ?? 0,
+        state.profile?.guestbookNotesSent ?? 0
+      );
+    }
+    case 'socialReactionsTotal': {
+      const floor = state.unlockedAchievements.includes('ach-social-reactions-5') ? 5 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.reactionsSentTotal ?? 0,
+        state.profile?.reactionsSent ?? 0
+      );
+    }
+    case 'socialCoopCards': {
+      const floor = state.unlockedAchievements.includes('ach-social-coop-card') ? 1 : 0;
+      return Math.max(floor, state.socialSnapshot?.coopCardsCount ?? 0);
+    }
+    case 'socialMissionsClaimed': {
+      const floor = state.unlockedAchievements.includes('ach-social-missions-3') ? 3 : 0;
+      return Math.max(floor, state.socialSnapshot?.missionsClaimedCount ?? 0);
+    }
+    case 'socialSealsStamped': {
+      const floor = state.unlockedAchievements.includes('ach-social-seal-stamp') ? 1 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.sealsStampedCount ?? 0,
+        stats.sealedExclusiveFinishCardsCount
+      );
+    }
+    case 'socialExploreCount': {
+      const floor = state.unlockedAchievements.includes('ach-social-explorer-3') ? 3 : 0;
+      return Math.max(
+        floor,
+        state.socialSnapshot?.exploreCount ?? 0,
+        state.profile?.exploreCount ?? 0
+      );
+    }
+    case 'socialTradesCompleted': {
+      const floor = state.unlockedAchievements.includes('ach-social-trade-squad') ? 3 : 0;
+      return Math.max(floor, state.tradesCompleted);
+    }
+    case 'menuThemeToggleCount': {
+      const floor = state.unlockedAchievements.includes('ach-menu-theme-rave') ? 6 : 0;
+      return Math.max(floor, state.menuFunStats?.themeToggleCount ?? 0);
+    }
+    case 'menuMuteToggleCount': {
+      const floor = state.unlockedAchievements.includes('ach-menu-dj-mute') ? 6 : 0;
+      return Math.max(floor, state.menuFunStats?.muteToggleCount ?? 0);
+    }
+    case 'menuLogoBoopCount': {
+      const floor = state.unlockedAchievements.includes('ach-menu-logo-boop') ? 7 : 0;
+      return Math.max(floor, state.menuFunStats?.logoBoopCount ?? 0);
+    }
+    case 'menuNavTabsVisitedCount': {
+      const floor = state.unlockedAchievements.includes('ach-menu-indecisive-tab') ? 6 : 0;
+      return Math.max(floor, Math.min(6, state.menuFunStats?.rapidNavBestCount ?? 0));
+    }
+    case 'menuVersionNostalgia': {
+      if (state.unlockedAchievements.includes('ach-menu-version-nostalgia')) return 1;
+      return state.menuFunStats?.versionHistoryRead && state.menuFunStats?.versionBackdropViewed
+        ? 1
+        : 0;
+    }
+    case 'menuCuriousReader': {
+      if (state.unlockedAchievements.includes('ach-menu-curious-reader')) return 1;
+      return (state.menuFunStats?.creditsReadCount ?? 0) >= 1 &&
+        (state.menuFunStats?.helpOpenedCount ?? 0) >= 2
+        ? 1
+        : 0;
+    }
+    case 'memeBrokeAfterPacks': {
+      if (
+        state.unlockedAchievements.includes('ach-meme-broke-zero') ||
+        state.menuFunStats?.everBrokeAfterPacks
+      ) {
+        return 1;
+      }
+      return state.packsOpened >= 5 && state.coins < 50 ? 1 : 0;
+    }
+    case 'coinsBalance': {
+      const floor = state.unlockedAchievements.includes('ach-meme-wallet-whale') ? 15000 : 0;
+      return Math.max(floor, state.coins);
+    }
+    case 'uniqueSeriesOwnedCount': {
+      const floor = state.unlockedAchievements.includes('ach-meme-multiverse-tourist') ? 10 : 0;
+      return Math.max(floor, stats.uniqueSeriesCount);
+    }
+    case 'friendshipFinishCardsCount': {
+      const floor = state.unlockedAchievements.includes('ach-meme-friendship-is-magic') ? 3 : 0;
+      return Math.max(floor, stats.friendshipFinishCardsCount);
+    }
+    case 'memeMultiPackUsed': {
+      if (
+        state.unlockedAchievements.includes('ach-meme-multi-pack-brrr') ||
+        state.menuFunStats?.multiPackUsed ||
+        state.packsOpened >= 120
+      ) {
+        return 1;
+      }
+      return 0;
+    }
     default:
       return 0;
   }
@@ -2184,6 +2352,7 @@ export type AchievementCategory =
   | 'coleccion'
   | 'acabados'
   | 'archivo'
+  | 'social'
   | 'modos'
   | 'humor';
 
@@ -2237,10 +2406,25 @@ const HUMOR_ACHIEVEMENT_IDS = new Set<string>([
   'ach-daglatro-wheel-nope',
   'ach-daglatro-broke-run',
   'ach-daglatro-joker-hoarder',
+  'ach-menu-theme-rave',
+  'ach-menu-dj-mute',
+  'ach-menu-logo-boop',
+  'ach-menu-indecisive-tab',
+  'ach-menu-version-nostalgia',
+  'ach-menu-curious-reader',
+  'ach-meme-broke-zero',
+  'ach-meme-wallet-whale',
+  'ach-meme-multiverse-tourist',
+  'ach-meme-friendship-is-magic',
+  'ach-meme-multi-pack-brrr',
+  'ach-meme-dupes-vendor',
 ]);
 
 export function getAchievementCategory(ach: { id: string; metric: string }): AchievementCategory {
   if (HUMOR_ACHIEVEMENT_IDS.has(ach.id)) return 'humor';
+  if (ach.metric.startsWith('social')) {
+    return 'social';
+  }
   if (ach.metric.startsWith('daglatro') || ach.metric.startsWith('arena') || ach.metric === 'balatroUnlocked') {
     return 'modos';
   }
@@ -2374,6 +2558,62 @@ export function getDailyRewardStatus(lastDailyClaim: string, currentStreak: numb
   };
 }
 
+export function createEmptySocialSnapshot(): Required<NonNullable<CollectorState['socialSnapshot']>> {
+  return {
+    friendsCount: 0,
+    friendGiftsSent: 0,
+    friendGiftsOpened: 0,
+    maxGiftStreak: 0,
+    guestbookNotesSent: 0,
+    reactionsSentTotal: 0,
+    exploreCount: 0,
+    coopCardsCount: 0,
+    missionsClaimedCount: 0,
+    sealsStampedCount: 0,
+  };
+}
+
+export const RAPID_NAV_WINDOW_MS = 10_000;
+
+export interface RapidNavVisitEntry {
+  tab: string;
+  at: number;
+}
+
+export function recordRapidNavVisit(
+  history: RapidNavVisitEntry[],
+  tab: string,
+  nowMs: number,
+  windowMs: number = RAPID_NAV_WINDOW_MS
+): { nextHistory: RapidNavVisitEntry[]; distinctCount: number } {
+  const trimmedTab = tab.trim();
+  const cutoff = nowMs - windowMs;
+  const withinWindow = history.filter(
+    (entry) => entry.tab !== trimmedTab && entry.at > cutoff && entry.at <= nowMs
+  );
+  const nextHistory = trimmedTab ? [...withinWindow, { tab: trimmedTab, at: nowMs }] : withinWindow;
+  return {
+    nextHistory,
+    distinctCount: nextHistory.length,
+  };
+}
+
+export function createEmptyMenuFunStats(): Required<NonNullable<CollectorState['menuFunStats']>> {
+  return {
+    themeToggleCount: 0,
+    muteToggleCount: 0,
+    logoBoopCount: 0,
+    versionHistoryRead: false,
+    versionBackdropViewed: false,
+    navTabsVisited: [],
+    rapidNavBestCount: 0,
+    creditsReadCount: 0,
+    helpOpenedCount: 0,
+    everBrokeAfterPacks: false,
+    multiPackUsed: false,
+  };
+}
+
 export function createInitialCollectorState(): CollectorState {
   // Give a clean starter welcome pack/balance + 2 starter cards so Album/Showcase/Market/Trade are immediately explorable
   const starter1 = createCardInstance('gen-monolito', 'matte', () => 0.11);
@@ -2424,6 +2664,8 @@ export function createInitialCollectorState(): CollectorState {
     seenFeatureUnlocks: [],
     daglatroStats: createEmptyDaglatroStats(),
     favoriteCardInstanceIds: [],
+    socialSnapshot: createEmptySocialSnapshot(),
+    menuFunStats: createEmptyMenuFunStats(),
   };
 }
 

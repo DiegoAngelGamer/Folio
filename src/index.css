@@ -380,6 +380,85 @@
   animation: version-gold-pulse 2.2s ease-in-out infinite;
 }
 
+/* Impossible-to-miss radiant CTA when unclaimed achievements are waiting */
+@keyframes achievements-jump-pulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale3d(0.99, 0.96, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.03, 1.12, 1);
+  }
+}
+
+@keyframes achievements-jump-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 18px rgba(255, 230, 0, 0.58),
+      0 0 38px rgba(245, 158, 11, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+  50% {
+    box-shadow:
+      0 0 28px rgba(255, 230, 0, 0.9),
+      0 0 56px rgba(245, 158, 11, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+}
+
+@keyframes achievements-jump-arrow-bob {
+  0%, 100% {
+    transform: translate3d(0, -1px, 0);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0);
+  }
+}
+
+.achievements-jump-halo {
+  animation: achievements-jump-pulse 1.9s ease-in-out infinite;
+}
+
+.achievements-jump-glow-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #FFF04D 0%, #FFE600 45%, #F59E0B 100%);
+  color: #111316;
+  animation: achievements-jump-glow 2s ease-in-out infinite;
+  transition: transform 0.14s var(--ease-tactical), filter 0.18s var(--ease-tactical);
+}
+
+.achievements-jump-glow-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.78) 50%,
+    transparent 100%
+  );
+  animation: version-gold-sweep 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.achievements-jump-glow-btn:hover {
+  filter: brightness(1.04);
+  transform: translate3d(0, -1px, 0);
+}
+
+.achievements-jump-glow-btn:active {
+  transform: scale3d(0.98, 0.98, 1);
+}
+
+.achievements-jump-arrow {
+  animation: achievements-jump-arrow-bob 1.25s ease-in-out infinite;
+}
+
 @keyframes version-backdrop-drift {
   0% {
     transform: scale(1.06) translate3d(-1.2%, -0.8%, 0);
@@ -516,6 +595,10 @@
 @media (prefers-reduced-motion: reduce) {
   .version-gold-btn::after,
   .version-gold-aura,
+  .achievements-jump-halo,
+  .achievements-jump-glow-btn,
+  .achievements-jump-glow-btn::after,
+  .achievements-jump-arrow,
   .version-backdrop-drift,
   .version-backdrop-sheen,
   .version-backdrop-wipe,
@@ -1408,7 +1491,11 @@ html.sw-render-mode .animate-lenticular-sunburst-reverse,
 html.sw-render-mode .animate-lenticular-ray,
 html.sw-render-mode .animate-lenticular-mote,
 html.sw-render-mode .inspect-shimmer-btn,
-html.sw-render-mode .inspect-shimmer-sweep {
+html.sw-render-mode .inspect-shimmer-sweep,
+html.sw-render-mode .achievements-jump-halo,
+html.sw-render-mode .achievements-jump-glow-btn,
+html.sw-render-mode .achievements-jump-glow-btn::after,
+html.sw-render-mode .achievements-jump-arrow {
   animation: none !important;
 }
 
@@ -4219,3 +4306,132 @@ html.sw-render-mode .theme-icon-float-c {
 .animate-chat-reaction-pill-in {
   animation: chat-reaction-pill-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* ============================================================================
+   SELLADO DE CARTAS — Wax Seal Stamp & Live Ripple Wave Animations (60fps GPU)
+   ============================================================================ */
+
+@keyframes stamp-handle-slam {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -140%, 0) scale3d(1.65, 1.65, 1) rotate(-14deg);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(-50%, -68%, 0) scale3d(1.24, 1.24, 1) rotate(-6deg);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.86, 0.86, 1) rotate(0deg);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.95, 0.95, 1) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-50%, -56%, 0) scale3d(1.06, 1.06, 1) rotate(2deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -110%, 0) scale3d(1.42, 1.42, 1) rotate(8deg);
+  }
+}
+
+.animate-stamp-slam {
+  animation: stamp-handle-slam 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes stamp-card-impact {
+  0%, 34% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  42% {
+    transform: translate3d(0, 4px, 0) scale3d(0.955, 0.955, 1);
+  }
+  49% {
+    transform: translate3d(-3px, -2px, 0) scale3d(1.032, 1.032, 1);
+  }
+  57% {
+    transform: translate3d(3px, 1px, 0) scale3d(0.992, 0.992, 1);
+  }
+  68% {
+    transform: translate3d(0, -2px, 0) scale3d(1.016, 1.016, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+.animate-stamp-impact {
+  animation: stamp-card-impact 1.0s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes stamp-ripple-wave {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.18, 0.18, 1);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(2.6, 2.6, 1);
+  }
+}
+
+.animate-stamp-ripple {
+  animation: stamp-ripple-wave 0.95s cubic-bezier(0.16, 1, 0.3, 1) var(--ripple-delay, 0ms) forwards;
+}
+
+@keyframes stamp-surface-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-135%, 0, 0) skewX(-20deg);
+  }
+  26% {
+    opacity: 0.92;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(250%, 0, 0) skewX(-20deg);
+  }
+}
+
+.animate-stamp-sweep {
+  animation: stamp-surface-sweep 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes stamp-sparkle-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.3, 0.3, 1) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--sp-x, 80px)), calc(-50% + var(--sp-y, -80px)), 0)
+      scale3d(1.15, 1.15, 1) rotate(var(--sp-rot, 140deg));
+  }
+}
+
+.animate-stamp-sparkle {
+  animation: stamp-sparkle-burst 0.92s cubic-bezier(0.16, 1, 0.3, 1) var(--sp-delay, 0ms) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-stamp-slam,
+  .animate-stamp-impact,
+  .animate-stamp-ripple,
+  .animate-stamp-sweep,
+  .animate-stamp-sparkle {
+    animation: none !important;
+  }
+}
+

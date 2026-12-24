@@ -100,6 +100,9 @@ function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
   if (finishId === 'fuegos-artificiales') return '#F59E0B';
   if (finishId === 'tallado-madera') return '#8B5A2B';
   if (finishId === 'corazones') return '#FB7185';
+  if (finishId === 'lazo-carmesi') return '#E11D48';
+  if (finishId === 'petalo-sakura') return '#F9A8D4';
+  if (finishId === 'constelacion-duo') return '#38BDF8';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';

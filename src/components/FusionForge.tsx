@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Award, ExternalLink, Eye, Flame, HelpCircle, Lock, Sparkles, Zap } from 'lucide-react';
+import { Award, ExternalLink, Eye, Flame, HelpCircle, Lock, Sparkles, Stamp, Zap } from 'lucide-react';
 import { CARD_MAP } from '../data/catalog';
 import { FINISH_MAP } from '../data/finishes';
-import type { CollectorState, OwnedCardInstance } from '../types/cards';
+import type { CollectorState, FriendshipSealId, OwnedCardInstance } from '../types/cards';
+import { getTotalFriendshipSeals } from '../utils/friendshipHubLogic';
 import {
   PRODIGIOUS_FUSION_COST,
   executeAllPendingFusions,
@@ -17,6 +18,7 @@ import {
 } from '../utils/fusionLogic';
 import { getPinnedInstanceIds, getUnlockedAchievementCount } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
+import { CardStampingPanel } from './CardStampingPanel';
 import { CollectibleCard } from './CollectibleCard';
 import {
   ChamferPanel,
@@ -29,15 +31,18 @@ import {
 interface FusionForgeProps {
   state: CollectorState;
   deployedCardIds?: Set<string>;
+  initialMode?: ForgeMode;
+  initialModeNonce?: number;
   onFuseCards: (consumedIds: string[], forgedCard: OwnedCardInstance) => void;
   onFuseAllCards?: (consumedIds: string[], forgedCards: OwnedCardInstance[]) => void;
   onClaimMilestoneCard?: (prodigiousCardId: string) => OwnedCardInstance | null;
+  onStampCardWithSeal?: (instanceId: string, sealId: FriendshipSealId) => boolean;
   onInspectCard: (card: OwnedCardInstance) => void;
   onGoToPacks: () => void;
   onOpenHelp?: () => void;
 }
 
-type ForgeMode = 'standard' | 'prodigious';
+type ForgeMode = 'standard' | 'prodigious' | 'stamping';
 type ForgePhase = 'idle' | 'converging' | 'quenched' | 'mass_converging' | 'mass_quenched';
 
 const MASS_FORGE_SHARDS = Array.from({ length: 24 }, (_, idx) => {
@@ -57,9 +62,12 @@ const MASS_FORGE_SHARDS = Array.from({ length: 24 }, (_, idx) => {
 export function FusionForge({
   state,
   deployedCardIds,
+  initialMode,
+  initialModeNonce,
   onFuseCards,
   onFuseAllCards,
   onClaimMilestoneCard,
+  onStampCardWithSeal,
   onInspectCard,
   onGoToPacks,
   onOpenHelp,
@@ -85,7 +93,18 @@ export function FusionForge({
     [state.cards, lockedIds, unlockedAchievementCount]
   );
 
-  const [forgeMode, setForgeMode] = useState<ForgeMode>('standard');
+  const sealCount = useMemo(
+    () => getTotalFriendshipSeals(state.profile?.friendshipSeals),
+    [state.profile?.friendshipSeals]
+  );
+
+  const [forgeMode, setForgeMode] = useState<ForgeMode>(initialMode ?? 'standard');
+
+  useEffect(() => {
+    if (initialMode && initialModeNonce !== undefined && initialModeNonce > 0) {
+      setForgeMode(initialMode);
+    }
+  }, [initialMode, initialModeNonce]);
   const [selectedCardId, setSelectedCardId] = useState<string>('');
   const [selectedInstanceIds, setSelectedInstanceIds] = useState<string[]>([]);
   const [selectedProdigiousId, setSelectedProdigiousId] = useState<string>('');
@@ -407,6 +426,15 @@ export function FusionForge({
                 {prodigiousReadyCount}
               </strong>
             </span>
+            <span className="px-2.5 py-1 bg-white dark:bg-[#161A22] border border-[#CBD2D9] dark:border-[#2E3644] text-[#3F4652] dark:text-[#CBD2D9]">
+              Sellos:{' '}
+              <strong
+                className="text-[#E11D48] dark:text-[#FDA4AF]"
+                data-testid="fusion-seals-count"
+              >
+                {sealCount}
+              </strong>
+            </span>
             {onOpenHelp && (
               <TacticalButton
                 type="button"
@@ -423,9 +451,9 @@ export function FusionForge({
         }
       />
 
-      {/* Mode Switcher: Fusión Óptica vs Fusión Prodigiosa */}
+      {/* Mode Switcher: Fusión Óptica vs Fusión Prodigiosa vs Sellado de cartas */}
       <ChamferPanel variant="slate" cut="sm" innerClassName="p-1.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto" role="tablist" aria-label="Modo de fusión">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto" role="tablist" aria-label="Modo de fusión">
           <button
             type="button"
             role="tab"
@@ -480,6 +508,33 @@ export function FusionForge({
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={forgeMode === 'stamping'}
+            disabled={phase === 'converging'}
+            onClick={() => handleSwitchMode('stamping')}
+            data-testid="fusion-mode-stamping"
+            className={`chamfer-sm min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+              forgeMode === 'stamping'
+                ? 'bg-gradient-to-r from-[#881337] to-[#4C1D95] text-white border border-rose-300/60 font-bold'
+                : 'text-[#4B5262] dark:text-[#CBD2D9] hover:bg-white dark:hover:bg-[#232A36]'
+            }`}
+          >
+            <Stamp
+              className={`w-3.5 h-3.5 shrink-0 ${
+                forgeMode === 'stamping' ? 'text-[#FDE047]' : 'text-[#E11D48] dark:text-[#FB7185]'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">Sellado de cartas</span>
+            {sealCount > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono-num bg-[#F43F5E] text-white font-bold shrink-0">
+                {sealCount}
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 px-2">
@@ -496,7 +551,9 @@ export function FusionForge({
             </TacticalButton>
           )}
           <span className="text-[11px] font-mono-num text-[#525866] dark:text-[#94A3B8]">
-            {forgeMode === 'prodigious'
+            {forgeMode === 'stamping'
+              ? 'Estampa un sello → reemplaza el acabado previo'
+              : forgeMode === 'prodigious'
               ? '22–50 copias o logros → 1 Lenticular Prodigiosa'
               : '3 acabados inferiores → 1 acabado óptimo'}
           </span>
@@ -1702,6 +1759,17 @@ export function FusionForge({
             </ChamferPanel>
           </div>
         </div>
+      )}
+
+      {/* MODE 3: SELLADO DE CARTAS */}
+      {forgeMode === 'stamping' && state.profile && onStampCardWithSeal && (
+        <CardStampingPanel
+          ownedCards={state.cards}
+          profile={state.profile}
+          lockedIds={lockedIds}
+          onStampCardWithSeal={onStampCardWithSeal}
+          onInspectCard={onInspectCard}
+        />
       )}
     </section>
   );

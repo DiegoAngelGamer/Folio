@@ -839,7 +839,10 @@ export const CollectibleCard = memo(function CollectibleCard({
                     ? 'bg-transparent border-0'
                     : finishId === 'navidena'
                     ? 'bg-[#141416] p-[4px] rounded-[4px]'
-                    : finishId === 'corazones'
+                    : finishId === 'corazones' ||
+                      finishId === 'lazo-carmesi' ||
+                      finishId === 'petalo-sakura' ||
+                      finishId === 'constelacion-duo'
                     ? 'bg-[#141416] p-[3px] rounded-[4px]'
                     : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
                 }`}
@@ -856,6 +859,24 @@ export const CollectibleCard = memo(function CollectibleCard({
                         background:
                           'linear-gradient(135deg, #FB7185 0%, #FDE047 38%, #F472B6 72%, #E11D48 100%)',
                         boxShadow: '0 0 16px rgba(244, 63, 94, 0.45)',
+                      }
+                    : finishId === 'lazo-carmesi'
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #9F1239 0%, #FCD34D 45%, #E11D48 75%, #881337 100%)',
+                        boxShadow: '0 0 14px rgba(190, 18, 60, 0.42)',
+                      }
+                    : finishId === 'petalo-sakura'
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #FCE7F3 0%, #F472B6 48%, #E9D5FF 100%)',
+                        boxShadow: '0 0 14px rgba(244, 114, 182, 0.42)',
+                      }
+                    : finishId === 'constelacion-duo'
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #38BDF8 0%, #FDE047 50%, #F472B6 100%)',
+                        boxShadow: '0 0 18px rgba(56, 189, 248, 0.48)',
                       }
                     : { borderColor: finish.edgeColor }
                 }

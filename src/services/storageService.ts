@@ -15,6 +15,8 @@ import {
   type ExpeditionBoardState,
 } from '../utils/expeditionLogic';
 import {
+  createEmptyMenuFunStats,
+  createEmptySocialSnapshot,
   createInitialCollectorState,
   getNextGoldenEventTokenTarget,
 } from '../utils/gameLogic';
@@ -440,6 +442,39 @@ export function normalizeCollectorState(parsed: Partial<CollectorState>): Collec
       ? Array.from(new Set(parsed.seenFeatureUnlocks.map(String).filter(Boolean)))
       : [],
     daglatroStats: sanitizeDaglatroStats(parsed.daglatroStats),
+    socialSnapshot:
+      parsed.socialSnapshot && typeof parsed.socialSnapshot === 'object'
+        ? {
+            friendsCount: safeNonNegNum(parsed.socialSnapshot.friendsCount, 0),
+            friendGiftsSent: safeNonNegNum(parsed.socialSnapshot.friendGiftsSent, 0),
+            friendGiftsOpened: safeNonNegNum(parsed.socialSnapshot.friendGiftsOpened, 0),
+            maxGiftStreak: safeNonNegNum(parsed.socialSnapshot.maxGiftStreak, 0),
+            guestbookNotesSent: safeNonNegNum(parsed.socialSnapshot.guestbookNotesSent, 0),
+            reactionsSentTotal: safeNonNegNum(parsed.socialSnapshot.reactionsSentTotal, 0),
+            exploreCount: safeNonNegNum(parsed.socialSnapshot.exploreCount, 0),
+            coopCardsCount: safeNonNegNum(parsed.socialSnapshot.coopCardsCount, 0),
+            missionsClaimedCount: safeNonNegNum(parsed.socialSnapshot.missionsClaimedCount, 0),
+            sealsStampedCount: safeNonNegNum(parsed.socialSnapshot.sealsStampedCount, 0),
+          }
+        : createEmptySocialSnapshot(),
+    menuFunStats:
+      parsed.menuFunStats && typeof parsed.menuFunStats === 'object'
+        ? {
+            themeToggleCount: safeNonNegNum(parsed.menuFunStats.themeToggleCount, 0),
+            muteToggleCount: safeNonNegNum(parsed.menuFunStats.muteToggleCount, 0),
+            logoBoopCount: safeNonNegNum(parsed.menuFunStats.logoBoopCount, 0),
+            versionHistoryRead: Boolean(parsed.menuFunStats.versionHistoryRead),
+            versionBackdropViewed: Boolean(parsed.menuFunStats.versionBackdropViewed),
+            navTabsVisited: Array.isArray(parsed.menuFunStats.navTabsVisited)
+              ? Array.from(new Set(parsed.menuFunStats.navTabsVisited.map(String).filter(Boolean)))
+              : [],
+            rapidNavBestCount: safeNonNegNum(parsed.menuFunStats.rapidNavBestCount, 0),
+            creditsReadCount: safeNonNegNum(parsed.menuFunStats.creditsReadCount, 0),
+            helpOpenedCount: safeNonNegNum(parsed.menuFunStats.helpOpenedCount, 0),
+            everBrokeAfterPacks: Boolean(parsed.menuFunStats.everBrokeAfterPacks),
+            multiPackUsed: Boolean(parsed.menuFunStats.multiPackUsed),
+          }
+        : createEmptyMenuFunStats(),
   };
 }
 

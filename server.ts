@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { attachArenaWebSocketServer } from './server/arenaRoomHub';
+import { createDevAdminRouter } from './server/devAdmin';
 import { attachSocialWebSocketServer } from './server/socialHub';
 import { attachTradeWebSocketServer } from './server/tradeRoomHub';
 
@@ -359,9 +360,10 @@ async function startServer() {
   attachArenaWebSocketServer((handler) => {
     httpServer.on('upgrade', handler);
   });
-  attachSocialWebSocketServer((handler) => {
+  const socialHub = attachSocialWebSocketServer((handler) => {
     httpServer.on('upgrade', handler);
   });
+  app.use('/api/dev', createDevAdminRouter({ socialAdmin: socialHub }));
 
   if (!isProd) {
     const { createServer } = await import('vite');

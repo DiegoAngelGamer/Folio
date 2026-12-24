@@ -26,7 +26,16 @@ export type FinishId =
   | 'navidena'
   | 'fuegos-artificiales'
   | 'tallado-madera'
-  | 'corazones';
+  | 'corazones'
+  | 'lazo-carmesi'
+  | 'petalo-sakura'
+  | 'constelacion-duo';
+
+export type FriendshipSealId =
+  | 'sello-corazon'
+  | 'sello-lazo'
+  | 'sello-petalo'
+  | 'sello-estelar';
 
 export type RarityTier = 'Estándar' | 'Especial' | 'Rara' | 'Ultra Rara' | 'Mítica';
 
@@ -317,7 +326,29 @@ export interface AchievementDef {
     | 'profileAvatarSet'
     | 'showcaseDecorated'
     | 'showcaseStickerCount'
-    | 'showcaseThemeCustomized';
+    | 'showcaseThemeCustomized'
+    | 'socialFriendsCount'
+    | 'socialGiftsSent'
+    | 'socialMaxGiftStreak'
+    | 'socialGiftsOpened'
+    | 'socialGuestbookSent'
+    | 'socialReactionsTotal'
+    | 'socialCoopCards'
+    | 'socialMissionsClaimed'
+    | 'socialSealsStamped'
+    | 'socialExploreCount'
+    | 'socialTradesCompleted'
+    | 'menuThemeToggleCount'
+    | 'menuMuteToggleCount'
+    | 'menuLogoBoopCount'
+    | 'menuNavTabsVisitedCount'
+    | 'menuVersionNostalgia'
+    | 'menuCuriousReader'
+    | 'memeBrokeAfterPacks'
+    | 'coinsBalance'
+    | 'uniqueSeriesOwnedCount'
+    | 'friendshipFinishCardsCount'
+    | 'memeMultiPackUsed';
 }
 
 export interface DaglatroAchievementStats {
@@ -544,12 +575,40 @@ export interface PlayerProfileState {
   reactionsSent?: number;
   unlockedTitleIds?: string[];
   heartFinishTokens?: number;
+  friendshipSeals?: Partial<Record<FriendshipSealId, number>>;
   friendGiftLastSentDate?: string;
   friendGiftStreak?: number;
   friendGiftsSent?: number;
   friendGiftsOpened?: number;
   developerBadgeUnlocked?: boolean;
   visibility: ProfileVisibilitySettings;
+}
+
+export interface SocialAchievementSnapshot {
+  friendsCount?: number;
+  friendGiftsSent?: number;
+  friendGiftsOpened?: number;
+  maxGiftStreak?: number;
+  guestbookNotesSent?: number;
+  reactionsSentTotal?: number;
+  exploreCount?: number;
+  coopCardsCount?: number;
+  missionsClaimedCount?: number;
+  sealsStampedCount?: number;
+}
+
+export interface MenuFunStats {
+  themeToggleCount?: number;
+  muteToggleCount?: number;
+  logoBoopCount?: number;
+  versionHistoryRead?: boolean;
+  versionBackdropViewed?: boolean;
+  navTabsVisited?: string[];
+  rapidNavBestCount?: number;
+  creditsReadCount?: number;
+  helpOpenedCount?: number;
+  everBrokeAfterPacks?: boolean;
+  multiPackUsed?: boolean;
 }
 
 export interface CollectorState {
@@ -595,4 +654,6 @@ export interface CollectorState {
   daglatroStats?: DaglatroAchievementStats;
   profile?: PlayerProfileState;
   favoriteCardInstanceIds?: string[];
+  socialSnapshot?: SocialAchievementSnapshot;
+  menuFunStats?: MenuFunStats;
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CARD_MAP } from '../data/catalog';
+import { FINISH_MAP } from '../data/finishes';
+import { ensurePlayerProfile } from './profileLogic';
 import {
   canSendDailyGiftToday,
   canSendGiftToFriendToday,
@@ -8,10 +10,13 @@ import {
   computeNextGiftStreak,
   createEmptyWeeklyCounters,
   FRIENDSHIP_MISSIONS,
+  FRIENDSHIP_SEAL_MAP,
+  FRIENDSHIP_SEALS,
   getDisplayFriendStreak,
   getLocalDateKey,
   getMissionClaimKey,
   getMissionProgress,
+  getTotalFriendshipSeals,
   isHitWorthyPull,
   MAX_COOP_CARDS_PER_MEMBER,
   MAX_COOP_MEMBERS,
@@ -291,4 +296,60 @@ test('sanitizeFriendGiftOpenedReceipt validates pulled cards, rejects self-open,
     clean.cards.map((c) => c.finishId),
     ['corazones', 'starlight', 'lenticular']
   );
+});
+
+test('friendship missions reward seals instead of direct finishes, legacy heart tokens migrate, and new finishes are exclusive', () => {
+  const newExclusiveIds = new Set(['lazo-carmesi', 'petalo-sakura', 'constelacion-duo']);
+
+  // Every seal maps to a valid friendship-event finish with 0 regular pack weight
+  assert.equal(FRIENDSHIP_SEALS.length, 4);
+  for (const seal of FRIENDSHIP_SEALS) {
+    const fin = FINISH_MAP[seal.finishId];
+    assert.ok(fin, `Missing finish ${seal.finishId}`);
+    assert.equal(fin.limitedEvent, 'friendship');
+    assert.equal(fin.weight, 0);
+    assert.equal(fin.isSecret, true);
+    assert.equal(FRIENDSHIP_SEAL_MAP[seal.id].finishId, seal.finishId);
+    assert.equal(isHitWorthyPull(sampleCardId, seal.finishId), true);
+  }
+
+  // No mission rewards legacy heartFinishTokens directly; all 4 seals are obtainable from missions
+  const obtainableSeals = new Set<string>();
+  for (const m of FRIENDSHIP_MISSIONS) {
+    assert.equal(m.reward.heartFinishTokens, undefined);
+    if (m.reward.sealRewards) {
+      for (const [id, qty] of Object.entries(m.reward.sealRewards)) {
+        if ((qty ?? 0) > 0) obtainableSeals.add(id);
+      }
+    }
+  }
+  for (const seal of FRIENDSHIP_SEALS) {
+    assert.ok(obtainableSeals.has(seal.id), `Seal ${seal.id} should be earnable in missions`);
+  }
+
+  // Friend packs never roll the 3 new mission-seal-only finishes
+  for (let s = 0; s < 100; s += 1) {
+    const r = (s + 0.37) / 101;
+    const cards = rollFriendPackCards('Pokémon', () => r);
+    for (const c of cards) {
+      assert.equal(newExclusiveIds.has(c.finishId), false);
+    }
+  }
+
+  // Legacy heartFinishTokens migrate cleanly into sello-corazon once
+  const migrated = ensurePlayerProfile(
+    {
+      heartFinishTokens: 2,
+      friendshipSeals: { 'sello-lazo': 1 },
+    } as never,
+    'Tester'
+  );
+  assert.equal(migrated.heartFinishTokens, 0);
+  assert.equal(migrated.friendshipSeals?.['sello-corazon'], 2);
+  assert.equal(migrated.friendshipSeals?.['sello-lazo'], 1);
+  assert.equal(getTotalFriendshipSeals(migrated.friendshipSeals), 3);
+
+  // Re-normalizing does not double count
+  const renormalized = ensurePlayerProfile(migrated, 'Tester');
+  assert.equal(renormalized.friendshipSeals?.['sello-corazon'], 2);
 });

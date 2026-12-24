@@ -1,8 +1,19 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Award, Check, Compass, Grid, HelpCircle, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUpDown, Award, Check, Compass, Filter, Grid, HelpCircle, Layers, Search, Sparkles, Star, X } from 'lucide-react';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, CARD_MAP, WILDCARD_CARD } from '../data/catalog';
 import { FINISHES, FINISH_MAP, LIMITED_FINISHES, PACKS } from '../data/finishes';
 import type { CollectorState, FinishId, OwnedCardInstance, RarityTier } from '../types/cards';
+import {
+  COLLECTION_RARITY_ORDER,
+  COLLECTION_SERIES_OPTIONS,
+  computeCollectionFilterCounts,
+  getSortedFinishOptions,
+  isEventFinish,
+  matchesCollectionMultiFilters,
+  sortCollectionCards,
+  type CollectionSeriesFilterId,
+  type CollectionSortMode,
+} from '../utils/collectionFilters';
 import {
   computeCollectionStats,
   getAchievementCategory,
@@ -13,6 +24,7 @@ import {
   type AchievementCategory,
 } from '../utils/gameLogic';
 import { matchesSeriesFilter, parseSeriesSearchQuery } from '../utils/seriesSearch';
+import { getSeriesIcon } from './BookScrollRail';
 import { CardSearchInput } from './CardSearchInput';
 import { CollectibleCard } from './CollectibleCard';
 import { ChamferPanel, DiamondPips, TacticalButton, TacticalOrnamentStrip, TacticalSectionHeader } from './TacticalUI';
@@ -26,47 +38,15 @@ interface CollectionHubProps {
   onOpenHelp?: () => void;
 }
 
-const TIER_FILTERS: Array<
-  | 'Todas'
-  | RarityTier
-  | 'Xenoblade'
-  | 'DDLC'
-  | 'Ace Attorney'
-  | 'Honkai: Star Rail'
-  | 'Ado'
-  | 'Umamusume'
-  | 'BioShock'
-  | 'Warframe'
-  | 'Fate: UBW'
-  | "Hell's Paradise"
-  | 'VTubers'
-  | 'Pokémon'
-  | 'Balatro'
-  | 'Matemáticas'
-  | 'Prodigioso'
-> = [
-  'Todas',
-  'Xenoblade',
-  'DDLC',
-  'Ace Attorney',
-  'Honkai: Star Rail',
-  'Ado',
-  'Umamusume',
-  'BioShock',
-  'Warframe',
-  'Fate: UBW',
-  "Hell's Paradise",
-  'VTubers',
-  'Pokémon',
-  'Balatro',
-  'Matemáticas',
-  'Prodigioso',
-  'Estándar',
-  'Especial',
-  'Rara',
-  'Ultra Rara',
-  'Mítica',
-];
+type CollectionFilterMenu = 'series' | 'rarity' | 'finish' | null;
+
+const RARITY_ACCENT_COLOR: Record<RarityTier, string> = {
+  Mítica: '#EAB308',
+  'Ultra Rara': '#A855F7',
+  Rara: '#0EA5E9',
+  Especial: '#F59E0B',
+  Estándar: '#94A3B8',
+};
 
 const INITIAL_VISIBLE_CARDS = 48;
 
@@ -76,6 +56,7 @@ const ACHIEVEMENT_CATEGORIES: Array<{ id: 'todas' | AchievementCategory; label: 
   { id: 'coleccion', label: 'Colección' },
   { id: 'acabados', label: 'Acabados y 360°' },
   { id: 'archivo', label: 'Álbum y Economía' },
+  { id: 'social', label: 'Social' },
   { id: 'modos', label: 'Subjuegos' },
   { id: 'humor', label: 'Humor y Secretos' },
 ];
@@ -138,7 +119,13 @@ export const CollectionHub = memo(function CollectionHub({
   onOpenHelp,
 }: CollectionHubProps) {
   const [tab, setTab] = useState<'cards' | 'wildcard' | 'stats'>(initialTab);
-  const [filter, setFilter] = useState<(typeof TIER_FILTERS)[number]>('Todas');
+  const [sortMode, setSortMode] = useState<CollectionSortMode>('recent');
+  const [selectedSeries, setSelectedSeries] = useState<CollectionSeriesFilterId[]>([]);
+  const [selectedRarities, setSelectedRarities] = useState<RarityTier[]>([]);
+  const [selectedFinishes, setSelectedFinishes] = useState<FinishId[]>([]);
+  const [hideEventFinishes, setHideEventFinishes] = useState(false);
+  const [openFilterMenu, setOpenFilterMenu] = useState<CollectionFilterMenu>(null);
+  const filterBarRef = useRef<HTMLDivElement>(null);
   const [cardSearch, setCardSearch] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_CARDS);
   const [achCategory, setAchCategory] = useState<'todas' | AchievementCategory>('todas');
@@ -150,8 +137,66 @@ export const CollectionHub = memo(function CollectionHub({
   }, []);
 
   useEffect(() => {
+    if (!openFilterMenu) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!filterBarRef.current?.contains(e.target as Node)) {
+        setOpenFilterMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenFilterMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openFilterMenu]);
+
+  useEffect(() => {
     setVisibleLimit(INITIAL_VISIBLE_CARDS);
-  }, [filter, cardSearch]);
+  }, [sortMode, selectedSeries, selectedRarities, selectedFinishes, hideEventFinishes, cardSearch]);
+
+  const toggleSeriesFilter = useCallback((seriesId: CollectionSeriesFilterId) => {
+    setSelectedSeries((prev) =>
+      prev.includes(seriesId) ? prev.filter((id) => id !== seriesId) : [...prev, seriesId]
+    );
+  }, []);
+
+  const toggleRarityFilter = useCallback((rarity: RarityTier) => {
+    setSelectedRarities((prev) =>
+      prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]
+    );
+  }, []);
+
+  const toggleFinishFilter = useCallback((finishId: FinishId) => {
+    setSelectedFinishes((prev) =>
+      prev.includes(finishId) ? prev.filter((id) => id !== finishId) : [...prev, finishId]
+    );
+  }, []);
+
+  const handleToggleHideEventFinishes = useCallback((checked: boolean) => {
+    setHideEventFinishes(checked);
+    if (checked) {
+      setSelectedFinishes((prev) => prev.filter((id) => !isEventFinish(id)));
+    }
+  }, []);
+
+  const handleClearCollectionFilters = useCallback(() => {
+    setSelectedSeries([]);
+    setSelectedRarities([]);
+    setSelectedFinishes([]);
+    setHideEventFinishes(false);
+  }, []);
+
+  const hasAnyCollectionFilter =
+    selectedSeries.length > 0 ||
+    selectedRarities.length > 0 ||
+    selectedFinishes.length > 0 ||
+    hideEventFinishes;
 
   const stats = useMemo(() => computeCollectionStats(state.cards), [state.cards]);
   const isBalatroUnlocked = useMemo(
@@ -166,11 +211,23 @@ export const CollectionHub = memo(function CollectionHub({
   const isDaglatroAchUnlocked = useMemo(() => isDaglatroUnlocked(state), [state]);
 
   const sortedCards = useMemo(
-    () =>
-      [...state.cards].sort(
-        (a, b) => (FINISH_MAP[b.finishId]?.order ?? 0) - (FINISH_MAP[a.finishId]?.order ?? 0)
-      ),
-    [state.cards]
+    () => sortCollectionCards(state.cards, sortMode),
+    [state.cards, sortMode]
+  );
+
+  const filterCounts = useMemo(
+    () => computeCollectionFilterCounts(state.cards, hideEventFinishes),
+    [state.cards, hideEventFinishes]
+  );
+
+  const visibleSeriesOptions = useMemo(
+    () => COLLECTION_SERIES_OPTIONS.filter((s) => s.id !== 'Balatro' || isBalatroUnlocked),
+    [isBalatroUnlocked]
+  );
+
+  const finishOptions = useMemo(
+    () => getSortedFinishOptions(hideEventFinishes),
+    [hideEventFinishes]
   );
 
   const parsedCardSearch = useMemo(() => parseSeriesSearchQuery(cardSearch), [cardSearch]);
@@ -180,35 +237,14 @@ export const CollectionHub = memo(function CollectionHub({
   );
 
   const filteredCards = useMemo(() => {
-    let result = sortedCards;
-    if (filter !== 'Todas') {
-      if (filter === 'Prodigioso') {
-        result = result.filter((c) => CARD_MAP[c.cardId]?.isProdigious);
-      } else if (
-        filter === 'Xenoblade' ||
-        filter === 'DDLC' ||
-        filter === 'Ace Attorney' ||
-        filter === 'Honkai: Star Rail' ||
-        filter === 'Ado' ||
-        filter === 'Umamusume' ||
-        filter === 'BioShock' ||
-        filter === 'Warframe' ||
-        filter === 'Fate: UBW' ||
-        filter === "Hell's Paradise" ||
-        filter === 'VTubers' ||
-        filter === 'Pokémon' ||
-        filter === 'Balatro' ||
-        filter === 'Matemáticas'
-      ) {
-        result = result.filter((c) => CARD_MAP[c.cardId]?.series === filter);
-      } else if (filter === 'Especial') {
-        result = result.filter(
-          (c) => FINISH_MAP[c.finishId]?.tier === 'Especial' || CARD_MAP[c.cardId]?.series === 'Especial'
-        );
-      } else {
-        result = result.filter((c) => FINISH_MAP[c.finishId]?.tier === filter);
-      }
-    }
+    let result = sortedCards.filter((c) =>
+      matchesCollectionMultiFilters(c, {
+        seriesIds: selectedSeries,
+        rarities: selectedRarities,
+        finishIds: selectedFinishes,
+        hideEventFinishes,
+      })
+    );
 
     if (parsedCardSearch.seriesFilter) {
       result = result.filter((c) =>
@@ -230,7 +266,15 @@ export const CollectionHub = memo(function CollectionHub({
     }
 
     return result;
-  }, [sortedCards, filter, normalizedSearch, parsedCardSearch.seriesFilter]);
+  }, [
+    sortedCards,
+    selectedSeries,
+    selectedRarities,
+    selectedFinishes,
+    hideEventFinishes,
+    normalizedSearch,
+    parsedCardSearch.seriesFilter,
+  ]);
 
   const visibleCards = useMemo(
     () => filteredCards.slice(0, visibleLimit),
@@ -242,6 +286,14 @@ export const CollectionHub = memo(function CollectionHub({
   const unclaimedAchievementSet = useMemo(
     () => new Set(unclaimedAchievementIds),
     [unclaimedAchievementIds]
+  );
+  const unclaimedRewardCoins = useMemo(
+    () =>
+      ACHIEVEMENTS.reduce(
+        (sum, ach) => (unclaimedAchievementSet.has(ach.id) ? sum + ach.rewardCoins : sum),
+        0
+      ),
+    [unclaimedAchievementSet]
   );
 
   const extraStats = useMemo(() => {
@@ -493,21 +545,457 @@ export const CollectionHub = memo(function CollectionHub({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TIER_FILTERS.filter((item) => item !== 'Balatro' || isBalatroUnlocked).map((item) => (
+          {/* Book-style multi-tab filter bar (Serie / Rareza / Acabado + Hide Event Finishes) */}
+          <div ref={filterBarRef} className="relative space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Serie tab */}
               <button
-                key={item}
                 type="button"
-                onClick={() => setFilter(item)}
-                className={`chamfer-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  filter === item
-                    ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
-                    : 'bg-[#E5E9EE] dark:bg-[#1E242E] text-[#4B5262] dark:text-[#CBD2D9] hover:bg-[#111316] dark:hover:bg-[#2A3241] hover:text-white'
+                data-testid="collection-filter-tab-series"
+                aria-expanded={openFilterMenu === 'series'}
+                aria-haspopup="menu"
+                onClick={() => setOpenFilterMenu((prev) => (prev === 'series' ? null : 'series'))}
+                className={`inline-flex items-center gap-1.5 chamfer-sm px-3 py-2 font-display text-xs font-semibold tracking-wide transition-all cursor-pointer border ${
+                  selectedSeries.length > 0 || openFilterMenu === 'series'
+                    ? 'bg-[#111316] text-[#FFE600] border-[#FFE600] shadow-[0_0_12px_rgba(255,230,0,0.28)] dark:bg-[#FFE600]/18 dark:text-[#FFE600] dark:border-[#FFE600]'
+                    : 'bg-white/95 text-[#111316] border-[#BCC4D0] hover:border-[#111316] hover:bg-white dark:bg-[#1A212E] dark:text-[#E2E8F0] dark:border-[#333F52] dark:hover:border-[#FFE600]/70'
                 }`}
               >
-                {item}
+                <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Serie</span>
+                {selectedSeries.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[#FFE600] text-[#111316] font-mono-num text-[9px] font-bold leading-none">
+                    {selectedSeries.length}
+                  </span>
+                )}
               </button>
-            ))}
+
+              {/* Rareza tab */}
+              <button
+                type="button"
+                data-testid="collection-filter-tab-rarity"
+                aria-expanded={openFilterMenu === 'rarity'}
+                aria-haspopup="menu"
+                onClick={() => setOpenFilterMenu((prev) => (prev === 'rarity' ? null : 'rarity'))}
+                className={`inline-flex items-center gap-1.5 chamfer-sm px-3 py-2 font-display text-xs font-semibold tracking-wide transition-all cursor-pointer border ${
+                  selectedRarities.length > 0 || openFilterMenu === 'rarity'
+                    ? 'bg-[#111316] text-[#FFE600] border-[#FFE600] shadow-[0_0_12px_rgba(255,230,0,0.28)] dark:bg-[#FFE600]/18 dark:text-[#FFE600] dark:border-[#FFE600]'
+                    : 'bg-white/95 text-[#111316] border-[#BCC4D0] hover:border-[#111316] hover:bg-white dark:bg-[#1A212E] dark:text-[#E2E8F0] dark:border-[#333F52] dark:hover:border-[#FFE600]/70'
+                }`}
+              >
+                <Star className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Rareza</span>
+                {selectedRarities.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[#FFE600] text-[#111316] font-mono-num text-[9px] font-bold leading-none">
+                    {selectedRarities.length}
+                  </span>
+                )}
+              </button>
+
+              {/* Acabado tab */}
+              <button
+                type="button"
+                data-testid="collection-filter-tab-finish"
+                aria-expanded={openFilterMenu === 'finish'}
+                aria-haspopup="menu"
+                onClick={() => setOpenFilterMenu((prev) => (prev === 'finish' ? null : 'finish'))}
+                className={`inline-flex items-center gap-1.5 chamfer-sm px-3 py-2 font-display text-xs font-semibold tracking-wide transition-all cursor-pointer border ${
+                  selectedFinishes.length > 0 || openFilterMenu === 'finish'
+                    ? 'bg-[#111316] text-[#FFE600] border-[#FFE600] shadow-[0_0_12px_rgba(255,230,0,0.28)] dark:bg-[#FFE600]/18 dark:text-[#FFE600] dark:border-[#FFE600]'
+                    : 'bg-white/95 text-[#111316] border-[#BCC4D0] hover:border-[#111316] hover:bg-white dark:bg-[#1A212E] dark:text-[#E2E8F0] dark:border-[#333F52] dark:hover:border-[#FFE600]/70'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Acabado</span>
+                {selectedFinishes.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[#FFE600] text-[#111316] font-mono-num text-[9px] font-bold leading-none">
+                    {selectedFinishes.length}
+                  </span>
+                )}
+              </button>
+
+              {/* Sort selector (default: Reciente) */}
+              <div
+                className="inline-flex items-center gap-0.5 p-0.5 chamfer-sm border border-[#BCC4D0] dark:border-[#333F52] bg-white/95 dark:bg-[#1A212E]"
+                role="group"
+                aria-label="Ordenar colección"
+                data-testid="collection-sort-group"
+              >
+                <span className="pl-2 pr-1 text-[#64748B] dark:text-[#94A3B8] inline-flex items-center gap-1 text-[10px] font-mono-num uppercase font-bold">
+                  <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                  <span className="hidden sm:inline">Orden</span>
+                </span>
+                {(
+                  [
+                    { id: 'recent', label: 'Reciente' },
+                    { id: 'series', label: 'Serie' },
+                    { id: 'rarity', label: 'Rareza' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`collection-sort-${opt.id}`}
+                    aria-pressed={sortMode === opt.id}
+                    onClick={() => setSortMode(opt.id)}
+                    className={`chamfer-sm px-2.5 py-1.5 font-display text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      sortMode === opt.id
+                        ? 'bg-[#111316] dark:bg-[#FFE600] text-[#FFE600] dark:text-[#111316]'
+                        : 'text-[#4B5262] dark:text-[#CBD2D9] hover:text-[#111316] dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Hide event finishes checkbox */}
+              <label
+                data-testid="collection-hide-event-finishes-label"
+                className={`ml-auto inline-flex items-center gap-2 chamfer-sm px-3 py-2 text-xs font-medium cursor-pointer border select-none transition-colors ${
+                  hideEventFinishes
+                    ? 'bg-[#111316] text-[#FFE600] border-[#FFE600] dark:bg-[#FFE600]/18 dark:text-[#FFE600] dark:border-[#FFE600]'
+                    : 'bg-white/95 text-[#334155] border-[#BCC4D0] hover:border-[#111316] dark:bg-[#1A212E] dark:text-[#CBD5E1] dark:border-[#333F52] dark:hover:border-[#FFE600]/70'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={hideEventFinishes}
+                  onChange={(e) => handleToggleHideEventFinishes(e.target.checked)}
+                  data-testid="collection-hide-event-finishes-checkbox"
+                  className="w-3.5 h-3.5 accent-[#FFE600] cursor-pointer"
+                />
+                <span>No mostrar acabados de evento</span>
+              </label>
+            </div>
+
+            {/* Multi-column Dropdown: SERIE */}
+            {openFilterMenu === 'series' && (
+              <div
+                role="menu"
+                data-testid="collection-filter-dropdown-series"
+                className="relative sm:absolute sm:top-[2.75rem] left-0 z-40 w-full sm:w-[min(38rem,calc(100vw-2rem))] max-h-[min(70vh,28rem)] overflow-y-auto chamfer-md border border-[#111316] dark:border-[#FFE600]/60 bg-[#F8FAFC]/98 dark:bg-[#0F141D]/98 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.35)] p-3"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#111316]/12 dark:border-white/10">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
+                    <span className="font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#334155] dark:text-[#CBD5E1]">
+                      Filtrar series {selectedSeries.length > 0 ? `(${selectedSeries.length} selec.)` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedSeries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSeries([])}
+                        className="px-2 py-0.5 chamfer-sm text-[10px] font-mono-num font-bold border border-[#111316]/25 dark:border-white/20 text-[#334155] dark:text-[#E2E8F0] hover:bg-[#111316] hover:text-white dark:hover:bg-[#FFE600] dark:hover:text-[#111316] transition-colors cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setOpenFilterMenu(null)}
+                      aria-label="Cerrar menú Serie"
+                      className="p-1 text-[#64748B] hover:text-[#111316] dark:text-[#94A3B8] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {visibleSeriesOptions.map((opt) => {
+                    const Icon = opt.id === 'Prodigioso' ? Sparkles : getSeriesIcon(opt.iconSeriesId);
+                    const isSelected = selectedSeries.includes(opt.id);
+                    const count = filterCounts.bySeries[opt.id] ?? 0;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isSelected}
+                        data-testid={`collection-series-opt-${opt.id}`}
+                        onClick={() => toggleSeriesFilter(opt.id)}
+                        className={`group text-left flex items-center gap-2 px-2.5 py-2 chamfer-sm border transition-all cursor-pointer min-w-0 ${
+                          isSelected
+                            ? 'bg-[#FFE600] text-[#111316] border-[#111316] shadow-[0_0_12px_rgba(255,230,0,0.4)]'
+                            : 'bg-white dark:bg-[#161D29] text-[#1E293B] dark:text-[#E2E8F0] border-[#DCE2EA] dark:border-[#283244] hover:border-[#111316] dark:hover:border-[#FFE600]/70 hover:bg-[#FEFCE8] dark:hover:bg-[#1E2636]'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 shrink-0 chamfer-sm flex items-center justify-center border ${
+                            isSelected
+                              ? 'bg-[#111316] text-[#FFE600] border-[#111316]'
+                              : 'bg-[#F1F5F9] text-[#334155] border-[#CBD5E1] dark:bg-[#0F141D] dark:text-[#94A3B8] dark:border-[#334155] group-hover:text-[#111316] dark:group-hover:text-[#FFE600]'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          ) : (
+                            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold leading-tight truncate">{opt.label}</div>
+                          <div
+                            className={`font-mono-num text-[9px] leading-tight mt-0.5 ${
+                              isSelected ? 'text-[#111316]/80' : 'text-[#64748B] dark:text-[#94A3B8]'
+                            }`}
+                          >
+                            {count} carta{count === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Multi-column Dropdown: RAREZA */}
+            {openFilterMenu === 'rarity' && (
+              <div
+                role="menu"
+                data-testid="collection-filter-dropdown-rarity"
+                className="relative sm:absolute sm:top-[2.75rem] left-0 z-40 w-full sm:w-[min(32rem,calc(100vw-2rem))] max-h-[min(70vh,28rem)] overflow-y-auto chamfer-md border border-[#111316] dark:border-[#FFE600]/60 bg-[#F8FAFC]/98 dark:bg-[#0F141D]/98 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.35)] p-3"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#111316]/12 dark:border-white/10">
+                  <div className="flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
+                    <span className="font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#334155] dark:text-[#CBD5E1]">
+                      Filtrar rarezas {selectedRarities.length > 0 ? `(${selectedRarities.length} selec.)` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedRarities.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRarities([])}
+                        className="px-2 py-0.5 chamfer-sm text-[10px] font-mono-num font-bold border border-[#111316]/25 dark:border-white/20 text-[#334155] dark:text-[#E2E8F0] hover:bg-[#111316] hover:text-white dark:hover:bg-[#FFE600] dark:hover:text-[#111316] transition-colors cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setOpenFilterMenu(null)}
+                      aria-label="Cerrar menú Rareza"
+                      className="p-1 text-[#64748B] hover:text-[#111316] dark:text-[#94A3B8] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {COLLECTION_RARITY_ORDER.map((rarity) => {
+                    const isSelected = selectedRarities.includes(rarity);
+                    const count = filterCounts.byRarity[rarity] ?? 0;
+                    const dotColor = RARITY_ACCENT_COLOR[rarity];
+                    return (
+                      <button
+                        key={rarity}
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isSelected}
+                        data-testid={`collection-rarity-opt-${rarity}`}
+                        onClick={() => toggleRarityFilter(rarity)}
+                        className={`group text-left flex items-center gap-2 px-2.5 py-2 chamfer-sm border transition-all cursor-pointer min-w-0 ${
+                          isSelected
+                            ? 'bg-[#FFE600] text-[#111316] border-[#111316] shadow-[0_0_12px_rgba(255,230,0,0.4)]'
+                            : 'bg-white dark:bg-[#161D29] text-[#1E293B] dark:text-[#E2E8F0] border-[#DCE2EA] dark:border-[#283244] hover:border-[#111316] dark:hover:border-[#FFE600]/70 hover:bg-[#FEFCE8] dark:hover:bg-[#1E2636]'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 shrink-0 chamfer-sm flex items-center justify-center border ${
+                            isSelected
+                              ? 'bg-[#111316] text-[#FFE600] border-[#111316]'
+                              : 'bg-[#F1F5F9] border-[#CBD5E1] dark:bg-[#0F141D] dark:border-[#334155]'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          ) : (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: dotColor }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold leading-tight truncate">{rarity}</div>
+                          <div
+                            className={`font-mono-num text-[9px] leading-tight mt-0.5 ${
+                              isSelected ? 'text-[#111316]/80' : 'text-[#64748B] dark:text-[#94A3B8]'
+                            }`}
+                          >
+                            {count} carta{count === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Multi-column Dropdown: ACABADO (Lenticular ALWAYS FIRST) */}
+            {openFilterMenu === 'finish' && (
+              <div
+                role="menu"
+                data-testid="collection-filter-dropdown-finish"
+                className="relative sm:absolute sm:top-[2.75rem] left-0 z-40 w-full sm:w-[min(42rem,calc(100vw-2rem))] max-h-[min(70vh,28rem)] overflow-y-auto chamfer-md border border-[#111316] dark:border-[#FFE600]/60 bg-[#F8FAFC]/98 dark:bg-[#0F141D]/98 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.35)] p-3"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#111316]/12 dark:border-white/10">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#B45309] dark:text-[#FFE600]" aria-hidden="true" />
+                    <span className="font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#334155] dark:text-[#CBD5E1]">
+                      Filtrar acabados {selectedFinishes.length > 0 ? `(${selectedFinishes.length} selec.)` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedFinishes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFinishes([])}
+                        className="px-2 py-0.5 chamfer-sm text-[10px] font-mono-num font-bold border border-[#111316]/25 dark:border-white/20 text-[#334155] dark:text-[#E2E8F0] hover:bg-[#111316] hover:text-white dark:hover:bg-[#FFE600] dark:hover:text-[#111316] transition-colors cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setOpenFilterMenu(null)}
+                      aria-label="Cerrar menú Acabado"
+                      className="p-1 text-[#64748B] hover:text-[#111316] dark:text-[#94A3B8] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {finishOptions.map((fin) => {
+                    const isSelected = selectedFinishes.includes(fin.id);
+                    const count = filterCounts.byFinish[fin.id] ?? 0;
+                    const isEvent = isEventFinish(fin.id);
+                    return (
+                      <button
+                        key={fin.id}
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isSelected}
+                        data-testid={`collection-finish-opt-${fin.id}`}
+                        onClick={() => toggleFinishFilter(fin.id)}
+                        className={`group text-left flex items-center gap-2 px-2.5 py-2 chamfer-sm border transition-all cursor-pointer min-w-0 ${
+                          isSelected
+                            ? 'bg-[#FFE600] text-[#111316] border-[#111316] shadow-[0_0_12px_rgba(255,230,0,0.4)]'
+                            : 'bg-white dark:bg-[#161D29] text-[#1E293B] dark:text-[#E2E8F0] border-[#DCE2EA] dark:border-[#283244] hover:border-[#111316] dark:hover:border-[#FFE600]/70 hover:bg-[#FEFCE8] dark:hover:bg-[#1E2636]'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 shrink-0 chamfer-sm flex items-center justify-center border ${
+                            isSelected
+                              ? 'bg-[#111316] text-[#FFE600] border-[#111316]'
+                              : 'bg-[#F1F5F9] border-[#CBD5E1] dark:bg-[#0F141D] dark:border-[#334155]'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          ) : (
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/15"
+                              style={{ backgroundColor: fin.edgeColor }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold leading-tight truncate">{fin.name}</div>
+                          <div
+                            className={`font-mono-num text-[9px] leading-tight mt-0.5 truncate ${
+                              isSelected ? 'text-[#111316]/80' : 'text-[#64748B] dark:text-[#94A3B8]'
+                            }`}
+                          >
+                            {fin.tier}
+                            {isEvent ? ' · Evento' : ''} · {count}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Applied filters chip bar (mirrors Book's applied-filters-bar) */}
+            {hasAnyCollectionFilter && (
+              <div
+                data-testid="collection-applied-filters-bar"
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 chamfer-sm border border-[#111316]/25 dark:border-[#FFE600]/55 bg-[#FFFFFF]/95 dark:bg-[#111622]/95"
+              >
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-bold uppercase tracking-[0.12em] text-[#334155] dark:text-[#FFE600] shrink-0 mr-0.5">
+                    <Filter className="w-3 h-3" aria-hidden="true" />
+                    <span>Filtros</span>
+                  </span>
+                  {hideEventFinishes && (
+                    <button
+                      type="button"
+                      onClick={() => setHideEventFinishes(false)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm border border-[#111316]/30 dark:border-[#FFE600]/50 bg-[#FEFCE8] dark:bg-[#2B230B] text-[#111316] dark:text-[#FFE600] text-[11px] font-semibold cursor-pointer hover:opacity-85"
+                    >
+                      <span>Sin eventos</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                  {selectedSeries.map((sid) => (
+                    <button
+                      key={`s-${sid}`}
+                      type="button"
+                      onClick={() => toggleSeriesFilter(sid)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm border border-[#111316] bg-[#FFE600] text-[#111316] text-[11px] font-bold cursor-pointer hover:brightness-95"
+                    >
+                      <span>{sid}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                  {selectedRarities.map((rarity) => (
+                    <button
+                      key={`r-${rarity}`}
+                      type="button"
+                      onClick={() => toggleRarityFilter(rarity)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm border border-[#111316] bg-[#FFE600] text-[#111316] text-[11px] font-bold cursor-pointer hover:brightness-95"
+                    >
+                      <span>{rarity}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                  {selectedFinishes.map((fid) => (
+                    <button
+                      key={`f-${fid}`}
+                      type="button"
+                      onClick={() => toggleFinishFilter(fid)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 chamfer-sm border border-[#111316] bg-[#FFE600] text-[#111316] text-[11px] font-bold cursor-pointer hover:brightness-95"
+                    >
+                      <span>{FINISH_MAP[fid]?.name ?? fid}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  data-testid="collection-clear-filters-btn"
+                  onClick={handleClearCollectionFilters}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 chamfer-sm border border-[#111316] dark:border-[#FFE600] bg-[#111316] text-[#FFE600] dark:bg-[#FFE600] dark:text-[#111316] font-mono-num text-[10px] font-bold uppercase tracking-wider hover:opacity-90 cursor-pointer shrink-0"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                  <span>Quitar filtros</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {filteredCards.length === 0 ? (
@@ -770,7 +1258,7 @@ export const CollectionHub = memo(function CollectionHub({
       {/* TAB 3: COLLECTION STATS & ACHIEVEMENTS */}
       {tab === 'stats' && (
         <div className="space-y-8" data-testid="stats-and-achievements">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <span className="font-mono-num text-[#525866] dark:text-[#9AA3AF]">
                 Logros: {state.claimedAchievements.length}/{ACHIEVEMENTS.length} completados
@@ -781,27 +1269,48 @@ export const CollectionHub = memo(function CollectionHub({
                 </span>
               )}
             </div>
-            <TacticalButton
-              type="button"
-              variant={unclaimedAchievementIds.length > 0 ? 'hazard' : 'outline'}
-              size="sm"
-              onClick={handleScrollToAchievements}
-              data-testid="jump-to-achievements-btn"
-              className="group"
-            >
-              <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Bajar a Logros</span>
-              {unclaimedAchievementIds.length > 0 && (
+            {unclaimedAchievementIds.length > 0 ? (
+              <div className="relative inline-flex w-full sm:w-auto shrink-0">
                 <span
-                  data-testid="jump-to-achievements-alert"
-                  title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) por reclamar`}
-                  aria-label={`${unclaimedAchievementIds.length} logros pendientes por reclamar`}
-                  className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#111316] text-[#FFE600] border border-[#111316] group-hover:bg-[#FFE600] group-hover:text-[#111316] dark:group-hover:bg-[#111316] dark:group-hover:text-[#FFE600] font-mono-num text-[10px] font-bold leading-none shrink-0 transition-colors"
+                  aria-hidden="true"
+                  className="achievements-jump-halo pointer-events-none absolute -inset-1.5 chamfer-md bg-gradient-to-r from-[#FFE600] via-[#FACC15] to-[#F59E0B] blur-md"
+                />
+                <button
+                  type="button"
+                  onClick={handleScrollToAchievements}
+                  data-testid="jump-to-achievements-btn"
+                  className="achievements-jump-glow-btn chamfer-md relative w-full sm:w-auto min-h-[54px] sm:min-h-[58px] px-5 sm:px-7 py-3 border-2 border-[#111316] dark:border-[#FEF08A] font-display text-sm sm:text-base font-bold tracking-tight inline-flex items-center justify-center gap-3 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111316] dark:focus-visible:outline-[#FFE600]"
                 >
-                  !
-                </span>
-              )}
-            </TacticalButton>
+                  <ArrowDown className="w-5 h-5 stroke-[2.5] achievements-jump-arrow shrink-0 relative z-10" aria-hidden="true" />
+                  <span className="relative z-10">Bajar a Logros</span>
+                  <span
+                    data-testid="jump-to-achievements-alert"
+                    title={`${unclaimedAchievementIds.length} logro(s) pendiente(s) por reclamar`}
+                    aria-label={`${unclaimedAchievementIds.length} logros pendientes por reclamar`}
+                    className="relative z-10 chamfer-sm inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#111316] text-[#FFE600] font-mono-num text-xs font-bold leading-none shrink-0"
+                  >
+                    <span>{unclaimedAchievementIds.length} por reclamar</span>
+                    {unclaimedRewardCoins > 0 && (
+                      <span className="hidden sm:inline text-[#FEF08A]">
+                        · +{unclaimedRewardCoins.toLocaleString('es-ES')} m.
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <TacticalButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleScrollToAchievements}
+                data-testid="jump-to-achievements-btn"
+                className="group self-start sm:self-auto"
+              >
+                <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Bajar a Logros</span>
+              </TacticalButton>
+            )}
           </div>
 
           {/* Dark Graphite Tabular KPI Strip */}

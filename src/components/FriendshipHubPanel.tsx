@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Stamp,
   Trash2,
   Trophy,
   UserPlus,
@@ -31,9 +32,11 @@ import {
   FRIEND_GIFT_MOTIF_MAP,
   FRIEND_GIFT_SERIES_OPTIONS,
   FRIENDSHIP_MISSIONS,
+  FRIENDSHIP_SEALS,
   generateCoopBoardId,
   getDisplayFriendStreak,
   getMissionProgress,
+  getTotalFriendshipSeals,
   HIT_REACTIONS,
   MAX_COOP_CARDS_PER_MEMBER,
   MAX_COOP_MEMBERS,
@@ -83,7 +86,7 @@ export interface FriendshipHubPanelProps {
   onDismissCoopInvite: (boardId: string) => void;
   onRemoveCoopBoard: (boardId: string) => void;
   onClaimMission: (def: FriendshipMissionDef, claimKey: string) => void;
-  onApplyHeartFinish: (sourceInstanceId: string) => void;
+  onOpenStamping?: () => void;
   onInspectCard?: (card: OwnedCardInstance) => void;
 }
 
@@ -122,7 +125,7 @@ export function FriendshipHubPanel({
   onDismissCoopInvite,
   onRemoveCoopBoard,
   onClaimMission,
-  onApplyHeartFinish,
+  onOpenStamping,
   onInspectCard,
 }: FriendshipHubPanelProps) {
   const [subTab, setSubTab] = useState<CommunitySubTab>('gifts');
@@ -140,10 +143,6 @@ export function FriendshipHubPanel({
   const [coopCardSearch, setCoopCardSearch] = useState('');
   const [inviteFriendId, setInviteFriendId] = useState<string>('');
   const [copiedBoardId, setCopiedBoardId] = useState<string | null>(null);
-
-  // --- Heart finish applicator ---
-  const [pickingHeartCard, setPickingHeartCard] = useState(false);
-  const [heartSearch, setHeartSearch] = useState('');
 
   const isOnline = socialStatus === 'online';
 
@@ -219,7 +218,10 @@ export function FriendshipHubPanel({
     }).length;
   }, [missionContext]);
 
-  const heartTokens = profile.heartFinishTokens ?? 0;
+  const totalSeals = useMemo(
+    () => getTotalFriendshipSeals(profile.friendshipSeals),
+    [profile.friendshipSeals]
+  );
 
   const filteredCoopCards = useMemo(() => {
     const parsed = parseSeriesSearchQuery(coopCardSearch);
@@ -239,21 +241,6 @@ export function FriendshipHubPanel({
       })
       .slice(0, 60);
   }, [sortedOwnedCards, coopCardSearch]);
-
-  const filteredHeartCards = useMemo(() => {
-    const parsed = parseSeriesSearchQuery(heartSearch);
-    const q = parsed.textQuery.toLowerCase();
-    const base = sortedOwnedCards.filter((c) => c.finishId !== 'corazones');
-    return base
-      .filter((c) => {
-        const def = CARD_MAP[c.cardId];
-        if (!def) return false;
-        if (parsed.seriesFilter && !matchesSeriesFilter(def.series, parsed.seriesFilter)) return false;
-        if (!q) return true;
-        return def.title.toLowerCase().includes(q) || def.series.toLowerCase().includes(q);
-      })
-      .slice(0, 60);
-  }, [sortedOwnedCards, heartSearch]);
 
   const subTabs: Array<{
     id: CommunitySubTab;
@@ -1174,80 +1161,100 @@ export function FriendshipHubPanel({
       {/* 4. MISIONES DE AMISTAD */}
       {subTab === 'missions' && (
         <div className="space-y-4">
-          {heartTokens > 0 && (
-            <ChamferPanel
-              variant="dark"
-              cut="md"
-              showMarks
-              innerClassName="p-4 sm:p-5 space-y-3 border border-rose-400/70 bg-gradient-to-r from-[#4C0519] via-[#881337] to-[#4C0519]"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-rose-500/30 border border-rose-300/60 flex items-center justify-center">
-                    <Heart className="w-5 h-5 text-rose-200 fill-rose-300 animate-pulse" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h4 className="font-display text-sm sm:text-base font-bold text-white">
-                      Atelier «Corazones de Amistad» ({heartTokens} ficha{heartTokens > 1 ? 's' : ''})
-                    </h4>
-                    <p className="text-[11px] text-rose-100/90">
-                      Elige una carta de tu colección para crear una edición exclusiva con acabado Corazones.
-                    </p>
-                  </div>
+          <ChamferPanel
+            variant="dark"
+            cut="md"
+            showMarks
+            innerClassName="p-4 sm:p-5 space-y-4 border border-rose-400/50 bg-gradient-to-br from-[#211021] via-[#1B1325] to-[#111927]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-rose-500/25 border border-rose-300/50 flex items-center justify-center shrink-0">
+                  <Stamp className="w-5 h-5 text-rose-200" aria-hidden="true" />
                 </div>
+                <div>
+                  <h4 className="font-display text-sm sm:text-base font-bold text-white">
+                    Sellos de Amistad ({totalSeals})
+                  </h4>
+                  <p className="text-[11px] text-rose-100/80">
+                    Las misiones te otorgan sellos. Estámpalos en <strong>Fusión → Sellado de cartas</strong> para sustituir el acabado de cualquier carta.
+                  </p>
+                </div>
+              </div>
+              {onOpenStamping && (
                 <TacticalButton
                   type="button"
                   variant="hazard"
                   size="sm"
-                  onClick={() => setPickingHeartCard((v) => !v)}
+                  data-testid="friendship-open-stamping-btn"
+                  onClick={() => {
+                    soundEngine.playCardSnap();
+                    onOpenStamping();
+                  }}
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{pickingHeartCard ? 'Cerrar' : 'Elegir carta'}</span>
+                  <span>Ir a Sellado de cartas</span>
                 </TacticalButton>
-              </div>
-
-              {pickingHeartCard && (
-                <div className="space-y-2 pt-2 border-t border-white/15">
-                  <CardSearchInput
-                    value={heartSearch}
-                    onChange={setHeartSearch}
-                    variant="dark"
-                    placeholder="Buscar carta o escribe Serie:..."
-                  />
-                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2 max-h-56 overflow-y-auto">
-                    {filteredHeartCards.map((c) => {
-                      const def = CARD_MAP[c.cardId];
-                      return (
-                        <button
-                          key={c.instanceId}
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playRarityChime('Ultra Rara');
-                            onApplyHeartFinish(c.instanceId);
-                            setPickingHeartCard(false);
-                          }}
-                          className="p-1 chamfer-sm border border-rose-300/40 hover:border-rose-200 text-white text-left cursor-pointer"
-                        >
-                          <div className="aspect-[2.5/3.5] overflow-hidden rounded-[2px] bg-[#151B27]">
-                            {def.imageUrl ? (
-                              <img
-                                src={def.imageUrl}
-                                alt={def.title}
-                                className="w-full h-full object-cover"
-                                style={{ objectPosition: def.imagePosition ?? '50% 25%' }}
-                                loading="lazy"
-                              />
-                            ) : null}
-                          </div>
-                          <div className="text-[9.5px] font-bold truncate mt-1">{def.title}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               )}
-            </ChamferPanel>
-          )}
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {FRIENDSHIP_SEALS.map((seal) => {
+                const count = Math.max(0, Math.floor(profile.friendshipSeals?.[seal.id] ?? 0));
+                const targetFinish = FINISH_MAP[seal.finishId];
+                return (
+                  <div
+                    key={seal.id}
+                    className={`p-3 chamfer-sm border flex flex-col justify-between gap-2 transition-colors ${
+                      count > 0
+                        ? 'bg-white/10 border-white/30'
+                        : 'bg-black/25 border-white/10 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className="w-8 h-8 rounded-full flex items-center justify-center border border-white/40 shadow-inner shrink-0"
+                        style={{
+                          background: `radial-gradient(circle at 35% 30%, ${seal.glowHex}, ${seal.waxTo} 42%, ${seal.waxFrom})`,
+                        }}
+                      >
+                        {seal.symbol === 'heart' ? (
+                          <Heart className="w-4 h-4 text-white fill-white/90" aria-hidden="true" />
+                        ) : seal.symbol === 'star' ? (
+                          <Sparkles className="w-4 h-4 text-white" aria-hidden="true" />
+                        ) : (
+                          <Stamp className="w-4 h-4 text-white" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-mono-num font-bold ${
+                          count > 0
+                            ? 'bg-[#FFE600] text-[#111316]'
+                            : 'bg-white/10 text-white/60'
+                        }`}
+                      >
+                        ×{count}
+                      </span>
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-display font-bold text-white leading-tight">
+                        {seal.name}
+                      </div>
+                      <div className="text-[10px] text-white/75 truncate">
+                        {targetFinish?.name}
+                      </div>
+                      <div
+                        className="text-[9.5px] font-mono-num font-semibold"
+                        style={{ color: seal.glowHex }}
+                      >
+                        {seal.rarity}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </ChamferPanel>
 
           {(['weekly', 'milestone'] as const).map((scope) => {
             const list = FRIENDSHIP_MISSIONS.filter((m) => m.scope === scope);

@@ -2096,6 +2096,31 @@ const V2_COLLECTOR_SCALAR_ZERO: Record<string, unknown> = {
   marketLockedKeys: [],
   seenFeatureUnlocks: [],
   daglatroStats: createEmptyDaglatroStats(),
+  socialSnapshot: {
+    friendsCount: 0,
+    friendGiftsSent: 0,
+    friendGiftsOpened: 0,
+    maxGiftStreak: 0,
+    guestbookNotesSent: 0,
+    reactionsSentTotal: 0,
+    exploreCount: 0,
+    coopCardsCount: 0,
+    missionsClaimedCount: 0,
+    sealsStampedCount: 0,
+  },
+  menuFunStats: {
+    themeToggleCount: 0,
+    muteToggleCount: 0,
+    logoBoopCount: 0,
+    versionHistoryRead: false,
+    versionBackdropViewed: false,
+    navTabsVisited: [],
+    rapidNavBestCount: 0,
+    creditsReadCount: 0,
+    helpOpenedCount: 0,
+    everBrokeAfterPacks: false,
+    multiPackUsed: false,
+  },
 };
 
 const V2_EXPEDITION_ZERO: Record<string, unknown> = {

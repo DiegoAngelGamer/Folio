@@ -47,6 +47,35 @@ interface SocketMeta {
   windowStart: number;
 }
 
+export interface DevSocialAccountSummary {
+  playerId: string;
+  username: string;
+  lastSeenAt: number;
+  online: boolean;
+  friendCount: number;
+  approxBytes: number;
+}
+
+export interface DevSocialStoreStats {
+  accountCount: number;
+  onlineCount: number;
+  storeBytes: number;
+  maxProfiles: number;
+}
+
+export interface DevSocialDeleteResult {
+  deleted: boolean;
+  playerId: string;
+  disconnectedSockets: number;
+  removedFriendLinks: number;
+}
+
+export interface SocialAdminApi {
+  listAccounts: () => DevSocialAccountSummary[];
+  getStoreStats: () => DevSocialStoreStats;
+  deleteAccount: (rawPlayerId: string) => DevSocialDeleteResult;
+}
+
 function hashSecret(secret: string): string {
   return crypto.createHash('sha256').update(secret).digest('hex');
 }
@@ -656,8 +685,145 @@ export function attachSocialWebSocketServer(
   }, 60 * 1000);
   cleanupInterval.unref();
 
+  const getStoreBytes = (): number => {
+    try {
+      if (fs.existsSync(storePath)) {
+        return fs.statSync(storePath).size;
+      }
+    } catch {
+      // Ignore stat errors
+    }
+    return 0;
+  };
+
+  const getStoreStats = (): DevSocialStoreStats => {
+    let onlineCount = 0;
+    for (const playerId of players.keys()) {
+      if (isPlayerOnline(playerId)) onlineCount++;
+    }
+    return {
+      accountCount: players.size,
+      onlineCount,
+      storeBytes: getStoreBytes(),
+      maxProfiles: MAX_STORED_PROFILES,
+    };
+  };
+
+  const listAccounts = (): DevSocialAccountSummary[] => {
+    const rows: DevSocialAccountSummary[] = [];
+    for (const entry of players.values()) {
+      let approxBytes = 0;
+      try {
+        approxBytes = Buffer.byteLength(JSON.stringify(entry), 'utf8');
+      } catch {
+        approxBytes = 0;
+      }
+      rows.push({
+        playerId: entry.playerId,
+        username: entry.profile.username || entry.playerId,
+        lastSeenAt: entry.lastSeenAt,
+        online: isPlayerOnline(entry.playerId),
+        friendCount: Object.keys(entry.friends).length,
+        approxBytes,
+      });
+    }
+    rows.sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+    return rows;
+  };
+
+  const deleteAccount = (rawPlayerId: string): DevSocialDeleteResult => {
+    const playerId = normalizeFriendCode(rawPlayerId || '');
+    if (!playerId || !isValidFriendCode(playerId)) {
+      return {
+        deleted: false,
+        playerId: playerId || '',
+        disconnectedSockets: 0,
+        removedFriendLinks: 0,
+      };
+    }
+
+    const entry = players.get(playerId);
+    if (!entry) {
+      return {
+        deleted: false,
+        playerId,
+        disconnectedSockets: 0,
+        removedFriendLinks: 0,
+      };
+    }
+
+    let removedFriendLinks = 0;
+
+    // Remove outgoing friend links from reverse index
+    for (const friendId of Object.keys(entry.friends)) {
+      unindexFriendLink(playerId, friendId);
+      removedFriendLinks++;
+    }
+
+    // Remove incoming friend references from other players and notify online watchers
+    const watchers = reverseFriends.get(playerId);
+    if (watchers) {
+      for (const watcherId of Array.from(watchers)) {
+        const watcher = players.get(watcherId);
+        if (watcher && watcher.friends[playerId] !== undefined) {
+          delete watcher.friends[playerId];
+          removedFriendLinks++;
+          sendToPlayer(watcherId, { type: 'friend_removed', playerId });
+        }
+      }
+      reverseFriends.delete(playerId);
+    }
+
+    // Remove any pending trade invites involving this account
+    for (const [inviteId, inv] of pendingInvites.entries()) {
+      if (inv.fromId === playerId || inv.toId === playerId) {
+        pendingInvites.delete(inviteId);
+      }
+    }
+
+    // Delete account record before disconnecting sockets to avoid racing detachSocket
+    players.delete(playerId);
+
+    // Detach and close all active WebSockets for this account
+    let disconnectedSockets = 0;
+    const activeSockets = socketsByPlayer.get(playerId);
+    if (activeSockets) {
+      socketsByPlayer.delete(playerId);
+      for (const sock of Array.from(activeSockets)) {
+        const meta = socketMeta.get(sock);
+        if (meta) meta.playerId = null;
+        disconnectedSockets++;
+        try {
+          sock.close(4001, 'Account removed');
+        } catch {
+          try {
+            sock.terminate();
+          } catch {
+            // Ignore termination errors
+          }
+        }
+      }
+    }
+
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    flushStoreNow();
+
+    return {
+      deleted: true,
+      playerId,
+      disconnectedSockets,
+      removedFriendLinks,
+    };
+  };
+
   return {
     wss,
+    listAccounts,
+    getStoreStats,
+    deleteAccount,
     close: () => {
       clearInterval(cleanupInterval);
       if (persistTimer) {

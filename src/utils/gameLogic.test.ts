@@ -50,7 +50,9 @@ import {
   pickCardForFinish,
   PIRATE_TOKEN_BASE_CHANCE,
   PIRATE_TOKEN_IMAGE_URL,
+  RAPID_NAV_WINDOW_MS,
   recordPirateTokenFound,
+  recordRapidNavVisit,
   rollMultiPackOutcomes,
   rollPack,
   isSecretPablerichiCode,
@@ -60,6 +62,7 @@ import {
   SECRET_DDLC_CARD_ID,
   shouldTriggerGoldenEvent,
   toggleMarketLockKey,
+  type RapidNavVisitEntry,
 } from './gameLogic';
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
@@ -1699,7 +1702,18 @@ test('Christmas Event window covers Dec 18 through Jan 6 across year boundary an
   assert.ok(ALL_PACKS.some((p) => p.id === 'navideno-poke-balatro'));
   assert.deepEqual(
     LIMITED_FINISHES.map((f) => f.id),
-    ['oro-macizo', 'tallado-madera', 'bajo-cero', 'nevada', 'navidena', 'fuegos-artificiales', 'corazones']
+    [
+      'oro-macizo',
+      'tallado-madera',
+      'bajo-cero',
+      'nevada',
+      'navidena',
+      'fuegos-artificiales',
+      'corazones',
+      'lazo-carmesi',
+      'petalo-sakura',
+      'constelacion-duo',
+    ]
   );
   assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['bajo-cero'].order);
   assert.ok(FINISH_MAP['tallado-madera'].order < FINISH_MAP['nevada'].order);
@@ -2062,7 +2076,15 @@ test('new humorous achievements and Smiley Face DAGlatro achievements unlock acc
   assert.equal(verity?.title, "It's Verity!");
   assert.equal(verity?.description, 'Oh, oui oui oui... it is Paris, merci.');
 
-  const validCategories = new Set(['sobres', 'coleccion', 'acabados', 'archivo', 'modos', 'humor']);
+  const validCategories = new Set([
+    'sobres',
+    'coleccion',
+    'acabados',
+    'archivo',
+    'social',
+    'modos',
+    'humor',
+  ]);
   for (const ach of ACHIEVEMENTS) {
     assert.ok(validCategories.has(getAchievementCategory(ach)), `Invalid category for ${ach.id}`);
     assert.ok(ach.rewardCoins > 0 && ach.rewardCoins <= 240, `Out-of-range reward for ${ach.id}: ${ach.rewardCoins}`);
@@ -2480,10 +2502,171 @@ test("Hell's Paradise (Jigokuraku) integrates pack, thermochromic Gabimaru (E), 
   assert.ok(rewards.totalCoins > 0);
 });
 
+test('Social achievements categorize cleanly and unlock retroactively from pre-update profile, cards, trades, and synced social snapshot', () => {
+  const socialAchs = ACHIEVEMENTS.filter((a) => a.id.startsWith('ach-social-'));
+  assert.ok(socialAchs.length >= 12);
+  for (const ach of socialAchs) {
+    assert.equal(getAchievementCategory(ach), 'social', `Expected ${ach.id} in social category`);
+  }
 
+  // Retroactive unlock directly from existing pre-update profile, sealed card finish, and trades (even before socialSnapshot)
+  const preUpdateBase = createInitialCollectorState();
+  const sealedCard = createCardInstance('xb-pyra', 'lazo-carmesi', () => 0.42);
+  const preUpdateState = {
+    ...preUpdateBase,
+    tradesCompleted: 3,
+    cards: [...preUpdateBase.cards, sealedCard],
+    profile: {
+      playerId: 'dag-test',
+      username: 'Tester',
+      bio: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      avatar: null,
+      featuredCardInstanceId: null,
+      visibility: {
+        showBio: true,
+        showFeaturedCard: true,
+        showFavorites: true,
+        showShowcase: true,
+        visibleStats: {
+          uniqueCards: true,
+          totalCards: true,
+          packsOpened: true,
+          coins: true,
+          achievements: true,
+          expeditions: true,
+          normalBookPct: true,
+          pokemonBookPct: true,
+          finishesDiscovered: true,
+          optimalCards: true,
+          mythicCount: true,
+          duplicatesSold: true,
+          daglatroRunsPlayed: true,
+          daglatroRunsWon: true,
+          daglatroBestScore: true,
+          daglatroHighestAnte: true,
+        },
+      },
+      friendGiftsSent: 2,
+      friendGiftsOpened: 3,
+      friendGiftStreak: 3,
+      guestbookNotesSent: 1,
+      reactionsSent: 5,
+      exploreCount: 3,
+    },
+    socialSnapshot: {
+      friendsCount: 3,
+      coopCardsCount: 2,
+      missionsClaimedCount: 3,
+    },
+  };
 
+  const unlocked = evaluateNewAchievements(preUpdateState);
+  for (const expectedId of socialAchs.map((a) => a.id)) {
+    assert.ok(unlocked.includes(expectedId), `Expected retroactive social achievement ${expectedId}`);
+  }
+});
 
+test('Menu-fooling and meme achievements unlock retroactively and on playful menu interactions', () => {
+  // Collect cards across 10 distinct series + 3 friendship finishes
+  const pickedSeries = new Set<string>();
+  const tenSeriesCards: ReturnType<typeof createCardInstance>[] = [];
+  for (const card of ALL_COLLECTIBLE_CARDS) {
+    if (pickedSeries.has(card.series)) continue;
+    pickedSeries.add(card.series);
+    const finishId =
+      tenSeriesCards.length < 2
+        ? ('corazones' as const)
+        : tenSeriesCards.length === 2
+        ? ('petalo-sakura' as const)
+        : card.defaultFinishId;
+    tenSeriesCards.push(createCardInstance(card.id, finishId, () => 0.35));
+    if (pickedSeries.size >= 10) break;
+  }
+  assert.equal(pickedSeries.size, 10);
 
+  const funState = {
+    ...createInitialCollectorState(),
+    coins: 20,
+    packsOpened: 120,
+    duplicatesSold: 50,
+    cards: tenSeriesCards,
+    menuFunStats: {
+      themeToggleCount: 6,
+      muteToggleCount: 6,
+      logoBoopCount: 7,
+      versionHistoryRead: true,
+      versionBackdropViewed: true,
+      navTabsVisited: ['packs', 'collection', 'album', 'market', 'fusion', 'expedition'],
+      rapidNavBestCount: 6,
+      creditsReadCount: 1,
+      helpOpenedCount: 2,
+    },
+  };
 
+  const unlockedFun = evaluateNewAchievements(funState);
+  for (const expectedId of [
+    'ach-menu-theme-rave',
+    'ach-menu-dj-mute',
+    'ach-menu-logo-boop',
+    'ach-menu-indecisive-tab',
+    'ach-menu-version-nostalgia',
+    'ach-menu-curious-reader',
+    'ach-meme-broke-zero',
+    'ach-meme-multiverse-tourist',
+    'ach-meme-friendship-is-magic',
+    'ach-meme-multi-pack-brrr',
+    'ach-meme-dupes-vendor',
+  ]) {
+    assert.ok(unlockedFun.includes(expectedId), `Expected ${expectedId} to unlock`);
+    assert.equal(
+      getAchievementCategory(ACHIEVEMENTS.find((a) => a.id === expectedId)!),
+      'humor'
+    );
+  }
 
+  const whaleUnlocked = evaluateNewAchievements({
+    ...createInitialCollectorState(),
+    coins: 15000,
+  });
+  assert.ok(whaleUnlocked.includes('ach-meme-wallet-whale'));
+});
 
+test('ach-menu-indecisive-tab requires 6 distinct sections within strictly less than 10 seconds', () => {
+  // Slow navigation across 6 tabs without rapid window should not unlock
+  const slowState = {
+    ...createInitialCollectorState(),
+    menuFunStats: {
+      navTabsVisited: ['packs', 'collection', 'album', 'market', 'fusion', 'expedition'],
+      rapidNavBestCount: 5,
+    },
+  };
+  assert.ok(!evaluateNewAchievements(slowState).includes('ach-menu-indecisive-tab'));
+  assert.equal(getAchievementProgress(slowState, 'menuNavTabsVisitedCount'), 5);
+
+  // Sliding window: 6 distinct sections at t=0..9500ms (< 10_000ms) yields 6
+  let history: RapidNavVisitEntry[] = [];
+  let count = 0;
+  const rapidTabs = ['packs', 'collection', 'album', 'market', 'fusion', 'expedition'];
+  for (let i = 0; i < rapidTabs.length; i += 1) {
+    const res = recordRapidNavVisit(history, rapidTabs[i], 1000 + i * 1800);
+    history = res.nextHistory;
+    count = res.distinctCount;
+  }
+  assert.equal(count, 6);
+
+  // Sliding window: visiting the 6th tab at >= 10_000ms drops the first tab
+  let timedOutHistory: RapidNavVisitEntry[] = [];
+  for (let i = 0; i < 5; i += 1) {
+    timedOutHistory = recordRapidNavVisit(timedOutHistory, rapidTabs[i], 1000 + i * 500).nextHistory;
+  }
+  const expiredRes = recordRapidNavVisit(timedOutHistory, 'expedition', 1000 + RAPID_NAV_WINDOW_MS);
+  assert.equal(expiredRes.distinctCount, 5);
+
+  // Previously unlocked achievement remains unlocked even without rapidNavBestCount
+  const legacyUnlocked = {
+    ...createInitialCollectorState(),
+    unlockedAchievements: ['ach-menu-indecisive-tab'],
+  };
+  assert.equal(getAchievementProgress(legacyUnlocked, 'menuNavTabsVisitedCount'), 6);
+});

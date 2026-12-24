@@ -29,6 +29,9 @@ export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
   'fuegos-artificiales': 25,
   'tallado-madera': 26,
   corazones: 27,
+  'lazo-carmesi': 28,
+  'petalo-sakura': 29,
+  'constelacion-duo': 30,
 };
 
 export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {

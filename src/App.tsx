@@ -44,10 +44,12 @@ import type { FullGameSavePayload } from './utils/saveCodec';
 import type {
   CollectorState,
   FinishId,
+  FriendshipSealId,
   OwnedCardInstance,
   PackSpec,
   PackTokenDrop,
   PlayerProfileState,
+  SocialAchievementSnapshot,
 } from './types/cards';
 import {
   acknowledgeAlertIds,
@@ -97,11 +99,13 @@ import {
   isDaglatroUnlocked,
   PABLERICHI_GIFT_CARD_ID,
   recordPirateTokenFound,
+  recordRapidNavVisit,
   rollPack,
   SANTA_EVENT_DURATION_MS,
   shouldTriggerGoldenEvent,
   toggleMarketLockKey,
   type GoldenEventExtensionResult,
+  type RapidNavVisitEntry,
 } from './utils/gameLogic';
 import { syncShowcaseSlotsFromConfig } from './utils/showcaseLogic';
 import {
@@ -193,6 +197,7 @@ import {
   canSendGiftToFriendToday,
   computeNextGiftStreak,
   FRIENDSHIP_MISSIONS,
+  FRIENDSHIP_SEAL_MAP,
   getMissionProgress,
   isHitWorthyPull,
   rollFriendPackCards,
@@ -312,6 +317,10 @@ function FolioStudioApp() {
   });
   const [activeNav, setActiveNav] = useState<NavSection>('packs');
   const [albumInitialMode, setAlbumInitialMode] = useState<'album' | 'showcase'>('album');
+  const [fusionModeJump, setFusionModeJump] = useState<{
+    mode: 'standard' | 'prodigious' | 'stamping';
+    nonce: number;
+  }>({ mode: 'standard', nonce: 0 });
   const [collectionTabKey, setCollectionTabKey] = useState<'cards' | 'wildcard' | 'stats'>('cards');
   const [muted, setMuted] = useState(false);
   const [christmasMusicEnabled, setChristmasMusicEnabled] = useState(false);
@@ -417,11 +426,6 @@ function FolioStudioApp() {
       ? getExpeditionLifecycleKey(expeditionState.activeExpedition)
       : null
   );
-
-  const openSectionHelp = useCallback((section: HelpSectionId) => {
-    soundEngine.playUiSwitch('tab');
-    setActiveHelpSection(section);
-  }, []);
 
   useEffect(() => {
     if (!shouldAutoOpenSectionHelp(entered, isPackOpening, activeNav, seenHelpSections)) {
@@ -826,7 +830,19 @@ function FolioStudioApp() {
   const commitState = useCallback(
     (updater: (prev: CollectorState) => CollectorState) => {
       setState((prev) => {
-        const draft = updater(prev);
+        const rawDraft = updater(prev);
+        const draft: CollectorState =
+          rawDraft.packsOpened >= 5 &&
+          rawDraft.coins < 50 &&
+          !rawDraft.menuFunStats?.everBrokeAfterPacks
+            ? {
+                ...rawDraft,
+                menuFunStats: {
+                  ...(rawDraft.menuFunStats ?? {}),
+                  everBrokeAfterPacks: true,
+                },
+              }
+            : rawDraft;
         const bookEval = evaluateBookCompletionRewards(
           BOOK_SERIES,
           draft.cards,
@@ -881,6 +897,21 @@ function FolioStudioApp() {
       });
     },
     []
+  );
+
+  const openSectionHelp = useCallback(
+    (section: HelpSectionId) => {
+      soundEngine.playUiSwitch('tab');
+      setActiveHelpSection(section);
+      commitState((prev) => ({
+        ...prev,
+        menuFunStats: {
+          ...(prev.menuFunStats ?? {}),
+          helpOpenedCount: (prev.menuFunStats?.helpOpenedCount ?? 0) + 1,
+        },
+      }));
+    },
+    [commitState]
   );
 
   // Trigger audio/toast side effects cleanly outside React state updaters (held while pack is opening)
@@ -956,10 +987,12 @@ function FolioStudioApp() {
     );
     const needsExpeditionSync = expCompleted > (state.expeditionsCompleted ?? 0);
     const milestoneCheck = evaluateMilestoneProdigiousCards(state);
+    const missingAchCheck = evaluateNewAchievements(state);
     if (
       check.newlyClaimedKeys.length > 0 ||
       needsExpeditionSync ||
-      milestoneCheck.grantedCardIds.length > 0
+      milestoneCheck.grantedCardIds.length > 0 ||
+      missingAchCheck.length > 0
     ) {
       commitState((prev) =>
         needsExpeditionSync
@@ -987,9 +1020,9 @@ function FolioStudioApp() {
     showToast(`¡50 logros alcanzados! Lenticular Prodigiosa desbloqueada: ${titles}`);
   }, [state.grantedMilestoneCards, isPackOpening, showToast]);
 
-  // Achievement unlock notification toast (held until pack is completely opened)
+  // Achievement unlock notification toast (held until entered studio and pack is completely opened)
   useEffect(() => {
-    if (isPackOpening) return;
+    if (!entered || isPackOpening) return;
     const prevSet = new Set(prevUnlockedAchRef.current);
     const current = state.unlockedAchievements;
     prevUnlockedAchRef.current = current;
@@ -1019,7 +1052,7 @@ function FolioStudioApp() {
     achToastTimerRef.current = window.setTimeout(() => {
       setAchievementToast(null);
     }, 5200);
-  }, [state.unlockedAchievements, isPackOpening]);
+  }, [entered, state.unlockedAchievements, isPackOpening]);
 
   useEffect(() => {
     return () => clearTimeout(achToastTimerRef.current);
@@ -1206,6 +1239,24 @@ function FolioStudioApp() {
     soundEngine.playRarityChime('Mítica');
     setInspectingCard(targetCard);
   }, [state.cards]);
+
+  const handleGrantDevCards = useCallback(
+    (cardId: string, finishId: FinishId, count: number) => {
+      const def = CARD_MAP[cardId];
+      if (!def || !FINISH_MAP[finishId]) return;
+      const safeCount = Math.max(1, Math.min(10, Math.round(count)));
+      const minted: OwnedCardInstance[] = [];
+      for (let i = 0; i < safeCount; i++) {
+        minted.push(createCardInstance(cardId, finishId));
+      }
+      commitState((prev) => ({
+        ...prev,
+        cards: [...minted, ...prev.cards],
+      }));
+      showToast(`Añadida ×${safeCount}: ${def.title} (${FINISH_MAP[finishId].name})`);
+    },
+    [commitState, showToast]
+  );
 
   // Launch Santa's Gift cleanly once pack/token pullout reveal closes
   useEffect(() => {
@@ -1673,6 +1724,18 @@ function FolioStudioApp() {
         const nextTitles = def.reward.titleId
           ? Array.from(new Set([...(p.unlockedTitleIds ?? []), def.reward.titleId]))
           : p.unlockedTitleIds;
+        const nextSeals: Partial<Record<FriendshipSealId, number>> = {
+          ...(p.friendshipSeals ?? {}),
+        };
+        if (def.reward.sealRewards) {
+          for (const [sealId, qty] of Object.entries(def.reward.sealRewards)) {
+            const amount = Math.max(0, Math.floor(qty ?? 0));
+            if (amount > 0) {
+              const key = sealId as FriendshipSealId;
+              nextSeals[key] = (nextSeals[key] ?? 0) + amount;
+            }
+          }
+        }
         return {
           ...prev,
           coins: prev.coins + (def.reward.coins ?? 0),
@@ -1681,7 +1744,7 @@ function FolioStudioApp() {
             unlockedThemeIds: nextThemes,
             unlockedFrameIds: nextFrames,
             unlockedTitleIds: nextTitles,
-            heartFinishTokens: (p.heartFinishTokens ?? 0) + (def.reward.heartFinishTokens ?? 0),
+            friendshipSeals: nextSeals,
           },
         };
       });
@@ -1690,43 +1753,73 @@ function FolioStudioApp() {
     [social, commitState, showToast]
   );
 
-  const handleApplyHeartFinish = useCallback(
-    (sourceInstanceId: string) => {
-      const source = state.cards.find((c) => c.instanceId === sourceInstanceId);
-      if (!source || (currentProfile.heartFinishTokens ?? 0) <= 0) return;
-      const def = CARD_MAP[source.cardId];
-      const newCard: OwnedCardInstance = {
-        instanceId: `hr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        cardId: source.cardId,
-        finishId: 'corazones',
-        serial: source.serial,
-        pulledAt: new Date().toISOString(),
-      };
+  const handleStampCardWithSeal = useCallback(
+    (instanceId: string, sealId: FriendshipSealId): boolean => {
+      const seal = FRIENDSHIP_SEAL_MAP[sealId];
+      if (!seal) return false;
+      const source = state.cards.find((c) => c.instanceId === instanceId);
+      const sourceDef = source ? CARD_MAP[source.cardId] : undefined;
+      if (!source || !sourceDef || sourceDef.isPrivateGift || source.finishId === seal.finishId) {
+        return false;
+      }
+      const available = Math.max(0, Math.floor(currentProfile.friendshipSeals?.[sealId] ?? 0));
+      if (available <= 0) return false;
+
+      const def = sourceDef;
+      const nextFinish = FINISH_MAP[seal.finishId];
+      let committed = false;
       commitState((prev) => {
         const p = ensurePlayerProfile(prev.profile, loadTradeDisplayName());
-        const tokens = Math.max(0, p.heartFinishTokens ?? 0);
-        if (tokens <= 0) return prev;
+        const currentQty = Math.max(0, Math.floor(p.friendshipSeals?.[sealId] ?? 0));
+        const idx = prev.cards.findIndex((c) => c.instanceId === instanceId);
+        if (currentQty <= 0 || idx < 0) return prev;
+        const target = prev.cards[idx];
+        const targetDef = CARD_MAP[target.cardId];
+        if (!targetDef || targetDef.isPrivateGift || target.finishId === seal.finishId) return prev;
+        const nextCards = [...prev.cards];
+        nextCards[idx] = {
+          ...target,
+          finishId: seal.finishId,
+        };
+        const nextSeals: Partial<Record<FriendshipSealId, number>> = {
+          ...(p.friendshipSeals ?? {}),
+          [sealId]: Math.max(0, currentQty - 1),
+        };
+        committed = true;
         return {
           ...prev,
-          cards: [...prev.cards, newCard],
+          cards: nextCards,
           profile: {
             ...p,
-            heartFinishTokens: tokens - 1,
+            friendshipSeals: nextSeals,
+          },
+          socialSnapshot: {
+            ...(prev.socialSnapshot ?? {}),
+            sealsStampedCount: (prev.socialSnapshot?.sealsStampedCount ?? 0) + 1,
           },
         };
       });
+
+      if (!committed) return false;
       if (def) {
-        showToast(`¡${def.title} ahora tiene una edición Corazones de Amistad!`);
+        showToast(`¡${def.title} ahora tiene acabado ${nextFinish.name}!`);
         void social.publishHit(
           'pull',
-          `Creó una edición Corazones de Amistad de ${def.title}`,
-          newCard.cardId,
-          'corazones'
+          `Selló a ${def.title} con ${seal.name} (${nextFinish.name})`,
+          def.id,
+          seal.finishId
         );
       }
+      return true;
     },
-    [state.cards, currentProfile.heartFinishTokens, commitState, showToast, social]
+    [state.cards, currentProfile.friendshipSeals, commitState, showToast, social]
   );
+
+  const handleOpenStampingFromCommunity = useCallback(() => {
+    setSaveLoadOpen(false);
+    setFusionModeJump((prev) => ({ mode: 'stamping', nonce: prev.nonce + 1 }));
+    setActiveNav('fusion');
+  }, []);
 
   const communityBadgeCount = useMemo(() => {
     let myCoopCards = 0;
@@ -1757,6 +1850,196 @@ function FolioStudioApp() {
     currentProfile.friendGiftStreak,
     currentProfile.guestbookNotesSent,
   ]);
+
+  // Continuous & retroactive monotonic sync of persisted Social Hub + Menu Fun stats into CollectorState
+  useEffect(() => {
+    const myId = currentProfile.playerId;
+    let maxStreak = currentProfile.friendGiftStreak ?? 0;
+    for (const entry of Object.values(social.giftStreakByFriend)) {
+      if (entry && entry.streak > maxStreak) {
+        maxStreak = entry.streak;
+      }
+    }
+
+    let coopCards = 0;
+    for (const board of Object.values(social.coopBoards)) {
+      coopCards += board.members[myId]?.cards.length ?? 0;
+    }
+
+    let profileRxSentCount = 0;
+    for (const arr of Object.values(social.sentReactionsByTarget)) {
+      profileRxSentCount += Array.isArray(arr) ? arr.length : 0;
+    }
+    let hitRxSentCount = 0;
+    for (const byPlayer of Object.values(social.hitReactionsByHit)) {
+      const mine = byPlayer?.[myId];
+      if (Array.isArray(mine)) {
+        hitRxSentCount += mine.length;
+      }
+    }
+
+    const desiredSocial: Required<SocialAchievementSnapshot> = {
+      friendsCount: Math.max(state.socialSnapshot?.friendsCount ?? 0, social.friends.length),
+      friendGiftsSent: Math.max(
+        state.socialSnapshot?.friendGiftsSent ?? 0,
+        currentProfile.friendGiftsSent ?? 0,
+        Object.keys(social.giftStreakByFriend).length
+      ),
+      friendGiftsOpened: Math.max(
+        state.socialSnapshot?.friendGiftsOpened ?? 0,
+        currentProfile.friendGiftsOpened ?? 0,
+        social.openedGiftIds.length
+      ),
+      maxGiftStreak: Math.max(state.socialSnapshot?.maxGiftStreak ?? 0, maxStreak),
+      guestbookNotesSent: Math.max(
+        state.socialSnapshot?.guestbookNotesSent ?? 0,
+        currentProfile.guestbookNotesSent ?? 0,
+        Object.keys(social.sentGuestbookWeekByTarget).length
+      ),
+      reactionsSentTotal: Math.max(
+        state.socialSnapshot?.reactionsSentTotal ?? 0,
+        currentProfile.reactionsSent ?? 0,
+        profileRxSentCount + hitRxSentCount
+      ),
+      exploreCount: Math.max(
+        state.socialSnapshot?.exploreCount ?? 0,
+        currentProfile.exploreCount ?? 0
+      ),
+      coopCardsCount: Math.max(state.socialSnapshot?.coopCardsCount ?? 0, coopCards),
+      missionsClaimedCount: Math.max(
+        state.socialSnapshot?.missionsClaimedCount ?? 0,
+        social.claimedMissionKeys.length
+      ),
+      sealsStampedCount: Math.max(
+        state.socialSnapshot?.sealsStampedCount ?? 0,
+        state.cards.filter(
+          (c) =>
+            c.finishId === 'lazo-carmesi' ||
+            c.finishId === 'petalo-sakura' ||
+            c.finishId === 'constelacion-duo'
+        ).length
+      ),
+    };
+
+    const curS = state.socialSnapshot ?? {};
+    const socialChanged =
+      (curS.friendsCount ?? 0) < desiredSocial.friendsCount ||
+      (curS.friendGiftsSent ?? 0) < desiredSocial.friendGiftsSent ||
+      (curS.friendGiftsOpened ?? 0) < desiredSocial.friendGiftsOpened ||
+      (curS.maxGiftStreak ?? 0) < desiredSocial.maxGiftStreak ||
+      (curS.guestbookNotesSent ?? 0) < desiredSocial.guestbookNotesSent ||
+      (curS.reactionsSentTotal ?? 0) < desiredSocial.reactionsSentTotal ||
+      (curS.exploreCount ?? 0) < desiredSocial.exploreCount ||
+      (curS.coopCardsCount ?? 0) < desiredSocial.coopCardsCount ||
+      (curS.missionsClaimedCount ?? 0) < desiredSocial.missionsClaimedCount ||
+      (curS.sealsStampedCount ?? 0) < desiredSocial.sealsStampedCount;
+
+    const curFun = state.menuFunStats ?? {};
+    const nextHelpOpened = Math.max(curFun.helpOpenedCount ?? 0, seenHelpSections.length);
+    const nextTabs = entered
+      ? Array.from(new Set([...(curFun.navTabsVisited ?? []), activeNav]))
+      : curFun.navTabsVisited ?? [];
+    const nextBroke = Boolean(curFun.everBrokeAfterPacks) || (state.packsOpened >= 5 && state.coins < 50);
+    const nextMultiPack = Boolean(curFun.multiPackUsed) || state.packsOpened >= 120;
+
+    const funChanged =
+      nextHelpOpened > (curFun.helpOpenedCount ?? 0) ||
+      nextTabs.length > (curFun.navTabsVisited ?? []).length ||
+      nextBroke !== Boolean(curFun.everBrokeAfterPacks) ||
+      nextMultiPack !== Boolean(curFun.multiPackUsed);
+
+    if (!socialChanged && !funChanged) {
+      if (entered && evaluateNewAchievements(state).length > 0) {
+        commitState((prev) => prev);
+      }
+      return;
+    }
+
+    commitState((prev) => {
+      const pCur = prev.socialSnapshot ?? {};
+      const fCur = prev.menuFunStats ?? {};
+      return {
+        ...prev,
+        socialSnapshot: {
+          friendsCount: Math.max(pCur.friendsCount ?? 0, desiredSocial.friendsCount),
+          friendGiftsSent: Math.max(pCur.friendGiftsSent ?? 0, desiredSocial.friendGiftsSent),
+          friendGiftsOpened: Math.max(pCur.friendGiftsOpened ?? 0, desiredSocial.friendGiftsOpened),
+          maxGiftStreak: Math.max(pCur.maxGiftStreak ?? 0, desiredSocial.maxGiftStreak),
+          guestbookNotesSent: Math.max(pCur.guestbookNotesSent ?? 0, desiredSocial.guestbookNotesSent),
+          reactionsSentTotal: Math.max(pCur.reactionsSentTotal ?? 0, desiredSocial.reactionsSentTotal),
+          exploreCount: Math.max(pCur.exploreCount ?? 0, desiredSocial.exploreCount),
+          coopCardsCount: Math.max(pCur.coopCardsCount ?? 0, desiredSocial.coopCardsCount),
+          missionsClaimedCount: Math.max(pCur.missionsClaimedCount ?? 0, desiredSocial.missionsClaimedCount),
+          sealsStampedCount: Math.max(pCur.sealsStampedCount ?? 0, desiredSocial.sealsStampedCount),
+        },
+        menuFunStats: {
+          ...fCur,
+          helpOpenedCount: Math.max(fCur.helpOpenedCount ?? 0, nextHelpOpened),
+          navTabsVisited: Array.from(new Set([...(fCur.navTabsVisited ?? []), ...nextTabs])),
+          everBrokeAfterPacks: Boolean(fCur.everBrokeAfterPacks) || nextBroke,
+          multiPackUsed: Boolean(fCur.multiPackUsed) || nextMultiPack,
+        },
+      };
+    });
+  }, [
+    entered,
+    activeNav,
+    seenHelpSections.length,
+    currentProfile.playerId,
+    currentProfile.friendGiftsSent,
+    currentProfile.friendGiftsOpened,
+    currentProfile.friendGiftStreak,
+    currentProfile.guestbookNotesSent,
+    currentProfile.reactionsSent,
+    currentProfile.exploreCount,
+    social.friends.length,
+    social.giftStreakByFriend,
+    social.openedGiftIds.length,
+    social.sentGuestbookWeekByTarget,
+    social.sentReactionsByTarget,
+    social.hitReactionsByHit,
+    social.coopBoards,
+    social.claimedMissionKeys.length,
+    state,
+    commitState,
+  ]);
+
+  const rapidNavWindowRef = useRef<RapidNavVisitEntry[]>([]);
+  const rapidNavBestRef = useRef(state.menuFunStats?.rapidNavBestCount ?? 0);
+  const lastRapidNavEpochRef = useRef(resetEpoch);
+  useEffect(() => {
+    rapidNavBestRef.current = state.menuFunStats?.rapidNavBestCount ?? 0;
+  }, [state.menuFunStats?.rapidNavBestCount]);
+
+  useEffect(() => {
+    if (lastRapidNavEpochRef.current !== resetEpoch) {
+      lastRapidNavEpochRef.current = resetEpoch;
+      rapidNavWindowRef.current = [];
+    }
+    if (!entered) {
+      rapidNavWindowRef.current = [];
+      return;
+    }
+    const { nextHistory, distinctCount } = recordRapidNavVisit(
+      rapidNavWindowRef.current,
+      activeNav,
+      Date.now()
+    );
+    rapidNavWindowRef.current = nextHistory;
+    if (distinctCount <= rapidNavBestRef.current || rapidNavBestRef.current >= 6) return;
+    commitState((prev) => {
+      const fCur = prev.menuFunStats ?? {};
+      const nextBest = Math.min(6, Math.max(fCur.rapidNavBestCount ?? 0, distinctCount));
+      if (nextBest <= (fCur.rapidNavBestCount ?? 0)) return prev;
+      return {
+        ...prev,
+        menuFunStats: {
+          ...fCur,
+          rapidNavBestCount: nextBest,
+        },
+      };
+    });
+  }, [entered, activeNav, resetEpoch, commitState]);
 
   const handleOpenFriendProfile = useCallback(
     (friend: FriendRecord) => {
@@ -2181,6 +2464,13 @@ function FolioStudioApp() {
     const next = !muted;
     setMuted(next);
     soundEngine.setMuted(next);
+    commitState((prev) => ({
+      ...prev,
+      menuFunStats: {
+        ...(prev.menuFunStats ?? {}),
+        muteToggleCount: (prev.menuFunStats?.muteToggleCount ?? 0) + 1,
+      },
+    }));
   };
 
   const handleToggleChristmasMusic = () => {
@@ -2212,7 +2502,63 @@ function FolioStudioApp() {
   const handleToggleTheme = () => {
     soundEngine.playUiSwitch('toggle');
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    commitState((prev) => ({
+      ...prev,
+      menuFunStats: {
+        ...(prev.menuFunStats ?? {}),
+        themeToggleCount: (prev.menuFunStats?.themeToggleCount ?? 0) + 1,
+      },
+    }));
   };
+
+  const handleLogoBoop = useCallback(() => {
+    soundEngine.playUiSwitch('tab');
+    commitState((prev) => ({
+      ...prev,
+      menuFunStats: {
+        ...(prev.menuFunStats ?? {}),
+        logoBoopCount: (prev.menuFunStats?.logoBoopCount ?? 0) + 1,
+      },
+    }));
+  }, [commitState]);
+
+  const handleVersionOlderRead = useCallback(() => {
+    commitState((prev) => {
+      if (prev.menuFunStats?.versionHistoryRead) return prev;
+      return {
+        ...prev,
+        menuFunStats: {
+          ...(prev.menuFunStats ?? {}),
+          versionHistoryRead: true,
+        },
+      };
+    });
+  }, [commitState]);
+
+  const handleVersionBackdropInspected = useCallback(() => {
+    commitState((prev) => {
+      if (prev.menuFunStats?.versionBackdropViewed) return prev;
+      return {
+        ...prev,
+        menuFunStats: {
+          ...(prev.menuFunStats ?? {}),
+          versionBackdropViewed: true,
+        },
+      };
+    });
+  }, [commitState]);
+
+  const handleOpenCredits = useCallback(() => {
+    soundEngine.playUiSwitch('tab');
+    setCreditsOpen(true);
+    commitState((prev) => ({
+      ...prev,
+      menuFunStats: {
+        ...(prev.menuFunStats ?? {}),
+        creditsReadCount: (prev.menuFunStats?.creditsReadCount ?? 0) + 1,
+      },
+    }));
+  }, [commitState]);
 
   const handleTogglePerformanceMode = () => {
     soundEngine.playUiSwitch('toggle');
@@ -2260,6 +2606,10 @@ function FolioStudioApp() {
         pulledBalatroIds.length > 0
           ? Array.from(new Set([...(prev.unlockedBalatroJokerIds ?? []), ...pulledBalatroIds])).sort()
           : prev.unlockedBalatroJokerIds,
+      menuFunStats:
+        safeCount > 1 && !prev.menuFunStats?.multiPackUsed
+          ? { ...(prev.menuFunStats ?? {}), multiPackUsed: true }
+          : prev.menuFunStats,
     }));
     const bestHit = rolledCards
       .filter((c) => isHitWorthyPull(c.cardId, c.finishId))
@@ -2956,7 +3306,19 @@ function FolioStudioApp() {
                   className="animate-tactical-enter flex items-end gap-2.5 flex-wrap"
                   style={{ '--stagger-i': 0 } as React.CSSProperties}
                 >
-                  <div className="relative inline-flex shrink-0">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleLogoBoop()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleLogoBoop();
+                      }
+                    }}
+                    title="Folio"
+                    className="relative inline-flex shrink-0 cursor-pointer select-none active:scale-95 transition-transform"
+                  >
                     {christmasSeasonActive && (
                       <ChristmasLogoSantaCap className="absolute -top-[13px] -left-[6px] w-[30px] h-[23px] z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)] -rotate-12" />
                     )}
@@ -3207,6 +3569,8 @@ function FolioStudioApp() {
             <VersionModal
               open={versionOpen}
               onClose={() => setVersionOpen(false)}
+              onInspectOlderVersion={handleVersionOlderRead}
+              onInspectBackdrop={handleVersionBackdropInspected}
             />
           )}
           {presentationOpen && (
@@ -3267,8 +3631,9 @@ function FolioStudioApp() {
               onClick={(e) => {
                 e.preventDefault();
                 setActiveNav('packs');
+                handleLogoBoop();
               }}
-              className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] whitespace-nowrap shrink-0 active:scale-95 transition-transform"
             >
               <span className="relative inline-flex items-center justify-center w-7 h-7 shrink-0">
                 {christmasSeasonActive && (
@@ -3413,10 +3778,7 @@ function FolioStudioApp() {
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() => {
-                  soundEngine.playUiSwitch('tab');
-                  setCreditsOpen(true);
-                }}
+                onClick={handleOpenCredits}
                 data-testid="header-credits-btn"
               >
                 Créditos
@@ -3930,9 +4292,12 @@ function FolioStudioApp() {
               <FusionForge
                 state={state}
                 deployedCardIds={deployedCardIds}
+                initialMode={fusionModeJump.mode}
+                initialModeNonce={fusionModeJump.nonce}
                 onFuseCards={handleFuseCards}
                 onFuseAllCards={handleFuseAllCards}
                 onClaimMilestoneCard={handleClaimMilestoneProdigious}
+                onStampCardWithSeal={handleStampCardWithSeal}
                 onInspectCard={(card) => {
                   setWildcardOpen(false);
                   setInspectingCard(card);
@@ -4148,6 +4513,8 @@ function FolioStudioApp() {
           <VersionModal
             open={versionOpen}
             onClose={() => setVersionOpen(false)}
+            onInspectOlderVersion={handleVersionOlderRead}
+            onInspectBackdrop={handleVersionBackdropInspected}
           />
         )}
 
@@ -4210,7 +4577,7 @@ function FolioStudioApp() {
               onDismissCoopInvite: social.dismissCoopInvite,
               onRemoveCoopBoard: social.removeCoopBoard,
               onClaimMission: handleClaimFriendshipMission,
-              onApplyHeartFinish: handleApplyHeartFinish,
+              onOpenStamping: handleOpenStampingFromCommunity,
             }}
             onClearSocialFeedback={social.clearFeedback}
             onUpdateProfile={handleUpdateProfile}
@@ -4221,6 +4588,7 @@ function FolioStudioApp() {
             onActivateGoldenEvent={activateGoldenEvent}
             onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
             onActivatePablerichiGift={handleActivatePablerichiGift}
+            onGrantDevCards={handleGrantDevCards}
             onResetAllData={handleResetAllData}
             cloud={cloud}
             onOpenShowcase={() => {
