@@ -427,7 +427,7 @@ test('rollPackOutcome replaces one non-guaranteed slot with Pirate Shop Access [
   const outcome = rollPackOutcome('collector', {
     rng: () => 0.5,
     secretRoll: 0.99,
-    tokenRoll: 0.01,
+    tokenRoll: 0.001,
   });
 
   assert.ok(outcome.tokenDrop);
@@ -1022,7 +1022,7 @@ test('last card of every Series pack is NEVER from Archivo Base while Base packs
         assert.equal(def.series, 'Balatro');
       }
 
-      const outcome = rollPackOutcome(packId, { rng: detRng, tokenRoll: 0.01 });
+      const outcome = rollPackOutcome(packId, { rng: detRng, tokenRoll: 0.001 });
       const lastOutcomeCard = outcome.cards[outcome.cards.length - 1];
       assert.notEqual(
         CARD_MAP[lastOutcomeCard.cardId]?.series,
@@ -1248,7 +1248,7 @@ test('Pirate Token Golden Event triggers every 5 tokens, forces 100% Oro Macizo 
   // During the Golden Event, 100% of pulled cards receive oro-macizo and token refunds use 100 coins
   const eventOutcome = rollPackOutcome('collector', {
     rng,
-    tokenRoll: 0.01,
+    tokenRoll: 0.001,
     forceFinishId: 'oro-macizo',
     packCostOverride: GOLDEN_EVENT_PACK_COST,
   });
@@ -1821,6 +1821,8 @@ test('Separated Christmas packs respect series filtering, tallado-madera dominan
 
 test('Christmas Shop Token rarity, Dec 25 / Jan 6 boost multiplier, and Santa Gift pack finishes', () => {
   assert.ok(CHRISTMAS_TOKEN_BASE_CHANCE < PIRATE_TOKEN_BASE_CHANCE);
+  assert.ok(PIRATE_TOKEN_BASE_CHANCE <= 0.01);
+  assert.ok(CHRISTMAS_TOKEN_BASE_CHANCE <= 0.005);
   assert.equal(CHRISTMAS_TOKEN_BOOST_MULTIPLIER, 3);
 
   const regularXmas = new Date(2026, 11, 20, 12, 0, 0);

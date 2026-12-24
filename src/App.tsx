@@ -170,6 +170,7 @@ import {
 } from './components/ChristmasTokenEventUI';
 import { CreditsModal } from './components/CreditsModal';
 import { VersionModal } from './components/VersionModal';
+import { advanceSecretKeyBuffer } from './utils/secretSequence';
 import {
   FOLIO_CHANGELOG,
   FOLIO_CURRENT_VERSION,
@@ -265,6 +266,10 @@ const loadSectionHelpModal = () =>
   import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }));
 const loadChristmasEventModal = () =>
   import('./components/ChristmasEventModal').then((m) => ({ default: m.ChristmasEventModal }));
+const loadPresentationDeckModal = () =>
+  import('./components/PresentationDeckModal').then((m) => ({
+    default: m.PresentationDeckModal,
+  }));
 
 const PackOpeningStage = lazyWithRetry(loadPackOpeningStage);
 const CollectionHub = lazyWithRetry(loadCollectionHub);
@@ -286,6 +291,7 @@ const TradeCenter = lazyWithRetry(loadTradeCenter);
 const CardInspectorModal = lazyWithRetry(loadCardInspectorModal);
 const SectionHelpModal = lazyWithRetry(loadSectionHelpModal);
 const ChristmasEventModal = lazyWithRetry(loadChristmasEventModal);
+const PresentationDeckModal = lazyWithRetry(loadPresentationDeckModal);
 
 type NavSection =
   | 'packs'
@@ -335,6 +341,8 @@ function FolioStudioApp() {
   const [wildcardFinish, setWildcardFinish] = useState<FinishId>('lenticular');
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
+  const [presentationOpen, setPresentationOpen] = useState(false);
+  const secretPresentationBufRef = useRef('');
   const [hasUnseenUpdate, setHasUnseenUpdate] = useState<boolean>(() =>
     hasUnseenVersionUpdate(readLastSeenUpdateToken(), getCurrentUpdateToken())
   );
@@ -424,6 +432,47 @@ function FolioStudioApp() {
     saveSeenHelpSections(nextSeen);
     setActiveHelpSection(activeNav);
   }, [entered, isPackOpening, activeNav, seenHelpSections]);
+
+  // Secret Title-Screen presentation deck ("a i g i s") with zero visual hint
+  useEffect(() => {
+    if (entered) {
+      secretPresentationBufRef.current = '';
+      setPresentationOpen(false);
+      return;
+    }
+    if (presentationOpen || versionOpen || Boolean(inspectingCard)) {
+      return;
+    }
+    const onTitleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const { nextBuffer, matched } = advanceSecretKeyBuffer(
+        secretPresentationBufRef.current,
+        e.key
+      );
+      secretPresentationBufRef.current = nextBuffer;
+      if (matched) {
+        e.preventDefault();
+        soundEngine.unlock();
+        soundEngine.playUiSwitch('tab');
+        if (typeof document !== 'undefined' && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        }
+        setPresentationOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onTitleKeyDown);
+    return () => window.removeEventListener('keydown', onTitleKeyDown);
+  }, [entered, presentationOpen, versionOpen, inspectingCard]);
 
   useEffect(() => {
     if (
@@ -3159,6 +3208,14 @@ function FolioStudioApp() {
               open={versionOpen}
               onClose={() => setVersionOpen(false)}
             />
+          )}
+          {presentationOpen && (
+            <Suspense fallback={null}>
+              <PresentationDeckModal
+                open={presentationOpen}
+                onClose={() => setPresentationOpen(false)}
+              />
+            </Suspense>
           )}
         </main>
       </ErrorBoundary>

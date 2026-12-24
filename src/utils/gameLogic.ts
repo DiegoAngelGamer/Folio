@@ -47,9 +47,9 @@ export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
 export const CHRISTMAS_TOKEN_IMAGE_URL = '/assets/aistudio/image_b027d39d.png';
 export const GOLDEN_EVENT_DURATION_MS = 180_000;
 export const SANTA_EVENT_DURATION_MS = 180_000;
-export const CHRISTMAS_TOKEN_BASE_CHANCE = 0.015;
+export const CHRISTMAS_TOKEN_BASE_CHANCE = 0.002;
 export const CHRISTMAS_TOKEN_BOOST_MULTIPLIER = 3;
-export const PIRATE_TOKEN_BASE_CHANCE = 0.045;
+export const PIRATE_TOKEN_BASE_CHANCE = 0.006;
 export const GOLDEN_EVENT_EXTENSION_MS = 30_000;
 export const GOLDEN_EVENT_MAX_EXTENSIONS = 3;
 export const GOLDEN_EVENT_PACK_COST = 100;
@@ -1189,8 +1189,8 @@ export interface PackOutcomeOptions {
 /**
  * Full pack roll including hidden unadvertised surprises:
  * - Secret "Tung Tung Tung Sahur Tsundere" card exclusively inside DDLC packs (~5.5%).
- * - Hidden "Pirate Shop Access [ T O K E N ]" replacing one non-guaranteed card (~4.5%) and refunding pack cost.
- * - Hidden "Christmas Shop Access [ T O K E N ]" exclusively during Christmas Event (~1.5%, x3 on Dec 25 & Jan 6).
+ * - Hidden "Pirate Shop Access [ T O K E N ]" replacing one non-guaranteed card (~0.6%) and refunding pack cost.
+ * - Hidden "Christmas Shop Access [ T O K E N ]" exclusively during Christmas Event (~0.2%, x3 on Dec 25 & Jan 6).
  * - Hidden "Jimbo" event card replacing one non-guaranteed card (unlocking Balatro without granting a Joker card).
  */
 export function rollPackOutcome(
