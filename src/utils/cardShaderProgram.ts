@@ -712,7 +712,7 @@ void main() {
   float nihilityPrismWinB = exp(-pow((absSinX - 0.38) * 10.5, 2.0)) * smoothstep(0.18, 0.55, absSinY);
   float nihilityPrismAngle = clamp(max(nihilityPrismWinA, nihilityPrismWinB), 0.0, 1.0);
 
-  if (uFinishMode == 20 && uHasPhaseMaps > 0.5) {
+  if ((uFinishMode == 20 || uFinishMode == 31) && uHasPhaseMaps > 0.5) {
     // Multi-frame initial base sampling for gradient / luma metrics
     vec3 cL0 = lentWLeft > 0.01 ? sampleBaseSrgb(uMapLeft, artUvLeft(vUv)) : vec3(0.0);
     vec3 cC0 = lentWCenter > 0.01 ? base : vec3(0.0);
@@ -2466,8 +2466,54 @@ void main() {
     vec3 velvetSheen = mix(velvetPlum, mix(hotPink, amethyst, smoothstep(0.1, 0.9, vUv.y)), 0.45 + 0.35 * nap);
 
     vec3 vBase = base;
+    if (uHasPhaseMaps > 0.5) {
+      // Cylindrical lenticular microlens refraction & 3-phase optical switching across the 3 Draculaura arts
+      float vLensDome = sqrt(max(0.06, 1.0 - lentLocalX * lentLocalX * 0.78));
+      float vMorphStretch = sin(lentLocalX * 3.14159) * 0.015 * lentFlipCurtain;
+      vec2 vLensRefract = vec2(lentLocalX * (0.0028 + 0.012 * lentFlipCurtain) + vMorphStretch, 0.0);
+      float vDispOff = (0.0007 + 0.0040 * max(lentTransFront, lentFlipCurtain)) * (0.35 + 0.65 * abs(lentLocalX));
+
+      vec2 vSubjDelta = (vUv - vec2(0.5, 0.50)) * vec2(1.16, 0.84);
+      float vRadialSubj = 1.0 - smoothstep(0.22, 0.64, length(vSubjDelta));
+      float vSubjPop = clamp(vRadialSubj * smoothstep(0.045, 0.098, minEdge), 0.0, 1.0);
+      float vFgMask = smoothstep(0.08, 0.68, vSubjPop);
+
+      vec3 vCenter = base;
+      if (lentWCenter > 0.005) {
+        vec2 vBgUv = clamp((vUv - 0.5) * 0.92 + 0.5 - lentTilt * 0.036 + vLensRefract, 0.002, 0.998);
+        vec2 vFgUv = clamp((vUv - 0.5) * 0.98 + 0.5 + lentTilt * 0.022 + vLensRefract * 0.4, 0.002, 0.998);
+        vec3 vBgS = sampleBaseSrgb(uMap, artUv(vBgUv));
+        vec3 vFgS = sampleBaseSrgb(uMap, artUv(vFgUv));
+        vCenter = mix(vBgS * 0.90, vFgS, vFgMask);
+      }
+
+      vec3 vLeft = vCenter;
+      vec3 vRight = vCenter;
+      if (lentWLeft > 0.005) {
+        vec2 lUv = clamp((vUv - 0.5) * 0.98 + 0.5 + lentTilt * (0.020 * vSubjPop - 0.028 * (1.0 - vSubjPop)) + vLensRefract * 0.5, 0.002, 0.998);
+        vLeft = vec3(
+          sampleBaseSrgb(uMapLeft, artUvLeft(clamp(lUv + vec2(vDispOff, 0.0), 0.002, 0.998))).r,
+          sampleBaseSrgb(uMapLeft, artUvLeft(lUv)).g,
+          sampleBaseSrgb(uMapLeft, artUvLeft(clamp(lUv - vec2(vDispOff, 0.0), 0.002, 0.998))).b
+        );
+      }
+      if (lentWRight > 0.005) {
+        vec2 rUv = clamp((vUv - 0.5) * 0.98 + 0.5 + lentTilt * (0.020 * vSubjPop - 0.028 * (1.0 - vSubjPop)) + vLensRefract * 0.5, 0.002, 0.998);
+        vRight = vec3(
+          sampleBaseSrgb(uMapRight, artUvRight(clamp(rUv + vec2(vDispOff, 0.0), 0.002, 0.998))).r,
+          sampleBaseSrgb(uMapRight, artUvRight(rUv)).g,
+          sampleBaseSrgb(uMapRight, artUvRight(clamp(rUv - vec2(vDispOff, 0.0), 0.002, 0.998))).b
+        );
+      }
+
+      vBase = vLeft * lentWLeft + vCenter * lentWCenter + vRight * lentWRight;
+      // Subtle vertical lenticular rib glint + rose-gold/magenta transition curtain
+      float vRibSpec = pow(max(0.0, dot(halfVec, normalize(vec3(lentLocalX * 0.72, 0.0, 0.86)))), 20.0);
+      vBase += mix(hotPink, champagne, vLensDome) * (vRibSpec * 0.075 + lentFlipCurtain * 0.14);
+    }
+
     if (uLightsOff > 0.5) {
-      vBase = base * 0.46 + mix(velvetObsidian, velvetPlum, 0.32 + 0.25 * heartbeat) * 0.65;
+      vBase = vBase * 0.46 + mix(velvetObsidian, velvetPlum, 0.32 + 0.25 * heartbeat) * 0.65;
     } else {
       // Subtle cool moonlit top glow & plush plum-vignette framing so Draculaura's portrait pops
       float vig = smoothstep(0.32, 0.92, length((vUv - vec2(0.5, 0.56)) * vec2(1.05, 0.95)));

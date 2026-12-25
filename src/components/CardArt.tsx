@@ -45,8 +45,31 @@ export function CardArt({
     });
   }, []);
 
+  const hasLenticularFallback =
+    Boolean(card.lenticularPhaseUrls) &&
+    (finishId === 'lenticular' || finishId === 'terciopelo-vampirico');
+  const activeTiltPhase = hasLenticularFallback ? (tiltY < -10 ? -1 : tiltY > 10 ? 1 : 0) : 0;
+  const activeImageUrl =
+    activeTiltPhase < 0 && card.lenticularPhaseUrls?.left
+      ? card.lenticularPhaseUrls.left
+      : activeTiltPhase > 0 && card.lenticularPhaseUrls?.right
+      ? card.lenticularPhaseUrls.right
+      : card.imageUrl;
+  const activeImagePos =
+    activeTiltPhase < 0
+      ? card.lenticularPhaseUrls?.leftPosition ?? card.imagePosition
+      : activeTiltPhase > 0
+      ? card.lenticularPhaseUrls?.rightPosition ?? card.imagePosition
+      : card.imagePosition;
+  const activeImageScale =
+    activeTiltPhase < 0
+      ? card.lenticularPhaseUrls?.leftScale ?? card.imageScale
+      : activeTiltPhase > 0
+      ? card.lenticularPhaseUrls?.rightScale ?? card.imageScale
+      : card.imageScale;
+
   useEffect(() => {
-    const url = card.imageUrl;
+    const url = activeImageUrl;
     if (!url) {
       setResolvedSrc(null);
       setImgLoaded(true);
@@ -76,7 +99,7 @@ export function CardArt({
         setCorsFallback(true);
       }
     );
-  }, [card.id, card.imageUrl, retryEpoch]);
+  }, [card.id, activeImageUrl, retryEpoch]);
 
   const isSolidGold = finishId === 'oro-macizo';
   const isCryoBlock = finishId === 'bajo-cero';
@@ -85,9 +108,9 @@ export function CardArt({
   const isFireworks = finishId === 'fuegos-artificiales';
   const isCarvedWood = finishId === 'tallado-madera';
 
-  if (card.imageUrl) {
-    const pos = card.imagePosition ?? '50% 50%';
-    const scale = card.imageScale && card.imageScale > 1 ? card.imageScale : undefined;
+  if (activeImageUrl) {
+    const pos = activeImagePos ?? '50% 50%';
+    const scale = activeImageScale && activeImageScale > 1 ? activeImageScale : undefined;
     const isShapeAdaptive = card.series === 'Balatro';
     const goldFilter = isSolidGold
       ? 'sepia(1) saturate(2.55) hue-rotate(2deg) brightness(0.84) contrast(1.24)'
@@ -126,8 +149,8 @@ export function CardArt({
           />
         ) : corsFallback ? (
           <ResilientImage
-            key={`${card.id}-fallback-${retryEpoch}`}
-            src={card.imageUrl}
+            key={`${card.id}-fallback-${activeImageUrl}-${retryEpoch}`}
+            src={activeImageUrl}
             alt={card.title}
             quality="preview"
             onLoadSuccess={() => {

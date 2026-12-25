@@ -526,7 +526,7 @@ export function HoloShaderCanvas({
       frontMat.uniforms.uPointer.value.set(px / 100, py / 100);
       frontMat.uniforms.uTilt.value.set(curRotX, curRotY);
 
-      if (s.finishMode === 20) {
+      if (s.finishMode === 20 || s.finishMode === 31) {
         const alt = lenticularAltRef.current;
         if (alt.leftAltTex || alt.rightAltTex) {
           const sweep = computeLenticularSweep(curRotY, 0.5, px / 100);
@@ -946,7 +946,10 @@ export function HoloShaderCanvas({
     };
 
     if (card.imageUrl) {
-      const phaseUrls = finishId === 'lenticular' ? card.lenticularPhaseUrls : undefined;
+      const phaseUrls =
+        finishId === 'lenticular' || finishId === 'terciopelo-vampirico'
+          ? card.lenticularPhaseUrls
+          : undefined;
       const leftPhaseUrl = phaseUrls?.left || undefined;
       const rightPhaseUrl = phaseUrls?.right || undefined;
       const leftAltUrl = phaseUrls?.leftAlt || undefined;

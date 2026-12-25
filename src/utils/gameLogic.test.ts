@@ -2428,7 +2428,18 @@ test('Paolita exclusive Draculaura relic and Terciopelo Vampírico finish stay c
   assert.equal(gift.isProdigious, true);
   assert.equal(gift.isSecret, true);
   assert.equal(gift.defaultFinishId, 'terciopelo-vampirico');
-  assert.equal(gift.imageUrl, '/assets/paolita-draculaura.jpg');
+  assert.equal(
+    gift.imageUrl,
+    'https://safebooru.org/images/1101/27e5ccbeed9225fb7e52be2e13751315a0b806c6.jpg'
+  );
+  assert.equal(
+    gift.lenticularPhaseUrls?.left,
+    'https://safebooru.org/images/92/1de28dced95240b6491884a10e2ce06d83a8a022.jpg'
+  );
+  assert.equal(
+    gift.lenticularPhaseUrls?.right,
+    'https://safebooru.org/images/4238/6ffbc46fc435c285bab26100f18e1e269056065a.png'
+  );
   assert.equal(gift.bookSeries, undefined);
   assert.equal(PRIVATE_GIFT_CARDS.includes(gift), true);
   assert.equal(ALL_COLLECTIBLE_CARDS.some((c) => c.id === gift.id), false);

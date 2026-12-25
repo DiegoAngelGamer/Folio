@@ -1014,7 +1014,10 @@ class SharedCardShaderEngine {
       const quality: CardImageQuality = isSw
         ? 'preview'
         : params.imageQuality ?? 'preview';
-      const phaseUrls = params.finishId === 'lenticular' ? params.card.lenticularPhaseUrls : undefined;
+      const phaseUrls =
+        params.finishId === 'lenticular' || params.finishId === 'terciopelo-vampirico'
+          ? params.card.lenticularPhaseUrls
+          : undefined;
       const leftPhaseUrl = phaseUrls?.left || undefined;
       const rightPhaseUrl = phaseUrls?.right || undefined;
       const phaseSuffix = leftPhaseUrl || rightPhaseUrl ? `|L:${leftPhaseUrl ?? ''}|R:${rightPhaseUrl ?? ''}` : '';

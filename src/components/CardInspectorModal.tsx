@@ -264,7 +264,12 @@ export function CardInspectorModal({
   const sessionKey = isWildcardMode ? 'wildcard' : instance?.instanceId ?? '';
 
   const checkLenticularDetent = useCallback((nextRotY: number, pointerXPercent: number) => {
-    if (activeFinishRef.current !== 'lenticular') return;
+    if (
+      activeFinishRef.current !== 'lenticular' &&
+      activeFinishRef.current !== 'terciopelo-vampirico'
+    ) {
+      return;
+    }
     const detent = getLenticularPhaseDetent(nextRotY, pointerXPercent / 100);
     if (detent !== lastLenticularDetentRef.current) {
       lastLenticularDetentRef.current = detent;
@@ -3139,7 +3144,8 @@ export function CardInspectorModal({
               <p className={`text-xs pt-1 leading-relaxed ${panelMutedCls}`}>
                 {isFinishLockedMystery ? lockedFinishHint : finishSpec.description}
               </p>
-              {activeFinishId === 'lenticular' && (() => {
+              {(activeFinishId === 'lenticular' || activeFinishId === 'terciopelo-vampirico') && (() => {
+                const isVampLent = activeFinishId === 'terciopelo-vampirico';
                 const sweep = computeLenticularSweep(rotY, 0.5, stagePointer.x / 100);
                 const [wL, wC, wR] = computeLenticularThreePhaseWeights(sweep);
                 const leftTitle = cardDef.lenticularPhaseUrls?.leftLabel ?? 'Flip Alternativo (←)';
@@ -3163,9 +3169,13 @@ export function CardInspectorModal({
                         onClick={() => handleJumpLenticularPhase(-1)}
                         className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
                           wL > 0.35
-                            ? isLightPanel
+                            ? isVampLent
+                              ? 'border-[#FF4FA3] bg-[#FF4FA3]/22 text-[#FBCFE8]'
+                              : isLightPanel
                               ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] font-semibold'
                               : 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]'
+                            : isVampLent
+                            ? 'border-[#FF4FA3]/30 text-[#E9D5FF] hover:border-[#FF4FA3] hover:text-white'
                             : isLightPanel
                             ? 'border-[#CBD5E1] text-[#475569] hover:border-[#0284C7] hover:text-[#0F172A]'
                             : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'
@@ -3178,9 +3188,13 @@ export function CardInspectorModal({
                         onClick={() => handleJumpLenticularPhase(0)}
                         className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
                           wC > 0.35
-                            ? isLightPanel
+                            ? isVampLent
+                              ? 'border-[#E5C390] bg-[#E5C390]/20 text-[#FFF1F7]'
+                              : isLightPanel
                               ? 'border-[#7C3AED] bg-[#EDE9FE] text-[#5B21B6] font-semibold'
                               : 'border-white/80 bg-white/15 text-white'
+                            : isVampLent
+                            ? 'border-[#FF4FA3]/30 text-[#E9D5FF] hover:border-[#E5C390] hover:text-white'
                             : isLightPanel
                             ? 'border-[#CBD5E1] text-[#475569] hover:border-[#7C3AED] hover:text-[#0F172A]'
                             : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-white/50 hover:text-white'
@@ -3193,9 +3207,13 @@ export function CardInspectorModal({
                         onClick={() => handleJumpLenticularPhase(1)}
                         className={`px-1.5 py-1.5 border cursor-pointer transition-colors ${
                           wR > 0.35
-                            ? isLightPanel
+                            ? isVampLent
+                              ? 'border-[#FF4FA3] bg-[#FF4FA3]/22 text-[#FBCFE8]'
+                              : isLightPanel
                               ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] font-semibold'
                               : 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#67E8F9]'
+                            : isVampLent
+                            ? 'border-[#FF4FA3]/30 text-[#E9D5FF] hover:border-[#FF4FA3] hover:text-white'
                             : isLightPanel
                             ? 'border-[#CBD5E1] text-[#475569] hover:border-[#0284C7] hover:text-[#0F172A]'
                             : 'border-[#2A2F3A] text-[#9AA3AF] hover:border-[#38BDF8]/60 hover:text-white'
