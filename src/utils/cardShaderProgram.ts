@@ -560,6 +560,34 @@ vec3 evalPetalLayer(vec2 uv, vec2 tiltNorm, float scale, float speed, float seed
   return vec3(fill, edge, vein);
 }
 
+// Delicate fluttering bat silhouette layer for exclusive Vampiric Velvet finish
+vec2 evalBatLayer(vec2 uv, vec2 tiltNorm, float scale, float speed, float seed, float timeVal) {
+  vec2 aspectUv = vec2(uv.x, uv.y * 1.38);
+  aspectUv += tiltNorm * (0.016 + seed * 0.018);
+  aspectUv += vec2(sin(timeVal * 0.28 + seed * 2.1) * 0.024, -timeVal * speed);
+  vec2 grid = aspectUv * scale;
+  vec2 cell = floor(grid);
+  vec2 f = fract(grid) - 0.5;
+  vec2 rnd = hash22(cell + vec2(seed * 29.7, seed * 47.3));
+  if (rnd.x < 0.54) return vec2(0.0);
+
+  vec2 jitter = (rnd - 0.5) * 0.30;
+  vec2 p = (f - jitter) / (0.16 + rnd.y * 0.14);
+  float flap = sin(timeVal * (4.4 + rnd.y * 2.2) + rnd.x * 19.0);
+  float ax = abs(p.x);
+  // Sculpted scalloped bat wing silhouette
+  float body = smoothstep(0.24, 0.10, length(vec2(p.x * 1.25, p.y * 0.92)));
+  float ear = smoothstep(0.11, 0.04, length(vec2(ax - 0.11, p.y - 0.20)));
+  float wingYTop = 0.26 * flap * smoothstep(0.05, 0.92, ax) + 0.16 * sin(ax * 2.2) - 0.04;
+  float wingYBot = wingYTop - (0.34 - 0.16 * ax) + 0.09 * abs(sin(ax * 5.2));
+  float wingMask = step(ax, 0.92) * smoothstep(0.06, 0.16, ax)
+                 * smoothstep(wingYTop + 0.05, wingYTop - 0.05, p.y)
+                 * smoothstep(wingYBot - 0.05, wingYBot + 0.05, p.y);
+  float fill = clamp(max(max(body, ear), wingMask), 0.0, 1.0);
+  float glow = smoothstep(1.15, 0.0, length(p)) * 0.25 * fill;
+  return vec2(fill, glow);
+}
+
 // Color-dodge energy-preserving foil blend with highlight protection for luminous artwork
 vec3 blendColorDodge(vec3 base, vec3 foil, float amount) {
   float lum = luma(base);
@@ -2412,6 +2440,111 @@ void main() {
     col = stBase + stGlow * (uLightsOff > 0.5 ? 1.32 : 0.88);
     col = mix(col, stBezel * (0.55 + 0.45 * fresnel), stFrame * 0.78);
     col += mix(vec3(1.0), stBezel, 0.45) * (stInner * (0.45 + 0.30 * nexusPulse));
+  } else if (uFinishMode == 31) {
+    // 31: TERCIOPELO VAMPÍRICO — Exclusive Bespoke Finish for Paolita's Draculaura Card
+    // (1) Crushed obsidian-plum velvet base with anisotropic grazing sheen
+    // (2) Real 3D normal-mapped embossed rose-gold & champagne gothic filigree (uSecretMap)
+    // (3) Moonlit stained-glass rose/amethyst/silver iridescence sweep
+    // (4) Parallax drifting SDF hearts + delicate fluttering bat silhouettes + soft heartbeat pulse
+    float vTiltMag = clamp(length(tiltNorm), 0.0, 1.35);
+    float heartbeat = pow(max(0.0, sin(uTime * 2.05)), 6.0) * 0.65 + pow(max(0.0, sin(uTime * 2.05 - 0.38)), 10.0) * 0.45;
+
+    vec3 velvetObsidian = vec3(0.055, 0.020, 0.085);
+    vec3 velvetPlum     = vec3(0.28, 0.045, 0.20);
+    vec3 roseFoilDeep   = vec3(0.76, 0.24, 0.48);
+    vec3 roseGold       = vec3(0.98, 0.74, 0.68);
+    vec3 champagne      = vec3(0.98, 0.90, 0.78);
+    vec3 hotPink        = vec3(1.00, 0.31, 0.64);
+    vec3 moonlight      = vec3(0.94, 0.90, 1.00);
+    vec3 amethyst       = vec3(0.62, 0.28, 0.92);
+
+    // Crushed velvet micro-nap grain + anisotropic sheen that bends when tilted
+    float nap = fbm(vUv * 18.0 + tiltNorm * 0.14) * 0.55 + fbm(vUv * 42.0 - vec2(0.0, 0.3)) * 0.45;
+    float grazing = pow(1.0 - max(0.0, dot(N, viewDir)), 1.9);
+    float sheenCoord = vUv.x * 0.78 - vUv.y * 0.54 + tiltNorm.x * 0.42 - tiltNorm.y * 0.26;
+    float sheenBand = exp(-pow((fract(sheenCoord * 0.75 + 0.5) - 0.5) * 4.0, 2.0));
+    vec3 velvetSheen = mix(velvetPlum, mix(hotPink, amethyst, smoothstep(0.1, 0.9, vUv.y)), 0.45 + 0.35 * nap);
+
+    vec3 vBase = base;
+    if (uLightsOff > 0.5) {
+      vBase = base * 0.46 + mix(velvetObsidian, velvetPlum, 0.32 + 0.25 * heartbeat) * 0.65;
+    } else {
+      // Subtle cool moonlit top glow & plush plum-vignette framing so Draculaura's portrait pops
+      float vig = smoothstep(0.32, 0.92, length((vUv - vec2(0.5, 0.56)) * vec2(1.05, 0.95)));
+      vBase = mix(vBase, vBase * mix(vec3(1.0), vec3(0.64, 0.36, 0.62), 0.48), vig * 0.72);
+    }
+
+    // Moonlit stained-glass iridescence ribbon across mid-tones
+    float prismWave = sin(sheenCoord * 4.8 + uTime * 0.25) * 0.5 + 0.5;
+    vec3 stainTint = mix(mix(hotPink, moonlight, prismWave), amethyst, smoothstep(0.3, 0.95, vUv.x) * 0.38);
+    vBase = blendColorDodge(vBase, stainTint * (0.09 + 0.20 * sheenBand), uLightsOff > 0.5 ? 0.58 : 0.36);
+
+    // Floating parallax tiny ruby/rose-gold hearts & delicate fluttering bats near the margins
+    float edgeSoftMask = smoothstep(0.16, 0.62, length((vUv - vec2(0.5, 0.58)) * vec2(1.22, 0.96)));
+    vec3 hBack = evalHeartLayer(vUv + vec2(0.11, 0.23), tiltNorm, 3.8, 0.022, 1.8, uTime);
+    vec3 hFore = evalHeartLayer(vUv + vec2(0.47, 0.61), tiltNorm, 6.2, 0.036, 3.4, uTime);
+    vec2 batBack = evalBatLayer(vUv, tiltNorm, 4.4, 0.018, 2.2, uTime);
+    vec2 batFore = evalBatLayer(vUv + vec2(0.38, 0.17), tiltNorm, 6.4, 0.028, 4.1, uTime);
+
+    vec3 vOverlayGlow = mix(hotPink, roseGold, 0.45) * hBack.x * 0.20 * (0.35 + 0.65 * edgeSoftMask)
+                      + champagne * hBack.y * 0.18 * (0.35 + 0.65 * edgeSoftMask)
+                      + mix(hotPink, champagne, hFore.z * 0.72) * hFore.x * 0.24 * (0.45 + 0.55 * edgeSoftMask)
+                      + moonlight * hFore.y * 0.22 * (0.45 + 0.55 * edgeSoftMask);
+
+    // Soft rose-gold stardust & four-point star glints
+    float vDust = microGlitter(vUv + vec2(0.0, uTime * 0.008), tiltNorm, 68.0, 0.58, 1.25);
+    float vStars = starGlint(vUv + tiltNorm * 0.01, tiltNorm, 14.0);
+    vOverlayGlow += mix(hotPink, champagne, 0.55) * (vDust * 0.46 + vStars * 0.52);
+
+    col = vBase + vOverlayGlow * (uLightsOff > 0.5 ? 1.18 : 0.78);
+
+    // Subtle shadowed fluttering bat silhouettes drifting gracefully over moonlit margins
+    float batMask = clamp(batBack.x * 0.55 + batFore.x * 0.78, 0.0, 1.0) * (0.28 + 0.72 * edgeSoftMask);
+    vec3 batCol = mix(velvetObsidian, mix(hotPink, amethyst, 0.4), grazing * 0.45 + heartbeat * 0.25);
+    col = mix(col, batCol, batMask * (uLightsOff > 0.5 ? 0.58 : 0.42));
+    col += hotPink * (batBack.y + batFore.y) * (0.26 + 0.40 * heartbeat) * edgeSoftMask;
+
+    // Real 3D normal-mapped gothic filigree & crushed velvet matte border channel from uSecretMap
+    if (uHasSecret > 0.5) {
+      vec3 maskC = texture2D(uSecretMap, vUv).rgb;
+      float foilM = smoothstep(0.18, 0.82, maskC.r);
+      float velvetM = smoothstep(0.18, 0.82, maskC.g) * (1.0 - foilM);
+
+      vec2 fStep = vec2(1.4 / 1024.0, 1.4 / 1430.0);
+      float hL = texture2D(uSecretMap, clamp(vUv + vec2(-fStep.x, 0.0), 0.001, 0.999)).b;
+      float hR = texture2D(uSecretMap, clamp(vUv + vec2( fStep.x, 0.0), 0.001, 0.999)).b;
+      float hD = texture2D(uSecretMap, clamp(vUv + vec2(0.0, -fStep.y), 0.001, 0.999)).b;
+      float hU = texture2D(uSecretMap, clamp(vUv + vec2(0.0,  fStep.y), 0.001, 0.999)).b;
+      vec3 N_fil = normalize(vec3((hL - hR) * 4.4, (hD - hU) * 4.4, 1.0));
+
+      float filDiff = max(0.0, dot(N_fil, lightDir));
+      float filSpec = pow(max(0.0, dot(N_fil, halfVec)), 28.0);
+      float sweepBand = exp(-pow((fract(sheenCoord * 1.12 + 0.15) - 0.5) * 7.2, 2.0));
+
+      // Plush obsidian-plum velvet matte channel with soft magenta sheen on tilt
+      vec3 channelVelvet = mix(velvetObsidian, velvetSheen, 0.24 + 0.44 * grazing * nap + 0.30 * sheenBand + 0.18 * heartbeat);
+      col = mix(col, channelVelvet, velvetM * 0.92);
+
+      // Embossed metallic rose-gold / champagne / hot-pink gothic filigree
+      vec3 filCol = mix(roseFoilDeep, roseGold, 0.36 + 0.52 * filDiff + 0.25 * sheenBand);
+      filCol = mix(filCol, champagne, sweepBand * 0.65);
+      filCol += champagne * filSpec * 1.18 + hotPink * (0.20 * heartbeat + 0.26 * fresnel) * (0.5 + 0.5 * vTiltMag);
+      if (uLightsOff > 0.5) {
+        filCol = mix(filCol * 0.68, hotPink * 1.15 + champagne * 0.45, 0.32 + 0.38 * heartbeat);
+      }
+      col = mix(col, filCol, foilM * 0.96);
+    }
+
+    // Gentle glowing heart-magenta edge aura in dark mode or under UV light
+    float vEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
+    float vRimHalo = smoothstep(0.075, 0.0, vEdge);
+    if (uLightsOff > 0.5) {
+      col += mix(hotPink, amethyst, 0.35) * vRimHalo * (0.26 + 0.24 * heartbeat);
+    }
+    if (uUvActive > 0.5) {
+      float uvHeart = smoothstep(0.03, -0.02, sdHeartFoil((vUv - vec2(0.5, 0.52)) * vec2(1.0, 1.38) * 3.1));
+      col += mix(vec3(1.0, 0.20, 0.72), vec3(0.75, 0.35, 1.0), 0.5) * (uvHeart * 0.18 + vRimHalo * 0.42 + hFore.x * 0.48);
+    }
   }
 
   // Dedicated Nihility Monochrome + Blood-Red Rotation Resplendence (Black / White / Blood-Red, plus hidden prism colors at oblique angles and Pyra fire for theme 9)
@@ -2471,6 +2604,8 @@ void main() {
       ? mix(vec3(1.00, 0.78, 0.88), vec3(0.88, 0.80, 1.00), 0.42)
       : uFinishMode == 30
       ? mix(vec3(0.42, 0.90, 1.00), vec3(1.00, 0.84, 0.46), 0.5 + 0.5 * sin(vUv.x * 5.0 - vUv.y * 4.0))
+      : uFinishMode == 31
+      ? mix(vec3(1.00, 0.31, 0.64), vec3(0.98, 0.84, 0.72), 0.5 + 0.5 * sin(vUv.y * 5.5 + uTime * 1.1))
       : (uFinishMode == 20 && uThemeMode == 12)
       ? mix(vec3(0.95, 0.84, 0.56), vec3(0.24, 0.70, 0.52), smoothstep(0.55, 0.96, fresnel) * 0.32)
       : (uThemeMode == 8 || uThemeMode == 9)

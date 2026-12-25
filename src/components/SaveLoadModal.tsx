@@ -28,7 +28,7 @@ import {
 } from '../utils/saveCodec';
 import { CHRISTMAS_TOKEN_IMAGE_URL } from '../utils/gameLogic';
 import { isSecretDevBadgeCode } from '../utils/badgeLogic';
-import { isSecretPablerichiCode } from '../utils/gameLogic';
+import { isSecretPablerichiCode, isSecretPaolitaCode } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { TacticalButton } from './TacticalUI';
 
@@ -41,6 +41,7 @@ interface SaveLoadModalProps {
   onActivateChristmasTokenEvent?: () => void;
   onActivateDevBadge?: () => void;
   onActivatePablerichiGift?: () => void;
+  onActivatePaolitaGift?: () => void;
   onResetAllData: () => void;
   cloud?: CloudSyncController;
   onClose: () => void;
@@ -57,6 +58,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   onActivateChristmasTokenEvent,
   onActivateDevBadge,
   onActivatePablerichiGift,
+  onActivatePaolitaGift,
   onResetAllData,
   cloud,
   onClose,
@@ -82,6 +84,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   const [xmasTokenCodeVerified, setXmasTokenCodeVerified] = useState(false);
   const [devBadgeCodeVerified, setDevBadgeCodeVerified] = useState(false);
   const [pablerichiCodeVerified, setPablerichiCodeVerified] = useState(false);
+  const [paolitaCodeVerified, setPaolitaCodeVerified] = useState(false);
   const [importError, setImportError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,6 +133,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
       setDecodedPreview(null);
       setGoldenCodeVerified(false);
       setPablerichiCodeVerified(false);
+      setPaolitaCodeVerified(false);
       setImportError('');
       return;
     }
@@ -239,8 +243,14 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
     setXmasTokenCodeVerified(false);
     setDevBadgeCodeVerified(false);
     setPablerichiCodeVerified(false);
+    setPaolitaCodeVerified(false);
     if (!importText.trim()) {
       setImportError('Pega un código de partida o carga un archivo primero.');
+      return;
+    }
+    if (isSecretPaolitaCode(importText)) {
+      setPaolitaCodeVerified(true);
+      soundEngine.playUiSwitch('confirm');
       return;
     }
     if (isSecretPablerichiCode(importText)) {
@@ -286,6 +296,14 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
   };
 
   const handleRestoreConfirmed = async () => {
+    if (paolitaCodeVerified || isSecretPaolitaCode(importText)) {
+      soundEngine.playTradeCompleted();
+      onActivatePaolitaGift?.();
+      setPaolitaCodeVerified(false);
+      setImportText('');
+      onClose();
+      return;
+    }
     if (pablerichiCodeVerified || isSecretPablerichiCode(importText)) {
       soundEngine.playTradeCompleted();
       onActivatePablerichiGift?.();
@@ -731,7 +749,7 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                   onClick={handleRestoreConfirmed}
                   data-testid="save-restore-btn"
                 >
-                  {pablerichiCodeVerified
+                  {paolitaCodeVerified || pablerichiCodeVerified
                     ? 'Reclamar reliquia exclusiva'
                     : devBadgeCodeVerified
                       ? 'Activar insignia DEV'
@@ -744,6 +762,20 @@ export const SaveLoadModal: React.FC<SaveLoadModalProps> = ({
                             : 'Cargar partida'}
                 </TacticalButton>
               </div>
+
+              {paolitaCodeVerified && (
+                <div
+                  className="border border-[#FF4FA3] bg-gradient-to-r from-[#12061A] via-[#2B0C2B] to-[#12061A] text-[#FFF1F7] p-4 space-y-1.5"
+                  data-testid="save-paolita-code-preview"
+                >
+                  <p className="text-xs font-mono-num font-bold text-[#FF7EC3] uppercase tracking-wider">
+                    RELIQUIA VERIFICADA · EXCLUSIVA DE PAOLITA
+                  </p>
+                  <p className="text-xs text-[#FCE7F3]/90">
+                    Pulsa &quot;Reclamar reliquia exclusiva&quot; para recibir tu carta única de Draculaura (#0001) en su acabado irrepetible Terciopelo Vampírico. No aparece en ningún filtro, sobre ni vitrina: es solo para ti, con muchísimo cariño.
+                  </p>
+                </div>
+              )}
 
               {pablerichiCodeVerified && (
                 <div

@@ -443,6 +443,30 @@ export const CONSTELACION_DUO_FINISH: FinishSpec = {
   limitedEvent: 'friendship',
 };
 
+/**
+ * Private bespoke finishes crafted solely for one-of-a-kind gift cards.
+ * Intentionally excluded from FINISHES, SECRET_FINISHES, LIMITED_FINISHES, and ALL_FINISHES
+ * so they never appear in filters, Wildcard, packs, Limited shelf, DevTools, or stats.
+ */
+export const TERCIOPELO_VAMPIRICO_FINISH: FinishSpec = {
+  id: 'terciopelo-vampirico',
+  order: 32,
+  name: 'Terciopelo Vampírico',
+  englishName: 'Vampiric Velvet',
+  tier: 'Mítica',
+  weight: 0,
+  sellValue: 0,
+  edgeColor: '#EC4899',
+  lightLeakColor: '#FF4FA3',
+  description:
+    'Acabado único creado exclusivamente para la carta de Draculaura de Paolita. Terciopelo nocturno ciruela-obsidiana con filigrana gótica repujada en oro rosa y champán, reflejos de vitral rosado a la luz de la luna, pequeños corazones y murciélagos en paralaje y un suave latido carmesí.',
+  interactiveTool: 'tilt',
+  isSecret: true,
+  isPrivateExclusive: true,
+};
+
+export const PRIVATE_EXCLUSIVE_FINISHES: FinishSpec[] = [TERCIOPELO_VAMPIRICO_FINISH];
+
 export const SECRET_FINISHES: FinishSpec[] = [
   ORO_MACIZO_FINISH,
   TALLADO_MADERA_FINISH,
@@ -460,7 +484,10 @@ export const LIMITED_FINISHES: FinishSpec[] = [...SECRET_FINISHES];
 
 export const ALL_FINISHES: FinishSpec[] = [...FINISHES, ...SECRET_FINISHES];
 
-export const FINISH_MAP: Record<FinishId, FinishSpec> = ALL_FINISHES.reduce(
+export const FINISH_MAP: Record<FinishId, FinishSpec> = [
+  ...ALL_FINISHES,
+  ...PRIVATE_EXCLUSIVE_FINISHES,
+].reduce(
   (acc, item) => {
     acc[item.id] = item;
     return acc;

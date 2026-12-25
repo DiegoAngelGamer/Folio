@@ -2679,3 +2679,9 @@ export const PABLERICHI_GIFT_CARD_ID = 'prod-pablerichi-umbra';
 export function isSecretPablerichiCode(raw: string): boolean {
   return raw.trim().toLowerCase() === 'pablerichi-umbra';
 }
+
+export const PAOLITA_GIFT_CARD_ID = 'prod-paolita-draculaura';
+
+export function isSecretPaolitaCode(raw: string): boolean {
+  return raw.trim().toLowerCase() === 'paolita-draculaura';
+}

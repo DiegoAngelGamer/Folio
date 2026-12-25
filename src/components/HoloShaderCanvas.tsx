@@ -36,6 +36,7 @@ import {
   getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
+  getVampiricFiligreeCanvas,
 } from '../utils/cardOverlayCanvas';
 import {
   CARD_ACETATE_FRAGMENT_SHADER,
@@ -117,6 +118,7 @@ function resolveRimHex(
   if (finishId === 'navidena') return '#E11D48';
   if (finishId === 'fuegos-artificiales') return '#F59E0B';
   if (finishId === 'tallado-madera') return '#8B5A2B';
+  if (finishId === 'terciopelo-vampirico') return '#FF4FA3';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
@@ -875,6 +877,19 @@ export function HoloShaderCanvas({
       filigreeTex.needsUpdate = true;
       createdChrome.push(filigreeTex);
       frontMat.uniforms.uSecretMap.value = filigreeTex;
+      frontMat.uniforms.uHasSecret.value = 1.0;
+    } else if (finishId === 'terciopelo-vampirico') {
+      const vampTex = new THREE.CanvasTexture(getVampiricFiligreeCanvas());
+      vampTex.colorSpace = THREE.NoColorSpace;
+      vampTex.wrapS = THREE.ClampToEdgeWrapping;
+      vampTex.wrapT = THREE.ClampToEdgeWrapping;
+      vampTex.generateMipmaps = !isSw;
+      vampTex.minFilter = isSw ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+      vampTex.magFilter = THREE.LinearFilter;
+      vampTex.anisotropy = maxAniso;
+      vampTex.needsUpdate = true;
+      createdChrome.push(vampTex);
+      frontMat.uniforms.uSecretMap.value = vampTex;
       frontMat.uniforms.uHasSecret.value = 1.0;
     } else if (transparentTexRef.current) {
       frontMat.uniforms.uSecretMap.value = transparentTexRef.current;

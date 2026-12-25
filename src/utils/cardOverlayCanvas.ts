@@ -181,7 +181,8 @@ function drawXenoblade3FrameOnCanvas(
     finishId === 'refractor' ||
     finishId === 'etched' ||
     finishId === 'holo' ||
-    finishId === 'cosmos-holo';
+    finishId === 'cosmos-holo' ||
+    finishId === 'terciopelo-vampirico';
 
   ctx.save();
   ctx.scale(OVERLAY_W / 252, OVERLAY_H / 352);
@@ -792,6 +793,8 @@ function drawCardFooterOnCanvas(
       ? '#FCE7F3'
       : finishId === 'constelacion-duo'
       ? '#BAE6FD'
+      : finishId === 'terciopelo-vampirico'
+      ? '#FBCFE8'
       : 'rgba(255, 255, 255, 0.82)';
   ctx.fillText(isFestivoEspecial ? 'Festivo (Especial)' : finish.name, padX, bottomY - 58, maxTitleW);
 
@@ -867,6 +870,13 @@ function drawCardFooterOnCanvas(
     starGrad.addColorStop(0.74, '#FDE047');
     starGrad.addColorStop(1, '#F9A8D4');
     ctx.fillStyle = starGrad;
+  } else if (finishId === 'terciopelo-vampirico') {
+    const vampGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.88, bottomY);
+    vampGrad.addColorStop(0, '#FFF1F7');
+    vampGrad.addColorStop(0.32, '#FF5CB2');
+    vampGrad.addColorStop(0.68, '#F9A8D4');
+    vampGrad.addColorStop(1, '#E5C390');
+    ctx.fillStyle = vampGrad;
   } else if (finishId === 'metallic-foil') {
     const goldGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.72, bottomY);
     goldGrad.addColorStop(0, '#FDE68A');
@@ -927,6 +937,8 @@ export function getCardOverlayCanvas(
       ? '#D97706'
       : finishId === 'starlight'
       ? '#EAB308'
+      : finishId === 'terciopelo-vampirico'
+      ? '#FF4FA3'
       : finishId === 'glow-in-dark' && dark
       ? '#10B981'
       : finish.edgeColor;
@@ -1024,6 +1036,11 @@ export function getCardOverlayCanvas(
       drawStar(OVERLAY_W - 21, 21, 8.5);
       drawStar(21, OVERLAY_H - 21, 8.5);
       drawStar(OVERLAY_W - 21, OVERLAY_H - 21, 8.5);
+    } else if (finishId === 'terciopelo-vampirico') {
+      // Reserve full gothic rim aesthetics for the live 3D embossed rose-gold velvet filigree shader
+      ctx.strokeStyle = 'rgba(18, 6, 22, 0.86)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, OVERLAY_W - 4, OVERLAY_H - 4);
     } else if (finishId === 'lenticular') {
       if (card.customShaderTheme === 'imperial-gold') {
         // Reserve full rim aesthetics for the live 3D embossed gold-foil shader
@@ -2069,3 +2086,286 @@ export function getImperialFiligreeCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+let cachedVampiricFiligreeCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Generates a cached 1024×1430 RGB mask for the exclusive Terciopelo Vampírico finish:
+ *  - R channel: Metallic rose-gold & champagne gothic filigree foil mask
+ *  - G channel: Deep obsidian-plum crushed velvet matte channel
+ *  - B channel: Smooth 3D embossed bevel heightfield for live tangent-space specular glints
+ * Features Victorian pointed-arch double borders, scalloped lace beading, 4 corner bat/rose clasps,
+ * a top-center heart crown crest, bottom mirror heart finial, and side diamond-heart clasps.
+ */
+export function getVampiricFiligreeCanvas(): HTMLCanvasElement {
+  if (cachedVampiricFiligreeCanvas) return cachedVampiricFiligreeCanvas;
+
+  const W = OVERLAY_W;
+  const H = OVERLAY_H;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  // Base: pure black (no foil, no velvet channel, zero height)
+  ctx.fillStyle = 'rgb(0, 0, 0)';
+  ctx.fillRect(0, 0, W, H);
+
+  // G channel: plush velvet matte outer channel hugging the frame (leaving center art clean)
+  ctx.save();
+  ctx.fillStyle = 'rgb(0, 255, 0)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgb(0, 0, 0)';
+  ctx.beginPath();
+  const padX = 56;
+  const padY = 58;
+  const archTop = 26;
+  ctx.moveTo(padX + archTop, padY);
+  ctx.quadraticCurveTo(W / 2, padY - 16, W - padX - archTop, padY);
+  ctx.quadraticCurveTo(W - padX, padY, W - padX, padY + archTop);
+  ctx.lineTo(W - padX, H - padY - archTop);
+  ctx.quadraticCurveTo(W - padX, H - padY, W - padX - archTop, H - padY);
+  ctx.quadraticCurveTo(W / 2, H - padY + 12, padX + archTop, H - padY);
+  ctx.quadraticCurveTo(padX, H - padY, padX, H - padY - archTop);
+  ctx.lineTo(padX, padY + archTop);
+  ctx.quadraticCurveTo(padX, padY, padX + archTop, padY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Separate offscreen layer for R (rose-gold foil) and B (bevel height)
+  const foilCanvas = document.createElement('canvas');
+  foilCanvas.width = W;
+  foilCanvas.height = H;
+  const fctx = foilCanvas.getContext('2d');
+  if (fctx) {
+    fctx.fillStyle = 'rgb(0, 0, 0)';
+    fctx.fillRect(0, 0, W, H);
+    fctx.lineCap = 'round';
+    fctx.lineJoin = 'round';
+
+    const drawStagedPath = (
+      drawFn: (c: CanvasRenderingContext2D) => void,
+      width: number,
+      intensity = 1
+    ) => {
+      fctx.strokeStyle = `rgba(0, 0, ${Math.round(125 * intensity)}, 0.58)`;
+      fctx.lineWidth = width + 7.5;
+      drawFn(fctx);
+      fctx.stroke();
+
+      fctx.strokeStyle = `rgba(210, 0, ${Math.round(196 * intensity)}, 0.86)`;
+      fctx.lineWidth = width + 2.8;
+      drawFn(fctx);
+      fctx.stroke();
+
+      fctx.strokeStyle = `rgb(255, 0, ${Math.round(255 * intensity)})`;
+      fctx.lineWidth = Math.max(1.2, width);
+      drawFn(fctx);
+      fctx.stroke();
+    };
+
+    const drawSolidFoil = (drawFn: (c: CanvasRenderingContext2D) => void, intensity = 1) => {
+      fctx.fillStyle = `rgb(${Math.round(255 * intensity)}, 0, ${Math.round(244 * intensity)})`;
+      drawFn(fctx);
+      fctx.fill();
+    };
+
+    const traceGothicFrame = (c: CanvasRenderingContext2D, inset: number, arch: number) => {
+      const x0 = inset;
+      const y0 = inset;
+      const x1 = W - inset;
+      const y1 = H - inset;
+      c.beginPath();
+      c.moveTo(x0 + arch, y0);
+      c.lineTo(x1 - arch, y0);
+      c.quadraticCurveTo(x1 - arch * 0.25, y0 + arch * 0.25, x1, y0 + arch);
+      c.lineTo(x1, y1 - arch);
+      c.quadraticCurveTo(x1 - arch * 0.25, y1 - arch * 0.25, x1 - arch, y1);
+      c.lineTo(x0 + arch, y1);
+      c.quadraticCurveTo(x0 + arch * 0.25, y1 - arch * 0.25, x0, y1 - arch);
+      c.lineTo(x0, y0 + arch);
+      c.quadraticCurveTo(x0 + arch * 0.25, y0 + arch * 0.25, x0 + arch, y0);
+      c.closePath();
+    };
+
+    // 1. Double Victorian rose-gold rails flanking the plush velvet channel
+    drawStagedPath((c) => traceGothicFrame(c, 10, 26), 4.8, 1.0);
+    drawStagedPath((c) => traceGothicFrame(c, 22, 32), 1.9, 0.92);
+    drawStagedPath((c) => traceGothicFrame(c, 48, 42), 2.8, 1.0);
+    drawStagedPath((c) => traceGothicFrame(c, 58, 46), 1.25, 0.88);
+
+    // 2. Scalloped Victorian lace beading & tiny heart studs inside the velvet channel
+    const drawMiniHeart = (c: CanvasRenderingContext2D, cx: number, cy: number, s: number) => {
+      c.beginPath();
+      c.moveTo(cx, cy + s * 0.9);
+      c.bezierCurveTo(cx - s * 1.4, cy - s * 0.1, cx - s * 0.9, cy - s * 1.2, cx, cy - s * 0.35);
+      c.bezierCurveTo(cx + s * 0.9, cy - s * 1.2, cx + s * 1.4, cy - s * 0.1, cx, cy + s * 0.9);
+      c.closePath();
+    };
+
+    for (let x = 152; x <= W - 152; x += 40) {
+      const idx = Math.round((x - 152) / 40);
+      for (const y of [35, H - 35]) {
+        if (Math.abs(x - W / 2) < 92) continue;
+        if (idx % 2 === 0) {
+          drawSolidFoil((c) => drawMiniHeart(c, x, y, 5.2), 0.92);
+        } else {
+          drawSolidFoil((c) => {
+            c.beginPath();
+            c.arc(x, y, 3.0, 0, Math.PI * 2);
+          }, 0.78);
+        }
+      }
+    }
+    for (let y = 176; y <= H - 176; y += 42) {
+      if (Math.abs(y - H / 2) < 96) continue;
+      const idx = Math.round((y - 176) / 42);
+      for (const x of [35, W - 35]) {
+        if (idx % 2 === 0) {
+          drawSolidFoil((c) => {
+            c.beginPath();
+            c.moveTo(x, y - 6.8);
+            c.lineTo(x + 4.4, y);
+            c.lineTo(x, y + 6.8);
+            c.lineTo(x - 4.4, y);
+            c.closePath();
+          }, 0.9);
+        } else {
+          drawSolidFoil((c) => {
+            c.beginPath();
+            c.arc(x, y, 2.8, 0, Math.PI * 2);
+          }, 0.74);
+        }
+      }
+    }
+
+    // 3. Four ornate Gothic corner bat-wing & rose filigree clasps
+    const drawCornerClasp = (sx: number, sy: number) => {
+      fctx.save();
+      fctx.translate(sx === 1 ? 0 : W, sy === 1 ? 0 : H);
+      fctx.scale(sx, sy);
+
+      // Sweeping gothic curve scroll hugging the corner
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(16, 134);
+        c.bezierCurveTo(18, 74, 48, 36, 134, 16);
+      }, 3.2, 1.0);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(28, 108);
+        c.bezierCurveTo(42, 66, 66, 42, 108, 28);
+      }, 1.9, 0.9);
+
+      // Stylized scalloped bat-wing flourishes
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(52, 52);
+        c.quadraticCurveTo(96, 56, 118, 38);
+        c.quadraticCurveTo(88, 78, 66, 72);
+        c.quadraticCurveTo(78, 88, 38, 118);
+        c.quadraticCurveTo(56, 96, 52, 52);
+        c.closePath();
+      }, 1.7, 0.88);
+
+      // Corner heart jewel bezel
+      drawSolidFoil((c) => drawMiniHeart(c, 38, 38, 12.5), 1.0);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.arc(38, 38, 21, 0, Math.PI * 2);
+      }, 1.5, 0.86);
+
+      fctx.restore();
+    };
+    drawCornerClasp(1, 1);
+    drawCornerClasp(-1, 1);
+    drawCornerClasp(1, -1);
+    drawCornerClasp(-1, -1);
+
+    // 4. Top-Center Heart Crown & Bottom-Center Mirror Finial with Bat Wings
+    const drawEdgeCrest = (isTop: boolean) => {
+      fctx.save();
+      fctx.translate(W / 2, isTop ? 0 : H);
+      fctx.scale(1, isTop ? 1 : -1);
+
+      // Outstretched tiny sculpted bat wings flanking the crown heart
+      for (const s of [-1, 1] as const) {
+        fctx.save();
+        fctx.scale(s, 1);
+        drawStagedPath((c) => {
+          c.beginPath();
+          c.moveTo(22, 34);
+          c.bezierCurveTo(44, 14, 72, 14, 88, 32);
+          c.quadraticCurveTo(68, 32, 60, 44);
+          c.quadraticCurveTo(46, 36, 34, 48);
+          c.quadraticCurveTo(28, 40, 22, 34);
+          c.closePath();
+        }, 2.0, 0.96);
+        fctx.restore();
+      }
+
+      // Crowned central heart
+      drawStagedPath((c) => drawMiniHeart(c, 0, 38, 22), 2.5, 1.0);
+      drawSolidFoil((c) => drawMiniHeart(c, 0, 38, 12), 0.98);
+      if (isTop) {
+        // Tiny gothic triad crown atop the heart
+        drawSolidFoil((c) => {
+          c.beginPath();
+          c.moveTo(-14, 18);
+          c.lineTo(-9, 8);
+          c.lineTo(-3, 15);
+          c.lineTo(0, 5);
+          c.lineTo(3, 15);
+          c.lineTo(9, 8);
+          c.lineTo(14, 18);
+          c.closePath();
+        }, 1.0);
+      }
+      fctx.restore();
+    };
+    drawEdgeCrest(true);
+    drawEdgeCrest(false);
+
+    // 5. Left & Right Mid-Height Gothic Heart Clasps
+    for (const side of [-1, 1] as const) {
+      fctx.save();
+      fctx.translate(side === -1 ? 0 : W, H / 2);
+      fctx.scale(side === -1 ? 1 : -1, 1);
+
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(18, -74);
+        c.quadraticCurveTo(44, -44, 24, 0);
+        c.quadraticCurveTo(44, 44, 18, 74);
+      }, 2.1, 0.95);
+      drawStagedPath((c) => {
+        c.beginPath();
+        c.moveTo(16, 0);
+        c.lineTo(38, -22);
+        c.lineTo(58, 0);
+        c.lineTo(38, 22);
+        c.closePath();
+      }, 2.2, 1.0);
+      drawSolidFoil((c) => drawMiniHeart(c, 38, 0, 7.2), 0.98);
+      fctx.restore();
+    }
+
+    // Merge G (obsidian-plum velvet matte) with R+B (rose-gold foil + bevel height)
+    const gData = ctx.getImageData(0, 0, W, H);
+    const fData = fctx.getImageData(0, 0, W, H);
+    const out = gData.data;
+    const src = fData.data;
+    for (let i = 0; i < out.length; i += 4) {
+      out[i] = src[i];       // R: rose-gold foil mask
+      // out[i + 1] stays G: velvet matte channel
+      out[i + 2] = src[i + 2]; // B: embossed micro-bevel height
+      out[i + 3] = 255;
+    }
+    ctx.putImageData(gData, 0, 0);
+  }
+
+  cachedVampiricFiligreeCanvas = canvas;
+  return canvas;
+}

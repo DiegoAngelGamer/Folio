@@ -860,7 +860,8 @@ export const CollectibleCard = memo(function CollectibleCard({
                     : finishId === 'corazones' ||
                       finishId === 'lazo-carmesi' ||
                       finishId === 'petalo-sakura' ||
-                      finishId === 'constelacion-duo'
+                      finishId === 'constelacion-duo' ||
+                      finishId === 'terciopelo-vampirico'
                     ? 'bg-[#141416] p-[3px] rounded-[4px]'
                     : `bg-[#141416] border ${isDieCut ? 'card-die-cut-shape border-2 border-[#0B0B0C]' : 'rounded-[4px]'}`
                 }`}
@@ -895,6 +896,12 @@ export const CollectibleCard = memo(function CollectibleCard({
                         background:
                           'linear-gradient(135deg, #38BDF8 0%, #FDE047 50%, #F472B6 100%)',
                         boxShadow: '0 0 18px rgba(56, 189, 248, 0.48)',
+                      }
+                    : finishId === 'terciopelo-vampirico'
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #FF4FA3 0%, #2D0B28 32%, #E5C390 52%, #19081B 74%, #EC4899 100%)',
+                        boxShadow: '0 0 22px rgba(255, 79, 163, 0.50)',
                       }
                     : { borderColor: finish.edgeColor }
                 }
@@ -931,6 +938,65 @@ export const CollectibleCard = memo(function CollectibleCard({
                         <circle cx="96" cy="240" r="2" fill="#FEF08A" opacity="0.8" />
                       </g>
                     </svg>
+                  )}
+                  {finishId === 'terciopelo-vampirico' && !flipped && !lockedMystery && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-20"
+                    >
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background:
+                            'radial-gradient(ellipse at 50% 44%, transparent 48%, rgba(24, 6, 30, 0.62) 100%)',
+                        }}
+                      />
+                      <svg viewBox="0 0 200 280" className="absolute inset-0 w-full h-full opacity-90">
+                        <defs>
+                          <linearGradient id="vampRoseGold2d" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stopColor="#FFF1F7" />
+                            <stop offset="48%" stopColor="#FF5CB2" />
+                            <stop offset="100%" stopColor="#E5C390" />
+                          </linearGradient>
+                        </defs>
+                        <rect
+                          x="6"
+                          y="6"
+                          width="188"
+                          height="268"
+                          rx="6"
+                          fill="none"
+                          stroke="url(#vampRoseGold2d)"
+                          strokeWidth="1.6"
+                        />
+                        <rect
+                          x="10"
+                          y="10"
+                          width="180"
+                          height="260"
+                          rx="4"
+                          fill="none"
+                          stroke="#FF4FA3"
+                          strokeOpacity="0.48"
+                          strokeWidth="0.8"
+                          strokeDasharray="3 4"
+                        />
+                        <path
+                          d="M100 10 c-3.5-5.5 -11-3.2 -10 2.6 c1.2 5.4 10 10.4 10 10.4 s8.8-5 10-10.4 c1-5.8 -6.5-8.1 -10-2.6z"
+                          fill="url(#vampRoseGold2d)"
+                        />
+                        <path
+                          d="M84 14 c5-4 9-2 11 1 c-4 0 -7 1 -9 3 c-1-1 -2-2 -2-4z M116 14 c-5-4 -9-2 -11 1 c4 0 7 1 9 3 c1-1 2-2 2-4z"
+                          fill="#F9A8D4"
+                          opacity="0.9"
+                        />
+                        <path
+                          d="M18 26 c3-3 6-2 7 0 c-2 0 -4 1 -5 2 z M182 26 c-3-3 -6-2 -7 0 c2 0 4 1 5 2 z"
+                          fill="#E5C390"
+                          opacity="0.85"
+                        />
+                      </svg>
+                    </div>
                   )}
                   {card.frameTheme && (
                     <Xenoblade3Frame

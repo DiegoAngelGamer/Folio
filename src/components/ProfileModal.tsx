@@ -170,6 +170,7 @@ interface ProfileModalProps {
   onActivateGoldenEvent?: () => void;
   onActivateChristmasTokenEvent?: () => void;
   onActivatePablerichiGift?: () => void;
+  onActivatePaolitaGift?: () => void;
   onGrantDevCards?: (cardId: string, finishId: FinishId, count: number) => void;
   onResetAllData: () => void;
   cloud?: CloudSyncController;
@@ -224,6 +225,7 @@ export function ProfileModal({
   onActivateGoldenEvent,
   onActivateChristmasTokenEvent,
   onActivatePablerichiGift,
+  onActivatePaolitaGift,
   onGrantDevCards,
   onResetAllData,
   cloud,
@@ -3693,6 +3695,7 @@ export function ProfileModal({
                 onActivateChristmasTokenEvent={onActivateChristmasTokenEvent}
                 onActivateDevBadge={handleActivateDevBadge}
                 onActivatePablerichiGift={onActivatePablerichiGift}
+                onActivatePaolitaGift={onActivatePaolitaGift}
                 onResetAllData={onResetAllData}
                 cloud={cloud}
                 onClose={onClose}

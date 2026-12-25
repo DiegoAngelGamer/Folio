@@ -21,7 +21,7 @@ import {
 test('SURFACE_BRUSH_PROFILES defines bounded acoustic profiles for all card finishes', () => {
   assert.equal(Object.keys(SURFACE_BRUSH_PROFILES).length, ALL_FINISHES.length);
   for (const finish of ALL_FINISHES) {
-    const profile = SURFACE_BRUSH_PROFILES[finish.id];
+    const profile = SURFACE_BRUSH_PROFILES[finish.id as keyof typeof SURFACE_BRUSH_PROFILES];
     assert.ok(profile, `missing brush profile for ${finish.id}`);
     assert.ok(profile.minIntervalMs >= 80 && profile.minIntervalMs <= 200);
     assert.ok(profile.centerHz >= 1000 && profile.centerHz <= 6500);

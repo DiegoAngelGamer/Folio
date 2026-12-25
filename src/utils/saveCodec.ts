@@ -34,7 +34,7 @@ import {
   type TarotId,
   type VoucherId,
 } from '../data/daglatroCatalog';
-import { ALL_FINISHES, ALL_PACKS, FINISHES, PACKS } from '../data/finishes';
+import { ALL_FINISHES, ALL_PACKS, FINISHES, PACKS, PRIVATE_EXCLUSIVE_FINISHES } from '../data/finishes';
 import type { SeenAlertsState, ThemeMode } from '../services/storageService';
 import type {
   CollectorState,
@@ -188,7 +188,7 @@ const CATALOG_CARD_IDS: string[] = Array.from(
 );
 const CATALOG_CARD_INDEX = new Map<string, number>(CATALOG_CARD_IDS.map((id, i) => [id, i]));
 
-const FINISH_IDS: FinishId[] = ALL_FINISHES.map((f) => f.id);
+const FINISH_IDS: FinishId[] = [...ALL_FINISHES, ...PRIVATE_EXCLUSIVE_FINISHES].map((f) => f.id);
 const FINISH_INDEX = new Map<string, number>(FINISH_IDS.map((id, i) => [id, i]));
 
 const CANONICAL_PACK_IDS: PackTypeId[] = [

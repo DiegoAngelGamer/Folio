@@ -57,7 +57,9 @@ import {
   rollMultiPackOutcomes,
   rollPack,
   isSecretPablerichiCode,
+  isSecretPaolitaCode,
   PABLERICHI_GIFT_CARD_ID,
+  PAOLITA_GIFT_CARD_ID,
   rollPackOutcome,
   SANTA_GIFT_FINISH_POOL,
   SECRET_DDLC_CARD_ID,
@@ -68,7 +70,16 @@ import {
 import { normalizeCollectorState } from '../services/storageService';
 import { shouldAutoOpenSectionHelp } from './alertLogic';
 import { ACHIEVEMENTS, ALL_COLLECTIBLE_CARDS, BOOK_SERIES, CARD_MAP, PRIVATE_GIFT_CARDS, PRODIGIOUS_CARDS } from '../data/catalog';
-import { ALL_PACKS, FINISHES, FINISH_MAP, LIMITED_FINISHES, PACKS } from '../data/finishes';
+import {
+  ALL_FINISHES,
+  ALL_PACKS,
+  FINISHES,
+  FINISH_MAP,
+  LIMITED_FINISHES,
+  PACKS,
+  PRIVATE_EXCLUSIVE_FINISHES,
+  SECRET_FINISHES,
+} from '../data/finishes';
 import {
   MATEMATICAS_BASE_CARDS,
   MATEMATICAS_BOOK_SERIES,
@@ -2401,6 +2412,59 @@ test('Pablerichi exclusive Warframe lenticular relic stays out of album, packs, 
   assert.equal(withGiftStats.uniqueFinishes, baseStats.uniqueFinishes);
   assert.equal(withGiftStats.prodigiousCount, baseStats.prodigiousCount);
   assert.equal(withGiftStats.warframeCount, baseStats.warframeCount);
+  assert.equal(withGiftStats.estimatedValue, baseStats.estimatedValue);
+  assert.equal(withGiftStats.maxSameCardCopies, 0);
+  assert.equal(getDuplicateGroups([giftCopy, { ...giftCopy, instanceId: 'dup' }], new Set()).length, 0);
+});
+
+test('Paolita exclusive Draculaura relic and Terciopelo Vampírico finish stay completely isolated from all lists, filters, stats, and sales', () => {
+  assert.equal(isSecretPaolitaCode('paolita-draculaura'), true);
+  assert.equal(isSecretPaolitaCode('  PAOLITA-DRACULAURA  '), true);
+  assert.equal(isSecretPaolitaCode('paolita'), false);
+
+  const gift = CARD_MAP[PAOLITA_GIFT_CARD_ID];
+  assert.ok(gift);
+  assert.equal(gift.isPrivateGift, true);
+  assert.equal(gift.isProdigious, true);
+  assert.equal(gift.isSecret, true);
+  assert.equal(gift.defaultFinishId, 'terciopelo-vampirico');
+  assert.equal(gift.imageUrl, '/assets/paolita-draculaura.jpg');
+  assert.equal(gift.bookSeries, undefined);
+  assert.equal(PRIVATE_GIFT_CARDS.includes(gift), true);
+  assert.equal(ALL_COLLECTIBLE_CARDS.some((c) => c.id === gift.id), false);
+  assert.equal(PRODIGIOUS_CARDS.some((c) => c.id === gift.id), false);
+  assert.equal(
+    BOOK_SERIES.some((s) => s.categories.some((cat) => cat.cardIds.includes(gift.id))),
+    false
+  );
+
+  // Exclusive finish MUST live only in PRIVATE_EXCLUSIVE_FINISHES & FINISH_MAP
+  const exclFinish = FINISH_MAP['terciopelo-vampirico'];
+  assert.ok(exclFinish);
+  assert.equal(exclFinish.name, 'Terciopelo Vampírico');
+  assert.equal(exclFinish.isPrivateExclusive, true);
+  assert.equal(exclFinish.weight, 0);
+  assert.equal(exclFinish.sellValue, 0);
+  assert.equal(PRIVATE_EXCLUSIVE_FINISHES.includes(exclFinish), true);
+  assert.equal(FINISHES.some((f) => f.id === 'terciopelo-vampirico'), false);
+  assert.equal(SECRET_FINISHES.some((f) => f.id === 'terciopelo-vampirico'), false);
+  assert.equal(LIMITED_FINISHES.some((f) => f.id === 'terciopelo-vampirico'), false);
+  assert.equal(ALL_FINISHES.some((f) => f.id === 'terciopelo-vampirico'), false);
+
+  // Even when owned, contributes zero to stats, catalog totals, finishes, value, or duplicates
+  const giftCopy = {
+    ...createCardInstance(gift.id, 'terciopelo-vampirico'),
+    instanceId: 'c_paolita_draculaura_0001',
+    serial: 1,
+  };
+  const baseStats = computeCollectionStats([]);
+  const withGiftStats = computeCollectionStats([giftCopy]);
+  assert.equal(withGiftStats.totalCopies, baseStats.totalCopies);
+  assert.equal(withGiftStats.uniqueCards, baseStats.uniqueCards);
+  assert.equal(withGiftStats.totalCatalogCards, baseStats.totalCatalogCards);
+  assert.equal(withGiftStats.uniqueFinishes, baseStats.uniqueFinishes);
+  assert.equal(withGiftStats.totalFinishes, baseStats.totalFinishes);
+  assert.equal(withGiftStats.prodigiousCount, baseStats.prodigiousCount);
   assert.equal(withGiftStats.estimatedValue, baseStats.estimatedValue);
   assert.equal(withGiftStats.maxSameCardCopies, 0);
   assert.equal(getDuplicateGroups([giftCopy, { ...giftCopy, instanceId: 'dup' }], new Set()).length, 0);

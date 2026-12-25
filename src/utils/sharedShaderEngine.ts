@@ -32,6 +32,7 @@ import {
   getSantaHatCanvas,
   getThermalSecretCanvas,
   getUvSecretCanvas,
+  getVampiricFiligreeCanvas,
 } from './cardOverlayCanvas';
 import {
   CARD_ACETATE_FRAGMENT_SHADER,
@@ -124,6 +125,7 @@ function resolveRimHex(finishId: FinishId, lightsOff: boolean): string {
   if (finishId === 'lazo-carmesi') return '#E11D48';
   if (finishId === 'petalo-sakura') return '#F9A8D4';
   if (finishId === 'constelacion-duo') return '#38BDF8';
+  if (finishId === 'terciopelo-vampirico') return '#FF4FA3';
   if (finishId === 'metallic-foil') return '#D97706';
   if (finishId === 'starlight') return '#EAB308';
   if (finishId === 'glow-in-dark' && lightsOff) return '#10B981';
@@ -752,6 +754,14 @@ class SharedCardShaderEngine {
       const filKey = 'imperial-filigree-v1';
       m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(filKey, () =>
         getImperialFiligreeCanvas()
+      );
+      m.uniforms.uSecretMap.value.colorSpace = THREE.NoColorSpace;
+      m.uniforms.uSecretMap.value.needsUpdate = true;
+      m.uniforms.uHasSecret.value = 1.0;
+    } else if (params.finishId === 'terciopelo-vampirico') {
+      const vampKey = 'vampiric-filigree-v1';
+      m.uniforms.uSecretMap.value = this.getOrBuildChromeTexture(vampKey, () =>
+        getVampiricFiligreeCanvas()
       );
       m.uniforms.uSecretMap.value.colorSpace = THREE.NoColorSpace;
       m.uniforms.uSecretMap.value.needsUpdate = true;

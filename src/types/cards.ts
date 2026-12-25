@@ -29,7 +29,8 @@ export type FinishId =
   | 'corazones'
   | 'lazo-carmesi'
   | 'petalo-sakura'
-  | 'constelacion-duo';
+  | 'constelacion-duo'
+  | 'terciopelo-vampirico';
 
 export type FriendshipSealId =
   | 'sello-corazon'
@@ -68,6 +69,7 @@ export interface FinishSpec {
   interactiveHint?: string;
   interactiveTool?: 'uv' | 'thermal' | 'dark' | 'tilt';
   isSecret?: boolean;
+  isPrivateExclusive?: boolean;
   limitedEvent?: 'pirate' | 'christmas' | 'friendship';
 }
 

@@ -57,7 +57,10 @@ export interface UiSwitchProfile {
 
 export const MODAL_METALLIC_RATIOS = [1.0, 2.756, 5.404] as const;
 
-export const SURFACE_BRUSH_PROFILES: Record<FinishId, SurfaceBrushProfile> = {
+export const SURFACE_BRUSH_PROFILES: Record<
+  Exclude<FinishId, 'terciopelo-vampirico'>,
+  SurfaceBrushProfile
+> = {
   matte: {
     category: 'paper',
     minIntervalMs: 165,

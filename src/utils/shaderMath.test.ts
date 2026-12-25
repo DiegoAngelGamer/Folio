@@ -32,6 +32,7 @@ test('FINISH_SHADER_INDEX covers all 21 finishes uniquely from 0 to 20', () => {
   assert.equal(THEME_SHADER_INDEX['dual-aegis'], 7);
   assert.equal(THEME_SHADER_INDEX['nihility-crimson'], 8);
   assert.equal(THEME_SHADER_INDEX['nihility-fire'], 9);
+  assert.equal(FINISH_SHADER_INDEX['terciopelo-vampirico'], 31);
 });
 
 test('computePointerOptics maps center and corners deterministically', () => {

@@ -764,7 +764,20 @@ class SoundEngine {
   }
 
   playTextureBrush(finishId: FinishId, pan = 0) {
-    const profile = SURFACE_BRUSH_PROFILES[finishId];
+    const profile =
+      finishId === 'terciopelo-vampirico'
+        ? {
+            category: 'crystal' as const,
+            minIntervalMs: 36,
+            centerHz: 3200,
+            q: 2.4,
+            gain: 0.042,
+            durationSec: 0.068,
+            usePinkNoise: true,
+            ridgeTickHz: 4680,
+            ridgeTickGain: 0.015,
+          }
+        : SURFACE_BRUSH_PROFILES[finishId];
     if (!profile) return;
 
     const nowMs = performance.now();

@@ -32,6 +32,7 @@ export const FINISH_SHADER_INDEX: Record<FinishId, number> = {
   'lazo-carmesi': 28,
   'petalo-sakura': 29,
   'constelacion-duo': 30,
+  'terciopelo-vampirico': 31,
 };
 
 export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> = {

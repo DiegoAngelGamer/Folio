@@ -49,7 +49,7 @@ import {
   computeLenticularSweep,
   computeLenticularThreePhaseWeights,
 } from '../utils/shaderMath';
-import { isChristmasLimitedFinish } from '../utils/gameLogic';
+import { isChristmasLimitedFinish, PAOLITA_GIFT_CARD_ID } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { DiamondPips, RegistrationMarks, TacticalButton } from './TacticalUI';
@@ -1139,22 +1139,29 @@ export function CardInspectorModal({
   const isProdigiousShowcase = Boolean(
     cardDef.isProdigious && !isFinishLockedMystery && !isChristmasShowcase
   );
+  const isDraculauraShowcase = isProdigiousShowcase && cardDef.id === PAOLITA_GIFT_CARD_ID;
   const isEishinCrown = isProdigiousShowcase && cardDef.id === 'prod-uma-eishin-flash';
-  const isProdigiousLightStage = isProdigiousShowcase && !lightsOff && !isDarkTheme;
-  const isProdigiousDarkStage = isProdigiousShowcase && !lightsOff && isDarkTheme;
+  const isProdigiousLightStage =
+    isProdigiousShowcase && !isDraculauraShowcase && !lightsOff && !isDarkTheme;
+  const isProdigiousDarkStage =
+    isProdigiousShowcase && !lightsOff && (isDraculauraShowcase || isDarkTheme);
   const isPastelLenticularStage = isProdigiousLightStage;
   const isLightPanel = isProdigiousLightStage;
   const christmasRibbonGradient = isChristmasShowcase
     ? getChristmasInspectorRibbon(activeFinishId, isFestivoEspecial)
     : '';
   const prismAngleDeg = Math.round(128 + rotY * 0.55 + (stagePointer.x - 50) * 0.35);
-  const prismRibbonGradient = isEishinCrown
+  const prismRibbonGradient = isDraculauraShowcase
+    ? `linear-gradient(${prismAngleDeg}deg, #4C0D2F 0%, #FF4FA3 26%, #FFF1F7 48%, #E5C390 72%, #9D174D 100%)`
+    : isEishinCrown
     ? `linear-gradient(${prismAngleDeg}deg, #8D692C 0%, #E5C67E 20%, #FFF8E7 38%, #B88A3B 58%, #347A5F 76%, #F3DFB0 100%)`
     : `linear-gradient(${prismAngleDeg}deg, #F472B6 0%, #FACC15 26%, #34D399 52%, #38BDF8 78%, #A78BFA 100%)`;
   const stageSurfaceBg = lightsOff
     ? '#03040A'
     : isChristmasShowcase
     ? '#04120F'
+    : isDraculauraShowcase
+    ? '#09040E'
     : isEishinCrown
     ? isProdigiousLightStage
       ? '#FBF7EE'
@@ -1168,6 +1175,14 @@ export function CardInspectorModal({
     ? 'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.25) 0%, transparent 65%)'
     : isChristmasShowcase
     ? getChristmasInspectorBg(activeFinishId, isFestivoEspecial)
+    : isDraculauraShowcase
+    ? [
+        `radial-gradient(ellipse 68% 58% at ${(20 + (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(20 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(255, 79, 163, 0.22) 0%, transparent 62%)`,
+        `radial-gradient(ellipse 60% 54% at ${(82 - (stagePointer.x - 50) * 0.12).toFixed(1)}% ${(24 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(168, 85, 247, 0.16) 0%, transparent 60%)`,
+        `radial-gradient(ellipse 72% 58% at ${(74 - (stagePointer.x - 50) * 0.1).toFixed(1)}% 84%, rgba(229, 195, 144, 0.12) 0%, transparent 64%)`,
+        `radial-gradient(circle at ${stagePointer.x.toFixed(1)}% ${stagePointer.y.toFixed(1)}%, rgba(255, 224, 242, 0.14) 0%, rgba(255, 79, 163, 0.06) 32%, transparent 60%)`,
+        `linear-gradient(160deg, #07030C 0%, #12061A 52%, #1A081D 100%)`,
+      ].join(', ')
     : isEishinCrown && isProdigiousLightStage
     ? [
         `radial-gradient(ellipse 68% 60% at ${(18 + (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(22 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(212, 175, 55, 0.18) 0%, transparent 62%)`,
@@ -1208,11 +1223,22 @@ export function CardInspectorModal({
     ? 'bg-white/55 hover:bg-[#0F172A] text-[#0F172A] hover:text-white border border-[#94A3B8]/50 shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
     : isChristmasShowcase
     ? 'bg-[#0B221B]/58 hover:bg-[#14352B]/92 text-[#F8FAFC] border border-[#D4AF37]/28'
+    : isDraculauraShowcase
+    ? 'bg-[#1D0B24]/62 hover:bg-[#3A123E]/92 text-[#FDF2F8] hover:text-white border border-[#FF4FA3]/30'
     : isProdigiousDarkStage
     ? 'bg-[#121829]/56 hover:bg-[#1E2942]/92 text-[#E2E8F0] hover:text-white border border-white/14'
     : 'bg-[#232833]/62 hover:bg-[#363E4D]/92 text-white border border-white/10';
 
-  const prismGlints = isEishinCrown
+  const prismGlints = isDraculauraShowcase
+    ? ([
+        { top: '12%', left: '9%', size: 12, color: '#FF4FA3', dur: '4.2s', delay: '0s' },
+        { top: '20%', right: '11%', size: 11, color: '#E5C390', dur: '4.9s', delay: '0.6s' },
+        { top: '48%', left: '6%', size: 9, color: '#F9A8D4', dur: '5.5s', delay: '1.2s' },
+        { top: '62%', right: '8%', size: 13, color: '#FF4FA3', dur: '4.6s', delay: '0.4s' },
+        { bottom: '18%', left: '15%', size: 10, color: '#C084FC', dur: '5.2s', delay: '1.6s' },
+        { bottom: '16%', right: '17%', size: 10, color: '#FFF1F7', dur: '4.8s', delay: '1.0s' },
+      ] as const)
+    : isEishinCrown
     ? ([
         { top: '13%', left: '10%', size: 11, color: '#E5C67E', dur: '4.6s', delay: '0s' },
         { top: '22%', right: '11%', size: 10, color: '#FFF7E4', dur: '5.2s', delay: '0.6s' },
@@ -1245,6 +1271,8 @@ export function CardInspectorModal({
       : 'border-[#E2E8F0]'
     : isChristmasShowcase
     ? 'border-[#D4AF37]/24'
+    : isDraculauraShowcase
+    ? 'border-[#FF4FA3]/26'
     : isProdigiousDarkStage
     ? isEishinCrown
       ? 'border-[#C89B4B]/24'
@@ -1259,6 +1287,8 @@ export function CardInspectorModal({
       : 'text-[#0284C7]'
     : isChristmasShowcase
     ? 'text-[#FDE047]'
+    : isDraculauraShowcase
+    ? 'text-[#FF5CB2]'
     : isEishinCrown
     ? 'text-[#E5C67E]'
     : isProdigiousShowcase
@@ -1270,6 +1300,8 @@ export function CardInspectorModal({
       : 'text-[#BE185D]'
     : isChristmasShowcase
     ? 'text-[#34D399]'
+    : isDraculauraShowcase
+    ? 'text-[#F9A8D4]'
     : isEishinCrown
     ? 'text-[#52B88F]'
     : 'text-[#FFE600]';
@@ -1449,19 +1481,23 @@ export function CardInspectorModal({
                   <path
                     d="M2 38 L2 8 L8 2 L38 2"
                     stroke={
-                      isEishinCrown
+                      isDraculauraShowcase
+                        ? '#FF4FA3'
+                        : isEishinCrown
                         ? '#C89B4B'
                         : isProdigiousLightStage
                         ? '#64748B'
                         : '#67E8F9'
                     }
-                    strokeOpacity={isEishinCrown ? 0.78 : isProdigiousLightStage ? 0.55 : 0.6}
-                    strokeWidth={isEishinCrown ? '1.35' : '1.2'}
+                    strokeOpacity={isDraculauraShowcase || isEishinCrown ? 0.78 : isProdigiousLightStage ? 0.55 : 0.6}
+                    strokeWidth={isDraculauraShowcase || isEishinCrown ? '1.35' : '1.2'}
                   />
                   <path
                     d="M7 26 C7 14 14 7 26 7"
                     stroke={
-                      isEishinCrown
+                      isDraculauraShowcase
+                        ? '#E5C390'
+                        : isEishinCrown
                         ? isProdigiousLightStage
                           ? '#9A6B1A'
                           : '#F3DFB0'
@@ -1469,13 +1505,17 @@ export function CardInspectorModal({
                         ? '#F472B6'
                         : '#A78BFA'
                     }
-                    strokeOpacity={isEishinCrown ? 0.65 : 0.65}
+                    strokeOpacity={isDraculauraShowcase || isEishinCrown ? 0.72 : 0.65}
                     strokeWidth="0.9"
                   />
                   <path
                     d="M11 4 L12.5 8 L16.5 9.5 L12.5 11 L11 15 L9.5 11 L5.5 9.5 L9.5 8 Z"
                     fill={
-                      isEishinCrown
+                      isDraculauraShowcase
+                        ? idx % 2 === 0
+                          ? '#FF4FA3'
+                          : '#E5C390'
+                        : isEishinCrown
                         ? idx % 2 === 0
                           ? '#D4AF37'
                           : '#347A5F'
@@ -1496,7 +1536,101 @@ export function CardInspectorModal({
               aria-hidden="true"
               className="pointer-events-none select-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden"
             >
-              {isEishinCrown ? (
+              {isDraculauraShowcase ? (
+                <svg
+                  viewBox="0 0 600 600"
+                  data-testid="draculaura-rose-window"
+                  className="w-[min(92vw,580px)] h-[min(92vw,580px)] will-change-transform"
+                  style={{
+                    transform: `scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                    opacity: 0.62,
+                  }}
+                >
+                  <defs>
+                    <linearGradient id="drac-rose-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#FF4FA3" />
+                      <stop offset="38%" stopColor="#FFF1F7" />
+                      <stop offset="72%" stopColor="#C084FC" />
+                      <stop offset="100%" stopColor="#E5C390" />
+                    </linearGradient>
+                  </defs>
+                  <g className="animate-eishin-watch-orbit" style={{ transformOrigin: '300px 300px' }}>
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="272"
+                      fill="none"
+                      stroke="url(#drac-rose-grad)"
+                      strokeWidth="1.25"
+                      strokeOpacity="0.62"
+                    />
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="254"
+                      fill="none"
+                      stroke="#FF4FA3"
+                      strokeWidth="0.9"
+                      strokeDasharray="4 9"
+                      strokeOpacity="0.52"
+                    />
+                    {Array.from({ length: 12 }).map((_, i) => {
+                      const deg = i * 30;
+                      return (
+                        <g key={i} transform={`rotate(${deg} 300 300)`}>
+                          <path
+                            d="M300 46 Q326 112 300 182 Q274 112 300 46 Z"
+                            fill="none"
+                            stroke="url(#drac-rose-grad)"
+                            strokeWidth="0.9"
+                            strokeOpacity="0.34"
+                          />
+                          <circle
+                            cx="300"
+                            cy="34"
+                            r={i % 2 === 0 ? 3.2 : 1.9}
+                            fill={i % 2 === 0 ? '#FF4FA3' : '#E5C390'}
+                            fillOpacity="0.72"
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                  <g className="animate-eishin-watch-counter" style={{ transformOrigin: '300px 300px' }}>
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="204"
+                      fill="none"
+                      stroke="#E5C390"
+                      strokeWidth="0.95"
+                      strokeDasharray="12 8"
+                      strokeOpacity="0.46"
+                    />
+                    <circle
+                      cx="300"
+                      cy="300"
+                      r="172"
+                      fill="none"
+                      stroke="#FF4FA3"
+                      strokeWidth="0.75"
+                      strokeOpacity="0.34"
+                    />
+                    {[0, 90, 180, 270].map((deg) => (
+                      <path
+                        key={deg}
+                        d="M300 116 c-5-8 -16-4.5 -14 3.8 c1.6 7.4 14 14.5 14 14.5 s12.4-7.1 14-14.5 c2-8.3 -9-11.8 -14-3.8z"
+                        fill="#FF4FA3"
+                        fillOpacity="0.42"
+                        stroke="#FFF1F7"
+                        strokeWidth="0.6"
+                        strokeOpacity="0.55"
+                        transform={`rotate(${deg} 300 300)`}
+                      />
+                    ))}
+                  </g>
+                </svg>
+              ) : isEishinCrown ? (
                 <svg
                   viewBox="0 0 600 600"
                   data-testid="eishin-horological-dial"
@@ -1825,7 +1959,9 @@ export function CardInspectorModal({
                   : isChristmasShowcase
                   ? 'pointer-events-auto bg-[#061A14]/48 backdrop-blur-md border border-[#D4AF37]/34 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
                   : isProdigiousDarkStage
-                  ? isEishinCrown
+                  ? isDraculauraShowcase
+                    ? 'pointer-events-auto bg-[#16071C]/56 backdrop-blur-md border border-[#FF4FA3]/36 text-[#FDF2F8] shadow-[0_10px_30px_-14px_rgba(255,79,163,0.32)]'
+                    : isEishinCrown
                     ? 'pointer-events-auto bg-[#0E0B10]/52 backdrop-blur-md border border-[#D4AF37]/30 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
                     : 'pointer-events-auto bg-[#080C17]/50 backdrop-blur-md border border-[#67E8F9]/26 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
                   : 'pointer-events-auto bg-[#101319]/52 backdrop-blur-md border border-white/14 text-[#F8FAFC] shadow-[0_10px_26px_-16px_rgba(0,0,0,0.6)]'
@@ -1904,7 +2040,9 @@ export function CardInspectorModal({
                         : isChristmasDarkStage
                         ? 'text-[#FDE047]'
                         : isProdigiousDarkStage
-                        ? isEishinCrown
+                        ? isDraculauraShowcase
+                          ? 'text-[#FF5CB2]'
+                          : isEishinCrown
                           ? 'text-[#E5C67E]'
                           : 'text-[#67E8F9]'
                         : 'text-[#FFE600]'
@@ -1933,7 +2071,9 @@ export function CardInspectorModal({
                   {isProdigiousShowcase && (
                     <span
                       className={`hidden sm:inline font-display text-[11px] font-semibold tracking-wide truncate ${
-                        isEishinCrown
+                        isDraculauraShowcase
+                          ? 'text-[#F9A8D4]'
+                          : isEishinCrown
                           ? isProdigiousLightStage
                             ? 'text-[#8D692C]'
                             : 'text-[#E5C67E]'
@@ -1942,7 +2082,11 @@ export function CardInspectorModal({
                           : 'text-[#C4B5FD]'
                       }`}
                     >
-                      {isEishinCrown ? '· Corona Imperial' : '· Edición Prodigiosa'}
+                      {isDraculauraShowcase
+                        ? '· Terciopelo Vampírico'
+                        : isEishinCrown
+                        ? '· Corona Imperial'
+                        : '· Edición Prodigiosa'}
                     </span>
                   )}
                   {!isMobile && !isChristmasShowcase && !isProdigiousShowcase && (
@@ -2069,7 +2213,9 @@ export function CardInspectorModal({
                   : isChristmasShowcase
                   ? 'pointer-events-auto w-fit max-w-full bg-[#061A14]/42 backdrop-blur-md border border-[#D4AF37]/26 chamfer-sm px-2 py-1.5'
                   : isProdigiousDarkStage
-                  ? 'pointer-events-auto w-fit max-w-full bg-[#0A0E1B]/42 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-2 py-1.5'
+                  ? isDraculauraShowcase
+                    ? 'pointer-events-auto w-fit max-w-full bg-[#16071C]/48 backdrop-blur-md border border-[#FF4FA3]/30 chamfer-sm px-2 py-1.5'
+                    : 'pointer-events-auto w-fit max-w-full bg-[#0A0E1B]/42 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-2 py-1.5'
                   : 'pointer-events-auto w-fit max-w-full bg-[#101319]/42 backdrop-blur-md border border-white/14 chamfer-sm px-2 py-1.5'
               } relative z-20 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-pan-x`}
             >

@@ -5623,6 +5623,38 @@ export const PRIVATE_GIFT_CARDS: CardDefinition[] = [
     hiddenUvRune: 'PARA PABLERICHI · EJEMPLAR #0001 · UMBRA ETERNO',
     thermalSecret: 'AMISTAD FORJADA EN ORO Y VACÍO · TENNO',
   },
+  {
+    id: 'prod-paolita-draculaura',
+    setNumber: 'PAO-01',
+    title: 'Draculaura · Paolita',
+    subtitle: 'Reliquia Personal · Edición Única Terciopelo Vampírico',
+    series: 'Prodigioso',
+    defaultFinishId: 'terciopelo-vampirico',
+    imageUrl: '/assets/paolita-draculaura.jpg',
+    imagePosition: '50% 18%',
+    imageScale: 1.03,
+    visualOnly: true,
+    isSecret: true,
+    isProdigious: true,
+    isPrivateGift: true,
+    prodigiousExcludeFromPacks: true,
+    accentHex: '#FF4FA3',
+    paperHex: '#0C0612',
+    inkHex: '#FFF1F7',
+    quote: {
+      text: '«Hay personas que iluminan hasta la noche más oscura con solo existir. Gracias por ser mi mejor amiga, Paolita.»',
+      attribution: 'Para Paolita · Con muchísimo cariño',
+    },
+    lore: 'Ejemplar único fuera de catálogo creado exclusivamente para Paolita. Vestida con un acabado irrepetible —Terciopelo Vampírico— que no existe en ninguna otra carta ni en ningún sobre, filtro o vitrina. No suma en el álbum ni en logros: es solo tu reliquia especial para guardarla y admirarla siempre.',
+    artists: [
+      {
+        name: 'Ilustración Exclusiva',
+        role: 'Arte conmemorativo de Draculaura para Paolita',
+      },
+    ],
+    hiddenUvRune: 'PARA PAOLITA · MI MEJOR AMIGA · EJEMPLAR #0001',
+    thermalSecret: 'SIEMPRE JUNTOS BAJO LA LUNA · PAO-01',
+  },
 ];
 
 export const ALL_COLLECTIBLE_CARDS: CardDefinition[] = [

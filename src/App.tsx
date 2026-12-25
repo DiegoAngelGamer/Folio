@@ -106,6 +106,7 @@ import {
   isChristmasEventActive,
   isDaglatroUnlocked,
   PABLERICHI_GIFT_CARD_ID,
+  PAOLITA_GIFT_CARD_ID,
   recordPirateTokenFound,
   recordRapidNavVisit,
   rollPack,
@@ -1314,6 +1315,24 @@ function FolioStudioApp() {
     if (!existing) {
       setState((prev) =>
         prev.cards.some((c) => c.cardId === PABLERICHI_GIFT_CARD_ID)
+          ? prev
+          : { ...prev, cards: [targetCard, ...prev.cards] }
+      );
+    }
+    soundEngine.playRarityChime('Mítica');
+    setInspectingCard(targetCard);
+  }, [state.cards]);
+
+  const handleActivatePaolitaGift = useCallback(() => {
+    const existing = state.cards.find((c) => c.cardId === PAOLITA_GIFT_CARD_ID);
+    const targetCard: OwnedCardInstance = existing ?? {
+      ...createCardInstance(PAOLITA_GIFT_CARD_ID, 'terciopelo-vampirico'),
+      instanceId: 'c_paolita_draculaura_0001',
+      serial: 1,
+    };
+    if (!existing) {
+      setState((prev) =>
+        prev.cards.some((c) => c.cardId === PAOLITA_GIFT_CARD_ID)
           ? prev
           : { ...prev, cards: [targetCard, ...prev.cards] }
       );
@@ -4986,6 +5005,7 @@ function FolioStudioApp() {
             onActivateGoldenEvent={activateGoldenEvent}
             onActivateChristmasTokenEvent={triggerChristmasTokenReveal}
             onActivatePablerichiGift={handleActivatePablerichiGift}
+            onActivatePaolitaGift={handleActivatePaolitaGift}
             onGrantDevCards={handleGrantDevCards}
             onResetAllData={handleResetAllData}
             cloud={cloud}
