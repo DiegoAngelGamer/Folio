@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { PackSpec, RarityTier } from '../types/cards';
 import { detectSoftwareGl } from '../utils/cardShaderProgram';
 import {
-  isHardwareAccelerationDisabled,
+  detectHardwareAcceleration,
   isPerformanceModeActive,
   subscribePerformanceMode,
 } from '../utils/hardwareAcceleration';
@@ -347,13 +347,17 @@ export function Pack3DWrapperCanvas(props: Pack3DWrapperProps) {
     const width = Math.max(260, container.clientWidth || 340);
     const height = Math.max(360, container.clientHeight || 460);
 
-    const isHwDisabled = isHardwareAccelerationDisabled();
+    const hwStatus = detectHardwareAcceleration();
+    const isHwDisabled = !hwStatus.accelerated;
     let renderer: THREE.WebGLRenderer;
     try {
+      if (isHwDisabled) {
+        throw new Error('hw-accel-disabled');
+      }
       renderer = new THREE.WebGLRenderer({
         antialias: !isPerfMode,
         alpha: true,
-        powerPreference: isHwDisabled ? 'default' : 'high-performance',
+        powerPreference: 'high-performance',
       });
     } catch {
       const fallbackCanvas = document.createElement('canvas');

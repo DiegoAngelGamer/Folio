@@ -3,6 +3,7 @@ import {
   Crosshair,
   ExternalLink,
   Eye,
+  EyeOff,
   Flame,
   Heart,
   Lightbulb,
@@ -29,6 +30,7 @@ import {
   applyRubberBandTiltX,
   clampCameraPan,
   clampZoom,
+  computeBoundedTiltParallax,
   computeNextPinchZoom,
   computePinchDistance,
   computeWheelZoomStep,
@@ -51,6 +53,11 @@ import { isChristmasLimitedFinish } from '../utils/gameLogic';
 import { soundEngine } from '../utils/soundEngine';
 import { CollectibleCard } from './CollectibleCard';
 import { DiamondPips, RegistrationMarks, TacticalButton } from './TacticalUI';
+import {
+  ChristmasInspectorBackdrop,
+  getChristmasInspectorBg,
+  getChristmasInspectorRibbon,
+} from './ChristmasInspectorBackdrop';
 
 interface CardInspectorModalProps {
   instance: OwnedCardInstance | null;
@@ -106,6 +113,7 @@ export function CardInspectorModal({
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const [isPanDragging, setIsPanDragging] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isHudHidden, setIsHudHidden] = useState(false);
   const [loupeActive, setLoupeActive] = useState(false);
   const [loupePos, setLoupePos] = useState({ x: 50, y: 50, visible: false });
   const [uvLight, setUvLight] = useState(false);
@@ -348,6 +356,7 @@ export function CardInspectorModal({
     setDismissY(0);
     setIsDismissDragging(false);
     setIsFullscreen(false);
+    setIsHudHidden(false);
     setLoupeActive(false);
     setUvLight(false);
     setLightsOff(false);
@@ -465,24 +474,45 @@ export function CardInspectorModal({
   }, [gyroStatus, instance, isWildcardMode, ensureOrbitLoop]);
 
   useEffect(() => {
+    if (!isFullscreen) {
+      setIsHudHidden(false);
+    }
+  }, [isFullscreen]);
+
+  useEffect(() => {
     if (!instance && !isWildcardMode) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isFullscreen) {
+        if (isFullscreen && isHudHidden) {
+          setIsHudHidden(false);
+        } else if (isFullscreen) {
           setIsFullscreen(false);
         } else {
           onClose();
         }
       } else if (
         (e.key === 'f' || e.key === 'F') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
         !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
       ) {
         setIsFullscreen((prev) => !prev);
+      } else if (
+        (e.key === 'h' || e.key === 'H') &&
+        isFullscreen &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        soundEngine.playUiSwitch('toggle');
+        setIsHudHidden((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [instance, isWildcardMode, isFullscreen, onClose]);
+  }, [instance, isWildcardMode, isFullscreen, isHudHidden, onClose]);
 
   useEffect(() => {
     setQuoteIndex(0);
@@ -789,7 +819,7 @@ export function CardInspectorModal({
     const worldPerPx = 2.0 / Math.max(1, adaptiveBaseCardHeight * zoom);
     const cx = rect.left + rect.width * 0.5 - panOffsetRef.current.x / worldPerPx;
     const cy = rect.top + rect.height * 0.5 + panOffsetRef.current.y / worldPerPx;
-    const zoomedW = Math.round(adaptiveBaseCardHeight * (63 / 88)) * zoom;
+    const zoomedW = adaptiveBaseCardHeight * (63 / 88) * zoom;
     const zoomedH = adaptiveBaseCardHeight * zoom;
     const cardPx = Math.max(0, Math.min(100, 50 + ((e.clientX - cx) / zoomedW) * 100));
     const cardPy = Math.max(0, Math.min(100, 50 + ((e.clientY - cy) / zoomedH) * 100));
@@ -1097,18 +1127,34 @@ export function CardInspectorModal({
         .filter((g) => g.cards.length > 0);
 
   const dismissMetrics = evaluateSwipeDismiss(dismissY, 0);
-  const isProdigiousShowcase = Boolean(cardDef.isProdigious && !isFinishLockedMystery);
+  const isChristmasShowcase = Boolean(
+    !isFinishLockedMystery && isChristmasLimitedFinish(activeFinishId)
+  );
+  const isFestivoEspecial = Boolean(
+    isChristmasShowcase &&
+      activeFinishId === 'navidena' &&
+      cardDef.customShaderTheme === 'festivo-especial'
+  );
+  const isChristmasDarkStage = isChristmasShowcase && !lightsOff;
+  const isProdigiousShowcase = Boolean(
+    cardDef.isProdigious && !isFinishLockedMystery && !isChristmasShowcase
+  );
   const isEishinCrown = isProdigiousShowcase && cardDef.id === 'prod-uma-eishin-flash';
   const isProdigiousLightStage = isProdigiousShowcase && !lightsOff && !isDarkTheme;
   const isProdigiousDarkStage = isProdigiousShowcase && !lightsOff && isDarkTheme;
   const isPastelLenticularStage = isProdigiousLightStage;
   const isLightPanel = isProdigiousLightStage;
+  const christmasRibbonGradient = isChristmasShowcase
+    ? getChristmasInspectorRibbon(activeFinishId, isFestivoEspecial)
+    : '';
   const prismAngleDeg = Math.round(128 + rotY * 0.55 + (stagePointer.x - 50) * 0.35);
   const prismRibbonGradient = isEishinCrown
     ? `linear-gradient(${prismAngleDeg}deg, #8D692C 0%, #E5C67E 20%, #FFF8E7 38%, #B88A3B 58%, #347A5F 76%, #F3DFB0 100%)`
     : `linear-gradient(${prismAngleDeg}deg, #F472B6 0%, #FACC15 26%, #34D399 52%, #38BDF8 78%, #A78BFA 100%)`;
   const stageSurfaceBg = lightsOff
     ? '#03040A'
+    : isChristmasShowcase
+    ? '#04120F'
     : isEishinCrown
     ? isProdigiousLightStage
       ? '#FBF7EE'
@@ -1120,6 +1166,8 @@ export function CardInspectorModal({
     : '#1A1D23';
   const stageSurfaceImage = lightsOff
     ? 'radial-gradient(ellipse at 50% 50%, rgba(15, 23, 42, 0.25) 0%, transparent 65%)'
+    : isChristmasShowcase
+    ? getChristmasInspectorBg(activeFinishId, isFestivoEspecial)
     : isEishinCrown && isProdigiousLightStage
     ? [
         `radial-gradient(ellipse 68% 60% at ${(18 + (stagePointer.x - 50) * 0.14).toFixed(1)}% ${(22 + (stagePointer.y - 50) * 0.1).toFixed(1)}%, rgba(212, 175, 55, 0.18) 0%, transparent 62%)`,
@@ -1157,10 +1205,12 @@ export function CardInspectorModal({
     : 'linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)';
 
   const dockIdleBtnCls = isProdigiousLightStage
-    ? 'bg-white/85 hover:bg-[#0F172A] text-[#1E293B] hover:text-white border border-[#CBD5E1]/90 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
+    ? 'bg-white/55 hover:bg-[#0F172A] text-[#0F172A] hover:text-white border border-[#94A3B8]/50 shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+    : isChristmasShowcase
+    ? 'bg-[#0B221B]/58 hover:bg-[#14352B]/92 text-[#F8FAFC] border border-[#D4AF37]/28'
     : isProdigiousDarkStage
-    ? 'bg-[#121829]/85 hover:bg-[#1E2942] text-[#E2E8F0] hover:text-white border border-white/10'
-    : 'bg-[#272D38] hover:bg-[#363E4D] text-white';
+    ? 'bg-[#121829]/56 hover:bg-[#1E2942]/92 text-[#E2E8F0] hover:text-white border border-white/14'
+    : 'bg-[#232833]/62 hover:bg-[#363E4D]/92 text-white border border-white/10';
 
   const prismGlints = isEishinCrown
     ? ([
@@ -1193,6 +1243,8 @@ export function CardInspectorModal({
     ? isEishinCrown
       ? 'border-[#DFD2BA]'
       : 'border-[#E2E8F0]'
+    : isChristmasShowcase
+    ? 'border-[#D4AF37]/24'
     : isProdigiousDarkStage
     ? isEishinCrown
       ? 'border-[#C89B4B]/24'
@@ -1205,6 +1257,8 @@ export function CardInspectorModal({
     ? isEishinCrown
       ? 'text-[#9A6B1A]'
       : 'text-[#0284C7]'
+    : isChristmasShowcase
+    ? 'text-[#FDE047]'
     : isEishinCrown
     ? 'text-[#E5C67E]'
     : isProdigiousShowcase
@@ -1214,6 +1268,8 @@ export function CardInspectorModal({
     ? isEishinCrown
       ? 'text-[#1E6B50]'
       : 'text-[#BE185D]'
+    : isChristmasShowcase
+    ? 'text-[#34D399]'
     : isEishinCrown
     ? 'text-[#52B88F]'
     : 'text-[#FFE600]';
@@ -1251,9 +1307,17 @@ export function CardInspectorModal({
             ? 'none'
             : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
           backgroundImage:
-            isProdigiousShowcase && !isFullscreen ? prismRibbonGradient : undefined,
+            isChristmasShowcase && !isFullscreen
+              ? christmasRibbonGradient
+              : isProdigiousShowcase && !isFullscreen
+              ? prismRibbonGradient
+              : undefined,
           boxShadow:
-            isProdigiousDarkStage && !isFullscreen
+            isChristmasShowcase && !isFullscreen
+              ? isFestivoEspecial
+                ? '0 26px 86px -22px rgba(225, 29, 72, 0.34), 0 0 68px -26px rgba(16, 185, 129, 0.36)'
+                : '0 24px 80px -24px rgba(16, 185, 129, 0.30), 0 0 60px -26px rgba(212, 175, 55, 0.28)'
+              : isProdigiousDarkStage && !isFullscreen
               ? '0 24px 80px -24px rgba(56, 189, 248, 0.28), 0 0 60px -28px rgba(167, 139, 250, 0.32)'
               : isProdigiousLightStage && !isFullscreen
               ? '0 28px 72px -24px rgba(71, 85, 105, 0.38), 0 0 40px -18px rgba(244, 114, 182, 0.25)'
@@ -1264,6 +1328,8 @@ export function CardInspectorModal({
           className={`${
             isLightPanel
               ? 'bg-[#FAFBFD] text-[#0F172A]'
+              : isChristmasShowcase
+              ? 'bg-[#081310] text-[#F8FAFC]'
               : isProdigiousDarkStage
               ? 'bg-[#0B0F1A] text-[#F8FAFC]'
               : 'bg-[#14171D] text-[#F8FAFC]'
@@ -1278,6 +1344,7 @@ export function CardInspectorModal({
           ref={stageRef}
           data-testid="inspector-360-stage"
           data-pastel-stage={isPastelLenticularStage ? 'true' : 'false'}
+          data-christmas-stage={isChristmasShowcase ? 'true' : 'false'}
           data-prodigious-theme={
             isEishinCrown
               ? lightsOff
@@ -1300,6 +1367,8 @@ export function CardInspectorModal({
               : `lg:col-span-7 min-h-[68dvh] lg:min-h-[560px] px-3 sm:px-6 py-3 sm:py-5 border-b lg:border-b-0 lg:border-r safe-area-pt ${
                   isProdigiousLightStage
                     ? 'border-[#CBD5E1]/90'
+                    : isChristmasShowcase
+                    ? 'border-[#D4AF37]/25'
                     : isProdigiousDarkStage
                     ? 'border-[#38BDF8]/25'
                     : 'border-[#3B414D]'
@@ -1308,7 +1377,7 @@ export function CardInspectorModal({
           style={{
             backgroundColor: stageSurfaceBg,
             backgroundImage: stageSurfaceImage,
-            backgroundSize: isProdigiousShowcase ? 'cover' : '44px 44px',
+            backgroundSize: isProdigiousShowcase || isChristmasShowcase ? 'cover' : '44px 44px',
           }}
         >
           {/* Prismatic top & bottom optical ribbons for Prodigious cards */}
@@ -1433,7 +1502,7 @@ export function CardInspectorModal({
                   data-testid="eishin-horological-dial"
                   className="w-[min(92vw,580px)] h-[min(92vw,580px)] will-change-transform"
                   style={{
-                    transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                    transform: `scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
                     opacity: isProdigiousLightStage ? 0.72 : 0.68,
                   }}
                 >
@@ -1557,7 +1626,7 @@ export function CardInspectorModal({
                   viewBox="0 0 560 560"
                   className="w-[min(90vw,540px)] h-[min(90vw,540px)] will-change-transform"
                   style={{
-                    transform: `translate3d(${(-rotY * 0.16).toFixed(1)}px, ${(rotX * 0.16).toFixed(1)}px, 0) scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
+                    transform: `scale(${(1 + (zoom - 1) * 0.08).toFixed(3)})`,
                     opacity: isProdigiousLightStage ? 0.58 : 0.52,
                   }}
                 >
@@ -1715,94 +1784,181 @@ export function CardInspectorModal({
             </div>
           )}
 
+          {isChristmasShowcase && (
+            <ChristmasInspectorBackdrop
+              finishId={activeFinishId}
+              isFestivoEspecial={isFestivoEspecial}
+              lightsOff={lightsOff}
+              isSoftwareMode={isSoftwareMode}
+              rotX={rotX}
+              rotY={rotY}
+              zoom={zoom}
+              pointerX={stagePointer.x}
+              pointerY={stagePointer.y}
+            />
+          )}
+
           <RegistrationMarks tone={isProdigiousLightStage ? 'dark' : 'light'} />
 
-          {/* Top Telemetry + Desktop Action Overlay (floating over stage in fullscreen so card canvas fills 100vw x 100dvh) */}
+          {/* Top Telemetry + Desktop Action Overlay (floating over full-bleed stage in both normal and fullscreen modes) */}
           <div
+            aria-hidden={isFullscreen && isHudHidden}
             className={
               isFullscreen
-                ? 'pointer-events-none absolute top-0 inset-x-0 z-30 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] flex flex-col gap-2'
-                : 'contents'
+                ? `pointer-events-none absolute top-0 inset-x-0 z-30 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] flex flex-col gap-2 transition-[opacity,transform] duration-200 ${
+                    isHudHidden ? 'opacity-0 -translate-y-3 invisible' : 'opacity-100 translate-y-0'
+                  }`
+                : 'pointer-events-none relative z-30 w-full flex flex-col gap-2'
             }
           >
-            {/* Top Telemetry & Mobile Swipe-to-Dismiss Handle */}
+            {/* Top Telemetry & Mobile Swipe-to-Dismiss Handle (Redesigned architectural chamfer bar matching active stage theme) */}
             <div
               onPointerDown={!isFullscreen ? beginDismissDrag : undefined}
               onPointerMove={!isFullscreen ? moveDismissDrag : undefined}
               onPointerUp={!isFullscreen ? endDismissDrag : undefined}
               onPointerCancel={!isFullscreen ? endDismissDrag : undefined}
               className={`${
-                isFullscreen
-                  ? isProdigiousLightStage
-                    ? 'pointer-events-auto bg-white/78 backdrop-blur-md border border-[#CBD5E1]/90 text-[#0F172A] chamfer-sm px-3 py-1.5 shadow-sm'
-                    : isProdigiousDarkStage
-                    ? 'pointer-events-auto bg-[#0B0F1A]/80 backdrop-blur-md border border-[#67E8F9]/25 text-[#F8FAFC] chamfer-sm px-3 py-1.5'
-                    : 'pointer-events-auto bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-3 py-1.5'
-                  : isProdigiousLightStage
-                  ? 'order-1 bg-white/76 backdrop-blur-md border border-white/90 text-[#0F172A] chamfer-sm px-3 py-1.5 shadow-[0_8px_22px_-12px_rgba(71,85,105,0.28)]'
+                isProdigiousLightStage
+                  ? isEishinCrown
+                    ? 'pointer-events-auto bg-[#FFFDF8]/52 backdrop-blur-md border border-[#C89B4B]/42 text-[#181512] shadow-[0_8px_24px_-14px_rgba(141,105,44,0.3)]'
+                    : 'pointer-events-auto bg-white/50 backdrop-blur-md border border-[#CBD5E1]/75 text-[#0F172A] shadow-[0_8px_24px_-14px_rgba(15,23,42,0.22)]'
+                  : isChristmasShowcase
+                  ? 'pointer-events-auto bg-[#061A14]/48 backdrop-blur-md border border-[#D4AF37]/34 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
                   : isProdigiousDarkStage
-                  ? 'order-1 bg-[#0A0E1B]/76 backdrop-blur-md border border-[#67E8F9]/22 text-[#F8FAFC] chamfer-sm px-3 py-1.5 shadow-[0_10px_28px_-12px_rgba(0,0,0,0.6)]'
-                  : 'order-1'
-              } w-full relative z-20 flex flex-col gap-1.5 touch-none select-none`}
+                  ? isEishinCrown
+                    ? 'pointer-events-auto bg-[#0E0B10]/52 backdrop-blur-md border border-[#D4AF37]/30 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
+                    : 'pointer-events-auto bg-[#080C17]/50 backdrop-blur-md border border-[#67E8F9]/26 text-[#F8FAFC] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.62)]'
+                  : 'pointer-events-auto bg-[#101319]/52 backdrop-blur-md border border-white/14 text-[#F8FAFC] shadow-[0_10px_26px_-16px_rgba(0,0,0,0.6)]'
+              } w-full relative z-20 chamfer-sm overflow-hidden px-3 py-1.5 flex flex-col gap-1 touch-none select-none`}
             >
+              {/* Subtle theme-matched 1px top accent hairline */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 inset-x-0 h-[1.5px]"
+                style={{
+                  backgroundImage: isChristmasShowcase
+                    ? christmasRibbonGradient
+                    : isProdigiousShowcase
+                    ? prismRibbonGradient
+                    : 'linear-gradient(90deg, rgba(255,230,0,0.85) 0%, rgba(255,230,0,0.35) 38%, rgba(255,255,255,0.08) 100%)',
+                  opacity: lightsOff ? 0.45 : 0.9,
+                }}
+              />
               {!isFullscreen && (
                 <div
                   data-testid="inspector-dismiss-handle"
-                  className="flex lg:hidden items-center justify-center py-1 cursor-grab active:cursor-grabbing"
+                  className="flex lg:hidden items-center justify-center py-0.5 cursor-grab active:cursor-grabbing"
                   title="Desliza hacia abajo para cerrar"
                 >
-                  <span className="w-11 h-1.5 rounded-full bg-[#4B5563]" aria-hidden="true" />
+                  <span
+                    className={`w-10 h-1 rounded-full ${
+                      isProdigiousLightStage ? 'bg-[#64748B]/45' : 'bg-white/30'
+                    }`}
+                    aria-hidden="true"
+                  />
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs min-w-0">
-                  {isProdigiousShowcase ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs min-w-0">
+                  {isChristmasShowcase ? (
                     <span
                       aria-hidden="true"
-                      className="w-2.5 h-2.5 rotate-45 shrink-0"
+                      className="w-2.5 h-2.5 rotate-45 shrink-0 ring-1 ring-white/40"
+                      style={{ backgroundImage: christmasRibbonGradient }}
+                    />
+                  ) : isProdigiousShowcase ? (
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rotate-45 shrink-0 ring-1 ring-white/40"
                       style={{ backgroundImage: prismRibbonGradient }}
                     />
                   ) : (
-                    <span className="w-2 h-2 bg-[#FFE600] shrink-0" aria-hidden="true" />
+                    <span
+                      className="w-2 h-2 bg-[#FFE600] shrink-0 shadow-[0_0_8px_rgba(255,230,0,0.55)]"
+                      aria-hidden="true"
+                    />
                   )}
                   <span
-                    className={`hidden sm:block w-16 h-2.5 ${
+                    className={`hidden sm:block w-14 h-2 opacity-60 ${
                       isProdigiousLightStage ? 'tactical-ruler' : 'tactical-ruler-light'
                     }`}
                     aria-hidden="true"
                   />
                   <DiamondPips
-                    filled={isProdigiousShowcase ? 5 : 3}
+                    filled={isProdigiousShowcase || isChristmasShowcase ? 5 : 3}
                     total={5}
                     tone={isProdigiousLightStage ? 'dark' : 'light'}
                   />
                   <span
-                    className={`font-mono-num shrink-0 font-medium ${
+                    className={`h-3 w-px shrink-0 ${
+                      isProdigiousLightStage ? 'bg-[#0F172A]/15' : 'bg-white/15'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`font-mono-num shrink-0 font-semibold tracking-tight ${
                       isProdigiousLightStage
-                        ? 'text-[#0F172A]'
+                        ? isEishinCrown
+                          ? 'text-[#8D692C]'
+                          : 'text-[#0F172A]'
+                        : isChristmasDarkStage
+                        ? 'text-[#FDE047]'
                         : isProdigiousDarkStage
-                        ? 'text-[#67E8F9]'
+                        ? isEishinCrown
+                          ? 'text-[#E5C67E]'
+                          : 'text-[#67E8F9]'
                         : 'text-[#FFE600]'
                     }`}
                   >
                     {Math.round(((rotY % 360) + 360) % 360)}°
                   </span>
-                  {isProdigiousShowcase && (
+                  {zoom > 1.04 && (
                     <span
-                      className={`hidden sm:inline text-[11px] font-medium truncate ${
-                        isProdigiousLightStage ? 'text-[#6D28D9]' : 'text-[#C4B5FD]'
+                      className={`font-mono-num text-[11px] shrink-0 ${
+                        isProdigiousLightStage ? 'text-[#334155]' : 'text-white/75'
                       }`}
                     >
-                      · Edición Prodigiosa
+                      · {zoom.toFixed(1)}x
                     </span>
                   )}
-                  {!isMobile && (
+                  {isChristmasShowcase && (
                     <span
-                      className={`hidden xl:inline text-[10px] truncate ${
-                        isProdigiousLightStage ? 'text-[#475569]' : 'text-[#9AA3AF]'
+                      className={`hidden sm:inline font-display text-[11px] font-semibold tracking-wide truncate ${
+                        isFestivoEspecial ? 'text-[#FDA4AF]' : 'text-[#A7F3D0]'
                       }`}
                     >
-                      Clic der. mover cámara
+                      {isFestivoEspecial ? '· Festivo (Especial)' : '· Navidad 2026'}
+                    </span>
+                  )}
+                  {isProdigiousShowcase && (
+                    <span
+                      className={`hidden sm:inline font-display text-[11px] font-semibold tracking-wide truncate ${
+                        isEishinCrown
+                          ? isProdigiousLightStage
+                            ? 'text-[#8D692C]'
+                            : 'text-[#E5C67E]'
+                          : isProdigiousLightStage
+                          ? 'text-[#6D28D9]'
+                          : 'text-[#C4B5FD]'
+                      }`}
+                    >
+                      {isEishinCrown ? '· Corona Imperial' : '· Edición Prodigiosa'}
+                    </span>
+                  )}
+                  {!isMobile && !isChristmasShowcase && !isProdigiousShowcase && (
+                    <span
+                      className="hidden sm:inline text-[10.5px] tracking-wide text-white/60 truncate"
+                    >
+                      · Clic der. mover cámara
+                    </span>
+                  )}
+                  {!isMobile && (isChristmasShowcase || isProdigiousShowcase) && (
+                    <span
+                      className={`hidden xl:inline text-[10px] truncate ${
+                        isProdigiousLightStage ? 'text-[#475569]' : 'text-white/55'
+                      }`}
+                    >
+                      · Clic der. mover cámara
                     </span>
                   )}
                   {gyroStatus === 'denied' && (
@@ -1908,13 +2064,13 @@ export function CardInspectorModal({
             {!isMobile && (
             <div
               className={`${
-                isFullscreen
-                  ? isProdigiousLightStage
-                    ? 'pointer-events-auto w-fit max-w-full bg-white/78 backdrop-blur-md border border-[#CBD5E1]/90 chamfer-sm px-2 py-1.5 shadow-sm'
-                    : isProdigiousDarkStage
-                    ? 'pointer-events-auto w-fit max-w-full bg-[#0B0F1A]/80 backdrop-blur-md border border-[#67E8F9]/25 chamfer-sm px-2 py-1.5'
-                    : 'pointer-events-auto w-fit max-w-full bg-[#14171D]/85 border border-[#3B414D]/90 chamfer-sm px-2 py-1.5'
-                  : 'order-3 lg:order-2 w-full pb-1 lg:pb-0 lg:pt-1'
+                isProdigiousLightStage
+                  ? 'pointer-events-auto w-fit max-w-full bg-white/42 backdrop-blur-md border border-[#CBD5E1]/65 chamfer-sm px-2 py-1.5 shadow-sm'
+                  : isChristmasShowcase
+                  ? 'pointer-events-auto w-fit max-w-full bg-[#061A14]/42 backdrop-blur-md border border-[#D4AF37]/26 chamfer-sm px-2 py-1.5'
+                  : isProdigiousDarkStage
+                  ? 'pointer-events-auto w-fit max-w-full bg-[#0A0E1B]/42 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-2 py-1.5'
+                  : 'pointer-events-auto w-fit max-w-full bg-[#101319]/42 backdrop-blur-md border border-white/14 chamfer-sm px-2 py-1.5'
               } relative z-20 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-pan-x`}
             >
               <button
@@ -2007,13 +2163,7 @@ export function CardInspectorModal({
               }
               setLoupePos((p) => ({ ...p, visible: false }));
             }}
-            className={`${
-              isFullscreen
-                ? 'absolute inset-0 w-full h-full z-10'
-                : `order-2 lg:order-3 relative w-full ${
-                    isMobile ? 'h-[clamp(320px,54dvh,470px)]' : 'h-[clamp(290px,46dvh,440px)]'
-                  }`
-            } flex items-center justify-center touch-none card-touch-guard overflow-hidden select-none ${
+            className={`absolute inset-0 w-full h-full z-10 flex items-center justify-center touch-none card-touch-guard overflow-hidden select-none ${
               isPanDragging
                 ? 'cursor-move'
                 : loupeActive
@@ -2022,18 +2172,29 @@ export function CardInspectorModal({
             }`}
           >
             {(() => {
-              const zoomedW = Math.round(260 * zoom);
-              const zoomedH = Math.round(adaptiveBaseCardHeight * zoom);
-              const loupeZoom = 2.2;
-              const loupeCardW = Math.round(zoomedW * loupeZoom);
-              const loupeCardH = Math.round(zoomedH * loupeZoom);
-              const loupeLeft = Math.round(72 - (stagePointer.x / 100) * loupeCardW);
-              const loupeTop = Math.round(72 - (stagePointer.y / 100) * loupeCardH);
+              const loupeRadius = 72;
+              const loupeFactor = 2.2;
+              const stageW = orbitStageSize?.width || orbitAreaRef.current?.clientWidth || 600;
+              const stageH = orbitStageSize?.height || orbitAreaRef.current?.clientHeight || 560;
+              const realCardH = adaptiveBaseCardHeight * zoom;
+              const realCardW = realCardH * (63 / 88);
+              const worldPerPx = 2.0 / Math.max(1, realCardH);
+              const cardCenterX = stageW * 0.5 - panOffset.x / worldPerPx;
+              const cardCenterY = stageH * 0.5 + panOffset.y / worldPerPx;
+              const cursorX = (loupePos.x / 100) * stageW;
+              const cursorY = (loupePos.y / 100) * stageH;
+              const loupeU = 0.5 + (cursorX - cardCenterX) / Math.max(1, realCardW);
+              const loupeV = 0.5 + (cursorY - cardCenterY) / Math.max(1, realCardH);
+              const baseLoupeW = 260;
+              const baseLoupeH = 260 * (88 / 63);
+              const loupeScale = (realCardW * loupeFactor) / baseLoupeW;
+              const loupeTx = loupeRadius - loupeU * baseLoupeW * loupeScale;
+              const loupeTy = loupeRadius - loupeV * baseLoupeH * loupeScale;
               const allowFullHd = !isSoftwareMode && (!isMobile || isFullscreen);
 
               return (
                 <>
-                  {cardDef.isProdigious && !isSoftwareMode && !isFinishLockedMystery && (
+                  {isProdigiousShowcase && !isSoftwareMode && (
                     <div
                       aria-hidden="true"
                       data-testid="prodigious-stage-aura"
@@ -2044,7 +2205,7 @@ export function CardInspectorModal({
                         className="animate-prodigious-aura absolute top-1/2 left-1/2 w-[420px] h-[500px] rounded-full blur-3xl will-change-transform"
                         style={{
                           opacity: lightsOff ? 0.28 : isProdigiousLightStage ? 0.28 : 0.38,
-                          transform: `translate3d(calc(-50% + ${(-rotY * 0.45).toFixed(1)}px), calc(-50% + ${(rotX * 0.45).toFixed(1)}px), 0)`,
+                          transform: `translate3d(calc(-50% + ${(-computeBoundedTiltParallax(rotY, 20)).toFixed(1)}px), calc(-50% + ${computeBoundedTiltParallax(rotX, 16).toFixed(1)}px), 0)`,
                           background: isEishinCrown
                             ? 'conic-gradient(from 40deg at 50% 50%, rgba(184, 138, 59, 0.44), rgba(255, 247, 228, 0.24), rgba(45, 125, 95, 0.16), rgba(141, 105, 44, 0.34), rgba(229, 198, 126, 0.38), rgba(184, 138, 59, 0.44))'
                             : isProdigiousLightStage
@@ -2067,7 +2228,7 @@ export function CardInspectorModal({
                       <div
                         className="absolute top-1/2 left-1/2 w-[260px] h-[34px] rounded-full blur-xl will-change-transform"
                         style={{
-                          transform: `translate3d(calc(-50% + ${(rotY * 0.5).toFixed(1)}px), 196px, 0)`,
+                          transform: `translate3d(calc(-50% + ${computeBoundedTiltParallax(rotY, 22).toFixed(1)}px), 196px, 0)`,
                           background: isEishinCrown
                             ? 'radial-gradient(ellipse at center, rgba(212, 175, 55, 0.34) 0%, rgba(45, 125, 95, 0.12) 55%, transparent 78%)'
                             : isProdigiousLightStage
@@ -2101,24 +2262,30 @@ export function CardInspectorModal({
                     />
                   </div>
 
-                  {/* Virtual Loupe Overlay (Crisp Native-Pixel Magnified HD Readout) */}
+                  {/* Virtual Loupe Overlay (Zoom/Pan-Locked Native-Pixel GPU Readout) */}
                   {loupeActive && loupePos.visible && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute w-36 h-36 rounded-full border-2 border-white/85 overflow-hidden shadow-2xl z-30"
+                      className={`pointer-events-none absolute w-36 h-36 rounded-full border-2 overflow-hidden shadow-[0_14px_38px_rgba(0,0,0,0.65)] z-30 ${
+                        isChristmasShowcase
+                          ? 'border-[#FDE047]/85'
+                          : isProdigiousShowcase
+                          ? 'border-[#67E8F9]/90'
+                          : 'border-white/85'
+                      }`}
                       style={{
-                        left: `calc(${loupePos.x}% - 72px)`,
-                        top: `calc(${loupePos.y}% - 72px)`,
+                        left: `calc(${loupePos.x}% - ${loupeRadius}px)`,
+                        top: `calc(${loupePos.y}% - ${loupeRadius}px)`,
                         backgroundColor: '#09090B',
                       }}
                     >
                       <div
-                        className="absolute"
+                        className="absolute top-0 left-0 will-change-transform"
                         style={{
-                          width: `${loupeCardW}px`,
-                          height: `${loupeCardH}px`,
-                          left: `${loupeLeft}px`,
-                          top: `${loupeTop}px`,
+                          width: `${baseLoupeW}px`,
+                          height: `${baseLoupeH}px`,
+                          transformOrigin: '0 0',
+                          transform: `translate3d(${loupeTx.toFixed(2)}px, ${loupeTy.toFixed(2)}px, 0) scale(${loupeScale.toFixed(4)})`,
                         }}
                       >
                         <CollectibleCard
@@ -2140,6 +2307,15 @@ export function CardInspectorModal({
                           thermalActive={thermalActive}
                         />
                       </div>
+                      {/* Subtle optical crosshair dot at exact magnified point */}
+                      <span
+                        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/85 ring-1 ring-black/60"
+                      />
+                      <span
+                        className="absolute bottom-2 left-1/2 -translate-x-1/2 font-mono-num text-[10px] font-semibold tracking-tight text-white/95 bg-black/55 px-1.5 py-0.5 rounded-full leading-none"
+                      >
+                        {(zoom * loupeFactor).toFixed(1)}x
+                      </span>
                     </div>
                   )}
                 </>
@@ -2149,7 +2325,7 @@ export function CardInspectorModal({
 
           {/* Mobile Non-Fullscreen: ONLY Shimmering "Inspeccionar" CTA at bottom of card stage */}
           {isMobile && !isFullscreen && (
-            <div className="order-3 w-full pt-2 pb-1 relative z-20 flex flex-col items-center gap-1.5">
+            <div className="pointer-events-none relative z-30 w-full pt-2 pb-1 mt-auto flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 data-testid="inspector-mobile-inspect-btn"
@@ -2158,7 +2334,7 @@ export function CardInspectorModal({
                   soundEngine.playLenticularShimmer();
                   setIsFullscreen(true);
                 }}
-                className="inspect-shimmer-btn chamfer-btn min-h-[48px] px-7 py-2.5 bg-gradient-to-r from-[#FFE600] via-[#FFF380] to-[#67E8F9] text-[#111316] font-display font-bold text-sm tracking-wide flex items-center justify-center gap-2.5 border border-white/70 cursor-pointer active:scale-[0.97] transition-transform"
+                className="pointer-events-auto inspect-shimmer-btn chamfer-btn min-h-[48px] px-7 py-2.5 bg-gradient-to-r from-[#FFE600] via-[#FFF380] to-[#67E8F9] text-[#111316] font-display font-bold text-sm tracking-wide flex items-center justify-center gap-2.5 border border-white/70 cursor-pointer active:scale-[0.97] transition-transform"
               >
                 <span aria-hidden="true" className="inspect-shimmer-sweep" />
                 <Sparkles className="w-4 h-4 relative z-10 text-[#111316] animate-pulse" aria-hidden="true" />
@@ -2170,7 +2346,12 @@ export function CardInspectorModal({
 
           {/* Mobile Fullscreen: All 8 Inspection Buttons floating cleanly above full-bleed card */}
           {isMobile && isFullscreen && (
-            <div className="pointer-events-none absolute bottom-0 inset-x-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div
+              aria-hidden={isHudHidden}
+              className={`pointer-events-none absolute bottom-0 inset-x-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[opacity,transform] duration-200 ${
+                isHudHidden ? 'opacity-0 translate-y-3 invisible' : 'opacity-100 translate-y-0'
+              }`}
+            >
               <div
                 data-testid="inspector-mobile-fullscreen-controls"
                 className="pointer-events-auto w-full p-2 bg-[#14171D]/88 border border-[#3B414D]/90 chamfer-sm grid grid-cols-4 gap-1.5"
@@ -2295,25 +2476,24 @@ export function CardInspectorModal({
           {/* Desktop Bottom Environment Tools & Zoom (floating over stage in fullscreen) */}
           {!isMobile && (
           <div
+            aria-hidden={isFullscreen && isHudHidden}
             className={
               isFullscreen
-                ? 'pointer-events-none absolute bottom-0 inset-x-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
-                : 'order-4 w-full relative z-20'
+                ? `pointer-events-none absolute bottom-0 inset-x-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[opacity,transform] duration-200 ${
+                    isHudHidden ? 'opacity-0 translate-y-3 invisible' : 'opacity-100 translate-y-0'
+                  }`
+                : 'pointer-events-none relative z-30 w-full mt-auto'
             }
           >
             <div
               className={`w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                isFullscreen
-                  ? isProdigiousLightStage
-                    ? 'pointer-events-auto bg-white/80 backdrop-blur-md border border-[#CBD5E1]/90 chamfer-sm px-3 py-2 shadow-sm'
-                    : isProdigiousDarkStage
-                    ? 'pointer-events-auto bg-[#0B0F1A]/82 backdrop-blur-md border border-[#67E8F9]/25 chamfer-sm px-3 py-2'
-                    : 'pointer-events-auto bg-[#14171D]/88 border border-[#3B414D]/90 chamfer-sm px-3 py-2'
-                  : isProdigiousLightStage
-                  ? 'bg-white/78 backdrop-blur-md border border-white/90 chamfer-sm px-3 py-2 shadow-[0_8px_22px_-12px_rgba(71,85,105,0.28)]'
+                isProdigiousLightStage
+                  ? 'pointer-events-auto bg-white/44 backdrop-blur-md border border-[#CBD5E1]/70 chamfer-sm px-3 py-2 shadow-[0_8px_22px_-12px_rgba(71,85,105,0.22)]'
+                  : isChristmasShowcase
+                  ? 'pointer-events-auto bg-[#061A14]/42 backdrop-blur-md border border-[#D4AF37]/28 chamfer-sm px-3 py-2 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.58)]'
                   : isProdigiousDarkStage
-                  ? 'bg-[#0A0E1B]/78 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-3 py-2 shadow-[0_10px_28px_-12px_rgba(0,0,0,0.6)]'
-                  : 'pt-3 border-t border-[#3B414D]'
+                  ? 'pointer-events-auto bg-[#0A0E1B]/42 backdrop-blur-md border border-[#67E8F9]/22 chamfer-sm px-3 py-2 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.58)]'
+                  : 'pointer-events-auto bg-[#101319]/42 backdrop-blur-md border border-white/14 chamfer-sm px-3 py-2 shadow-[0_10px_26px_-16px_rgba(0,0,0,0.58)]'
               }`}
             >
               <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-pan-x">
@@ -2379,48 +2559,105 @@ export function CardInspectorModal({
                   }`}
                 >
                   {lightsOff ? <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" /> : <Sun className="w-3.5 h-3.5" aria-hidden="true" />}
-                  <span>{lightsOff ? 'Encender luz' : 'Apagar luz'}</span>
+                  <span>{lightsOff ? 'Encender' : 'Apagar'}</span>
                 </button>
               </div>
 
-              <label
-                className={`flex items-center justify-between sm:justify-end gap-2.5 text-xs min-h-[36px] ${
-                  isProdigiousLightStage ? 'text-[#334155]' : 'text-[#9AA3AF]'
-                }`}
-              >
-                <span>Zoom</span>
-                <input
-                  type="range"
-                  min={MIN_INSPECTOR_ZOOM}
-                  max={MAX_INSPECTOR_ZOOM}
-                  step={0.05}
-                  value={zoom}
-                  onChange={(e) => {
-                    const nextZoom = clampZoom(Number(e.target.value));
-                    setZoom(nextZoom);
-                    if (
-                      nextZoom >= 4.5 &&
-                      (Math.abs(panOffsetRef.current.x) > 0.04 || Math.abs(panOffsetRef.current.y) > 0.04)
-                    ) {
-                      onDeepInspect?.();
-                    }
-                  }}
-                  data-testid="inspector-zoom-slider"
-                  className={`flex-1 sm:flex-none sm:w-28 h-6 ${
-                    isProdigiousLightStage ? 'accent-[#0284C7]' : isProdigiousDarkStage ? 'accent-[#38BDF8]' : 'accent-[#FFE600]'
+              <div className="flex items-center justify-between sm:justify-end gap-2.5">
+                <label
+                  className={`flex items-center justify-between sm:justify-end gap-2.5 text-xs min-h-[36px] flex-1 sm:flex-none ${
+                    isProdigiousLightStage ? 'text-[#334155]' : 'text-[#9AA3AF]'
                   }`}
-                />
-                <span
-                  className={`font-mono-num font-semibold w-10 text-right ${
-                    isProdigiousLightStage ? 'text-[#0F172A]' : isProdigiousDarkStage ? 'text-[#67E8F9]' : 'text-[#FFE600]'
-                  }`}
-                  data-testid="inspector-zoom-value"
                 >
-                  {zoom.toFixed(1)}x
-                </span>
-              </label>
+                  <span>Zoom</span>
+                  <input
+                    type="range"
+                    min={MIN_INSPECTOR_ZOOM}
+                    max={MAX_INSPECTOR_ZOOM}
+                    step={0.05}
+                    value={zoom}
+                    onChange={(e) => {
+                      const nextZoom = clampZoom(Number(e.target.value));
+                      setZoom(nextZoom);
+                      if (
+                        nextZoom >= 4.5 &&
+                        (Math.abs(panOffsetRef.current.x) > 0.04 || Math.abs(panOffsetRef.current.y) > 0.04)
+                      ) {
+                        onDeepInspect?.();
+                      }
+                    }}
+                    data-testid="inspector-zoom-slider"
+                    className={`flex-1 sm:flex-none sm:w-28 h-6 ${
+                      isProdigiousLightStage
+                        ? 'accent-[#0284C7]'
+                        : isChristmasShowcase
+                        ? 'accent-[#FDE047]'
+                        : isProdigiousDarkStage
+                        ? 'accent-[#38BDF8]'
+                        : 'accent-[#FFE600]'
+                    }`}
+                  />
+                  <span
+                    className={`font-mono-num font-semibold w-10 text-right ${
+                      isProdigiousLightStage
+                        ? 'text-[#0F172A]'
+                        : isChristmasShowcase
+                        ? 'text-[#FDE047]'
+                        : isProdigiousDarkStage
+                        ? 'text-[#67E8F9]'
+                        : 'text-[#FFE600]'
+                    }`}
+                    data-testid="inspector-zoom-value"
+                  >
+                    {zoom.toFixed(1)}x
+                  </span>
+                </label>
+
+                {isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptics.effectToggle();
+                      soundEngine.playUiSwitch('toggle');
+                      setIsHudHidden(true);
+                    }}
+                    data-testid="inspector-hide-hud-btn"
+                    title="Ocultar interfaz (H)"
+                    aria-label="Ocultar interfaz (tecla H)"
+                    className={`chamfer-btn min-h-[40px] lg:min-h-[32px] px-2.5 py-1.5 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${dockIdleBtnCls}`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Ocultar</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
+          )}
+
+          {/* Subtle restore control when fullscreen HUD is hidden (also toggled via H key) */}
+          {isFullscreen && isHudHidden && (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.effectToggle();
+                soundEngine.playUiSwitch('toggle');
+                setIsHudHidden(false);
+              }}
+              data-testid="inspector-show-hud-btn"
+              title="Mostrar interfaz (H)"
+              aria-label="Mostrar interfaz (tecla H)"
+              className={`absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:right-6 z-40 chamfer-btn min-h-[34px] px-2.5 py-1 text-xs font-medium flex items-center gap-1.5 backdrop-blur-md opacity-40 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer ${
+                isProdigiousLightStage
+                  ? 'bg-white/75 text-[#0F172A] border border-[#CBD5E1]'
+                  : isChristmasShowcase
+                  ? 'bg-[#061A14]/75 text-[#FDE047] border border-[#D4AF37]/40'
+                  : 'bg-[#101319]/75 text-white border border-white/25'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="font-mono-num text-[11px]">H</span>
+            </button>
           )}
         </div>
 
@@ -2430,6 +2667,8 @@ export function CardInspectorModal({
           className={`lg:col-span-5 p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col justify-between gap-6 lg:max-h-[90dvh] lg:overflow-y-auto overscroll-y-contain touch-pan-y ${
             isLightPanel
               ? 'bg-[#FAFBFD] text-[#0F172A]'
+              : isChristmasShowcase
+              ? 'bg-[#081310] text-[#F8FAFC]'
               : isProdigiousDarkStage
               ? 'bg-[#0B0F1A] text-[#F8FAFC]'
               : 'bg-[#14171D]'

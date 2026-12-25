@@ -1495,7 +1495,15 @@ html.sw-render-mode .inspect-shimmer-sweep,
 html.sw-render-mode .achievements-jump-halo,
 html.sw-render-mode .achievements-jump-glow-btn,
 html.sw-render-mode .achievements-jump-glow-btn::after,
-html.sw-render-mode .achievements-jump-arrow {
+html.sw-render-mode .achievements-jump-arrow,
+html.sw-render-mode .xmas-day-aurora,
+html.sw-render-mode .xmas-day-star,
+html.sw-render-mode .xmas-day-north-star,
+html.sw-render-mode .xmas-day-bulb,
+html.sw-render-mode .xmas-day-snow,
+html.sw-render-mode .xmas-stage-sway,
+html.sw-render-mode .xmas-stage-flake-spin,
+html.sw-render-mode .xmas-stage-firework {
   animation: none !important;
 }
 
@@ -4581,15 +4589,63 @@ html.sw-render-mode .theme-icon-float-c {
   animation: xmas-day-snowfall 13s linear infinite;
 }
 
+@keyframes xmas-stage-sway {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes xmas-stage-flake-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes xmas-stage-firework {
+  0% {
+    transform: translate3d(-50%, -50%, 0) scale(0.25);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(-50%, -50%, 0) scale(1.18);
+    opacity: 0;
+  }
+}
+
+.xmas-stage-sway {
+  animation: xmas-stage-sway 4.8s ease-in-out infinite;
+}
+
+.xmas-stage-flake-spin {
+  animation: xmas-stage-flake-spin 64s linear infinite;
+}
+
+.xmas-stage-firework {
+  animation: xmas-stage-firework 3.8s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xmas-day-aurora,
   .xmas-day-star,
   .xmas-day-north-star,
   .xmas-day-bulb,
-  .xmas-day-snow {
+  .xmas-day-snow,
+  .xmas-stage-sway,
+  .xmas-stage-flake-spin,
+  .xmas-stage-firework {
     animation: none !important;
   }
 }
-
-
 

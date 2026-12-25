@@ -45,7 +45,11 @@ import {
   THEME_SHADER_INDEX,
   type ThermalNode,
 } from './shaderMath';
-import { seedHardwareAccelerationFromContext } from './hardwareAcceleration';
+import {
+  detectHardwareAcceleration,
+  isHardwareAccelerationResolved,
+  seedHardwareAccelerationFromContext,
+} from './hardwareAcceleration';
 
 export interface PreviewRenderParams {
   card: CardDefinition;
@@ -285,6 +289,11 @@ class SharedCardShaderEngine {
     }
 
     try {
+      const hwStatus = detectHardwareAcceleration();
+      if (!hwStatus.accelerated) {
+        this.failed = true;
+        return false;
+      }
       const isSw = this.isSoftwareGl();
       const renderer = new THREE.WebGLRenderer({
         alpha: true,
@@ -917,8 +926,13 @@ class SharedCardShaderEngine {
       }
     }
 
-    // Defer cold resting WebGL renderer creation until after the first paint settles
-    if (!this.renderer && !this.failed && !this.firstPaintIdleReady && isRestingSnapshot) {
+    // Defer cold WebGL renderer creation until hardware acceleration is probed after first paint
+    if (
+      !this.renderer &&
+      !this.failed &&
+      (!this.firstPaintIdleReady || !isHardwareAccelerationResolved()) &&
+      (isRestingSnapshot || !isHardwareAccelerationResolved())
+    ) {
       let innerCancel: (() => void) | null = null;
       const deferredJob = {
         cancelled: false,

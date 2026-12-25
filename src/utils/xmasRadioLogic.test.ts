@@ -5,6 +5,7 @@ import {
   formatTrackTime,
   getNextTrackIndex,
   getPrevTrackIndex,
+  getRandomTrackIndex,
   isPointerFarFromRects,
   XMAS_RADIO_PLAYLIST,
 } from './xmasRadioLogic';
@@ -12,10 +13,10 @@ import { CARD_MAP } from '../data/catalog';
 import { CHRISTMAS_2026_GIFT_CARD_ID } from './gameLogic';
 import { FINISH_SHADER_INDEX, THEME_SHADER_INDEX } from './shaderMath';
 
-test('XMAS_RADIO_PLAYLIST matches bottom-to-top track order from Dec 25 screenshot', () => {
-  assert.equal(XMAS_RADIO_PLAYLIST.length, 6);
+test('XMAS_RADIO_PLAYLIST preserves bottom-to-top screenshot order and adds Last Christmas plus classics', () => {
+  assert.equal(XMAS_RADIO_PLAYLIST.length, 14);
   assert.deepEqual(
-    XMAS_RADIO_PLAYLIST.map((t) => `${t.title} — ${t.artist}`),
+    XMAS_RADIO_PLAYLIST.slice(0, 6).map((t) => `${t.title} — ${t.artist}`),
     [
       "It's the Most Wonderful Time of the Year — Andy Williams",
       "It's Beginning to Look a Lot Like Christmas — Michael Bublé",
@@ -25,16 +26,27 @@ test('XMAS_RADIO_PLAYLIST matches bottom-to-top track order from Dec 25 screensh
       'Jingle Bell Rock — Bobby Helms',
     ]
   );
+  assert.ok(
+    XMAS_RADIO_PLAYLIST.some((t) => t.title === 'Last Christmas' && t.artist === 'Wham!')
+  );
   for (const track of XMAS_RADIO_PLAYLIST) {
     assert.ok(track.videoId.length >= 10, `Missing videoId for ${track.title}`);
   }
 });
 
-test('next and prev wrap around cleanly across all tracks', () => {
+test('next, prev, and random wrap cleanly across all tracks without repeating current in random mode', () => {
+  const last = XMAS_RADIO_PLAYLIST.length - 1;
   assert.equal(getNextTrackIndex(0), 1);
-  assert.equal(getNextTrackIndex(5), 0);
-  assert.equal(getPrevTrackIndex(0), 5);
+  assert.equal(getNextTrackIndex(last), 0);
+  assert.equal(getPrevTrackIndex(0), last);
   assert.equal(getPrevTrackIndex(3), 2);
+
+  assert.equal(getRandomTrackIndex(0, 1, () => 0.9), 0);
+  for (const sample of [0, 0.25, 0.5, 0.75, 0.999]) {
+    const picked = getRandomTrackIndex(6, XMAS_RADIO_PLAYLIST.length, () => sample);
+    assert.ok(picked >= 0 && picked < XMAS_RADIO_PLAYLIST.length);
+    assert.notEqual(picked, 6);
+  }
 });
 
 test('formatTrackTime formats mm:ss cleanly and clamps invalid values', () => {

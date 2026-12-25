@@ -239,6 +239,16 @@ export function getLenticularPhaseDetent(rotY: number, pointerNormX = 0.5): -1 |
   return 0;
 }
 
+/**
+ * Maps an unbounded orbit angle (degrees) to a smooth, 360°-periodic parallax
+ * offset strictly bounded within [-maxPx, +maxPx] so decorative stage layers
+ * never drift off-screen after repeated rotations in the same direction.
+ */
+export function computeBoundedTiltParallax(angleDeg: number, maxPx: number): number {
+  if (!Number.isFinite(angleDeg) || !Number.isFinite(maxPx) || maxPx <= 0) return 0;
+  return Math.sin((angleDeg * Math.PI) / 180) * maxPx;
+}
+
 export const MOBILE_VIEWPORT_MAX_PX = 1023;
 
 export interface CardRenderBudget {

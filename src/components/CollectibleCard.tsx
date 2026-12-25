@@ -19,9 +19,12 @@ import {
 import { isChristmasLimitedFinish } from '../utils/gameLogic';
 import { sharedShaderEngine } from '../utils/sharedShaderEngine';
 import { soundEngine } from '../utils/soundEngine';
-import { peekHardwareAcceleration } from '../utils/hardwareAcceleration';
 import { useIsMobileViewport } from '../hooks/useIsMobileViewport';
-import { usePerformanceMode } from '../hooks/usePerformanceMode';
+import {
+  useHardwareAccelerationResolved,
+  useHardwareAccelerationStatus,
+  usePerformanceMode,
+} from '../hooks/usePerformanceMode';
 import { CardArt } from './CardArt';
 import { HoloShaderCanvas, type LiveCardOptics } from './HoloShaderCanvas';
 import { Xenoblade3Frame } from './Xenoblade3Frame';
@@ -90,11 +93,15 @@ export const CollectibleCard = memo(function CollectibleCard({
   className = '',
 }: CollectibleCardProps) {
   const isMobile = useIsMobileViewport();
-  const hwAccel = peekHardwareAcceleration();
+  const hwResolved = useHardwareAccelerationResolved();
+  const hwAccel = useHardwareAccelerationStatus();
   const isSoftwareMode = usePerformanceMode();
-  const hasWebGl = hwAccel.reason !== 'no-webgl';
+  const canUseWebGL = hwResolved && hwAccel.accelerated;
   const effectiveEnableWebGL =
-    !lockedMystery && enableWebGL && hasWebGl && (!isSoftwareMode || Boolean(inspectorStageSize));
+    !lockedMystery &&
+    enableWebGL &&
+    canUseWebGL &&
+    (!isSoftwareMode || Boolean(inspectorStageSize));
   const allowHdArtwork = highResArtwork && !isSoftwareMode;
 
   const shouldLazyObserve = !inspectorStageSize && !allowHdArtwork && !eager;
@@ -104,8 +111,9 @@ export const CollectibleCard = memo(function CollectibleCard({
   const [artReady, setArtReady] = useState(
     () => !card.imageUrl || isCardImageReady(card.imageUrl)
   );
-  const [webglFailed, setWebglFailed] = useState(() => !hasWebGl);
+  const [webglFailed, setWebglFailed] = useState(false);
   const [renderEpoch, setRenderEpoch] = useState(0);
+  const show2dFallback = hwResolved && (!canUseWebGL || webglFailed);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
@@ -280,13 +288,13 @@ export const CollectibleCard = memo(function CollectibleCard({
 
   useEffect(() => {
     const unsubContext = sharedShaderEngine.subscribeContextRestored(() => {
-      if (hasWebGl) {
+      if (canUseWebGL) {
         setWebglFailed(false);
         setRenderEpoch((n) => n + 1);
       }
     });
     const unsubRetry = subscribeImageRetry(() => {
-      if (hasWebGl) {
+      if (canUseWebGL) {
         setWebglFailed(false);
       }
       setArtReady(!card.imageUrl || isCardImageReady(card.imageUrl));
@@ -296,14 +304,13 @@ export const CollectibleCard = memo(function CollectibleCard({
       unsubContext();
       unsubRetry();
     };
-  }, [hasWebGl, card.imageUrl]);
+  }, [canUseWebGL, card.imageUrl]);
 
-  // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport)
+  // Initial / static & prop-change render for shared 3D WebGL archive previews (deferred until near viewport & HW verified)
   useEffect(() => {
-    if (lockedMystery || effectiveEnableWebGL || !inViewportRange) return;
-    if (!hasWebGl) {
+    if (lockedMystery || effectiveEnableWebGL || !inViewportRange || !hwResolved) return;
+    if (!canUseWebGL) {
       setWebglFailed(true);
-      setArtReady(true);
       return;
     }
     const canvas = previewCanvasRef.current;
@@ -360,7 +367,8 @@ export const CollectibleCard = memo(function CollectibleCard({
   }, [
     lockedMystery,
     effectiveEnableWebGL,
-    hasWebGl,
+    hwResolved,
+    canUseWebGL,
     inViewportRange,
     card,
     finishId,
@@ -536,7 +544,7 @@ export const CollectibleCard = memo(function CollectibleCard({
         // Locked mystery cards keep pure black face without WebGL shader blits
       } else if (p.enableWebGL) {
         holoRequestRenderRef.current?.();
-      } else if (previewCanvasRef.current && hasWebGl) {
+      } else if (previewCanvasRef.current && canUseWebGL) {
         const isRest =
           !extTilt &&
           !extPtr &&
@@ -592,7 +600,7 @@ export const CollectibleCard = memo(function CollectibleCard({
         }
         if (p.enableWebGL) {
           holoRequestRenderRef.current?.();
-        } else if (previewCanvasRef.current) {
+        } else if (previewCanvasRef.current && canUseWebGL) {
           const isRest = !extTilt && !extPtr && !p.flipped && !p.thermalActive;
           sharedShaderEngine.renderToCanvas(
             previewCanvasRef.current,
@@ -775,7 +783,7 @@ export const CollectibleCard = memo(function CollectibleCard({
       ) : (
         <>
           {/* Lightweight Architectural Shell before entering scroll margin, or Unified 3D Surface when near viewport */}
-          {!inViewportRange ? (
+          {!inViewportRange || !hwResolved ? (
             <div
               aria-hidden="true"
               className={`absolute inset-0 z-10 overflow-hidden bg-[#14171D] border border-[#2A2F3A] flex flex-col justify-between p-3 pointer-events-none ${
@@ -815,7 +823,7 @@ export const CollectibleCard = memo(function CollectibleCard({
               onReadyStateChange={setArtReady}
               onWebglError={handleWebglError}
             />
-          ) : (
+          ) : !show2dFallback ? (
             <canvas
               ref={previewCanvasRef}
               aria-hidden="true"
@@ -828,11 +836,21 @@ export const CollectibleCard = memo(function CollectibleCard({
                 height: `${BLEED_FACTOR * 100}%`,
               }}
             />
-          )}
+          ) : null}
 
-          {/* Fallback only if browser lacks WebGL */}
-          {webglFailed && (
-            <>
+          {/* Instant 2D Fallback (no WebGL or hardware acceleration disabled) */}
+          {inViewportRange && show2dFallback && (
+            <div
+              className="absolute inset-0 z-10 pointer-events-none"
+              style={
+                inspectorStageSize || externalTilt
+                  ? {
+                      transform: `perspective(900px) translate3d(${(panOffset.x * 110).toFixed(1)}px, ${(-panOffset.y * 110).toFixed(1)}px, 0) scale(${zoom.toFixed(3)}) rotateX(${tiltX.toFixed(2)}deg) rotateY(${(tiltY + (flipped ? 180 : 0)).toFixed(2)}deg)`,
+                      transformStyle: 'preserve-3d',
+                    }
+                  : undefined
+              }
+            >
               <div
                 className={`absolute inset-0 z-10 overflow-hidden ${
                   isShapeAdaptive
@@ -987,7 +1005,21 @@ export const CollectibleCard = memo(function CollectibleCard({
                   </svg>
                 </div>
               )}
-            </>
+              {finishId !== 'matte' && !flipped && !lockedMystery && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-20 ${
+                    isDieCut ? 'card-die-cut-shape' : 'rounded-[4px]'
+                  }`}
+                  style={{
+                    background:
+                      'radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 28%, transparent 62%)',
+                    opacity: 'calc(0.28 + var(--active, 0) * 0.58)',
+                    mixBlendMode: 'soft-light',
+                  }}
+                />
+              )}
+            </div>
           )}
 
           {/* Architectural Loading Veil while preview artwork loads */}

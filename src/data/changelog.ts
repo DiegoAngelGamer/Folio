@@ -19,6 +19,8 @@ export interface VersionEntry {
   changes: VersionChangeItem[];
 }
 
+export const VERSION_BACKDROP_V271_URL =
+  'https://safebooru.org/images/611/1b0401748f345e5e4510f0ca99b359f7e9ab5c7c.jpg';
 export const VERSION_BACKDROP_V27_URL =
   'https://safebooru.org/images/3859/e1745dcd50882a41d9e104d08a4a396efb8d2d6a.jpg';
 export const VERSION_BACKDROP_V262_URL =
@@ -31,6 +33,39 @@ export const VERSION_BACKDROP_LEGACY_URL =
 export const LAST_SEEN_VERSION_STORAGE_KEY = 'folio.lastSeenVersion';
 
 export const FOLIO_CHANGELOG: readonly VersionEntry[] = [
+  {
+    version: 'v2.7.1',
+    shortLabel: 'v2.7.1',
+    date: '25 dic 2026',
+    title: 'Especial de Navidad, XMAS RADIO y Fluidez Total',
+    summary:
+      '¡Feliz Navidad! Celebramos el 25 de diciembre con regalo especial de Miku y Teto en acabado Festivo (Especial), pantalla de título transformada, XMAS RADIO ampliada con modo aleatorio, inspector 360 rediseñado a pantalla completa y una gran optimización de carga y rendimiento.',
+    featuredCardIds: ['esp-miku-teto-navidad'],
+    backdropUrl: VERSION_BACKDROP_V271_URL,
+    backdropTone: 'aurora',
+    changes: [
+      {
+        category: 'Carta',
+        text: 'Aviso navideño con efecto sonoro el 25 de diciembre y carta especial de Hatsune Miku y Kasane Teto con variante exclusiva Festivo (Especial) metalizada en rojo y verde, marco de caramelo y sombrerito de Papá Noel.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Transformación especial de la pantalla de título por el día de Navidad y nuevo botón XMAS RADIO brillante con reproductor desplegable, 14 clásicos (incluyendo Last Christmas de Wham!) y modo aleatorio con historial.',
+      },
+      {
+        category: 'Jugabilidad',
+        text: 'El inspector 360 se llena de magia en cartas de Navidad 2026 con escenario animado de nieve, guirnaldas y fuegos artificiales según el acabado.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Visor 360 expandido a todo el marco también fuera de pantalla completa, barras de controles semitransparentes, barra superior rediseñada, lupa precisa al hacer zoom o desplazar, círculos rotatorios centrados y tecla H / botón Ocultar para esconder la interfaz en pantalla completa.',
+      },
+      {
+        category: 'Sistema',
+        text: 'Optimización profunda de carga, caché y gestión WebGL (peticiones concurrentes, liberación de contextos y guardado diferido) para navegar y abrir cartas con total fluidez sin perder calidad visual.',
+      },
+    ],
+  },
   {
     version: 'v2.7.0',
     shortLabel: 'v2.7',

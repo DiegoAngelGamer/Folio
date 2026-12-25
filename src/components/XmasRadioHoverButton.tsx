@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   Radio,
+  Shuffle,
   SkipBack,
   SkipForward,
   Snowflake,
@@ -202,6 +203,12 @@ export function XmasRadioHoverButton({
     if (!active) onActiveChange(true);
   };
 
+  const handleToggleShuffle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    soundEngine.playUiSwitch('toggle');
+    xmasRadioPlayer.toggleShuffle();
+  };
+
   const handleSelectTrack = (index: number) => {
     soundEngine.playUiSwitch('tab');
     if (muted) onUnmuteMasterIfNeeded?.();
@@ -283,6 +290,7 @@ export function XmasRadioHoverButton({
                   </p>
                   <p className="font-mono-num text-[9px] uppercase tracking-[0.1em] text-[#CBD5E1]/80">
                     Especial 25 Dic · {radio.trackIndex + 1}/{XMAS_RADIO_PLAYLIST.length}
+                    {radio.shuffle ? ' · Aleatorio' : ''}
                   </p>
                 </div>
               </div>
@@ -354,7 +362,22 @@ export function XmasRadioHoverButton({
               </div>
 
               {/* Transport controls */}
-              <div className="mt-2.5 flex items-center justify-center gap-3">
+              <div className="mt-2.5 flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleToggleShuffle}
+                  aria-pressed={radio.shuffle}
+                  aria-label={radio.shuffle ? 'Desactivar modo aleatorio' : 'Activar modo aleatorio'}
+                  title={radio.shuffle ? 'Modo aleatorio: ON' : 'Modo aleatorio: OFF'}
+                  data-testid="xmas-radio-shuffle-btn"
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition cursor-pointer ${
+                    radio.shuffle
+                      ? 'bg-[#059669]/85 border-[#FEF08A] text-[#FEF08A] shadow-[0_0_12px_rgba(16,185,129,0.55)]'
+                      : 'bg-white/10 hover:bg-white/20 text-white/80 border-white/15'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
                 <button
                   type="button"
                   onClick={handlePrev}
@@ -388,6 +411,7 @@ export function XmasRadioHoverButton({
                 >
                   <SkipForward className="w-4 h-4" aria-hidden="true" />
                 </button>
+                <span aria-hidden="true" className="w-8 h-8 shrink-0" />
               </div>
 
               {/* Volume row */}
@@ -420,8 +444,8 @@ export function XmasRadioHoverButton({
               </div>
             </div>
 
-            {/* Bottom-to-Top Track Queue */}
-            <div className="border-t border-white/10 bg-black/30 px-2 py-1.5 max-h-[146px] overflow-y-auto">
+            {/* Track Queue */}
+            <div className="border-t border-white/10 bg-black/30 px-2 py-1.5 max-h-[168px] overflow-y-auto">
               {XMAS_RADIO_PLAYLIST.map((item, idx) => {
                 const isCurrent = idx === radio.trackIndex;
                 return (

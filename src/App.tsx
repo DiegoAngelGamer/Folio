@@ -770,9 +770,9 @@ function FolioStudioApp() {
     });
   }, []);
 
-  // Warm the lazy studio stage smoothly during idle time after the title screen paints
+  // Warm the lazy studio stage smoothly during idle time after the title screen paints (skipped on software mode)
   useEffect(() => {
-    if (entered || typeof window === 'undefined') return;
+    if (entered || effectivePerfMode || typeof window === 'undefined') return;
     let cancelled = false;
     let idleId = 0;
     let timerId = 0;
@@ -797,7 +797,7 @@ function FolioStudioApp() {
       }
       if (timerId) window.clearTimeout(timerId);
     };
-  }, [entered]);
+  }, [entered, effectivePerfMode]);
 
   // Persist expedition board & auto-rotate expired mission sets while idle
   useEffect(() => {

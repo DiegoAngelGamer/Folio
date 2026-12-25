@@ -1,9 +1,30 @@
 import {
   getNextTrackIndex,
   getPrevTrackIndex,
+  getRandomTrackIndex,
   XMAS_RADIO_PLAYLIST,
   type XmasRadioTrack,
 } from '../utils/xmasRadioLogic';
+
+const SHUFFLE_STORAGE_KEY = 'folio_xmas_radio_shuffle';
+
+function readStoredShuffle(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(SHUFFLE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredShuffle(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SHUFFLE_STORAGE_KEY, enabled ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage quota / privacy mode failures
+  }
+}
 
 export type XmasRadioStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
@@ -15,6 +36,7 @@ export interface XmasRadioSnapshot {
   duration: number;
   volume: number; // 0..1
   muted: boolean;
+  shuffle: boolean;
   errorMessage: string | null;
 }
 
@@ -124,6 +146,8 @@ class XmasRadioPlayer {
   private duration = 0;
   private volume = 0.72;
   private muted = false;
+  private shuffle = readStoredShuffle();
+  private history: number[] = [];
   private errorMessage: string | null = null;
   private usingBackup = false;
   private wantPlay = false;
@@ -144,6 +168,7 @@ class XmasRadioPlayer {
       duration: this.duration,
       volume: this.volume,
       muted: this.muted,
+      shuffle: this.shuffle,
       errorMessage: this.errorMessage,
     };
   }
@@ -395,6 +420,14 @@ class XmasRadioPlayer {
   }
 
   next(autoPlay = true) {
+    if (this.shuffle) {
+      this.history.push(this.trackIndex);
+      if (this.history.length > 30) {
+        this.history.shift();
+      }
+      this.selectTrack(getRandomTrackIndex(this.trackIndex), autoPlay);
+      return;
+    }
     this.selectTrack(getNextTrackIndex(this.trackIndex), autoPlay);
   }
 
@@ -403,7 +436,27 @@ class XmasRadioPlayer {
       this.seekTo(0);
       return;
     }
+    if (this.shuffle && this.history.length > 0) {
+      const prevIdx = this.history.pop()!;
+      this.selectTrack(prevIdx, autoPlay);
+      return;
+    }
     this.selectTrack(getPrevTrackIndex(this.trackIndex), autoPlay);
+  }
+
+  setShuffle(enabled: boolean) {
+    this.shuffle = Boolean(enabled);
+    if (!this.shuffle) {
+      this.history = [];
+    }
+    writeStoredShuffle(this.shuffle);
+    this.emit();
+  }
+
+  toggleShuffle(): boolean {
+    const next = !this.shuffle;
+    this.setShuffle(next);
+    return next;
   }
 
   seekTo(seconds: number) {

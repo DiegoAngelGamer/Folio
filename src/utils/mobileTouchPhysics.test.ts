@@ -4,6 +4,7 @@ import {
   applyRubberBandTiltX,
   clampCameraPan,
   clampZoom,
+  computeBoundedTiltParallax,
   computeNextPinchZoom,
   computePinchDistance,
   computeWheelZoomStep,
@@ -165,4 +166,15 @@ test('resolveCardRenderBudget keeps mobile preview lightweight until fullscreen 
   assert.equal(softwareMobileFullscreen.imageQuality, 'preview');
   assert.equal(softwareMobileFullscreen.maxTextureDim, 512);
   assert.equal(softwareMobileFullscreen.maxDpr, 0.75);
+});
+
+test('computeBoundedTiltParallax stays strictly bounded and 360-periodic even after many spins', () => {
+  assert.equal(computeBoundedTiltParallax(0, 20), 0);
+  assert.ok(Math.abs(computeBoundedTiltParallax(90, 20) - 20) < 1e-9);
+  assert.ok(Math.abs(computeBoundedTiltParallax(-90, 20) + 20) < 1e-9);
+  assert.ok(Math.abs(computeBoundedTiltParallax(180, 20)) < 1e-9);
+  assert.ok(Math.abs(computeBoundedTiltParallax(36000, 20)) < 1e-9);
+  assert.ok(Math.abs(computeBoundedTiltParallax(36090, 20) - 20) < 1e-9);
+  assert.equal(computeBoundedTiltParallax(Number.NaN, 20), 0);
+  assert.equal(computeBoundedTiltParallax(90, 0), 0);
 });

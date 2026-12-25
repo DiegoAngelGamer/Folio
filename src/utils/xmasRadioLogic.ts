@@ -16,8 +16,9 @@ export interface RectBounds {
 }
 
 /**
- * Exact 6-track Dec 25 XMAS RADIO playlist ordered from BOTTOM to TOP
- * matching the user's attached playlist image.
+ * Dec 25 XMAS RADIO playlist:
+ * - First 6 tracks preserve the exact BOTTOM-to-TOP order from the user's screenshot.
+ * - Followed by Last Christmas (Wham!) and iconic holiday classics.
  */
 export const XMAS_RADIO_PLAYLIST: readonly XmasRadioTrack[] = [
   {
@@ -72,6 +73,73 @@ export const XMAS_RADIO_PLAYLIST: readonly XmasRadioTrack[] = [
     accentHex: '#EF4444',
     secondaryHex: '#34D399',
   },
+  {
+    id: 'last-christmas',
+    title: 'Last Christmas',
+    artist: 'Wham!',
+    videoId: 'E8gmARGvPlI',
+    backupVideoId: 'zRwbMRN6Wf0',
+    accentHex: '#E11D48',
+    secondaryHex: '#FFFFFF',
+  },
+  {
+    id: 'all-i-want-for-christmas',
+    title: 'All I Want for Christmas Is You',
+    artist: 'Mariah Carey',
+    videoId: 'yXQViqx6GMY',
+    backupVideoId: 'aAkMkVFwAoo',
+    accentHex: '#F43F5E',
+    secondaryHex: '#FDE047',
+  },
+  {
+    id: 'feliz-navidad',
+    title: 'Feliz Navidad',
+    artist: 'José Feliciano',
+    videoId: 'N8NcQzMQN_U',
+    accentHex: '#F59E0B',
+    secondaryHex: '#EF4444',
+  },
+  {
+    id: 'white-christmas',
+    title: 'White Christmas',
+    artist: 'Bing Crosby',
+    videoId: 'v5ryZdpEHqM',
+    backupVideoId: 'IOkyBqGw2Wg',
+    accentHex: '#E2E8F0',
+    secondaryHex: '#7DD3FC',
+  },
+  {
+    id: 'sleigh-ride',
+    title: 'Sleigh Ride',
+    artist: 'The Ronettes',
+    videoId: 'DkXIJe8CaIc',
+    accentHex: '#10B981',
+    secondaryHex: '#FDE68A',
+  },
+  {
+    id: 'have-yourself-merry',
+    title: 'Have Yourself a Merry Little Christmas',
+    artist: 'Frank Sinatra',
+    videoId: '-tJtsKngXJU',
+    accentHex: '#D97706',
+    secondaryHex: '#FEF3C7',
+  },
+  {
+    id: 'underneath-the-tree',
+    title: 'Underneath the Tree',
+    artist: 'Kelly Clarkson',
+    videoId: 'EM2Fnp_qnE8',
+    accentHex: '#16A34A',
+    secondaryHex: '#FB7185',
+  },
+  {
+    id: 'holly-jolly-christmas',
+    title: 'A Holly Jolly Christmas',
+    artist: 'Michael Bublé',
+    videoId: 'Dkq3LD-4pmM',
+    accentHex: '#22C55E',
+    secondaryHex: '#FACC15',
+  },
 ] as const;
 
 export function getNextTrackIndex(currentIndex: number, length = XMAS_RADIO_PLAYLIST.length): number {
@@ -82,6 +150,21 @@ export function getNextTrackIndex(currentIndex: number, length = XMAS_RADIO_PLAY
 export function getPrevTrackIndex(currentIndex: number, length = XMAS_RADIO_PLAYLIST.length): number {
   if (length <= 0) return 0;
   return ((currentIndex - 1) % length + length) % length;
+}
+
+/**
+ * Picks a random track index different from `currentIndex` whenever `length > 1`.
+ */
+export function getRandomTrackIndex(
+  currentIndex: number,
+  length = XMAS_RADIO_PLAYLIST.length,
+  randomFn: () => number = Math.random
+): number {
+  if (length <= 1) return 0;
+  const normalizedCurrent = ((Math.trunc(currentIndex) % length) + length) % length;
+  const raw = Math.max(0, Math.min(0.999999999, randomFn()));
+  const offset = 1 + Math.floor(raw * (length - 1));
+  return (normalizedCurrent + offset) % length;
 }
 
 export function formatTrackTime(seconds: number): string {

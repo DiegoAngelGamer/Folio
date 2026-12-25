@@ -56,7 +56,7 @@ import {
   type ThermalFieldState,
 } from '../utils/shaderMath';
 import { detectMobileViewport, resolveCardRenderBudget } from '../utils/mobileTouchPhysics';
-import { isHardwareAccelerationDisabled } from '../utils/hardwareAcceleration';
+import { detectHardwareAcceleration } from '../utils/hardwareAcceleration';
 import { usePerformanceMode } from '../hooks/usePerformanceMode';
 
 export interface LiveCardOptics {
@@ -256,15 +256,20 @@ export function HoloShaderCanvas({
     const container = mountRef.current;
     if (!container) return;
 
+    const hwStatus = detectHardwareAcceleration();
+    if (!hwStatus.accelerated) {
+      webglErrorCallbackRef.current?.();
+      readyStateCallbackRef.current?.(true);
+      return;
+    }
     const isSoftwareGl = detectSoftwareGl();
-    const isHwDisabled = isHardwareAccelerationDisabled();
     isSoftwareGlRef.current = isSoftwareGl;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: !isSoftwareGl,
-        powerPreference: isHwDisabled ? 'default' : 'high-performance',
+        powerPreference: 'high-performance',
       });
     } catch {
       webglErrorCallbackRef.current?.();
