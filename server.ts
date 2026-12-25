@@ -40,15 +40,69 @@ const ALLOWED_CONTENT_TYPES = new Set([
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_PROXY_CACHE_ENTRIES = 140;
 const MAX_PROXY_CACHE_TOTAL_BYTES = 160 * 1024 * 1024;
+const MAX_UPSTREAM_PROXY_FETCHES = 10;
+const MAX_PROXY_ERROR_CACHE_ENTRIES = 300;
+const PROXY_HARD_ERROR_TTL_MS = 30000;
+const PROXY_SOFT_ERROR_TTL_MS = 10000;
 
 interface CachedProxyEntry {
   contentType: string;
   body: Buffer;
 }
 
+interface CachedProxyError {
+  errorStatus: number;
+  errorBody?: string;
+  expiresAt: number;
+}
+
 const proxyImageCache = new Map<string, CachedProxyEntry>();
+const proxyErrorCache = new Map<string, CachedProxyError>();
 let proxyCacheTotalBytes = 0;
 const inFlightProxyFetches = new Map<string, Promise<CachedProxyEntry | { errorStatus: number; errorBody?: string }>>();
+let activeUpstreamProxyFetches = 0;
+const upstreamProxyQueue: Array<() => void> = [];
+
+function acquireUpstreamProxySlot(): Promise<void> {
+  if (activeUpstreamProxyFetches < MAX_UPSTREAM_PROXY_FETCHES) {
+    activeUpstreamProxyFetches++;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    upstreamProxyQueue.push(() => {
+      activeUpstreamProxyFetches++;
+      resolve();
+    });
+  });
+}
+
+function releaseUpstreamProxySlot() {
+  activeUpstreamProxyFetches = Math.max(0, activeUpstreamProxyFetches - 1);
+  const next = upstreamProxyQueue.shift();
+  if (next) next();
+}
+
+function getCachedProxyError(key: string): CachedProxyError | undefined {
+  const hit = proxyErrorCache.get(key);
+  if (!hit) return undefined;
+  if (Date.now() >= hit.expiresAt) {
+    proxyErrorCache.delete(key);
+    return undefined;
+  }
+  return hit;
+}
+
+function setCachedProxyError(key: string, errorStatus: number, errorBody?: string) {
+  const isHardError = errorStatus === 404 || errorStatus === 410 || errorStatus === 415 || errorStatus === 413;
+  const ttl = isHardError ? PROXY_HARD_ERROR_TTL_MS : PROXY_SOFT_ERROR_TTL_MS;
+  proxyErrorCache.delete(key);
+  proxyErrorCache.set(key, { errorStatus, errorBody, expiresAt: Date.now() + ttl });
+  while (proxyErrorCache.size > MAX_PROXY_ERROR_CACHE_ENTRIES) {
+    const oldestKey = proxyErrorCache.keys().next().value;
+    if (!oldestKey) break;
+    proxyErrorCache.delete(oldestKey);
+  }
+}
 
 function getCachedProxyImage(key: string): CachedProxyEntry | undefined {
   const hit = proxyImageCache.get(key);
@@ -195,44 +249,64 @@ async function startServer() {
       return;
     }
 
+    const cachedErr = getCachedProxyError(cacheKey);
+    if (cachedErr) {
+      if (cachedErr.errorBody) {
+        res.status(cachedErr.errorStatus).json({ error: cachedErr.errorBody });
+      } else {
+        res.status(cachedErr.errorStatus).end();
+      }
+      return;
+    }
+
     try {
       let pending = inFlightProxyFetches.get(cacheKey);
       if (!pending) {
         pending = (async (): Promise<CachedProxyEntry | { errorStatus: number; errorBody?: string }> => {
-          const upstream = await fetch(cacheKey, {
-            headers: {
-              'User-Agent': 'FolioCardStudio/1.0 (edu-card-app; contact@folio.invalid)',
-              Accept: 'image/png,image/jpeg,image/webp,*/*',
-            },
-            redirect: 'error',
-            signal: AbortSignal.timeout(25000),
-          });
+          await acquireUpstreamProxySlot();
+          try {
+            const upstream = await fetch(cacheKey, {
+              headers: {
+                'User-Agent': 'FolioCardStudio/1.0 (edu-card-app; contact@folio.invalid)',
+                Accept: 'image/png,image/jpeg,image/webp,*/*',
+              },
+              redirect: 'error',
+              signal: AbortSignal.timeout(12000),
+            });
 
-          if (!upstream.ok) {
-            return { errorStatus: upstream.status };
+            if (!upstream.ok) {
+              setCachedProxyError(cacheKey, upstream.status);
+              return { errorStatus: upstream.status };
+            }
+
+            const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+            if (!ALLOWED_CONTENT_TYPES.has(rawType)) {
+              setCachedProxyError(cacheKey, 415, 'Unsupported media type');
+              return { errorStatus: 415, errorBody: 'Unsupported media type' };
+            }
+
+            const contentLength = Number(upstream.headers.get('content-length') || 0);
+            if (contentLength > MAX_IMAGE_BYTES) {
+              setCachedProxyError(cacheKey, 413, 'Image too large');
+              return { errorStatus: 413, errorBody: 'Image too large' };
+            }
+
+            const arrayBuf = await upstream.arrayBuffer();
+            if (arrayBuf.byteLength > MAX_IMAGE_BYTES) {
+              setCachedProxyError(cacheKey, 413, 'Image too large');
+              return { errorStatus: 413, errorBody: 'Image too large' };
+            }
+
+            const entry: CachedProxyEntry = {
+              contentType: rawType,
+              body: Buffer.from(arrayBuf),
+            };
+            proxyErrorCache.delete(cacheKey);
+            setCachedProxyImage(cacheKey, entry);
+            return entry;
+          } finally {
+            releaseUpstreamProxySlot();
           }
-
-          const rawType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-          if (!ALLOWED_CONTENT_TYPES.has(rawType)) {
-            return { errorStatus: 415, errorBody: 'Unsupported media type' };
-          }
-
-          const contentLength = Number(upstream.headers.get('content-length') || 0);
-          if (contentLength > MAX_IMAGE_BYTES) {
-            return { errorStatus: 413, errorBody: 'Image too large' };
-          }
-
-          const arrayBuf = await upstream.arrayBuffer();
-          if (arrayBuf.byteLength > MAX_IMAGE_BYTES) {
-            return { errorStatus: 413, errorBody: 'Image too large' };
-          }
-
-          const entry: CachedProxyEntry = {
-            contentType: rawType,
-            body: Buffer.from(arrayBuf),
-          };
-          setCachedProxyImage(cacheKey, entry);
-          return entry;
         })().finally(() => {
           inFlightProxyFetches.delete(cacheKey);
         });
@@ -255,6 +329,7 @@ async function startServer() {
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.send(result.body);
     } catch {
+      setCachedProxyError(cacheKey, 502, 'Upstream image fetch failed');
       res.status(502).json({ error: 'Upstream image fetch failed' });
     }
   });

@@ -33,6 +33,7 @@ const EXPEDITION_STATE_KEY = 'folio_expedition_state_v1';
 const SEEN_ALERTS_KEY = 'folio_seen_alerts_v1';
 const SEEN_HELP_KEY = 'folio_seen_help_v1';
 const CHRISTMAS_EVENT_MODAL_SEEN_KEY = 'folio_christmas_event_seen_v1';
+const CHRISTMAS_DAY_GIFT_CLAIMED_YEAR_KEY = 'folio_christmas_day_gift_year_v1';
 const TRADE_NAME_KEY = 'folio_trade_display_name_v1';
 const TRADE_CLIENT_ID_KEY = 'folio_trade_tab_client_id_v1';
 const PACK_COOLDOWN_UNTIL_KEY = 'folio_pack_cooldown_until_v1';
@@ -82,6 +83,29 @@ export function saveChristmasEventModalSeen(seen: boolean): void {
       localStorage.setItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY, '1');
     } else {
       localStorage.removeItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY);
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function loadChristmasDayGiftClaimedYear(): number | null {
+  try {
+    const raw = localStorage.getItem(CHRISTMAS_DAY_GIFT_CLAIMED_YEAR_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveChristmasDayGiftClaimedYear(year: number | null): void {
+  try {
+    if (year === null || !Number.isFinite(year)) {
+      localStorage.removeItem(CHRISTMAS_DAY_GIFT_CLAIMED_YEAR_KEY);
+    } else {
+      localStorage.setItem(CHRISTMAS_DAY_GIFT_CLAIMED_YEAR_KEY, String(Math.floor(year)));
     }
   } catch {
     // Ignore storage issues
@@ -493,12 +517,59 @@ export function loadLocalState(): CollectorState {
   }
 }
 
+let pendingLocalState: CollectorState | null = null;
+let localSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let localSaveFlushHooksInstalled = false;
+
 export function saveLocalState(state: CollectorState): void {
+  if (localSaveTimer !== null) {
+    clearTimeout(localSaveTimer);
+    localSaveTimer = null;
+  }
+  pendingLocalState = null;
   try {
     localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota issues in restricted environments
   }
+}
+
+export function flushLocalStateSave(): void {
+  if (localSaveTimer !== null) {
+    clearTimeout(localSaveTimer);
+    localSaveTimer = null;
+  }
+  if (!pendingLocalState) return;
+  const toSave = pendingLocalState;
+  pendingLocalState = null;
+  try {
+    localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(toSave));
+  } catch {
+    // Ignore storage quota issues in restricted environments
+  }
+}
+
+function ensureLocalSaveFlushHooks(): void {
+  if (localSaveFlushHooksInstalled || typeof window === 'undefined') return;
+  localSaveFlushHooksInstalled = true;
+  window.addEventListener('pagehide', flushLocalStateSave);
+  window.addEventListener('beforeunload', flushLocalStateSave);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        flushLocalStateSave();
+      }
+    });
+  }
+}
+
+export function scheduleLocalStateSave(state: CollectorState, delayMs = 180): void {
+  ensureLocalSaveFlushHooks();
+  pendingLocalState = state;
+  if (localSaveTimer !== null) return;
+  localSaveTimer = setTimeout(() => {
+    flushLocalStateSave();
+  }, delayMs);
 }
 
 const DAGLATRO_PROFILE_KEY = 'folio_daglatro_profile_v1';
@@ -667,6 +738,7 @@ export function clearAllLocalData(): void {
     localStorage.removeItem(SEEN_ALERTS_KEY);
     localStorage.removeItem(SEEN_HELP_KEY);
     localStorage.removeItem(CHRISTMAS_EVENT_MODAL_SEEN_KEY);
+    localStorage.removeItem(CHRISTMAS_DAY_GIFT_CLAIMED_YEAR_KEY);
     localStorage.removeItem(TRADE_NAME_KEY);
     localStorage.removeItem(DAGLATRO_PROFILE_KEY);
     localStorage.removeItem(DAGLATRO_RUN_KEY);

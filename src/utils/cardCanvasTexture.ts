@@ -13,25 +13,151 @@ const CARD_ASPECT = 63 / 88;
 export type CardImageQuality = 'preview' | 'hd';
 export type CardImagePriority = 'high' | 'normal' | 'low';
 
+const MAX_IMAGE_CACHE = 120;
+const MAX_RESOLVED_SRC_CACHE = 240;
+const MAX_DOWNSAMPLED_CACHE = 28;
+const BLOB_REVOKE_DELAY_MS = 30000;
+const HOST_FAILURE_THRESHOLD = 3;
+const HOST_COOLDOWN_MS = 20000;
+const IMAGE_FAILURE_COOLDOWN_MS = 12000;
+const MAX_CONCURRENT_IMAGE_FETCHES = 8;
+
 const imageCache = new Map<string, HTMLImageElement>();
 const resolvedSrcCache = new Map<string, string>();
 const decodedImageUrls = new Set<string>();
 const failedImageCooldowns = new Map<string, number>();
-const IMAGE_FAILURE_COOLDOWN_MS = 12000;
-const MAX_CONCURRENT_IMAGE_FETCHES = 6;
-const pendingImageLoads = new Map<
-  string,
-  {
-    onReady: Set<(img: HTMLImageElement) => void>;
-    onError: Set<() => void>;
-  }
->();
+const hostFailureState = new Map<string, { consecutiveFailures: number; cooldownUntil: number }>();
+const pendingBlobRevocations = new Map<string, ReturnType<typeof setTimeout>>();
+
+interface PendingImageLoadEntry {
+  onReady: Set<(img: HTMLImageElement) => void>;
+  onError: Set<() => void>;
+  controller: AbortController | null;
+  cancelled: boolean;
+}
+
+const pendingImageLoads = new Map<string, PendingImageLoadEntry>();
 const downsampledTextureCache = new Map<string, HTMLCanvasElement>();
 const imageRetryListeners = new Set<() => void>();
 
+function touchLruEntry<K, V>(map: Map<K, V>, key: K, value: V): V {
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function isBlobUrlInResolvedCache(blobUrl: string): boolean {
+  for (const value of resolvedSrcCache.values()) {
+    if (value === blobUrl) return true;
+  }
+  return false;
+}
+
+function cancelPendingBlobRevocation(url: string) {
+  const timer = pendingBlobRevocations.get(url);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    pendingBlobRevocations.delete(url);
+  }
+}
+
+function scheduleBlobRevocation(url: string) {
+  if (!url.startsWith('blob:') || typeof URL.revokeObjectURL !== 'function') return;
+  cancelPendingBlobRevocation(url);
+  const timer = setTimeout(() => {
+    pendingBlobRevocations.delete(url);
+    if (!isBlobUrlInResolvedCache(url)) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore revoke errors
+      }
+    }
+  }, BLOB_REVOKE_DELAY_MS);
+  pendingBlobRevocations.set(url, timer);
+}
+
+function setImageCacheEntry(key: string, img: HTMLImageElement) {
+  touchLruEntry(imageCache, key, img);
+  decodedImageUrls.add(key);
+  while (imageCache.size > MAX_IMAGE_CACHE) {
+    const oldestKey = imageCache.keys().next().value;
+    if (!oldestKey) break;
+    imageCache.delete(oldestKey);
+    decodedImageUrls.delete(oldestKey);
+  }
+}
+
+function setResolvedSrcEntry(key: string, src: string) {
+  cancelPendingBlobRevocation(src);
+  const prev = resolvedSrcCache.get(key);
+  touchLruEntry(resolvedSrcCache, key, src);
+  if (prev && prev !== src && prev.startsWith('blob:') && !isBlobUrlInResolvedCache(prev)) {
+    scheduleBlobRevocation(prev);
+  }
+  while (resolvedSrcCache.size > MAX_RESOLVED_SRC_CACHE) {
+    const oldestKey = resolvedSrcCache.keys().next().value;
+    if (!oldestKey) break;
+    const evictedSrc = resolvedSrcCache.get(oldestKey);
+    resolvedSrcCache.delete(oldestKey);
+    if (evictedSrc && evictedSrc.startsWith('blob:') && !isBlobUrlInResolvedCache(evictedSrc)) {
+      scheduleBlobRevocation(evictedSrc);
+    }
+  }
+}
+
+function getCandidateHostKey(candidate: string): string {
+  if (candidate.startsWith('/')) return '__same_origin__';
+  try {
+    return new URL(candidate).hostname;
+  } catch {
+    return '';
+  }
+}
+
+export function orderCandidatesByHostHealth(
+  candidates: string[],
+  healthMap: Map<string, { consecutiveFailures: number; cooldownUntil: number }> = hostFailureState,
+  now = Date.now()
+): string[] {
+  if (candidates.length <= 1 || healthMap.size === 0) return candidates;
+  const healthy: string[] = [];
+  const cooling: string[] = [];
+  for (const candidate of candidates) {
+    const hostKey = getCandidateHostKey(candidate);
+    const state = hostKey ? healthMap.get(hostKey) : undefined;
+    if (state && state.cooldownUntil > now) {
+      cooling.push(candidate);
+    } else {
+      if (state && state.cooldownUntil > 0 && state.cooldownUntil <= now) {
+        healthMap.delete(hostKey);
+      }
+      healthy.push(candidate);
+    }
+  }
+  return cooling.length > 0 ? [...healthy, ...cooling] : candidates;
+}
+
+function recordHostFetchOutcome(candidate: string, succeeded: boolean) {
+  const hostKey = getCandidateHostKey(candidate);
+  if (!hostKey) return;
+  if (succeeded) {
+    hostFailureState.delete(hostKey);
+    return;
+  }
+  const now = Date.now();
+  const existing = hostFailureState.get(hostKey);
+  const nextFailures = (existing && existing.cooldownUntil <= now ? 0 : existing?.consecutiveFailures ?? 0) + 1;
+  hostFailureState.set(hostKey, {
+    consecutiveFailures: nextFailures,
+    cooldownUntil: nextFailures >= HOST_FAILURE_THRESHOLD ? now + HOST_COOLDOWN_MS : 0,
+  });
+}
+
 function notifyImageRetryIfFailed() {
-  if (failedImageCooldowns.size === 0) return;
+  if (failedImageCooldowns.size === 0 && hostFailureState.size === 0) return;
   failedImageCooldowns.clear();
+  hostFailureState.clear();
   imageRetryListeners.forEach((listener) => listener());
 }
 
@@ -81,12 +207,43 @@ const queuedFetches: Record<CardImagePriority, QueuedFetchTask[]> = {
 };
 let activeImageFetches = 0;
 
+function isTaskStillWanted(cacheKey: string): boolean {
+  const entry = pendingImageLoads.get(cacheKey);
+  return Boolean(entry && !entry.cancelled && entry.onReady.size > 0);
+}
+
+function dequeueNextLiveTask(): QueuedFetchTask | null {
+  const order: CardImagePriority[] = ['high', 'normal', 'low'];
+  for (const prio of order) {
+    const queue = queuedFetches[prio];
+    while (queue.length > 0) {
+      const candidate = queue.shift()!;
+      if (isTaskStillWanted(candidate.cacheKey)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function pruneCancelledQueuedTasks() {
+  const order: CardImagePriority[] = ['high', 'normal', 'low'];
+  for (const prio of order) {
+    const queue = queuedFetches[prio];
+    if (queue.length === 0) continue;
+    let write = 0;
+    for (let read = 0; read < queue.length; read++) {
+      if (isTaskStillWanted(queue[read].cacheKey)) {
+        queue[write++] = queue[read];
+      }
+    }
+    queue.length = write;
+  }
+}
+
 function pumpImageFetchQueue() {
   while (activeImageFetches < MAX_CONCURRENT_IMAGE_FETCHES) {
-    const next =
-      queuedFetches.high.shift() ??
-      queuedFetches.normal.shift() ??
-      queuedFetches.low.shift();
+    const next = dequeueNextLiveTask();
     if (!next) break;
     activeImageFetches++;
     void next
@@ -532,7 +689,7 @@ export function prepareCardTextureSource(
 
   const cacheKey = `${img.src}@${maxDim}`;
   const cached = downsampledTextureCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) return touchLruEntry(downsampledTextureCache, cacheKey, cached);
 
   const scale = maxDim / Math.max(natW, natH);
   const targetW = Math.max(2, Math.round(natW * scale));
@@ -567,10 +724,11 @@ export function prepareCardTextureSource(
   finalCtx.imageSmoothingQuality = 'high';
   finalCtx.drawImage(curSource, 0, 0, curW, curH, 0, 0, targetW, targetH);
 
-  downsampledTextureCache.set(cacheKey, finalCanvas);
-  if (downsampledTextureCache.size > 32) {
+  touchLruEntry(downsampledTextureCache, cacheKey, finalCanvas);
+  while (downsampledTextureCache.size > MAX_DOWNSAMPLED_CACHE) {
     const oldest = downsampledTextureCache.keys().next().value;
-    if (oldest) downsampledTextureCache.delete(oldest);
+    if (!oldest) break;
+    downsampledTextureCache.delete(oldest);
   }
   return finalCanvas;
 }
@@ -648,35 +806,59 @@ async function decodeImageFromSrc(src: string, crossOrigin?: string): Promise<HT
   return img;
 }
 
-async function fetchExternalImageAsBlobUrl(candidate: string): Promise<string> {
+async function fetchExternalImageAsBlobUrl(
+  candidate: string,
+  callerSignal?: AbortSignal
+): Promise<string> {
   const isSameOriginProxy = candidate.startsWith('/');
-  const timeoutMs = isSameOriginProxy ? 18000 : 9000;
-  const signal =
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(timeoutMs)
-      : undefined;
-  const res = await fetch(candidate, {
-    mode: 'cors',
-    referrerPolicy: 'no-referrer',
-    signal,
-    headers: {
-      // Safe CORS-safelisted Accept header omitting webp/avif so Photon serves crisp native PNG/JPEG
-      // without timing out trying to transcode multi-megapixel PNG artwork on the fly.
-      Accept: 'image/png,image/jpeg,*/*;q=0.8',
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  const timeoutMs = isSameOriginProxy ? 12000 : 5500;
+  const localController = new AbortController();
+  const timeoutId = setTimeout(() => {
+    localController.abort(new DOMException('Timeout', 'TimeoutError'));
+  }, timeoutMs);
+  const onCallerAbort = () => {
+    localController.abort(callerSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      clearTimeout(timeoutId);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
   }
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType && !contentType.startsWith('image/') && !contentType.includes('octet-stream')) {
-    throw new Error(`Unexpected content-type: ${contentType}`);
+
+  try {
+    const res = await fetch(candidate, {
+      mode: 'cors',
+      referrerPolicy: 'no-referrer',
+      signal: localController.signal,
+      headers: {
+        // Safe CORS-safelisted Accept header omitting webp/avif so Photon serves crisp native PNG/JPEG
+        // without timing out trying to transcode multi-megapixel PNG artwork on the fly.
+        Accept: 'image/png,image/jpeg,*/*;q=0.8',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType && !contentType.startsWith('image/') && !contentType.includes('octet-stream')) {
+      throw new Error(`Unexpected content-type: ${contentType}`);
+    }
+    const blob = await res.blob();
+    if (blob.size <= 0) {
+      throw new Error('Empty image blob');
+    }
+    if (callerSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    return URL.createObjectURL(blob);
+  } finally {
+    clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
   }
-  const blob = await res.blob();
-  if (blob.size <= 0) {
-    throw new Error('Empty image blob');
-  }
-  return URL.createObjectURL(blob);
 }
 
 function startTieredFetch(
@@ -688,29 +870,61 @@ function startTieredFetch(
   if (!pendingImageLoads.has(cacheKey)) return;
 
   enqueueImageFetch(cacheKey, priority, async () => {
-    const activeSubscribers = pendingImageLoads.get(cacheKey);
-    if (!activeSubscribers || activeSubscribers.onReady.size === 0) {
+    const entry = pendingImageLoads.get(cacheKey);
+    if (!entry || entry.cancelled || entry.onReady.size === 0) {
       pendingImageLoads.delete(cacheKey);
       return;
     }
 
-    const candidates =
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    entry.controller = controller;
+    const signal = controller?.signal;
+
+    const rawCandidates =
       quality === 'preview' ? getCardPreviewCandidates(url) : getCardImageCandidates(url);
+    const candidates = orderCandidatesByHostHealth(rawCandidates);
     const isExternal = /^https?:\/\//i.test(url);
 
     for (const candidate of candidates) {
+      if (entry.cancelled || signal?.aborted || entry.onReady.size === 0) {
+        if (pendingImageLoads.get(cacheKey) === entry) {
+          pendingImageLoads.delete(cacheKey);
+        }
+        return;
+      }
+
       let blobUrl: string | null = null;
+      let callerAborted = false;
       try {
         if (isExternal && typeof fetch === 'function' && typeof URL.createObjectURL === 'function') {
-          blobUrl = await fetchExternalImageAsBlobUrl(candidate);
+          blobUrl = await fetchExternalImageAsBlobUrl(candidate, signal);
+          if (entry.cancelled || signal?.aborted || entry.onReady.size === 0) {
+            URL.revokeObjectURL(blobUrl);
+            if (pendingImageLoads.get(cacheKey) === entry) {
+              pendingImageLoads.delete(cacheKey);
+            }
+            return;
+          }
           const img = await decodeImageFromSrc(blobUrl);
-          imageCache.set(cacheKey, img);
-          resolvedSrcCache.set(cacheKey, blobUrl);
-          decodedImageUrls.add(cacheKey);
+          recordHostFetchOutcome(candidate, true);
+          if (entry.cancelled || signal?.aborted || entry.onReady.size === 0) {
+            // Keep decoded asset warm in bounded LRU cache without firing unmounted callbacks
+            setImageCacheEntry(cacheKey, img);
+            setResolvedSrcEntry(cacheKey, blobUrl);
+            failedImageCooldowns.delete(cacheKey);
+            if (pendingImageLoads.get(cacheKey) === entry) {
+              pendingImageLoads.delete(cacheKey);
+            }
+            return;
+          }
+          setImageCacheEntry(cacheKey, img);
+          setResolvedSrcEntry(cacheKey, blobUrl);
           failedImageCooldowns.delete(cacheKey);
           const pending = pendingImageLoads.get(cacheKey);
-          pendingImageLoads.delete(cacheKey);
-          pending?.onReady.forEach((cb) => cb(img));
+          if (pending === entry) {
+            pendingImageLoads.delete(cacheKey);
+          }
+          entry.onReady.forEach((cb) => cb(img));
           return;
         }
       } catch {
@@ -718,30 +932,61 @@ function startTieredFetch(
           URL.revokeObjectURL(blobUrl);
           blobUrl = null;
         }
+        if (entry.cancelled || signal?.aborted) {
+          callerAborted = true;
+        } else {
+          recordHostFetchOutcome(candidate, false);
+        }
+      }
+
+      if (callerAborted) {
+        if (pendingImageLoads.get(cacheKey) === entry) {
+          pendingImageLoads.delete(cacheKey);
+        }
+        return;
       }
 
       // Direct <img> fallback for local assets or same-origin proxy paths
       if (!isExternal || candidate.startsWith('/')) {
+        if (entry.cancelled || signal?.aborted || entry.onReady.size === 0) {
+          if (pendingImageLoads.get(cacheKey) === entry) {
+            pendingImageLoads.delete(cacheKey);
+          }
+          return;
+        }
         try {
           const img = await decodeImageFromSrc(candidate, isExternal ? 'anonymous' : undefined);
-          imageCache.set(cacheKey, img);
-          resolvedSrcCache.set(cacheKey, img.src);
-          decodedImageUrls.add(cacheKey);
+          recordHostFetchOutcome(candidate, true);
+          setImageCacheEntry(cacheKey, img);
+          setResolvedSrcEntry(cacheKey, img.src);
           failedImageCooldowns.delete(cacheKey);
           const pending = pendingImageLoads.get(cacheKey);
-          pendingImageLoads.delete(cacheKey);
-          pending?.onReady.forEach((cb) => cb(img));
+          if (pending === entry) {
+            pendingImageLoads.delete(cacheKey);
+          }
+          if (!entry.cancelled) {
+            entry.onReady.forEach((cb) => cb(img));
+          }
           return;
         } catch {
-          // Try next candidate
+          recordHostFetchOutcome(candidate, false);
         }
       }
     }
 
+    if (entry.cancelled || signal?.aborted) {
+      if (pendingImageLoads.get(cacheKey) === entry) {
+        pendingImageLoads.delete(cacheKey);
+      }
+      return;
+    }
+
     failedImageCooldowns.set(cacheKey, Date.now() + IMAGE_FAILURE_COOLDOWN_MS);
     const pending = pendingImageLoads.get(cacheKey);
-    pendingImageLoads.delete(cacheKey);
-    pending?.onError.forEach((cb) => cb());
+    if (pending === entry) {
+      pendingImageLoads.delete(cacheKey);
+    }
+    entry.onError.forEach((cb) => cb());
   });
 }
 
@@ -764,6 +1009,7 @@ export function loadCardImage(
   if (effectiveQuality === 'hd') {
     const existingHd = imageCache.get(hdKey);
     if (existingHd && decodedImageUrls.has(hdKey) && existingHd.naturalWidth > 0) {
+      touchLruEntry(imageCache, hdKey, existingHd);
       onReady(existingHd);
       return () => {};
     }
@@ -775,6 +1021,7 @@ export function loadCardImage(
   );
 
   if (effectiveQuality === 'preview' && hasPreview && existingPreview) {
+    touchLruEntry(imageCache, prevKey, existingPreview);
     onReady(existingPreview);
     return () => {};
   }
@@ -841,9 +1088,14 @@ function subscribeQualityLoad(
 ): () => void {
   const cacheKey = `${quality}:${url}`;
   let subscribers = pendingImageLoads.get(cacheKey);
-  const alreadyLoading = Boolean(subscribers);
-  if (!subscribers) {
-    subscribers = { onReady: new Set(), onError: new Set() };
+  const alreadyLoading = Boolean(subscribers && !subscribers.cancelled);
+  if (!subscribers || subscribers.cancelled) {
+    subscribers = {
+      onReady: new Set(),
+      onError: new Set(),
+      controller: null,
+      cancelled: false,
+    };
     pendingImageLoads.set(cacheKey, subscribers);
   }
 
@@ -865,6 +1117,12 @@ function subscribeQualityLoad(
     cancelled = true;
     subscribers?.onReady.delete(readyHandler);
     subscribers?.onError.delete(errorHandler);
+    if (subscribers && subscribers.onReady.size === 0 && pendingImageLoads.get(cacheKey) === subscribers) {
+      subscribers.cancelled = true;
+      subscribers.controller?.abort();
+      pendingImageLoads.delete(cacheKey);
+      pruneCancelledQueuedTasks();
+    }
   };
 }
 

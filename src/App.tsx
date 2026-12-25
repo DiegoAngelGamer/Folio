@@ -11,10 +11,15 @@ import {
   ChristmasWedgeOrnament,
   ChristmasWindowCorners,
 } from './components/ChristmasFestiveChrome';
+import {
+  ChristmasDayFairyLights,
+  ChristmasDayTitleBackdrop,
+} from './components/ChristmasDayTitleBackdrop';
 import { FINISH_MAP } from './data/finishes';
 import {
   captureAllGameSaveData,
   clearAllLocalData,
+  loadChristmasDayGiftClaimedYear,
   loadChristmasEventModalSeen,
   loadDaglatroProfile,
   loadExpeditionState,
@@ -26,13 +31,14 @@ import {
   loadSeenHelpSections,
   loadThemeMode,
   loadTradeDisplayName,
+  saveChristmasDayGiftClaimedYear,
   saveChristmasEventModalSeen,
   restoreAllGameSaveData,
   saveExpeditionState,
   saveGoldenEventEndsAt,
   saveGoldenEventExtensions,
-  saveLocalState,
   saveSantaEventEndsAt,
+  scheduleLocalStateSave,
   saveSeenAlerts,
   saveSeenHelpSections,
   saveThemeMode,
@@ -70,6 +76,7 @@ import {
 import { createDefaultDaglatroProfile } from './utils/daglatroEngine';
 import { ensurePlayerProfile, resolveAvatarCard } from './utils/profileLogic';
 import {
+  CHRISTMAS_2026_GIFT_CARD_ID,
   CHRISTMAS_TOKEN_IMAGE_URL,
   computeCollectionStats,
   computeGoldenEventTokenExtension,
@@ -95,6 +102,7 @@ import {
   GOLDEN_EVENT_TOKEN_INTERVAL,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
+  isChristmasDay,
   isChristmasEventActive,
   isDaglatroUnlocked,
   PABLERICHI_GIFT_CARD_ID,
@@ -143,6 +151,7 @@ import {
 } from './utils/hardwareAcceleration';
 import { useManualPerformanceMode, usePerformanceMode } from './hooks/usePerformanceMode';
 import { AudioHoverTrigger } from './components/AudioHoverTrigger';
+import { XmasRadioHoverButton } from './components/XmasRadioHoverButton';
 import { CollectibleCard } from './components/CollectibleCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HardwareAccelerationNotice } from './components/HardwareAccelerationNotice';
@@ -271,6 +280,8 @@ const loadSectionHelpModal = () =>
   import('./components/SectionHelpModal').then((m) => ({ default: m.SectionHelpModal }));
 const loadChristmasEventModal = () =>
   import('./components/ChristmasEventModal').then((m) => ({ default: m.ChristmasEventModal }));
+const loadChristmasDayGiftModal = () =>
+  import('./components/ChristmasDayGiftModal').then((m) => ({ default: m.ChristmasDayGiftModal }));
 const loadPresentationDeckModal = () =>
   import('./components/PresentationDeckModal').then((m) => ({
     default: m.PresentationDeckModal,
@@ -296,6 +307,7 @@ const TradeCenter = lazyWithRetry(loadTradeCenter);
 const CardInspectorModal = lazyWithRetry(loadCardInspectorModal);
 const SectionHelpModal = lazyWithRetry(loadSectionHelpModal);
 const ChristmasEventModal = lazyWithRetry(loadChristmasEventModal);
+const ChristmasDayGiftModal = lazyWithRetry(loadChristmasDayGiftModal);
 const PresentationDeckModal = lazyWithRetry(loadPresentationDeckModal);
 
 type NavSection =
@@ -410,6 +422,11 @@ function FolioStudioApp() {
     loadChristmasEventModalSeen()
   );
   const [christmasEventModalOpen, setChristmasEventModalOpen] = useState(false);
+  const [christmasDayGiftClaimedYear, setChristmasDayGiftClaimedYear] = useState<number | null>(() =>
+    loadChristmasDayGiftClaimedYear()
+  );
+  const [christmasDayGiftModalOpen, setChristmasDayGiftModalOpen] = useState(false);
+  const [christmasDayGiftDismissed, setChristmasDayGiftDismissed] = useState(false);
   const [christmasFocusNonce, setChristmasFocusNonce] = useState(0);
   const [replayingArenaTutorial, setReplayingArenaTutorial] = useState(false);
   const [replayingDaglatroTutorial, setReplayingDaglatroTutorial] = useState(false);
@@ -478,15 +495,63 @@ function FolioStudioApp() {
     return () => window.removeEventListener('keydown', onTitleKeyDown);
   }, [entered, presentationOpen, versionOpen, inspectingCard]);
 
+  const isChristmasDayNow = isChristmasDay();
+  const currentCalendarYear = new Date().getFullYear();
+
+  useEffect(() => {
+    soundEngine.setChristmasRadioOverride(isChristmasDayNow);
+    return () => soundEngine.setChristmasRadioOverride(false);
+  }, [isChristmasDayNow]);
+  const ownedChristmasDayCard = useMemo(
+    () => state.cards.find((c) => c.cardId === CHRISTMAS_2026_GIFT_CARD_ID) ?? null,
+    [state.cards]
+  );
+  const christmasDayGiftClaimed =
+    Boolean(ownedChristmasDayCard) || christmasDayGiftClaimedYear === currentCalendarYear;
+
+  useEffect(() => {
+    if (
+      !entered ||
+      !isChristmasDayNow ||
+      christmasDayGiftClaimed ||
+      christmasDayGiftDismissed ||
+      christmasDayGiftModalOpen ||
+      isPackOpening ||
+      isTokenCelebrating ||
+      isJimboOpen ||
+      goldenAnnouncementOpen ||
+      santaAnnouncementOpen ||
+      activeHelpSection !== null
+    ) {
+      return;
+    }
+    setChristmasDayGiftModalOpen(true);
+  }, [
+    entered,
+    isChristmasDayNow,
+    christmasDayGiftClaimed,
+    christmasDayGiftDismissed,
+    christmasDayGiftModalOpen,
+    isPackOpening,
+    isTokenCelebrating,
+    isJimboOpen,
+    goldenAnnouncementOpen,
+    santaAnnouncementOpen,
+    activeHelpSection,
+  ]);
+
   useEffect(() => {
     if (
       !entered ||
       christmasEventModalSeen ||
       !isChristmasEventActive() ||
+      (isChristmasDayNow && !christmasDayGiftClaimed && !christmasDayGiftDismissed) ||
+      christmasDayGiftModalOpen ||
       isPackOpening ||
       isTokenCelebrating ||
       isJimboOpen ||
       goldenAnnouncementOpen ||
+      santaAnnouncementOpen ||
       activeHelpSection !== null
     ) {
       return;
@@ -497,10 +562,15 @@ function FolioStudioApp() {
   }, [
     entered,
     christmasEventModalSeen,
+    isChristmasDayNow,
+    christmasDayGiftClaimed,
+    christmasDayGiftDismissed,
+    christmasDayGiftModalOpen,
     isPackOpening,
     isTokenCelebrating,
     isJimboOpen,
     goldenAnnouncementOpen,
+    santaAnnouncementOpen,
     activeHelpSection,
   ]);
 
@@ -650,6 +720,10 @@ function FolioStudioApp() {
     setManualChristmasTokenReveal(null);
     setChristmasEventModalOpen(false);
     setChristmasEventModalSeen(false);
+    setChristmasDayGiftModalOpen(false);
+    setChristmasDayGiftDismissed(false);
+    setChristmasDayGiftClaimedYear(null);
+    saveChristmasDayGiftClaimedYear(null);
     goldenEventEndsAtRef.current = null;
     goldenEventExtensionsRef.current = 0;
     setGoldenEventEndsAt(null);
@@ -892,12 +966,20 @@ function FolioStudioApp() {
               : withMilestone;
         }
 
-        saveLocalState(next);
         return next;
       });
     },
     []
   );
+
+  const skipInitialPersistRef = useRef(true);
+  useEffect(() => {
+    if (skipInitialPersistRef.current) {
+      skipInitialPersistRef.current = false;
+      return;
+    }
+    scheduleLocalStateSave(state);
+  }, [state]);
 
   const openSectionHelp = useCallback(
     (section: HelpSectionId) => {
@@ -1239,6 +1321,39 @@ function FolioStudioApp() {
     soundEngine.playRarityChime('Mítica');
     setInspectingCard(targetCard);
   }, [state.cards]);
+
+  const handleClaimChristmasDayGift = useCallback(() => {
+    const year = new Date().getFullYear();
+    const existing = state.cards.find((c) => c.cardId === CHRISTMAS_2026_GIFT_CARD_ID);
+    if (!existing) {
+      const minted: OwnedCardInstance = {
+        ...createCardInstance(CHRISTMAS_2026_GIFT_CARD_ID, 'navidena'),
+        instanceId: `c_miku_teto_navidad_${year}`,
+        serial: 25,
+      };
+      commitState((prev) =>
+        prev.cards.some((c) => c.cardId === CHRISTMAS_2026_GIFT_CARD_ID)
+          ? prev
+          : { ...prev, cards: [minted, ...prev.cards] }
+      );
+    }
+    setChristmasDayGiftClaimedYear(year);
+    saveChristmasDayGiftClaimedYear(year);
+    soundEngine.playChristmasDayGiftFanfare();
+    showToast('¡Feliz Navidad! Recibiste a Hatsune Miku y Kasane Teto (Festivo (Especial)).');
+  }, [commitState, showToast, state.cards]);
+
+  const handleInspectChristmasDayGift = useCallback(() => {
+    const targetCard: OwnedCardInstance = ownedChristmasDayCard ?? {
+      ...createCardInstance(CHRISTMAS_2026_GIFT_CARD_ID, 'navidena'),
+      instanceId: `preview-${CHRISTMAS_2026_GIFT_CARD_ID}`,
+      serial: 25,
+    };
+    setChristmasDayGiftModalOpen(false);
+    setChristmasDayGiftDismissed(true);
+    setWildcardOpen(false);
+    setInspectingCard(targetCard);
+  }, [ownedChristmasDayCard]);
 
   const handleGrantDevCards = useCallback(
     (cardId: string, finishId: FinishId, count: number) => {
@@ -2484,6 +2599,11 @@ function FolioStudioApp() {
     soundEngine.setChristmasMusicEnabled(next);
   };
 
+  const handleSetChristmasRadioActive = useCallback((nextActive: boolean) => {
+    setChristmasMusicEnabled(nextActive);
+    soundEngine.setChristmasMusicEnabled(nextActive);
+  }, []);
+
   const handleUnmuteMasterIfNeeded = useCallback(() => {
     if (muted) {
       setMuted(false);
@@ -3170,72 +3290,150 @@ function FolioStudioApp() {
     return (
       <ErrorBoundary>
         <main
-          className={`relative min-h-[100dvh] tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] flex flex-col justify-between overflow-hidden safe-area-pb ${
-            christmasSeasonActive ? 'christmas-season' : ''
+          className={`relative min-h-[100dvh] flex flex-col justify-between overflow-hidden safe-area-pb ${
+            isChristmasDayNow
+              ? 'bg-[#03130F] text-[#F8FAFC]'
+              : `tactical-blueprint-bg text-[#111316] dark:text-[#F1F5F9] ${
+                  christmasSeasonActive ? 'christmas-season' : ''
+                }`
           }`}
         >
-          {christmasSeasonActive && <ChristmasAmbientFrostLayer />}
-          {christmasSeasonActive && <ChristmasWindowCorners />}
-          {/* Signature Diagonal Industrial Yellow Wedge on Desktop Right */}
+          {isChristmasDayNow ? (
+            <ChristmasDayTitleBackdrop />
+          ) : (
+            <>
+              {christmasSeasonActive && <ChristmasAmbientFrostLayer />}
+              {christmasSeasonActive && <ChristmasWindowCorners />}
+            </>
+          )}
+          {/* Signature Diagonal Wedge on Desktop Right (Transforms to Royal Crimson Velvet & Gold Candy-Stripe on Dec 25) */}
           <div
             aria-hidden="true"
-            className="hidden lg:block absolute inset-y-0 right-0 w-[42%] bg-[#FFE600] chamfer-wedge-right pointer-events-none"
+            className={`hidden lg:block absolute inset-y-0 right-0 w-[42%] chamfer-wedge-right pointer-events-none ${
+              isChristmasDayNow ? '' : 'bg-[#FFE600]'
+            }`}
+            style={
+              isChristmasDayNow
+                ? {
+                    background:
+                      'linear-gradient(155deg, #9F1239 0%, #BE123C 36%, #7F0A1D 76%, #450A14 100%)',
+                    boxShadow: 'inset 8px 0 32px rgba(254,240,138,0.22)',
+                  }
+                : undefined
+            }
           >
-            <div className="absolute inset-0 tactical-hatch opacity-45" />
-            {christmasSeasonActive && (
+            <div className={`absolute inset-0 tactical-hatch ${isChristmasDayNow ? 'opacity-20' : 'opacity-45'}`} />
+            {isChristmasDayNow && (
+              <>
+                {/* Gleaming red-white-gold candy-cane bevel seam along the diagonal wedge edge */}
+                <div
+                  className="absolute top-0 left-0 bottom-0 w-2 opacity-95"
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(135deg, #FDE047 0px, #FDE047 10px, #F8FAFC 10px, #F8FAFC 20px, #059669 20px, #059669 30px, #DC2626 30px, #DC2626 40px)',
+                  }}
+                />
+                {/* Soft golden glow along wedge interior */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 60% 25%, rgba(253,224,71,0.22) 0%, transparent 52%), radial-gradient(circle at 30% 80%, rgba(16,185,129,0.2) 0%, transparent 48%)',
+                  }}
+                />
+                <ChristmasWedgeOrnament />
+              </>
+            )}
+            {!isChristmasDayNow && christmasSeasonActive && (
               <>
                 <div className="xmas-title-wedge-seam absolute top-0 left-0 bottom-0 w-1.5 opacity-80" />
                 <ChristmasWedgeOrnament />
               </>
             )}
-            <span className="absolute right-8 bottom-8 font-display text-[84px] leading-none font-bold tracking-tighter text-[#111316]/12 select-none [writing-mode:vertical-rl]">
-              FOLIO ARCHIVO
+            <span
+              className={`absolute right-8 bottom-8 font-display leading-none font-bold tracking-tighter select-none [writing-mode:vertical-rl] ${
+                isChristmasDayNow
+                  ? 'text-[68px] text-[#FEF08A]/18'
+                  : 'text-[84px] text-[#111316]/12'
+              }`}
+            >
+              {isChristmasDayNow ? '25 DIC · NAVIDAD' : 'FOLIO ARCHIVO'}
             </span>
           </div>
 
           {/* Crisp Top Tactical Registration Strip */}
-          <div className="relative z-20 w-full border-b border-[#CBD2D9] dark:border-[#2D3542] bg-white/85 dark:bg-[#141820]/90 safe-area-pt">
-            {christmasSeasonActive && (
-              <div aria-hidden="true" className="xmas-title-bar-accent h-[2px] w-full" />
+          <div
+            className={`relative z-20 w-full border-b safe-area-pt ${
+              isChristmasDayNow
+                ? 'border-[#FDE047]/30 bg-[#041712]/80 backdrop-blur-md'
+                : 'border-[#CBD2D9] dark:border-[#2D3542] bg-white/85 dark:bg-[#141820]/90'
+            }`}
+          >
+            {isChristmasDayNow ? (
+              <div
+                aria-hidden="true"
+                className="h-[3px] w-full"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(-45deg, #DC2626 0px, #DC2626 14px, #F8FAFC 14px, #F8FAFC 24px, #059669 24px, #059669 38px, #FDE047 38px, #FDE047 48px)',
+                }}
+              />
+            ) : (
+              christmasSeasonActive && (
+                <div aria-hidden="true" className="xmas-title-bar-accent h-[2px] w-full" />
+              )
             )}
             <div className="max-w-6xl mx-auto px-6 sm:px-10 h-11 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
-                <span className={`w-2.5 h-2.5 border border-[#111316] ${christmasSeasonActive ? 'bg-[#BE123C]' : 'bg-[#FFE600]'}`} />
-                <span className={`w-2.5 h-2.5 ${christmasSeasonActive ? 'bg-[#059669]' : 'bg-[#111316] dark:bg-[#F1F5F9]'}`} />
-                <span className="w-6 h-[2px] bg-[#111316]/35 dark:bg-white/35" />
+                <span className={`w-2.5 h-2.5 border ${isChristmasDayNow ? 'border-[#FEF08A] bg-[#DC2626] shadow-[0_0_8px_rgba(220,38,38,0.65)]' : christmasSeasonActive ? 'border-[#111316] bg-[#BE123C]' : 'border-[#111316] bg-[#FFE600]'}`} />
+                <span className={`w-2.5 h-2.5 ${isChristmasDayNow ? 'bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.65)]' : christmasSeasonActive ? 'bg-[#059669]' : 'bg-[#111316] dark:bg-[#F1F5F9]'}`} />
+                <span className={`w-6 h-[2px] ${isChristmasDayNow ? 'bg-[#FDE047]/65' : 'bg-[#111316]/35 dark:bg-white/35'}`} />
               </div>
-              <div className="flex-1 h-2 tactical-hatch" aria-hidden="true" />
+              <div className={`flex-1 h-2 tactical-hatch ${isChristmasDayNow ? 'opacity-25' : ''}`} aria-hidden="true" />
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                <AudioHoverTrigger
-                  variant="christmas"
-                  muted={muted}
-                  mixerPrefs={mixerPrefs}
-                  onMusicVolumeChange={handleMusicVolumeChange}
-                  onSfxVolumeChange={handleSfxVolumeChange}
-                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
-                >
-                  <button
-                    type="button"
-                    onClick={handleToggleChristmasMusic}
-                    data-testid="title-christmas-music-btn"
-                    aria-pressed={christmasMusicEnabled}
-                    title="Reproducir o pausar música navideña con caída de nieve"
-                    className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
-                      christmasMusicEnabled
-                        ? 'border-[#10B981] bg-[#064E3B] text-[#FDE68A] font-semibold'
-                        : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#10B981] dark:hover:border-[#6EE7B7]'
-                    }`}
+                {isChristmasDayNow ? (
+                  <XmasRadioHoverButton
+                    active={christmasMusicEnabled}
+                    onActiveChange={handleSetChristmasRadioActive}
+                    muted={muted}
+                    mixerPrefs={mixerPrefs}
+                    onMusicVolumeChange={handleMusicVolumeChange}
+                    onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
+                    placementVariant="title"
+                    testId="title-xmas-radio-btn"
+                  />
+                ) : (
+                  <AudioHoverTrigger
+                    variant="christmas"
+                    muted={muted}
+                    mixerPrefs={mixerPrefs}
+                    onMusicVolumeChange={handleMusicVolumeChange}
+                    onSfxVolumeChange={handleSfxVolumeChange}
+                    onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                   >
-                    <Snowflake
-                      className={`w-3.5 h-3.5 shrink-0 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
-                      style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
-                      aria-hidden="true"
-                    />
-                    <span className="hidden sm:inline">Música Navidad</span>
-                    <span className="sm:hidden">Navidad</span>
-                    <span className="opacity-75">{christmasMusicEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-                </AudioHoverTrigger>
+                    <button
+                      type="button"
+                      onClick={handleToggleChristmasMusic}
+                      data-testid="title-christmas-music-btn"
+                      aria-pressed={christmasMusicEnabled}
+                      title="Reproducir o pausar música navideña con caída de nieve"
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
+                        christmasMusicEnabled
+                          ? 'border-[#10B981] bg-[#064E3B] text-[#FDE68A] font-semibold'
+                          : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#10B981] dark:hover:border-[#6EE7B7]'
+                      }`}
+                    >
+                      <Snowflake
+                        className={`w-3.5 h-3.5 shrink-0 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                        style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                        aria-hidden="true"
+                      />
+                      <span className="hidden sm:inline">Música Navidad</span>
+                      <span className="sm:hidden">Navidad</span>
+                      <span className="opacity-75">{christmasMusicEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+                  </AudioHoverTrigger>
+                )}
                 <button
                   type="button"
                   onClick={handleTogglePerformanceMode}
@@ -3251,6 +3449,8 @@ function FolioStudioApp() {
                   className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border transition-colors cursor-pointer ${
                     effectivePerfMode
                       ? 'border-[#111316] bg-[#FFE600] text-[#111316] font-semibold'
+                      : isChristmasDayNow
+                      ? 'border-[#FDE047]/35 bg-[#07261E]/85 text-[#FEF9C3] hover:border-[#FEF08A]'
                       : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#111316] dark:hover:border-[#FFE600]'
                   }`}
                 >
@@ -3266,7 +3466,11 @@ function FolioStudioApp() {
                   onClick={handleToggleTheme}
                   data-testid="theme-toggle-btn"
                   aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#111316] dark:hover:border-[#FFE600] cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num px-2 py-1 border cursor-pointer ${
+                    isChristmasDayNow
+                      ? 'border-[#FDE047]/35 bg-[#07261E]/85 text-[#FEF9C3] hover:border-[#FEF08A]'
+                      : 'border-[#CBD2D9] dark:border-[#343D4B] bg-white dark:bg-[#1A1F29] text-[#111316] dark:text-[#F1F5F9] hover:border-[#111316] dark:hover:border-[#FFE600]'
+                  }`}
                 >
                   {theme === 'dark' ? (
                     <Sun className="w-3.5 h-3.5 text-[#FFE600]" aria-hidden="true" />
@@ -3275,14 +3479,20 @@ function FolioStudioApp() {
                   )}
                   <span>{theme === 'dark' ? 'Claro' : 'Oscuro'}</span>
                 </button>
-                <span className="hidden sm:block w-24 h-3 tactical-ruler" aria-hidden="true" />
-                <DiamondPips filled={5} total={5} tone="dark" />
+                <span className={`hidden sm:block w-24 h-3 tactical-ruler ${isChristmasDayNow ? 'opacity-35 invert' : ''}`} aria-hidden="true" />
+                <DiamondPips filled={5} total={5} tone={isChristmasDayNow ? 'light' : 'dark'} />
               </div>
             </div>
-            {christmasSeasonActive && (
-              <div className="absolute -bottom-[17px] inset-x-0 z-20 pointer-events-none">
-                <ChristmasGarlandStrip />
+            {isChristmasDayNow ? (
+              <div className="absolute -bottom-[25px] inset-x-0 z-20 pointer-events-none">
+                <ChristmasDayFairyLights />
               </div>
+            ) : (
+              christmasSeasonActive && (
+                <div className="absolute -bottom-[17px] inset-x-0 z-20 pointer-events-none">
+                  <ChristmasGarlandStrip />
+                </div>
+              )
             )}
           </div>
 
@@ -3323,12 +3533,28 @@ function FolioStudioApp() {
                       <ChristmasLogoSantaCap className="absolute -top-[13px] -left-[6px] w-[30px] h-[23px] z-10 drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)] -rotate-12" />
                     )}
                     <svg viewBox="0 0 108 44" className="w-[100px] h-10 shrink-0" aria-label="Folio">
-                      <rect x="2" y="5" width="22" height="32" fill="#FFE600" stroke="#111316" strokeWidth="2" />
-                      <rect x="9" y="10" width="22" height="32" fill="#FFFFFF" stroke="#111316" strokeWidth="2" />
+                      <rect
+                        x="2"
+                        y="5"
+                        width="22"
+                        height="32"
+                        fill={isChristmasDayNow ? '#DC2626' : '#FFE600'}
+                        stroke={isChristmasDayNow ? '#FEF08A' : '#111316'}
+                        strokeWidth="2"
+                      />
+                      <rect
+                        x="9"
+                        y="10"
+                        width="22"
+                        height="32"
+                        fill={isChristmasDayNow ? '#059669' : '#FFFFFF'}
+                        stroke={isChristmasDayNow ? '#FEF08A' : '#111316'}
+                        strokeWidth="2"
+                      />
                     <text
                       x="44"
                       y="30"
-                      className="fill-[#111316] dark:fill-[#F8FAFC]"
+                      className={isChristmasDayNow ? 'fill-[#FEF9C3]' : 'fill-[#111316] dark:fill-[#F8FAFC]'}
                       fontFamily="Archivo, sans-serif"
                       fontWeight="700"
                       fontSize="26"
@@ -3338,61 +3564,137 @@ function FolioStudioApp() {
                     </text>
                   </svg>
                   </div>
-                  <span className="text-xs font-medium text-[#64748B]/70 dark:text-[#94A3B8]/65 leading-none pb-[7px] select-none">
-                    hecho por DAG
+                  <span
+                    className={`text-xs font-medium leading-none pb-[7px] select-none ${
+                      isChristmasDayNow
+                        ? 'text-[#FDE68A]/85'
+                        : 'text-[#64748B]/70 dark:text-[#94A3B8]/65'
+                    }`}
+                  >
+                    {isChristmasDayNow ? 'hecho por DAG · Edición 25 de Diciembre' : 'hecho por DAG'}
                   </span>
                 </div>
 
+                {isChristmasDayNow && (
+                  <p
+                    className="animate-tactical-enter font-mono-num text-[11px] uppercase tracking-[0.2em] text-[#6EE7B7] font-semibold"
+                    style={{ '--stagger-i': 0 } as React.CSSProperties}
+                  >
+                    ★ Especial de Navidad · Solo por hoy ★
+                  </p>
+                )}
+
                 <h1
-                  className="animate-tactical-enter font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#111316] dark:text-[#F8FAFC] leading-[1.06]"
-                  style={{ textWrap: 'balance', '--stagger-i': 1 } as React.CSSProperties}
+                  className={`animate-tactical-enter font-display text-4xl sm:text-5xl font-bold tracking-tight leading-[1.06] ${
+                    isChristmasDayNow
+                      ? 'bg-clip-text text-transparent'
+                      : 'text-[#111316] dark:text-[#F8FAFC]'
+                  }`}
+                  style={
+                    {
+                      textWrap: 'balance',
+                      '--stagger-i': 1,
+                      ...(isChristmasDayNow
+                        ? {
+                            backgroundImage:
+                              'linear-gradient(135deg, #FFFFFF 0%, #FEF08A 38%, #FB7185 72%, #6EE7B7 100%)',
+                          }
+                        : {}),
+                    } as React.CSSProperties
+                  }
                 >
-                  Coleccionismo táctil en 21 acabados físicos
+                  {isChristmasDayNow
+                    ? '¡Feliz Navidad en Folio!'
+                    : 'Coleccionismo táctil en 21 acabados físicos'}
                 </h1>
 
                 <p
-                  className="animate-tactical-enter text-base text-[#3F4652] dark:text-[#CBD2D9] max-w-md leading-relaxed"
+                  className={`animate-tactical-enter text-base max-w-md leading-relaxed ${
+                    isChristmasDayNow
+                      ? 'text-[#E2F2EC]'
+                      : 'text-[#3F4652] dark:text-[#CBD2D9]'
+                  }`}
                   style={{ '--stagger-i': 2 } as React.CSSProperties}
                 >
-                  Rasga cada sobre manualmente, desliza carta por carta, examina microsurcos y luz ultravioleta en 360° y realiza intercambios privados por código.
+                  {isChristmasDayNow
+                    ? 'Hoy el estudio se viste de gala con aurora, luces cálidas y XMAS RADIO en directo. Entra para abrir tu regalo especial de Hatsune Miku y Kasane Teto en acabado Festivo (Especial).'
+                    : 'Rasga cada sobre manualmente, desliza carta por carta, examina microsurcos y luz ultravioleta en 360° y realiza intercambios privados por código.'}
                 </p>
 
                 <div
                   className="animate-tactical-enter flex flex-wrap items-center gap-3 pt-1"
                   style={{ '--stagger-i': 3 } as React.CSSProperties}
                 >
-                  <TacticalButton
-                    type="button"
-                    variant="primary"
-                    data-start="true"
-                    onMouseEnter={() => {
-                      void loadPackOpeningStage();
-                    }}
-                    onFocus={() => {
-                      void loadPackOpeningStage();
-                    }}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      soundEngine.unlock();
-                      setEntered(true);
-                    }}
-                    className="px-6 py-3"
-                  >
-                    Entrar al estudio
-                  </TacticalButton>
-                  <TacticalButton
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      soundEngine.unlock();
-                      setEntered(true);
-                      setActiveNav('collection');
-                      setCollectionTabKey('wildcard');
-                    }}
-                    className="px-5 py-3"
-                  >
-                    Probar 21 rarezas
-                  </TacticalButton>
+                  {isChristmasDayNow ? (
+                    <>
+                      <button
+                        type="button"
+                        data-start="true"
+                        onMouseEnter={() => {
+                          void loadPackOpeningStage();
+                        }}
+                        onFocus={() => {
+                          void loadPackOpeningStage();
+                        }}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          soundEngine.unlock();
+                          soundEngine.playChristmasDayGreeting();
+                          setEntered(true);
+                        }}
+                        className="chamfer-btn tactical-sweep inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-[#BE123C] via-[#DC2626] to-[#D97706] text-white font-display text-sm font-extrabold uppercase tracking-wide border-2 border-[#FEF08A] shadow-[0_12px_32px_-8px_rgba(220,38,38,0.7)] hover:brightness-110 transition cursor-pointer"
+                      >
+                        Entrar al estudio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.unlock();
+                          setEntered(true);
+                          setActiveNav('collection');
+                          setCollectionTabKey('wildcard');
+                        }}
+                        className="chamfer-btn inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#06291F]/80 text-[#FEF9C3] font-display text-sm font-bold uppercase tracking-wide border border-[#6EE7B7]/65 hover:border-[#FEF08A] hover:bg-[#0B3D2E]/90 backdrop-blur-sm transition cursor-pointer"
+                      >
+                        Probar 21 rarezas
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <TacticalButton
+                        type="button"
+                        variant="primary"
+                        data-start="true"
+                        onMouseEnter={() => {
+                          void loadPackOpeningStage();
+                        }}
+                        onFocus={() => {
+                          void loadPackOpeningStage();
+                        }}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          soundEngine.unlock();
+                          setEntered(true);
+                        }}
+                        className="px-6 py-3"
+                      >
+                        Entrar al estudio
+                      </TacticalButton>
+                      <TacticalButton
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          soundEngine.unlock();
+                          setEntered(true);
+                          setActiveNav('collection');
+                          setCollectionTabKey('wildcard');
+                        }}
+                        className="px-5 py-3"
+                      >
+                        Probar 21 rarezas
+                      </TacticalButton>
+                    </>
+                  )}
                 </div>
 
                 <div
@@ -3400,72 +3702,147 @@ function FolioStudioApp() {
                   style={{ '--stagger-i': 4 } as React.CSSProperties}
                   aria-hidden="true"
                 >
-                  <span className="w-2 h-2 bg-[#FFE600] border border-[#111316] shrink-0" />
-                  <span className="w-8 h-[2px] bg-[#111316] dark:bg-[#94A3B8] shrink-0" />
-                  <div className="flex-1 max-w-[160px] h-2 tactical-hatch" />
-                  <div className="w-16 h-2.5 tactical-ruler shrink-0" />
-                  <DiamondPips filled={3} total={5} tone="dark" />
+                  <span className={`w-2 h-2 border shrink-0 ${isChristmasDayNow ? 'bg-[#EF4444] border-[#FEF08A]' : 'bg-[#FFE600] border-[#111316]'}`} />
+                  <span className={`w-8 h-[2px] shrink-0 ${isChristmasDayNow ? 'bg-[#FDE047]/80' : 'bg-[#111316] dark:bg-[#94A3B8]'}`} />
+                  <div className={`flex-1 max-w-[160px] h-2 tactical-hatch ${isChristmasDayNow ? 'opacity-25' : ''}`} />
+                  <div className={`w-16 h-2.5 tactical-ruler shrink-0 ${isChristmasDayNow ? 'opacity-45' : ''}`} />
+                  <DiamondPips filled={isChristmasDayNow ? 5 : 3} total={5} tone={isChristmasDayNow ? 'light' : 'dark'} />
                 </div>
               </div>
 
               {/* Interactive Centerpiece Cards Framed Over Wedge */}
               <div className="lg:col-span-6 relative flex items-center justify-center py-6">
                 <div className="relative w-full max-w-[500px]">
-                  {christmasSeasonActive && <ChristmasSnowShelf />}
+                  {isChristmasDayNow && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-6 rounded-2xl blur-2xl opacity-65"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 30% 35%, rgba(254,240,138,0.42) 0%, transparent 55%), radial-gradient(circle at 72% 68%, rgba(16,185,129,0.38) 0%, transparent 55%)',
+                      }}
+                    />
+                  )}
+                  {(christmasSeasonActive || isChristmasDayNow) && <ChristmasSnowShelf />}
                   <ChamferPanel
-                    variant="light"
+                    variant={isChristmasDayNow ? 'dark' : 'light'}
                     cut="lg"
                     showMarks
                     staggerIndex={2}
                     className="w-full"
-                    innerClassName="p-6 sm:p-8 bg-white/95 dark:bg-[#161A22]/95"
+                    innerClassName={
+                      isChristmasDayNow
+                        ? 'p-6 sm:p-8 bg-gradient-to-br from-[#071D17]/95 via-[#0F1724]/95 to-[#280B16]/95 border-2 border-[#FDE047]/65'
+                        : 'p-6 sm:p-8 bg-white/95 dark:bg-[#161A22]/95'
+                    }
                   >
-                  <div className="border-b border-[#DCE1E7] dark:border-[#2E3644] pb-3 mb-6">
-                    <TacticalOrnamentStrip tone="dark" pips={2} totalPips={4} />
+                  <div
+                    className={`pb-3 mb-6 border-b ${
+                      isChristmasDayNow
+                        ? 'border-[#FDE047]/35'
+                        : 'border-[#DCE1E7] dark:border-[#2E3644]'
+                    }`}
+                  >
+                    <TacticalOrnamentStrip
+                      tone={isChristmasDayNow ? 'light' : 'dark'}
+                      pips={isChristmasDayNow ? 4 : 2}
+                      totalPips={4}
+                    />
                   </div>
                   <div className="flex items-center justify-center gap-5 sm:gap-7 py-2">
-                    <div className="-rotate-3 transition-transform duration-200 hover:rotate-0">
-                      <CollectibleCard
-                        card={XENOBLADE_CARDS[0]}
-                        finishId="holo"
-                        serial={1}
-                        size="md"
-                        enableWebGL={false}
-                        resolutionScale={1}
-                        eager={true}
-                        onClick={() => {
-                          setWildcardOpen(false);
-                          setInspectingCard({
-                            instanceId: `title-preview-${XENOBLADE_CARDS[0].id}`,
-                            cardId: XENOBLADE_CARDS[0].id,
-                            finishId: 'holo',
-                            serial: 1,
-                            pulledAt: '',
-                          });
-                        }}
-                      />
-                    </div>
-                    <div className="rotate-3 translate-y-3 transition-transform duration-200 hover:rotate-0">
-                      <CollectibleCard
-                        card={XENOBLADE_CARDS[1]}
-                        finishId="starlight"
-                        serial={2}
-                        size="md"
-                        enableWebGL={false}
-                        resolutionScale={1}
-                        eager={true}
-                        onClick={() => {
-                          setWildcardOpen(false);
-                          setInspectingCard({
-                            instanceId: `title-preview-${XENOBLADE_CARDS[1].id}`,
-                            cardId: XENOBLADE_CARDS[1].id,
-                            finishId: 'starlight',
-                            serial: 2,
-                            pulledAt: '',
-                          });
-                        }}
-                      />
-                    </div>
+                    {isChristmasDayNow && CARD_MAP[CHRISTMAS_2026_GIFT_CARD_ID] ? (
+                      <>
+                        <div className="-rotate-3 transition-transform duration-200 hover:rotate-0">
+                          <CollectibleCard
+                            card={CARD_MAP[CHRISTMAS_2026_GIFT_CARD_ID]}
+                            finishId="navidena"
+                            serial={25}
+                            size="md"
+                            enableWebGL={!effectivePerfMode}
+                            highResArtwork={!effectivePerfMode}
+                            interactiveTilt
+                            resolutionScale={1}
+                            eager={true}
+                            onClick={() => {
+                              setWildcardOpen(false);
+                              setInspectingCard({
+                                instanceId: `title-preview-${CHRISTMAS_2026_GIFT_CARD_ID}`,
+                                cardId: CHRISTMAS_2026_GIFT_CARD_ID,
+                                finishId: 'navidena',
+                                serial: 25,
+                                pulledAt: '',
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="rotate-3 translate-y-3 transition-transform duration-200 hover:rotate-0">
+                          <CollectibleCard
+                            card={XENOBLADE_CARDS[1]}
+                            finishId="starlight"
+                            serial={2}
+                            size="md"
+                            enableWebGL={false}
+                            resolutionScale={1}
+                            eager={true}
+                            onClick={() => {
+                              setWildcardOpen(false);
+                              setInspectingCard({
+                                instanceId: `title-preview-${XENOBLADE_CARDS[1].id}`,
+                                cardId: XENOBLADE_CARDS[1].id,
+                                finishId: 'starlight',
+                                serial: 2,
+                                pulledAt: '',
+                              });
+                            }}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="-rotate-3 transition-transform duration-200 hover:rotate-0">
+                          <CollectibleCard
+                            card={XENOBLADE_CARDS[0]}
+                            finishId="holo"
+                            serial={1}
+                            size="md"
+                            enableWebGL={false}
+                            resolutionScale={1}
+                            eager={true}
+                            onClick={() => {
+                              setWildcardOpen(false);
+                              setInspectingCard({
+                                instanceId: `title-preview-${XENOBLADE_CARDS[0].id}`,
+                                cardId: XENOBLADE_CARDS[0].id,
+                                finishId: 'holo',
+                                serial: 1,
+                                pulledAt: '',
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="rotate-3 translate-y-3 transition-transform duration-200 hover:rotate-0">
+                          <CollectibleCard
+                            card={XENOBLADE_CARDS[1]}
+                            finishId="starlight"
+                            serial={2}
+                            size="md"
+                            enableWebGL={false}
+                            resolutionScale={1}
+                            eager={true}
+                            onClick={() => {
+                              setWildcardOpen(false);
+                              setInspectingCard({
+                                instanceId: `title-preview-${XENOBLADE_CARDS[1].id}`,
+                                cardId: XENOBLADE_CARDS[1].id,
+                                finishId: 'starlight',
+                                serial: 2,
+                                pulledAt: '',
+                              });
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
                 </ChamferPanel>
                 </div>
@@ -3493,7 +3870,9 @@ function FolioStudioApp() {
                   : `Historial de versiones (${FOLIO_CURRENT_VERSION})`
               }
               className={`endfield-title-rev-btn group chamfer-sm inline-flex items-stretch text-left cursor-pointer border backdrop-blur-md ${
-                hasUnseenUpdate
+                isChristmasDayNow
+                  ? 'bg-[#051B15]/88 text-[#FEF9C3] border-[#FDE047]/45 hover:border-[#FEF08A]'
+                  : hasUnseenUpdate
                   ? 'endfield-title-rev-btn--new bg-[#111316]/94 text-[#F8FAFC] border-[#FFE600]/80 hover:border-[#FFE600]'
                   : 'bg-white/82 dark:bg-[#141820]/84 text-[#111316] dark:text-[#F1F5F9] border-[#111316]/20 dark:border-white/15 hover:border-[#111316] dark:hover:border-[#FFE600]'
               }`}
@@ -4062,39 +4441,52 @@ function FolioStudioApp() {
               <span aria-hidden="true" className="text-[#4B5262]">
                 /
               </span>
-              <AudioHoverTrigger
-                variant="christmas"
-                muted={muted}
-                mixerPrefs={mixerPrefs}
-                onMusicVolumeChange={handleMusicVolumeChange}
-                onSfxVolumeChange={handleSfxVolumeChange}
-                onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
-              >
-                <button
-                  type="button"
-                  onClick={handleToggleChristmasMusic}
-                  data-testid="christmas-music-toggle-btn"
-                  aria-pressed={christmasMusicEnabled}
-                  title="Música navideña con copos de nieve"
-                  className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
-                    christmasMusicEnabled
-                      ? 'text-[#6EE7B7] font-semibold'
-                      : 'text-[#CBD2D9] hover:text-[#7DD3FC]'
-                  }`}
+              {isChristmasDayNow ? (
+                <XmasRadioHoverButton
+                  active={christmasMusicEnabled}
+                  onActiveChange={handleSetChristmasRadioActive}
+                  muted={muted}
+                  mixerPrefs={mixerPrefs}
+                  onMusicVolumeChange={handleMusicVolumeChange}
+                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
+                  placementVariant="topbar"
+                  testId="topbar-xmas-radio-btn"
+                />
+              ) : (
+                <AudioHoverTrigger
+                  variant="christmas"
+                  muted={muted}
+                  mixerPrefs={mixerPrefs}
+                  onMusicVolumeChange={handleMusicVolumeChange}
+                  onSfxVolumeChange={handleSfxVolumeChange}
+                  onUnmuteMasterIfNeeded={handleUnmuteMasterIfNeeded}
                 >
-                  <Snowflake
-                    className={`w-3.5 h-3.5 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
-                    style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Navidad:{' '}
-                    <strong className="font-mono-num">
-                      {christmasMusicEnabled ? '♪ ON' : 'OFF'}
-                    </strong>
-                  </span>
-                </button>
-              </AudioHoverTrigger>
+                  <button
+                    type="button"
+                    onClick={handleToggleChristmasMusic}
+                    data-testid="christmas-music-toggle-btn"
+                    aria-pressed={christmasMusicEnabled}
+                    title="Música navideña con copos de nieve"
+                    className={`flex items-center gap-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                      christmasMusicEnabled
+                        ? 'text-[#6EE7B7] font-semibold'
+                        : 'text-[#CBD2D9] hover:text-[#7DD3FC]'
+                    }`}
+                  >
+                    <Snowflake
+                      className={`w-3.5 h-3.5 ${christmasMusicEnabled ? 'text-[#7DD3FC] animate-spin' : ''}`}
+                      style={christmasMusicEnabled ? { animationDuration: '8s' } : undefined}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Navidad:{' '}
+                      <strong className="font-mono-num">
+                        {christmasMusicEnabled ? '♪ ON' : 'OFF'}
+                      </strong>
+                    </span>
+                  </button>
+                </AudioHoverTrigger>
+              )}
               <span aria-hidden="true" className="text-[#4B5262]">
                 /
               </span>
@@ -4127,7 +4519,13 @@ function FolioStudioApp() {
 
         {/* Dec 25 & Jan 6 Celebratory Multiplier Banner */}
         {christmasTokenBoostInfo.isBoostDay && !isTutorialFullscreen && !isPackOpening && (
-          <ChristmasBoostDayBanner boostInfo={christmasTokenBoostInfo} />
+          <ChristmasBoostDayBanner
+            boostInfo={christmasTokenBoostInfo}
+            onOpenChristmasDayGift={
+              isChristmasDayNow ? () => setChristmasDayGiftModalOpen(true) : undefined
+            }
+            christmasDayGiftClaimed={christmasDayGiftClaimed}
+          />
         )}
 
         {/* Persistent 3-Minute Santa's Gift Countdown & Reminder Banner */}
@@ -4767,6 +5165,32 @@ function FolioStudioApp() {
                 setChristmasFocusNonce((n) => n + 1);
               }}
               onClose={() => setChristmasEventModalOpen(false)}
+            />
+          </Suspense>
+        )}
+
+        {/* December 25 Special Greeting & Gift Card Modal (Hatsune Miku & Kasane Teto · Navideña) */}
+        {christmasDayGiftModalOpen && (
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 backdrop-blur-xs">
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-6 border-2 border-[#FFE600] border-t-transparent rounded-full animate-spin"
+                />
+              </div>
+            }
+          >
+            <ChristmasDayGiftModal
+              open={christmasDayGiftModalOpen}
+              claimed={christmasDayGiftClaimed}
+              serial={ownedChristmasDayCard?.serial ?? 25}
+              onClaim={handleClaimChristmasDayGift}
+              onInspect={handleInspectChristmasDayGift}
+              onClose={() => {
+                setChristmasDayGiftModalOpen(false);
+                setChristmasDayGiftDismissed(true);
+              }}
             />
           </Suspense>
         )}

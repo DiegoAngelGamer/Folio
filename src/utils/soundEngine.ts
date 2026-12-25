@@ -108,6 +108,7 @@ class SoundEngine {
   private christmasRotateFileStopper: (() => void) | null = null;
   private christmasBgmAudio: HTMLAudioElement | null = null;
   private christmasMusicEnabled = false;
+  private christmasRadioOverride = false;
   private christmasRotateFallbackAudio: HTMLAudioElement | null = null;
   private musicVolume: number = loadStoredAudioMixerPrefs().musicVolume;
   private sfxVolume: number = loadStoredAudioMixerPrefs().sfxVolume;
@@ -1696,6 +1697,99 @@ class SoundEngine {
     }
   }
 
+  /**
+   * Warm festive chime played when the Dec 25 greeting notice opens.
+   * Combines the real navidad1 bell/jingle asset with a gentle music-box celesta motif.
+   */
+  playChristmasDayGreeting() {
+    if (this.muted) return;
+    this.playWavUrl(navidad1WavUrl, 0.82);
+
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    // Gentle celesta "We Wish You a Merry Christmas" opening twinkle
+    const motif = [
+      { freq: 587.33, t: 0.0, dur: 0.34, gain: 0.055 }, // D5
+      { freq: 783.99, t: 0.16, dur: 0.38, gain: 0.068 }, // G5
+      { freq: 783.99, t: 0.34, dur: 0.24, gain: 0.052 }, // G5
+      { freq: 880.0, t: 0.46, dur: 0.24, gain: 0.056 }, // A5
+      { freq: 783.99, t: 0.58, dur: 0.24, gain: 0.052 }, // G5
+      { freq: 739.99, t: 0.70, dur: 0.28, gain: 0.052 }, // F#5
+      { freq: 659.25, t: 0.84, dur: 0.55, gain: 0.068 }, // E5
+    ];
+
+    motif.forEach(({ freq, t, dur, gain: peak }, idx) => {
+      const t0 = now + t;
+      const pan = ((idx / (motif.length - 1)) * 2 - 1) * 0.28;
+      const out = this.createVoiceRouter(bus, 0.62, pan);
+      [1, 2.0, 3.01].forEach((ratio, hIdx) => {
+        const osc = ctx.createOscillator();
+        osc.type = hIdx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t0);
+        const g = ctx.createGain();
+        const amp = hIdx === 0 ? peak : hIdx === 1 ? peak * 0.36 : peak * 0.14;
+        g.gain.setValueAtTime(0.0005, t0);
+        g.gain.linearRampToValueAtTime(amp, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0005, t0 + (hIdx === 0 ? dur : dur * 0.55));
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.04);
+      });
+    });
+
+    // Subtle sleigh-bell shimmer dust
+    [0.02, 0.36, 0.86].forEach((delay) => {
+      const sleigh = this.startNoiseBurst(bus, false, now + delay, 0.14);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(5400, now + delay);
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.0008, now + delay);
+      sGain.gain.linearRampToValueAtTime(0.036, now + delay + 0.018);
+      sGain.gain.exponentialRampToValueAtTime(0.0006, now + delay + 0.13);
+      sleigh.connect(hp);
+      hp.connect(sGain);
+      sGain.connect(this.createVoiceRouter(bus, 0.45, 0));
+    });
+  }
+
+  /**
+   * Celebratory Christmas gift fanfare played when claiming the Dec 25 Miku & Teto card.
+   */
+  playChristmasDayGiftFanfare() {
+    if (this.muted) return;
+    this.playWavUrl(navidad2Mp3Url, 0.88);
+    this.playSynthesizedNavidad3();
+
+    const bus = this.getAudioBus();
+    if (!bus) return;
+    const { ctx } = bus;
+    const now = ctx.currentTime;
+
+    const sparkleChord = [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32];
+    sparkleChord.forEach((freq, idx) => {
+      const t0 = now + 0.08 + idx * 0.055;
+      const pan = ((idx / (sparkleChord.length - 1)) * 2 - 1) * 0.42;
+      const out = this.createVoiceRouter(bus, 0.65, pan);
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.008, t0 + 0.55);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(0.058, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.68);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.72);
+    });
+  }
+
   private emitChristmasRotateGrain() {
     if (this.muted || !this.isChristmasRotateActive) return;
     const bus = this.getAudioBus();
@@ -1955,7 +2049,7 @@ class SoundEngine {
   private syncChristmasMusicPlayback() {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
     const targetVolume = computeScaledGain(CHRISTMAS_BGM_BASE_VOLUME, this.musicVolume);
-    if (this.christmasMusicEnabled && !this.muted && targetVolume > 0) {
+    if (this.christmasMusicEnabled && !this.christmasRadioOverride && !this.muted && targetVolume > 0) {
       if (!this.christmasBgmAudio) {
         const audio = new Audio(christmasThemeMp3Url);
         audio.loop = true;
@@ -1976,6 +2070,11 @@ class SoundEngine {
         this.christmasBgmAudio.pause();
       }
     }
+  }
+
+  setChristmasRadioOverride(active: boolean) {
+    this.christmasRadioOverride = active;
+    this.syncChristmasMusicPlayback();
   }
 
   setChristmasMusicEnabled(enabled: boolean) {

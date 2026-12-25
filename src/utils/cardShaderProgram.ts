@@ -36,7 +36,7 @@ uniform vec4 uThermal3;
 uniform float uThermalActive; // 0..1 toggle
 uniform float uTime;
 uniform int uFinishMode;    // 0..26
-uniform int uThemeMode;     // 0..12
+uniform int uThemeMode;     // 0..13
 uniform float uUvActive;    // 0..1
 uniform float uLightsOff;   // 0..1
 uniform float uHasPhaseMaps;// 0..1
@@ -1872,60 +1872,130 @@ void main() {
     col += snowColor * clamp(fallingSnow * 0.72 + frostShimmer, 0.0, 0.95);
     col += vec3(0.98, 0.86, 0.94) * fresnel * borderFrost * 0.25;
   } else if (uFinishMode == 24) {
-    // 24: NAVIDEÑA — Strict 3-Tone Starlight Cross-Hatch & Glints (Crimson / Pine / Champagne, NO rainbow),
-    // Metallic Tinsel Garland Foil cascading from the top, and Diagonal Raised Spot-Gloss Crimson & Pearl-White Frame/Bevels.
+    // 24: NAVIDEÑA — Standard variant has Starlight Cross-Hatch, Tinsel Garlands & Candy-Cane Frame.
+    // Special variant (uThemeMode == 13, Miku & Teto Dec 25): "Festivo (Especial)" keeps ONLY
+    // the 3D Santa hat and diagonal Candy-Cane Frame, replacing stars & garlands with a richly
+    // crafted dual-tone brushed metallic crimson & emerald foil inspired by uFinishMode == 7.
     float aspectEdge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 1.38);
 
-    // 1. Starlight / Secret Rare fine cross-lines & crossed sparkles STRICTLY in crimson, pine green, champagne gold
-    float g0 = pow(0.5 + 0.5 * sin(vUv.x * 235.0), 22.0);
-    float g90 = pow(0.5 + 0.5 * sin(vUv.y * 320.0), 22.0);
-    float g45 = pow(0.5 + 0.5 * sin((vUv.x + vUv.y * 1.38) * 165.0), 22.0);
-    float gm45 = pow(0.5 + 0.5 * sin((vUv.x - vUv.y * 1.38) * 165.0), 22.0);
-    float starGrid = clamp(g0 + g90 + g45 + gm45, 0.0, 1.0);
+    if (uThemeMode == 13) {
+      // Anisotropic dual-axis brushed metal grain (horizontally swept foil + fine micro-satin tooth)
+      float brushLong = noise2(vec2(vUv.x * 18.0 + tiltNorm.x * 0.4, vUv.y * 260.0));
+      float brushCross = noise2(vec2(vUv.x * 190.0, vUv.y * 22.0 - tiltNorm.y * 0.35));
+      float brush = brushLong * 0.72 + brushCross * 0.28;
+      float hairlines = 0.5 + 0.5 * sin(vUv.y * 380.0 + brushLong * 3.8);
 
-    vec2 rotUv = vec2(vUv.x * 0.7071 - vUv.y * 0.7071, vUv.x * 0.7071 + vUv.y * 0.7071);
-    float starAxis = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 13.0);
-    float starDiag = starGlint(rotUv + tiltNorm * 0.012, tiltNorm, 13.0);
-    float sparkleDust = microGlitter(vUv, tiltNorm, 78.0, 0.54, 1.15);
-    float crossSparkles = clamp(starAxis * 0.92 + starDiag * 0.74, 0.0, 1.25);
+      // Diagonal dual-metal division gliding dynamically with viewing angle
+      float foilFlow = sin((vUv.x * 2.35 - vUv.y * 1.55) * 3.14159265 + tiltNorm.x * 2.4 - tiltNorm.y * 1.4 + brush * 0.45);
+      float metalBalance = smoothstep(-0.62, 0.62, foilFlow + sin(vUv.x * 5.2 + vUv.y * 2.8 - tiltNorm.x * 2.2) * 0.28);
 
-    float triPhase = vUv.x * 1.35 + vUv.y * 0.95 + dot(tiltNorm, vec2(0.82, 0.52)) + starGrid * 0.14;
-    vec3 starTone = yuletideTriColor(triPhase);
-    vec3 sparkleTone = yuletideTriColor(triPhase + 0.34);
-    float beam = exp(-pow(distance(vUv, pUv) * 2.15, 2.0));
-    float lumaProtect = 1.0 - smoothstep(0.50, 0.88, baseL) * 0.44;
-    float foilAmt = mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
+      // Deep forged crimson & electric ruby metallic ramps (modeled after metallic-foil gold ramp)
+      float redBand = clamp(0.42 + 0.58 * sin(vUv.x * 9.0 - vUv.y * 3.2 - tiltNorm.x * 4.4 + brush * 1.15), 0.0, 1.0);
+      vec3 rubyDark = vec3(0.50, 0.04, 0.12);
+      vec3 rubyMid  = vec3(0.86, 0.09, 0.22);
+      vec3 rubyHot  = vec3(1.00, 0.42, 0.52);
+      vec3 metalRed = mix(mix(rubyDark, rubyMid, smoothstep(0.0, 0.62, redBand)), rubyHot, smoothstep(0.58, 1.0, redBand));
 
-    vec3 starFoil = starTone * (0.24 + starGrid * (0.44 + 0.56 * beam) + beam * 0.30);
-    col = blendColorDodge(base, starFoil, foilAmt);
-    col += mix(sparkleTone, vec3(1.0, 0.97, 0.90), 0.36) * crossSparkles * (0.50 + 0.50 * lumaProtect) * 0.82;
-    col += mix(starTone, vec3(1.0, 0.94, 0.78), 0.40) * sparkleDust * 0.68;
+      // Deep alpine pine & jewel emerald metallic ramps
+      float greenBand = clamp(0.42 + 0.58 * sin(vUv.x * 8.4 + vUv.y * 4.1 + tiltNorm.x * 4.1 + brush * 1.15), 0.0, 1.0);
+      vec3 emDark = vec3(0.02, 0.28, 0.16);
+      vec3 emMid  = vec3(0.05, 0.64, 0.38);
+      vec3 emHot  = vec3(0.32, 0.94, 0.66);
+      vec3 metalGreen = mix(mix(emDark, emMid, smoothstep(0.0, 0.60, greenBand)), emHot, smoothstep(0.56, 1.0, greenBand));
 
-    // Glossy 3-tone glaze wave across bright highlights without introducing rainbow hues
-    float brightGlaze = smoothstep(0.32, 0.88, baseL);
-    vec3 triWaveTint = mix(vec3(1.0), clamp(mix(starTone, sparkleTone, 0.45) * 1.22 + 0.18, 0.30, 1.02), 0.46 + starGrid * 0.24 + beam * 0.18);
-    col = mix(col, col * triWaveTint, brightGlaze * (0.44 + 0.24 * beam));
+      // Razor-thin brushed silver/pearl seam right where red & green alloy flows meet
+      float alloySeam = exp(-pow((metalBalance - 0.5) * 8.5, 2.0));
+      vec3 metalTint = mix(metalRed, metalGreen, metalBalance);
+      metalTint = mix(metalTint, vec3(0.96, 0.98, 0.95), alloySeam * 0.28);
 
-    // 2. Foil imitating fine, tousled metallic tinsel strands (espumillón) cascading from the top frame
-    vec2 tinselA = evalTinselLayer(vUv, tiltNorm, 20.0, 0.44, 11.0);
-    vec2 tinselB = evalTinselLayer(vUv + vec2(0.022, 0.0), tiltNorm, 27.0, 0.34, 37.0);
-    vec3 cTinselCrimson = vec3(0.86, 0.07, 0.18);
-    vec3 cTinselFir     = vec3(0.05, 0.46, 0.23);
-    vec3 cTinselGold    = vec3(1.00, 0.84, 0.22);
+      // Modulate gently with brushed micro-streaks for genuine stamped foil tactility
+      metalTint *= (0.86 + 0.22 * brush + 0.08 * hairlines);
 
-    vec3 colA = tinselA.y < 0.5 ? cTinselCrimson : (tinselA.y < 1.5 ? cTinselFir : cTinselGold);
-    vec3 colB = tinselB.y < 0.5 ? cTinselGold : (tinselB.y < 1.5 ? cTinselCrimson : cTinselFir);
+      // Physical specular sheen & moving studio softbox gliding across the metallic card
+      vec3 metalNormal = normalize(vec3(artGrad * 2.4 + vec2((brushLong - 0.5) * 0.16, (brushCross - 0.5) * 0.22), 1.0));
+      float ndhMetal = max(dot(halfVec, metalNormal), 0.0);
+      float spec = pow(ndhMetal, 28.0);
+      float broadSheen = pow(ndhMetal, 6.0);
+      float sweepPos = (vUv.x * 0.85 - vUv.y * 0.45) - (tiltNorm.x * 0.62 - tiltNorm.y * 0.28);
+      float metallicSweep = exp(-pow(sweepPos * 3.8, 2.0));
+      float secondarySweep = exp(-pow((sweepPos + 0.42) * 5.2, 2.0));
 
-    float strandSheen = pow(max(dot(halfVec, normalize(vec3(sin(vUv.x * 90.0) * 0.38, 0.25, 1.0))), 0.0), 12.0);
-    float metallicSweep = exp(-pow((vUv.x * 0.9 - vUv.y * 0.4 - tiltNorm.x * 0.48) * 3.8, 2.0));
-    float tinselMask = clamp(max(tinselA.x * 0.92, tinselB.x * 0.98), 0.0, 1.0);
-    vec3 tinselHue = mix(colA, colB, smoothstep(0.18, 0.72, tinselB.x / max(tinselA.x + tinselB.x, 0.01)));
-    vec3 tinselMetal = tinselHue * (0.72 + 0.55 * strandSheen + 0.46 * metallicSweep)
-                     + vec3(1.0, 0.97, 0.88) * (strandSheen * 0.52 + metallicSweep * 0.24 * tinselMask);
+      // Masking modeled after uFinishMode == 7 (metallic-foil): hugs borders, crisp linework/edges & highlights
+      // while protecting character skin/faces from turning muddy
+      float lumaProtect = 1.0 - smoothstep(0.58, 0.92, baseL) * 0.36;
+      float edgeMetal = clamp(max(borderMask * 1.15, artEdge * 1.10 + smoothstep(0.52, 0.90, baseL) * 0.48), 0.0, 1.0);
+      float globalFoilWash = (0.14 + 0.16 * metallicSweep + 0.08 * secondarySweep) * lumaProtect;
+      float metalMask = clamp(max(edgeMetal, globalFoilWash), 0.0, 1.0);
 
-    // Metallic foil blends strongly onto upper cascade while staying vibrant
-    col = mix(col, max(col * 0.42, tinselMetal), tinselMask * 0.78);
-    col += tinselHue * tinselMask * (strandSheen * 0.45 + 0.12);
+      // Layered metallic shading: preserve vibrant artwork underneath while stamping crisp crimson/emerald foil
+      vec3 metalLit = base * 0.42 + metalTint * (0.76 + broadSheen * 0.28 + spec * 0.78 + metallicSweep * 0.42 + secondarySweep * 0.20);
+      col = mix(base, metalLit, metalMask * 0.78);
+
+      // Specular metallic highlight ridge along art contours and brushed sheen band
+      col += mix(metalTint, vec3(1.0, 0.98, 0.95), 0.45) * (spec * edgeMetal * 0.54 + metallicSweep * fresnel * 0.24);
+
+      // Fine ruby/emerald/pearl metallic micro-flake glitter (no star crosses!)
+      float flakeA = microGlitter(vUv, tiltNorm, 62.0, 0.64, 0.9);
+      float flakeB = microGlitter(vUv + vec2(0.17, 0.31), tiltNorm * 1.1, 88.0, 0.70, 1.1);
+      vec3 flakeColA = mix(rubyHot, emHot, smoothstep(0.25, 0.75, metalBalance));
+      vec3 flakeColB = mix(vec3(1.0, 0.96, 0.90), metalTint, 0.45);
+      col += flakeColA * flakeA * 0.62 + flakeColB * flakeB * 0.48;
+
+      // Delicate inner metallic rim aura separating the foil artwork from the candy-cane bevel
+      float innerRimGlow = smoothstep(0.09, 0.044, aspectEdge) * smoothstep(0.040, 0.047, aspectEdge);
+      col += metalTint * innerRimGlow * 0.32;
+    } else {
+      // 1. Starlight / Secret Rare fine cross-lines & crossed sparkles STRICTLY in crimson, pine green, champagne gold
+      float g0 = pow(0.5 + 0.5 * sin(vUv.x * 235.0), 22.0);
+      float g90 = pow(0.5 + 0.5 * sin(vUv.y * 320.0), 22.0);
+      float g45 = pow(0.5 + 0.5 * sin((vUv.x + vUv.y * 1.38) * 165.0), 22.0);
+      float gm45 = pow(0.5 + 0.5 * sin((vUv.x - vUv.y * 1.38) * 165.0), 22.0);
+      float starGrid = clamp(g0 + g90 + g45 + gm45, 0.0, 1.0);
+
+      vec2 rotUv = vec2(vUv.x * 0.7071 - vUv.y * 0.7071, vUv.x * 0.7071 + vUv.y * 0.7071);
+      float starAxis = starGlint(vUv + tiltNorm * 0.015, tiltNorm, 13.0);
+      float starDiag = starGlint(rotUv + tiltNorm * 0.012, tiltNorm, 13.0);
+      float sparkleDust = microGlitter(vUv, tiltNorm, 78.0, 0.54, 1.15);
+      float crossSparkles = clamp(starAxis * 0.92 + starDiag * 0.74, 0.0, 1.25);
+
+      float triPhase = vUv.x * 1.35 + vUv.y * 0.95 + dot(tiltNorm, vec2(0.82, 0.52)) + starGrid * 0.14;
+      vec3 starTone = yuletideTriColor(triPhase);
+      vec3 sparkleTone = yuletideTriColor(triPhase + 0.34);
+      float beam = exp(-pow(distance(vUv, pUv) * 2.15, 2.0));
+      float lumaProtect = 1.0 - smoothstep(0.50, 0.88, baseL) * 0.44;
+      float foilAmt = mix(0.76, 0.48, smoothstep(0.54, 0.92, baseL));
+
+      vec3 starFoil = starTone * (0.24 + starGrid * (0.44 + 0.56 * beam) + beam * 0.30);
+      col = blendColorDodge(base, starFoil, foilAmt);
+      col += mix(sparkleTone, vec3(1.0, 0.97, 0.90), 0.36) * crossSparkles * (0.50 + 0.50 * lumaProtect) * 0.82;
+      col += mix(starTone, vec3(1.0, 0.94, 0.78), 0.40) * sparkleDust * 0.68;
+
+      // Glossy 3-tone glaze wave across bright highlights without introducing rainbow hues
+      float brightGlaze = smoothstep(0.32, 0.88, baseL);
+      vec3 triWaveTint = mix(vec3(1.0), clamp(mix(starTone, sparkleTone, 0.45) * 1.22 + 0.18, 0.30, 1.02), 0.46 + starGrid * 0.24 + beam * 0.18);
+      col = mix(col, col * triWaveTint, brightGlaze * (0.44 + 0.24 * beam));
+
+      // 2. Foil imitating fine, tousled metallic tinsel strands (espumillón) cascading from the top frame
+      vec2 tinselA = evalTinselLayer(vUv, tiltNorm, 20.0, 0.44, 11.0);
+      vec2 tinselB = evalTinselLayer(vUv + vec2(0.022, 0.0), tiltNorm, 27.0, 0.34, 37.0);
+      vec3 cTinselCrimson = vec3(0.86, 0.07, 0.18);
+      vec3 cTinselFir     = vec3(0.05, 0.46, 0.23);
+      vec3 cTinselGold    = vec3(1.00, 0.84, 0.22);
+
+      vec3 colA = tinselA.y < 0.5 ? cTinselCrimson : (tinselA.y < 1.5 ? cTinselFir : cTinselGold);
+      vec3 colB = tinselB.y < 0.5 ? cTinselGold : (tinselB.y < 1.5 ? cTinselCrimson : cTinselFir);
+
+      float strandSheen = pow(max(dot(halfVec, normalize(vec3(sin(vUv.x * 90.0) * 0.38, 0.25, 1.0))), 0.0), 12.0);
+      float metallicSweep = exp(-pow((vUv.x * 0.9 - vUv.y * 0.4 - tiltNorm.x * 0.48) * 3.8, 2.0));
+      float tinselMask = clamp(max(tinselA.x * 0.92, tinselB.x * 0.98), 0.0, 1.0);
+      vec3 tinselHue = mix(colA, colB, smoothstep(0.18, 0.72, tinselB.x / max(tinselA.x + tinselB.x, 0.01)));
+      vec3 tinselMetal = tinselHue * (0.72 + 0.55 * strandSheen + 0.46 * metallicSweep)
+                       + vec3(1.0, 0.97, 0.88) * (strandSheen * 0.52 + metallicSweep * 0.24 * tinselMask);
+
+      // Metallic foil blends strongly onto upper cascade while staying vibrant
+      col = mix(col, max(col * 0.42, tinselMetal), tinselMask * 0.78);
+      col += tinselHue * tinselMask * (strandSheen * 0.45 + 0.12);
+    }
 
     // 3. Outer frame & bevels: Diagonal Raised Spot-Gloss Pattern in Shiny Red & Pearlescent White
     float frameOuterStop = 0.044;
@@ -2386,7 +2456,9 @@ void main() {
       : uFinishMode == 23
       ? vec3(0.94, 0.91, 0.98)
       : uFinishMode == 24
-      ? vec3(0.95, 0.18, 0.28)
+      ? (uThemeMode == 13
+          ? mix(vec3(0.96, 0.14, 0.28), vec3(0.16, 0.88, 0.56), 0.5 + 0.5 * sin(vUv.x * 4.5 - vUv.y * 3.5 + tiltNorm.x * 2.2))
+          : vec3(0.95, 0.18, 0.28))
       : uFinishMode == 25
       ? vec3(0.99, 0.78, 0.26)
       : uFinishMode == 26

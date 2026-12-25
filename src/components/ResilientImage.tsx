@@ -13,6 +13,8 @@ interface ResilientImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 
   onAllFailed?: () => void;
 }
 
+const AUTO_RETRY_DELAYS_MS = [8000, 20000];
+
 export function ResilientImage({
   src,
   quality = 'preview',
@@ -27,6 +29,7 @@ export function ResilientImage({
 }: ResilientImageProps) {
   const [candIndex, setCandIndex] = useState(0);
   const [retryEpoch, setRetryEpoch] = useState(0);
+  const autoRetryCountRef = useRef(0);
   const onAllFailedRef = useRef(onAllFailed);
   onAllFailedRef.current = onAllFailed;
 
@@ -42,10 +45,12 @@ export function ResilientImage({
 
   useEffect(() => {
     setCandIndex(0);
+    autoRetryCountRef.current = 0;
   }, [src, quality]);
 
   useEffect(() => {
     return subscribeImageRetry(() => {
+      autoRetryCountRef.current = 0;
       setCandIndex(0);
       setRetryEpoch((n) => n + 1);
     });
@@ -54,10 +59,14 @@ export function ResilientImage({
   useEffect(() => {
     if (!src || candidates.length === 0 || candIndex < candidates.length) return;
     onAllFailedRef.current?.();
+    const attempt = autoRetryCountRef.current;
+    if (attempt >= AUTO_RETRY_DELAYS_MS.length) return;
+    const delayMs = AUTO_RETRY_DELAYS_MS[attempt];
     const timer = window.setTimeout(() => {
+      autoRetryCountRef.current = attempt + 1;
       setCandIndex(0);
       setRetryEpoch((n) => n + 1);
-    }, 5000);
+    }, delayMs);
     return () => window.clearTimeout(timer);
   }, [src, candidates.length, candIndex]);
 

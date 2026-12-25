@@ -44,6 +44,7 @@ import { JIMBO_FALLBACK_SPRITE_URL, JIMBO_SPRITE_URL } from './jimboLogic';
 import { createEmptyDaglatroStats } from './daglatroEngine';
 
 export const SECRET_DDLC_CARD_ID = 'esp-tung-sahur';
+export const CHRISTMAS_2026_GIFT_CARD_ID = 'esp-miku-teto-navidad';
 export const PIRATE_TOKEN_IMAGE_URL = '/assets/aistudio/image_a3919c6e.png';
 export const CHRISTMAS_TOKEN_IMAGE_URL = '/assets/aistudio/image_b027d39d.png';
 export const GOLDEN_EVENT_DURATION_MS = 180_000;
@@ -496,6 +497,10 @@ export function isChristmasEventActive(now: Date = new Date()): boolean {
   const month = now.getMonth(); // 0 = Jan, 11 = Dec
   const day = now.getDate();
   return (month === 11 && day >= 18) || (month === 0 && day <= 6);
+}
+
+export function isChristmasDay(now: Date = new Date()): boolean {
+  return now.getMonth() === 11 && now.getDate() === 25;
 }
 
 export interface ChristmasTokenBoostInfo {

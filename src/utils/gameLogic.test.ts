@@ -36,6 +36,7 @@ import {
   getUnlockedUmamusumeCardIds,
   incrementPacksOpenedByType,
   isBalatroContentUnlocked,
+  isChristmasDay,
   isChristmasEventActive,
   isDaglatroUnlocked,
   isEventPack,
@@ -1693,6 +1694,11 @@ test('Christmas Event window covers Dec 18 through Jan 6 across year boundary an
   assert.equal(isChristmasEventActive(new Date(2027, 0, 1, 0, 0)), true);
   assert.equal(isChristmasEventActive(new Date(2027, 0, 6, 23, 59)), true);
   assert.equal(isChristmasEventActive(new Date(2027, 0, 7, 0, 0)), false);
+
+  assert.equal(isChristmasDay(new Date(2026, 11, 24, 23, 59)), false);
+  assert.equal(isChristmasDay(new Date(2026, 11, 25, 0, 0)), true);
+  assert.equal(isChristmasDay(new Date(2026, 11, 25, 23, 59)), true);
+  assert.equal(isChristmasDay(new Date(2026, 11, 26, 0, 0)), false);
 
   assert.equal(isEventPack('navideno'), true);
   assert.equal(isSeriesPack('navideno'), false);

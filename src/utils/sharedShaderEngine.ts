@@ -75,9 +75,26 @@ const BASE_PREVIEW_W = 480;
 const BASE_PREVIEW_H = 670;
 const HIGHRES_PREVIEW_W = 960;
 const HIGHRES_PREVIEW_H = 1340;
-const MAX_TEX_CACHE = 40;
-const MAX_CHROME_TEX_CACHE = 64;
-const MAX_SNAPSHOT_CACHE = 80;
+const MAX_TEX_CACHE = 48;
+const MAX_CHROME_TEX_CACHE = 72;
+const MAX_SNAPSHOT_CACHE = 96;
+
+function touchLru<K, V>(map: Map<K, V>, key: K, value: V): V {
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function pruneQueueInPlace<T extends { cancelled: boolean }>(queue: T[]) {
+  if (queue.length === 0) return;
+  let write = 0;
+  for (let read = 0; read < queue.length; read++) {
+    if (!queue[read].cancelled) {
+      queue[write++] = queue[read];
+    }
+  }
+  queue.length = write;
+}
 
 interface TextureBundle {
   map: THREE.Texture;
@@ -400,6 +417,9 @@ class SharedCardShaderEngine {
   }
 
   private scheduleDeferredInit(job: { cancelled: boolean; run: () => void; onFail?: () => void }) {
+    if (this.deferredInitQueue.length > 16) {
+      pruneQueueInPlace(this.deferredInitQueue);
+    }
     this.deferredInitQueue.push(job);
     if (this.deferredInitScheduled || typeof window === 'undefined') return;
     this.deferredInitScheduled = true;
@@ -445,15 +465,8 @@ class SharedCardShaderEngine {
         ? window.requestAnimationFrame.bind(window)
         : (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0);
     raf(() => {
-      if (typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          this.coldDrainScheduled = false;
-          this.drainColdRenderQueue();
-        }, 0);
-      } else {
-        this.coldDrainScheduled = false;
-        this.drainColdRenderQueue();
-      }
+      this.coldDrainScheduled = false;
+      this.drainColdRenderQueue();
     });
   }
 
@@ -485,12 +498,17 @@ class SharedCardShaderEngine {
   }
 
   private scheduleColdRender(job: { cancelled: boolean; run: () => void; onFail?: () => void }) {
+    if (this.coldRenderQueue.length > 24) {
+      pruneQueueInPlace(this.coldRenderQueue);
+    }
     this.coldRenderQueue.push(job);
     this.scheduleColdDrainNextFrame();
   }
 
   private drainColdRenderQueue() {
     if (this.contextLost) return;
+    pruneQueueInPlace(this.coldRenderQueue);
+    if (this.coldRenderQueue.length === 0) return;
     if (
       !this.ensureShadersWarmed(() => {
         this.scheduleColdDrainNextFrame();
@@ -507,7 +525,7 @@ class SharedCardShaderEngine {
       next.run();
       executed++;
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
-      if (executed >= 1 && elapsed > 5) {
+      if (executed >= 1 && elapsed > 3.5) {
         break;
       }
     }
@@ -526,27 +544,41 @@ class SharedCardShaderEngine {
     return [BASE_PREVIEW_W, BASE_PREVIEW_H];
   }
 
-  private evictTextureIfNeeded() {
-    if (this.textureCache.size <= MAX_TEX_CACHE) return;
-    const firstKey = this.textureCache.keys().next().value;
-    if (!firstKey) return;
-    const bundle = this.textureCache.get(firstKey);
-    if (bundle) {
-      bundle.map.dispose();
-      bundle.left?.dispose();
-      bundle.right?.dispose();
-      this.textureCache.delete(firstKey);
+  private evictTextureIfNeeded(protectedKey?: string) {
+    while (this.textureCache.size > MAX_TEX_CACHE) {
+      let evictKey: string | undefined;
+      for (const candidateKey of this.textureCache.keys()) {
+        if (candidateKey !== protectedKey) {
+          evictKey = candidateKey;
+          break;
+        }
+      }
+      if (!evictKey) break;
+      const bundle = this.textureCache.get(evictKey);
+      this.textureCache.delete(evictKey);
+      if (bundle) {
+        bundle.map.dispose();
+        bundle.left?.dispose();
+        bundle.right?.dispose();
+      }
     }
   }
 
-  private evictChromeIfNeeded() {
-    if (this.chromeTexCache.size <= MAX_CHROME_TEX_CACHE) return;
-    const firstKey = this.chromeTexCache.keys().next().value;
-    if (!firstKey) return;
-    const tex = this.chromeTexCache.get(firstKey);
-    if (tex) {
-      tex.dispose();
-      this.chromeTexCache.delete(firstKey);
+  private evictChromeIfNeeded(protectedKey?: string) {
+    while (this.chromeTexCache.size > MAX_CHROME_TEX_CACHE) {
+      let evictKey: string | undefined;
+      for (const candidateKey of this.chromeTexCache.keys()) {
+        if (candidateKey !== protectedKey) {
+          evictKey = candidateKey;
+          break;
+        }
+      }
+      if (!evictKey) break;
+      const tex = this.chromeTexCache.get(evictKey);
+      this.chromeTexCache.delete(evictKey);
+      if (tex) {
+        tex.dispose();
+      }
     }
   }
 
@@ -568,11 +600,11 @@ class SharedCardShaderEngine {
 
   private getOrBuildChromeTexture(key: string, buildCanvas: () => HTMLCanvasElement): THREE.Texture {
     const existing = this.chromeTexCache.get(key);
-    if (existing) return existing;
+    if (existing) return touchLru(this.chromeTexCache, key, existing);
     const tex = new THREE.CanvasTexture(buildCanvas());
     this.configureTexture(tex);
-    this.chromeTexCache.set(key, tex);
-    this.evictChromeIfNeeded();
+    touchLru(this.chromeTexCache, key, tex);
+    this.evictChromeIfNeeded(key);
     return tex;
   }
 
@@ -586,7 +618,7 @@ class SharedCardShaderEngine {
     const isGlow = finishId === 'glow-in-dark' && lightsOff;
     const key = `${card.id}|${isLent ? 'lent' : 'std'}|${isGlow ? 'glow' : 'lit'}|${isHiRes ? 'hd' : 'sd'}`;
     const existing = this.textureCache.get(key);
-    if (existing) return existing;
+    if (existing) return touchLru(this.textureCache, key, existing);
 
     const targetW = isHiRes ? 1024 : 512;
     const targetH = isHiRes ? 1432 : 716;
@@ -616,8 +648,8 @@ class SharedCardShaderEngine {
       };
     }
 
-    this.textureCache.set(key, bundle);
-    this.evictTextureIfNeeded();
+    touchLru(this.textureCache, key, bundle);
+    this.evictTextureIfNeeded(key);
     return bundle;
   }
 
@@ -868,6 +900,7 @@ class SharedCardShaderEngine {
     if (canCacheRest && preSnapKey) {
       const cachedSnap = this.snapshotCache.get(preSnapKey);
       if (cachedSnap) {
+        touchLru(this.snapshotCache, preSnapKey, cachedSnap);
         if (target.width !== preRenderW || target.height !== preRenderH) {
           target.width = preRenderW;
           target.height = preRenderH;
@@ -916,6 +949,7 @@ class SharedCardShaderEngine {
     if (canCacheRest && snapKey && renderW !== preRenderW) {
       const cachedSnap = this.snapshotCache.get(snapKey);
       if (cachedSnap) {
+        touchLru(this.snapshotCache, snapKey, cachedSnap);
         if (target.width !== renderW || target.height !== renderH) {
           target.width = renderW;
           target.height = renderH;
@@ -942,10 +976,11 @@ class SharedCardShaderEngine {
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
         sctx.drawImage(target, 0, 0, renderW, renderH);
-        this.snapshotCache.set(snapKey, snap);
-        if (this.snapshotCache.size > MAX_SNAPSHOT_CACHE) {
+        touchLru(this.snapshotCache, snapKey, snap);
+        while (this.snapshotCache.size > MAX_SNAPSHOT_CACHE) {
           const oldest = this.snapshotCache.keys().next().value;
-          if (oldest) this.snapshotCache.delete(oldest);
+          if (!oldest) break;
+          this.snapshotCache.delete(oldest);
         }
       }
     };
@@ -961,11 +996,16 @@ class SharedCardShaderEngine {
       const phaseSuffix = leftPhaseUrl || rightPhaseUrl ? `|L:${leftPhaseUrl ?? ''}|R:${rightPhaseUrl ?? ''}` : '';
       const hdImgKey = `img:hd:${params.card.imageUrl}${phaseSuffix}`;
       const prevImgKey = `img:preview:${params.card.imageUrl}${phaseSuffix}`;
-      const existing =
-        (quality === 'hd' ? this.textureCache.get(hdImgKey) : undefined) ??
-        (quality === 'preview' ? this.textureCache.get(prevImgKey) : undefined);
+      const existingKey =
+        quality === 'hd' && this.textureCache.has(hdImgKey)
+          ? hdImgKey
+          : quality === 'preview' && this.textureCache.has(prevImgKey)
+          ? prevImgKey
+          : undefined;
+      const existing = existingKey ? this.textureCache.get(existingKey) : undefined;
 
-      if (existing) {
+      if (existing && existingKey) {
+        touchLru(this.textureCache, existingKey, existing);
         if (isRestingSnapshot || !this.shadersWarmed) {
           const job = {
             cancelled: false,
@@ -1014,6 +1054,8 @@ class SharedCardShaderEngine {
         : 1024;
 
       const cancels: Array<() => void> = [];
+      let cancelled = false;
+      let cachedBundle = false;
       let mainLoaded = false;
       let mainTex: THREE.Texture | null = null;
       let mainW = 512;
@@ -1028,7 +1070,7 @@ class SharedCardShaderEngine {
       let activeJob: { cancelled: boolean; run: () => void; onFail?: () => void } | null = null;
 
       const emitBundle = (shouldCacheSnapshot: boolean) => {
-        if (!mainLoaded || !mainTex) return;
+        if (cancelled || !mainLoaded || !mainTex) return;
         const bundle: TextureBundle = {
           map: mainTex,
           left: leftTex,
@@ -1046,15 +1088,17 @@ class SharedCardShaderEngine {
             quality === 'hd' && isHdLoaded
               ? hdImgKey
               : `img:${quality}:${params.card.imageUrl}${phaseSuffix}`;
-          this.textureCache.set(cacheSlotKey, bundle);
-          this.evictTextureIfNeeded();
+          touchLru(this.textureCache, cacheSlotKey, bundle);
+          cachedBundle = true;
+          this.evictTextureIfNeeded(cacheSlotKey);
         }
-        if (isRestingSnapshot || !this.shadersWarmed) {
+        if (isRestingSnapshot || !this.shadersWarmed || this.coldRenderQueue.length > 0) {
           if (activeJob) activeJob.cancelled = true;
           const job = {
             cancelled: false,
             onFail: () => onError?.(),
             run: () => {
+              if (cancelled) return;
               const ok = this.drawWithBundle(target, bundle, params, renderW, renderH);
               if (ok) {
                 if (shouldCacheSnapshot) saveSnapshot();
@@ -1086,8 +1130,10 @@ class SharedCardShaderEngine {
         loadCardImage(
           params.card.imageUrl,
           (img) => {
+            if (cancelled) return;
             isHdLoaded = img.naturalWidth > 1024 || img.naturalHeight > 1024;
             const texSource = prepareCardTextureSource(img, maxTexDim);
+            if (cancelled) return;
             mainW = texSource instanceof HTMLCanvasElement ? texSource.width : img.naturalWidth || 512;
             mainH = texSource instanceof HTMLCanvasElement ? texSource.height : img.naturalHeight || 716;
             const tex = new THREE.Texture(texSource);
@@ -1097,7 +1143,7 @@ class SharedCardShaderEngine {
             emitBundle(checkAllLoaded());
           },
           () => {
-            onError?.();
+            if (!cancelled) onError?.();
           },
           quality
         )
@@ -1108,7 +1154,9 @@ class SharedCardShaderEngine {
           loadCardImage(
             leftPhaseUrl,
             (lImg) => {
+              if (cancelled) return;
               const lSource = prepareCardTextureSource(lImg, maxTexDim);
+              if (cancelled) return;
               leftW = lSource instanceof HTMLCanvasElement ? lSource.width : lImg.naturalWidth || 512;
               leftH = lSource instanceof HTMLCanvasElement ? lSource.height : lImg.naturalHeight || 716;
               const tex = new THREE.Texture(lSource);
@@ -1132,7 +1180,9 @@ class SharedCardShaderEngine {
           loadCardImage(
             rightPhaseUrl,
             (rImg) => {
+              if (cancelled) return;
               const rSource = prepareCardTextureSource(rImg, maxTexDim);
+              if (cancelled) return;
               rightW = rSource instanceof HTMLCanvasElement ? rSource.width : rImg.naturalWidth || 512;
               rightH = rSource instanceof HTMLCanvasElement ? rSource.height : rImg.naturalHeight || 716;
               const tex = new THREE.Texture(rSource);
@@ -1152,8 +1202,17 @@ class SharedCardShaderEngine {
       }
 
       return () => {
+        cancelled = true;
         if (activeJob) activeJob.cancelled = true;
         cancels.forEach((fn) => fn());
+        if (!cachedBundle) {
+          mainTex?.dispose();
+          leftTex?.dispose();
+          if (rightTex && rightTex !== leftTex) rightTex.dispose();
+          mainTex = null;
+          leftTex = undefined;
+          rightTex = undefined;
+        }
       };
     }
 

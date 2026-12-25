@@ -63,8 +63,12 @@ const REVEAL_GLINTS = [
 
 export function ChristmasBoostDayBanner({
   boostInfo,
+  onOpenChristmasDayGift,
+  christmasDayGiftClaimed,
 }: {
   boostInfo: ChristmasTokenBoostInfo;
+  onOpenChristmasDayGift?: () => void;
+  christmasDayGiftClaimed?: boolean;
 }) {
   if (!boostInfo.active || !boostInfo.isBoostDay || !boostInfo.label) return null;
 
@@ -75,7 +79,7 @@ export function ChristmasBoostDayBanner({
       data-testid="christmas-boost-day-banner"
       className="relative z-30 border-b-2 border-[#F59E0B] bg-gradient-to-r from-[#450A0A] via-[#0B3B2E] to-[#450A0A] text-[#FEF9C3]"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center">
         <div className="inline-flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-[#FDE047] shrink-0" aria-hidden="true" />
           <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-[0.08em] text-[#FEF08A]">
@@ -89,6 +93,17 @@ export function ChristmasBoostDayBanner({
         <span className="text-[11px] sm:text-xs text-[#DCFCE7]/92">
           Hoy se celebra en el estudio: probabilidad multiplicada por <strong>×{boostInfo.multiplier}</strong> de encontrar el secreto <strong>Christmas Shop Token</strong> en sobres.
         </span>
+        {onOpenChristmasDayGift && (
+          <button
+            type="button"
+            onClick={onOpenChristmasDayGift}
+            data-testid="christmas-day-banner-btn"
+            className="chamfer-sm inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#FFE600] hover:bg-[#FEF08A] text-[#111316] border border-[#111316] font-display text-[11px] font-extrabold uppercase tracking-[0.06em] transition cursor-pointer"
+          >
+            <Gift className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{christmasDayGiftClaimed ? 'Ver carta navideña' : 'Abrir regalo de Navidad'}</span>
+          </button>
+        )}
       </div>
     </div>
   );

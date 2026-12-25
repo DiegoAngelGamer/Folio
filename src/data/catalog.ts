@@ -3571,6 +3571,39 @@ const SECRET_ESPECIAL_CARDS: CardDefinition[] = [
     hiddenUvRune: 'TRIPLE B-BAKA! · REGISTRO OCULTO',
     thermalSecret: 'MODO TSUNDERE AL 300%',
   },
+  {
+    id: 'esp-miku-teto-navidad',
+    setNumber: 'ESP-02',
+    title: 'Hatsune Miku y Kasane Teto',
+    subtitle: 'Navidad en Folio · 25 de Diciembre',
+    series: 'Especial',
+    bookSeries: 'especial',
+    bookCategory: 'Especial',
+    defaultFinishId: 'navidena',
+    customShaderTheme: 'festivo-especial',
+    imageUrl: 'https://safebooru.org/images/611/38a9ec820b1648f62517c7ba8d43c4aa77e80990.png',
+    imagePosition: '50% 20%',
+    imageScale: 1.04,
+    visualOnly: true,
+    isSecret: true,
+    accentHex: '#E11D48',
+    paperHex: '#0F1F1B',
+    inkHex: '#FFFBEB',
+    quote: {
+      text: '«¡Feliz Navidad! Que la música, la nieve y la suerte de Folio te acompañen siempre.»',
+      attribution: 'Hatsune Miku & Kasane Teto · 25 de Diciembre',
+    },
+    lore: 'Carta especial de Navidad regalada a quien visita Folio el 25 de diciembre. Reúne a Hatsune Miku y Kasane Teto con su variante exclusiva Festivo (Especial): sombrerito de Papá Noel, marco de caramelo blanco y rojo y lámina metalizada en rojo y verde.',
+    artists: [
+      {
+        name: 'Archivo Safebooru',
+        role: 'Ilustración',
+        profileUrl: 'https://safebooru.org/images/611/38a9ec820b1648f62517c7ba8d43c4aa77e80990.png',
+      },
+    ],
+    hiddenUvRune: 'MIKU & TETO · 25 DE DICIEMBRE · FELIZ NAVIDAD',
+    thermalSecret: 'REGALO DE NAVIDAD · ÓPTIMA FESTIVA',
+  },
 ];
 
 export const WARFRAME_CARDS: CardDefinition[] = [
@@ -4545,7 +4578,7 @@ export const BOOK_SERIES: BookSeriesSpec[] = [
         id: 'esp-secret',
         title: 'Especial',
         subtitle: 'Registros ocultos sin ubicación anunciada.',
-        cardIds: ['esp-tung-sahur'],
+        cardIds: ['esp-tung-sahur', 'esp-miku-teto-navidad'],
       },
     ],
   },

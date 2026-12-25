@@ -187,17 +187,37 @@ export function CardArt({
             }}
           />
         )}
-        {isYuletide && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-75"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 52%, rgba(245,208,97,0.12), rgba(16,185,129,0.22) 64%, rgba(190,18,60,0.34) 100%)',
-              boxShadow: 'inset 0 0 14px rgba(245,208,97,0.55)',
-            }}
-          />
-        )}
+        {isYuletide &&
+          (card.customShaderTheme === 'festivo-especial' ? (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 mix-blend-screen opacity-45"
+                style={{
+                  background:
+                    'linear-gradient(125deg, rgba(220,38,38,0.68) 0%, rgba(153,27,27,0.38) 28%, rgba(248,250,252,0.28) 50%, rgba(16,185,129,0.52) 74%, rgba(6,95,70,0.64) 100%)',
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 mix-blend-soft-light opacity-40"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.22) 0px, rgba(0,0,0,0.16) 2px, rgba(255,255,255,0.12) 4px)',
+                }}
+              />
+            </>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-75"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 52%, rgba(245,208,97,0.12), rgba(16,185,129,0.22) 64%, rgba(190,18,60,0.34) 100%)',
+                boxShadow: 'inset 0 0 14px rgba(245,208,97,0.55)',
+              }}
+            />
+          ))}
         {isFireworks && (
           <div
             aria-hidden="true"

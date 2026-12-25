@@ -51,7 +51,8 @@ export type CustomShaderTheme =
   | 'nihility-fire'
   | 'daglatro-violet-foil'
   | 'daglatro-holographic'
-  | 'imperial-gold';
+  | 'imperial-gold'
+  | 'festivo-especial';
 
 export interface FinishSpec {
   id: FinishId;

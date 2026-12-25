@@ -763,6 +763,11 @@ export function HoloShaderCanvas({
       santaHatTex.dispose();
       santaHatMat.dispose();
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context already lost
+      }
       if (canvas.parentNode === container) {
         container.removeChild(canvas);
       }

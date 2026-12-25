@@ -82,6 +82,14 @@ const overlayCache = new Map<string, HTMLCanvasElement>();
 const secretCache = new Map<string, HTMLCanvasElement>();
 const backCache = new Map<string, HTMLCanvasElement>();
 
+function getBoundedCache<K, V>(map: Map<K, V>, key: K): V | undefined {
+  const val = map.get(key);
+  if (val === undefined) return undefined;
+  map.delete(key);
+  map.set(key, val);
+  return val;
+}
+
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   if (map.has(key)) {
     map.delete(key);
@@ -761,6 +769,7 @@ function drawCardFooterOnCanvas(
   const maxTitleW = OVERLAY_W - padX * 2 - serialW - 28;
   ctx.textAlign = 'left';
 
+  const isFestivoEspecial = finishId === 'navidena' && card.customShaderTheme === 'festivo-especial';
   ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle =
     finishId === 'oro-macizo'
@@ -769,6 +778,8 @@ function drawCardFooterOnCanvas(
       ? '#BAE6FD'
       : finishId === 'nevada'
       ? '#FCE7F3'
+      : isFestivoEspecial
+      ? '#6EE7B7'
       : finishId === 'navidena'
       ? '#FDE68A'
       : finishId === 'fuegos-artificiales'
@@ -782,7 +793,7 @@ function drawCardFooterOnCanvas(
       : finishId === 'constelacion-duo'
       ? '#BAE6FD'
       : 'rgba(255, 255, 255, 0.82)';
-  ctx.fillText(finish.name, padX, bottomY - 58, maxTitleW);
+  ctx.fillText(isFestivoEspecial ? 'Festivo (Especial)' : finish.name, padX, bottomY - 58, maxTitleW);
 
   ctx.font = '700 50px "Archivo", sans-serif';
   if (finishId === 'oro-macizo') {
@@ -806,6 +817,14 @@ function drawCardFooterOnCanvas(
     snowGrad.addColorStop(0.8, '#BAE6FD');
     snowGrad.addColorStop(1, '#FFFFFF');
     ctx.fillStyle = snowGrad;
+  } else if (isFestivoEspecial) {
+    const festivoGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
+    festivoGrad.addColorStop(0, '#FF4D6D');
+    festivoGrad.addColorStop(0.35, '#DC2626');
+    festivoGrad.addColorStop(0.55, '#F8FAFC');
+    festivoGrad.addColorStop(0.78, '#10B981');
+    festivoGrad.addColorStop(1, '#6EE7B7');
+    ctx.fillStyle = festivoGrad;
   } else if (finishId === 'navidena') {
     const holidayGrad = ctx.createLinearGradient(padX, bottomY - 54, padX + maxTitleW * 0.85, bottomY);
     holidayGrad.addColorStop(0, '#FEF08A');
@@ -890,7 +909,7 @@ export function getCardOverlayCanvas(
 ): HTMLCanvasElement {
   const dark = Boolean(options.lightsOffActive);
   const key = `${card.id}|${finishId}|${serial}|${dark ? 'dark' : 'lit'}`;
-  const cached = overlayCache.get(key);
+  const cached = getBoundedCache(overlayCache, key);
   if (cached) return cached;
 
   const canvas = createCanvas();
@@ -1069,7 +1088,7 @@ export function getCardOverlayCanvas(
  */
 export function getUvSecretCanvas(card: CardDefinition): HTMLCanvasElement {
   const key = `uvsec:${card.id}|${card.hiddenUvRune ?? ''}`;
-  const cached = secretCache.get(key);
+  const cached = getBoundedCache(secretCache, key);
   if (cached) return cached;
 
   const canvas = createCanvas();
@@ -1166,7 +1185,7 @@ export function getUvSecretCanvas(card: CardDefinition): HTMLCanvasElement {
  */
 export function getThermalSecretCanvas(card: CardDefinition): HTMLCanvasElement {
   const key = `thermalsec:${card.id}|${card.thermalSecret ?? ''}`;
-  const cached = secretCache.get(key);
+  const cached = getBoundedCache(secretCache, key);
   if (cached) return cached;
 
   const canvas = createCanvas();
@@ -1307,7 +1326,7 @@ export function getCardBackCanvas(
 ): HTMLCanvasElement {
   const dateLabel = formatPulledDateLabel(pulledAt);
   const key = `${card.id}|${finishId}|${serial}|${dateLabel}`;
-  const cached = backCache.get(key);
+  const cached = getBoundedCache(backCache, key);
   if (cached) return cached;
 
   const canvas = createCanvas();

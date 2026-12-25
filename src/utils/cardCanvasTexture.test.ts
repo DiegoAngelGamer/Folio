@@ -6,6 +6,7 @@ import {
   getCardSilhouetteCandidates,
   getProxiedImageSrc,
   getResilientImageCandidates,
+  orderCandidatesByHostHealth,
 } from './cardCanvasTexture';
 
 test('getCardImageCandidates routes Safebooru URLs through full-resolution CORS proxies on static hosts', () => {
@@ -139,4 +140,25 @@ test('getResilientImageCandidates appends raw origin URL as final fallback for e
   });
   assert.equal(candidates[0], `https://wsrv.nl/?url=${encodeURIComponent(wfUrl)}&w=680&q=85`);
   assert.equal(candidates[candidates.length - 1], wfUrl);
+});
+
+test('orderCandidatesByHostHealth deprioritizes cooling hosts and restores them after cooldown expiry', () => {
+  const candidates = [
+    'https://i0.wp.com/safebooru.org/images/1/a.jpg?ssl=1&w=680',
+    'https://i1.wp.com/safebooru.org/images/1/a.jpg?ssl=1&w=680',
+    'https://wsrv.nl/?url=https%3A%2F%2Fsafebooru.org%2Fimages%2F1%2Fa.jpg&w=680',
+    '/api/image-proxy?url=https%3A%2F%2Fsafebooru.org%2Fimages%2F1%2Fa.jpg',
+  ];
+  const now = 100000;
+  const health = new Map([
+    ['i0.wp.com', { consecutiveFailures: 3, cooldownUntil: now + 15000 }],
+    ['__same_origin__', { consecutiveFailures: 4, cooldownUntil: now + 5000 }],
+  ]);
+
+  const reordered = orderCandidatesByHostHealth(candidates, health, now);
+  assert.deepEqual(reordered, [candidates[1], candidates[2], candidates[0], candidates[3]]);
+
+  const recovered = orderCandidatesByHostHealth(candidates, health, now + 20000);
+  assert.deepEqual(recovered, candidates);
+  assert.equal(health.size, 0);
 });

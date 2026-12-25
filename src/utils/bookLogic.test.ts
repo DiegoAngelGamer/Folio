@@ -13,13 +13,19 @@ import {
   VTUBERS_CARDS,
 } from '../data/catalog';
 import { ADO_DISCOGRAPHY_CARDS } from '../data/adoDiscographyCatalog';
-import { computeCollectionStats, createCardInstance, SECRET_DDLC_CARD_ID } from './gameLogic';
+import {
+  CHRISTMAS_2026_GIFT_CARD_ID,
+  computeCollectionStats,
+  createCardInstance,
+  SECRET_DDLC_CARD_ID,
+} from './gameLogic';
 import {
   getBookSeriesSummary,
   getBookSlotView,
   getProdigiousBookSlots,
   isCategoryAllOptimal,
   isMaxRarityCard,
+  isOptimalFinishForCard,
   migrateAlbumSlots,
 } from './bookLogic';
 
@@ -342,7 +348,10 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.ok(especial);
   assert.equal(especial.categories.length, 1);
   assert.equal(especial.categories[0].id, 'esp-secret');
-  assert.deepEqual(especial.categories[0].cardIds, [SECRET_DDLC_CARD_ID]);
+  assert.deepEqual(especial.categories[0].cardIds, [
+    SECRET_DDLC_CARD_ID,
+    CHRISTMAS_2026_GIFT_CARD_ID,
+  ]);
 
   const secretCard = CARD_MAP[SECRET_DDLC_CARD_ID];
   assert.ok(secretCard);
@@ -370,7 +379,12 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   assert.equal(statsWithSecret.hasSecretSahur, true);
   assert.equal(
     statsWithSecret.totalCatalogCards,
-    ALL_COLLECTIBLE_CARDS.filter((c) => c.series !== 'Pokémon' && c.series !== 'Balatro').length
+    ALL_COLLECTIBLE_CARDS.filter(
+      (c) =>
+        c.series !== 'Pokémon' &&
+        c.series !== 'Balatro' &&
+        (!c.isSecret || c.id === SECRET_DDLC_CARD_ID)
+    ).length
   );
 
   const placedView = getBookSlotView(secretCard, [ownedSecret], {
@@ -378,6 +392,34 @@ test('Especial series masks secret Tung Tung Tung Sahur Tsundere with ??? until 
   });
   assert.equal(placedView.status, 'placed');
   assert.equal(placedView.displayLabel, 'Tung Tung Tung Sahur Tsundere');
+});
+
+test('Christmas Day Miku & Teto card belongs to Especial series with optimal finish Navideña', () => {
+  const card = CARD_MAP[CHRISTMAS_2026_GIFT_CARD_ID];
+  assert.ok(card);
+  assert.equal(card.series, 'Especial');
+  assert.equal(card.bookSeries, 'especial');
+  assert.equal(card.bookCategory, 'Especial');
+  assert.equal(card.defaultFinishId, 'navidena');
+  assert.equal(card.isSecret, true);
+  assert.equal(
+    card.imageUrl,
+    'https://safebooru.org/images/611/38a9ec820b1648f62517c7ba8d43c4aa77e80990.png'
+  );
+  assert.equal(isOptimalFinishForCard('navidena', card), true);
+  assert.equal(isOptimalFinishForCard('holo', card), false);
+
+  const missingView = getBookSlotView(card, [], {});
+  assert.equal(missingView.status, 'missing');
+  assert.equal(missingView.displayLabel, '???');
+
+  const owned = createCardInstance(CHRISTMAS_2026_GIFT_CARD_ID, 'navidena', () => 0.25);
+  const placedView = getBookSlotView(card, [owned], {
+    [CHRISTMAS_2026_GIFT_CARD_ID]: owned.instanceId,
+  });
+  assert.equal(placedView.status, 'placed');
+  assert.equal(placedView.isOptimalPlaced, true);
+  assert.equal(placedView.displayLabel, 'Hatsune Miku y Kasane Teto');
 });
 
 test('Honkai: Star Rail series contains 27 illustrated cards across 5 subcategories including Silver Wolf, Silver Wolf E, Siete de Marzo E, Arte de Aven (도미회) and Arte de azuriel', () => {
@@ -722,7 +764,7 @@ test('Rex uses updated Safebooru artwork and every card has structured artist cr
   const illustratedCards = ALL_COLLECTIBLE_CARDS.filter((c) => Boolean(c.imageUrl));
   assert.equal(
     illustratedCards.length,
-    185 +
+    186 +
       POKEMON_CARDS.length +
       BALATRO_CARDS.length +
       MATEMATICAS_SCIENTIST_CARDS.length +

@@ -48,6 +48,7 @@ export const THEME_SHADER_INDEX: Record<CustomShaderTheme | 'default', number> =
   'daglatro-violet-foil': 10,
   'daglatro-holographic': 11,
   'imperial-gold': 12,
+  'festivo-especial': 13,
 };
 
 export interface PointerOptics {
