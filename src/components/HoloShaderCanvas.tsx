@@ -41,9 +41,10 @@ import {
 import {
   CARD_ACETATE_FRAGMENT_SHADER,
   CARD_ACETATE_VERTEX_SHADER,
-  CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
   detectSoftwareGl,
+  getCardFragmentShaderForFinish,
+  getCardShaderVariantKey,
 } from '../utils/cardShaderProgram';
 import {
   FINISH_SHADER_INDEX,
@@ -211,6 +212,7 @@ export function HoloShaderCanvas({
   const isSoftwareGlRef = useRef(performanceMode);
   isSoftwareGlRef.current = performanceMode;
   const frontMatRef = useRef<THREE.ShaderMaterial | null>(null);
+  const activeVariantKeyRef = useRef<string>('');
   const backMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const edgeMatRef = useRef<THREE.ShaderMaterial | null>(null);
   const acetateMatRef = useRef<THREE.ShaderMaterial | null>(null);
@@ -304,6 +306,10 @@ export function HoloShaderCanvas({
     transparentTex.needsUpdate = true;
     transparentTexRef.current = transparentTex;
 
+    const initialVariantKey = getCardShaderVariantKey(
+      stateRef.current.finishMode,
+      stateRef.current.themeMode
+    );
     const frontMat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: placeholderTex },
@@ -335,10 +341,14 @@ export function HoloShaderCanvas({
         uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
       },
       vertexShader: CARD_VERTEX_SHADER,
-      fragmentShader: CARD_FRAGMENT_SHADER,
+      fragmentShader: getCardFragmentShaderForFinish(
+        stateRef.current.finishMode,
+        stateRef.current.themeMode
+      ),
       side: THREE.FrontSide,
     });
     frontMatRef.current = frontMat;
+    activeVariantKeyRef.current = initialVariantKey;
 
     const backMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -476,11 +486,30 @@ export function HoloShaderCanvas({
       lastAppliedPanY = s.panY;
     }
 
+    function ensureActiveFrontMat(finishMode: number, themeMode: number): THREE.ShaderMaterial {
+      const currentMat = frontMatRef.current!;
+      const nextKey = getCardShaderVariantKey(finishMode, themeMode);
+      if (activeVariantKeyRef.current === nextKey) return currentMat;
+      const nextMat = new THREE.ShaderMaterial({
+        uniforms: currentMat.uniforms,
+        vertexShader: CARD_VERTEX_SHADER,
+        fragmentShader: getCardFragmentShaderForFinish(finishMode, themeMode),
+        side: THREE.FrontSide,
+      });
+      nextMat.uniforms = currentMat.uniforms;
+      mesh.material = [nextMat, backMat, edgeMat];
+      frontMatRef.current = nextMat;
+      activeVariantKeyRef.current = nextKey;
+      currentMat.dispose();
+      return nextMat;
+    }
+
     function syncUniformsAndPose(nowMs: number): boolean {
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) * 0.001));
       lastFrameMs = nowMs;
 
       const s = stateRef.current;
+      const activeFrontMat = ensureActiveFrontMat(s.finishMode, s.themeMode);
       const live = liveRefHolder.current?.current ?? null;
       const px = live ? live.pointerX : s.pointerX;
       const py = live ? live.pointerY : s.pointerY;
@@ -523,8 +552,8 @@ export function HoloShaderCanvas({
       mesh.scale.set(hoverScale, hoverScale, hoverScale);
       mesh.position.z = activeLift * 0.08;
 
-      frontMat.uniforms.uPointer.value.set(px / 100, py / 100);
-      frontMat.uniforms.uTilt.value.set(curRotX, curRotY);
+      activeFrontMat.uniforms.uPointer.value.set(px / 100, py / 100);
+      activeFrontMat.uniforms.uTilt.value.set(curRotX, curRotY);
 
       if (s.finishMode === 20 || s.finishMode === 31) {
         const alt = lenticularAltRef.current;
@@ -542,14 +571,14 @@ export function HoloShaderCanvas({
           if (stepped.leftChanged && alt.leftTex) {
             const nextTex = stepped.state.useLeftAlt && alt.leftAltTex ? alt.leftAltTex : alt.leftTex;
             const nextRect = stepped.state.useLeftAlt && alt.leftAltTex ? alt.leftAltRect : alt.leftRect;
-            frontMat.uniforms.uMapLeft.value = nextTex;
-            frontMat.uniforms.uArtUvLeft.value.set(...nextRect);
+            activeFrontMat.uniforms.uMapLeft.value = nextTex;
+            activeFrontMat.uniforms.uArtUvLeft.value.set(...nextRect);
           }
           if (stepped.rightChanged && alt.rightTex) {
             const nextTex = stepped.state.useRightAlt && alt.rightAltTex ? alt.rightAltTex : alt.rightTex;
             const nextRect = stepped.state.useRightAlt && alt.rightAltTex ? alt.rightAltRect : alt.rightRect;
-            frontMat.uniforms.uMapRight.value = nextTex;
-            frontMat.uniforms.uArtUvRight.value.set(...nextRect);
+            activeFrontMat.uniforms.uMapRight.value = nextTex;
+            activeFrontMat.uniforms.uArtUvRight.value.set(...nextRect);
           }
         }
       }
@@ -564,19 +593,19 @@ export function HoloShaderCanvas({
       const n2 = live?.thermal.nodes[2] ?? { x: 0.5, y: 0.5, heat: 0, age: 0 };
       const n3 = live?.thermal.nodes[3] ?? { x: 0.5, y: 0.5, heat: 0, age: 0 };
 
-      frontMat.uniforms.uThermal0.value.set(n0.x, n0.y, n0.heat, n0.age);
-      frontMat.uniforms.uThermal1.value.set(n1.x, n1.y, n1.heat, n1.age);
-      frontMat.uniforms.uThermal2.value.set(n2.x, n2.y, n2.heat, n2.age);
-      frontMat.uniforms.uThermal3.value.set(n3.x, n3.y, n3.heat, n3.age);
-      frontMat.uniforms.uThermalPos.value.set(n0.x, n0.y);
-      frontMat.uniforms.uHeat.value = s.thermalActive ? 1.0 : n0.heat;
-      frontMat.uniforms.uThermalActive.value = s.thermalActive ? 1.0 : 0.0;
+      activeFrontMat.uniforms.uThermal0.value.set(n0.x, n0.y, n0.heat, n0.age);
+      activeFrontMat.uniforms.uThermal1.value.set(n1.x, n1.y, n1.heat, n1.age);
+      activeFrontMat.uniforms.uThermal2.value.set(n2.x, n2.y, n2.heat, n2.age);
+      activeFrontMat.uniforms.uThermal3.value.set(n3.x, n3.y, n3.heat, n3.age);
+      activeFrontMat.uniforms.uThermalPos.value.set(n0.x, n0.y);
+      activeFrontMat.uniforms.uHeat.value = s.thermalActive ? 1.0 : n0.heat;
+      activeFrontMat.uniforms.uThermalActive.value = s.thermalActive ? 1.0 : 0.0;
 
-      frontMat.uniforms.uTime.value = (nowMs - startMs) * 0.001;
-      frontMat.uniforms.uFinishMode.value = s.finishMode;
-      frontMat.uniforms.uThemeMode.value = s.themeMode;
-      frontMat.uniforms.uUvActive.value = s.uvLightActive ? 1.0 : 0.0;
-      frontMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
+      activeFrontMat.uniforms.uTime.value = (nowMs - startMs) * 0.001;
+      activeFrontMat.uniforms.uFinishMode.value = s.finishMode;
+      activeFrontMat.uniforms.uThemeMode.value = s.themeMode;
+      activeFrontMat.uniforms.uUvActive.value = s.uvLightActive ? 1.0 : 0.0;
+      activeFrontMat.uniforms.uLightsOff.value = s.lightsOffActive ? 1.0 : 0.0;
 
       if (s.flipped || Math.abs(curRotY) > 65) {
         ensureBackTexRef.current();
@@ -717,7 +746,7 @@ export function HoloShaderCanvas({
         t.needsUpdate = true;
       });
       if (backTexRef.current) backTexRef.current.needsUpdate = true;
-      frontMat.needsUpdate = true;
+      if (frontMatRef.current) frontMatRef.current.needsUpdate = true;
       backMat.needsUpdate = true;
       edgeMat.needsUpdate = true;
       acetateMat.needsUpdate = true;
@@ -763,7 +792,7 @@ export function HoloShaderCanvas({
       ensureBackTexRef.current = () => {};
       placeholderTex.dispose();
       transparentTex.dispose();
-      frontMat.dispose();
+      frontMatRef.current?.dispose();
       backMat.dispose();
       edgeMat.dispose();
       acetateMat.dispose();
@@ -783,6 +812,7 @@ export function HoloShaderCanvas({
       placeholderTexRef.current = null;
       transparentTexRef.current = null;
       frontMatRef.current = null;
+      activeVariantKeyRef.current = '';
       backMatRef.current = null;
       edgeMatRef.current = null;
       acetateMatRef.current = null;

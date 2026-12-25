@@ -37,9 +37,10 @@ import {
 import {
   CARD_ACETATE_FRAGMENT_SHADER,
   CARD_ACETATE_VERTEX_SHADER,
-  CARD_FRAGMENT_SHADER,
   CARD_VERTEX_SHADER,
   detectSoftwareGl,
+  getCardFragmentShaderForFinish,
+  getCardShaderVariantKey,
 } from './cardShaderProgram';
 import {
   FINISH_SHADER_INDEX,
@@ -137,6 +138,7 @@ class SharedCardShaderEngine {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private frontMat: THREE.ShaderMaterial | null = null;
+  private frontMatCache = new Map<string, THREE.ShaderMaterial>();
   private backMat: THREE.ShaderMaterial | null = null;
   private edgeMat: THREE.ShaderMaterial | null = null;
   private acetateMat: THREE.ShaderMaterial | null = null;
@@ -150,13 +152,19 @@ class SharedCardShaderEngine {
   private textureCache = new Map<string, TextureBundle>();
   private chromeTexCache = new Map<string, THREE.Texture>();
   private snapshotCache = new Map<string, HTMLCanvasElement>();
-  private coldRenderQueue: Array<{ cancelled: boolean; run: () => void; onFail?: () => void }> = [];
+  private coldRenderQueue: Array<{
+    cancelled: boolean;
+    finishMode: number;
+    themeMode: number;
+    run: () => void;
+    onFail?: () => void;
+  }> = [];
   private deferredInitQueue: Array<{ cancelled: boolean; run: () => void; onFail?: () => void }> = [];
   private deferredInitScheduled = false;
   private firstPaintIdleReady = false;
   private coldDrainScheduled = false;
-  private shadersWarmed = false;
-  private shaderWarmupPromise: Promise<void> | null = null;
+  private warmedShaderKeys = new Set<string>();
+  private shaderWarmupPromises = new Map<string, Promise<void>>();
   private contextLost = false;
   private contextRestoredListeners = new Set<() => void>();
   private isSoftwareGl(): boolean {
@@ -175,8 +183,8 @@ class SharedCardShaderEngine {
 
   private handleContextLost() {
     this.contextLost = true;
-    this.shadersWarmed = false;
-    this.shaderWarmupPromise = null;
+    this.warmedShaderKeys.clear();
+    this.shaderWarmupPromises.clear();
     while (this.coldRenderQueue.length > 0) {
       const next = this.coldRenderQueue.shift()!;
       if (!next.cancelled) next.onFail?.();
@@ -189,8 +197,8 @@ class SharedCardShaderEngine {
 
   private handleContextRestored() {
     this.contextLost = false;
-    this.shadersWarmed = false;
-    this.shaderWarmupPromise = null;
+    this.warmedShaderKeys.clear();
+    this.shaderWarmupPromises.clear();
     if (this.placeholderTex) this.placeholderTex.needsUpdate = true;
     if (this.transparentTex) this.transparentTex.needsUpdate = true;
     this.textureCache.forEach((bundle) => {
@@ -201,7 +209,9 @@ class SharedCardShaderEngine {
     this.chromeTexCache.forEach((tex) => {
       tex.needsUpdate = true;
     });
-    if (this.frontMat) this.frontMat.needsUpdate = true;
+    this.frontMatCache.forEach((mat) => {
+      mat.needsUpdate = true;
+    });
     if (this.backMat) this.backMat.needsUpdate = true;
     if (this.edgeMat) this.edgeMat.needsUpdate = true;
     if (this.acetateMat) this.acetateMat.needsUpdate = true;
@@ -272,13 +282,61 @@ class SharedCardShaderEngine {
     return santaHatMesh;
   }
 
+  private getOrCreateFrontMat(
+    finishMode: number,
+    themeMode: number
+  ): { key: string; mat: THREE.ShaderMaterial } {
+    const key = getCardShaderVariantKey(finishMode, themeMode);
+    const existing = this.frontMatCache.get(key);
+    if (existing) {
+      return { key, mat: existing };
+    }
+    const placeholderTex = this.placeholderTex!;
+    const transparentTex = this.transparentTex!;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: placeholderTex },
+        uMapLeft: { value: placeholderTex },
+        uMapRight: { value: placeholderTex },
+        uOverlayMap: { value: transparentTex },
+        uSecretMap: { value: transparentTex },
+        uHasOverlay: { value: 0 },
+        uHasSecret: { value: 0 },
+        uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
+        uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uThermalPos: { value: new THREE.Vector2(0.5, 0.5) },
+        uHeat: { value: 0 },
+        uThermal0: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+        uThermal1: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+        uThermal2: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+        uThermal3: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+        uThermalActive: { value: 0 },
+        uTime: { value: 0 },
+        uFinishMode: { value: finishMode },
+        uThemeMode: { value: themeMode },
+        uUvActive: { value: 0 },
+        uLightsOff: { value: 0 },
+        uHasPhaseMaps: { value: 0 },
+        uHasAlphaMask: { value: 0 },
+        uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
+      },
+      vertexShader: CARD_VERTEX_SHADER,
+      fragmentShader: getCardFragmentShaderForFinish(finishMode, themeMode),
+      side: THREE.FrontSide,
+    });
+    this.frontMatCache.set(key, mat);
+    return { key, mat };
+  }
+
   private ensureInitialized(): boolean {
     if (this.failed) return false;
     if (
       this.renderer &&
       this.scene &&
       this.camera &&
-      this.frontMat &&
       this.backMat &&
       this.edgeMat &&
       this.mesh
@@ -296,11 +354,10 @@ class SharedCardShaderEngine {
         this.failed = true;
         return false;
       }
-      const isSw = this.isSoftwareGl();
       const renderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: false,
-        powerPreference: isSw ? 'default' : 'high-performance',
+        powerPreference: 'default',
       });
       seedHardwareAccelerationFromContext(renderer.getContext());
       const resolvedSw = this.isSoftwareGl();
@@ -320,40 +377,10 @@ class SharedCardShaderEngine {
       const transparentTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
       transparentTex.needsUpdate = true;
 
-      const frontMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uMap: { value: placeholderTex },
-          uMapLeft: { value: placeholderTex },
-          uMapRight: { value: placeholderTex },
-          uOverlayMap: { value: transparentTex },
-          uSecretMap: { value: transparentTex },
-          uHasOverlay: { value: 0 },
-          uHasSecret: { value: 0 },
-          uTexelSize: { value: new THREE.Vector2(1 / 512, 1 / 716) },
-          uPointer: { value: new THREE.Vector2(0.5, 0.5) },
-          uTilt: { value: new THREE.Vector2(0, 0) },
-          uThermalPos: { value: new THREE.Vector2(0.5, 0.5) },
-          uHeat: { value: 0 },
-          uThermal0: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
-          uThermal1: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
-          uThermal2: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
-          uThermal3: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
-          uThermalActive: { value: 0 },
-          uTime: { value: 0 },
-          uFinishMode: { value: 0 },
-          uThemeMode: { value: 0 },
-          uUvActive: { value: 0 },
-          uLightsOff: { value: 0 },
-          uHasPhaseMaps: { value: 0 },
-          uHasAlphaMask: { value: 0 },
-          uArtUv: { value: new THREE.Vector4(1, 1, 0, 0) },
-          uArtUvLeft: { value: new THREE.Vector4(1, 1, 0, 0) },
-          uArtUvRight: { value: new THREE.Vector4(1, 1, 0, 0) },
-        },
-        vertexShader: CARD_VERTEX_SHADER,
-        fragmentShader: CARD_FRAGMENT_SHADER,
-        side: THREE.FrontSide,
-      });
+      this.placeholderTex = placeholderTex;
+      this.transparentTex = transparentTex;
+
+      const { mat: initialFrontMat } = this.getOrCreateFrontMat(0, 0);
 
       const backMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -389,7 +416,7 @@ class SharedCardShaderEngine {
       camera.position.set(0, 0, CARD_CAMERA_Z);
       camera.lookAt(0, 0, 0);
 
-      const mesh = new THREE.Mesh(getCardSlabGeometry(false), [frontMat, backMat, edgeMat]);
+      const mesh = new THREE.Mesh(getCardSlabGeometry(false), [initialFrontMat, backMat, edgeMat]);
       mesh.rotation.order = 'XYZ';
 
       scene.add(mesh);
@@ -397,12 +424,10 @@ class SharedCardShaderEngine {
       this.renderer = renderer;
       this.scene = scene;
       this.camera = camera;
-      this.frontMat = frontMat;
+      this.frontMat = initialFrontMat;
       this.backMat = backMat;
       this.edgeMat = edgeMat;
       this.mesh = mesh;
-      this.placeholderTex = placeholderTex;
-      this.transparentTex = transparentTex;
       this.firstPaintIdleReady = true;
 
       renderer.domElement.addEventListener(
@@ -481,34 +506,61 @@ class SharedCardShaderEngine {
     });
   }
 
-  private ensureShadersWarmed(onReady: () => void): boolean {
-    if (this.shadersWarmed) return true;
-    if (!this.renderer || !this.scene || !this.camera || this.contextLost) return false;
-    if (!this.shaderWarmupPromise) {
+  private ensureShadersWarmed(
+    finishMode: number,
+    themeMode: number,
+    onReady: () => void
+  ): boolean {
+    if (
+      !this.renderer ||
+      !this.scene ||
+      !this.camera ||
+      !this.mesh ||
+      !this.backMat ||
+      !this.edgeMat ||
+      this.contextLost
+    ) {
+      return false;
+    }
+    const { key, mat } = this.getOrCreateFrontMat(finishMode, themeMode);
+    if (this.warmedShaderKeys.has(key)) return true;
+    let warmupPromise = this.shaderWarmupPromises.get(key);
+    if (!warmupPromise) {
       const renderer = this.renderer;
       const scene = this.scene;
       const camera = this.camera;
       if (typeof renderer.compileAsync === 'function') {
-        this.shaderWarmupPromise = renderer
+        this.frontMat = mat;
+        this.mesh.material = [mat, this.backMat, this.edgeMat];
+        warmupPromise = renderer
           .compileAsync(scene, camera)
           .then(() => {
-            this.shadersWarmed = true;
+            this.warmedShaderKeys.add(key);
+            this.shaderWarmupPromises.delete(key);
           })
           .catch(() => {
-            this.shadersWarmed = true;
+            this.warmedShaderKeys.add(key);
+            this.shaderWarmupPromises.delete(key);
           });
+        this.shaderWarmupPromises.set(key, warmupPromise);
       } else {
-        this.shadersWarmed = true;
+        this.warmedShaderKeys.add(key);
         return true;
       }
     }
-    void this.shaderWarmupPromise.then(() => {
+    void warmupPromise.then(() => {
       if (!this.contextLost) onReady();
     });
     return false;
   }
 
-  private scheduleColdRender(job: { cancelled: boolean; run: () => void; onFail?: () => void }) {
+  private scheduleColdRender(job: {
+    cancelled: boolean;
+    finishMode: number;
+    themeMode: number;
+    run: () => void;
+    onFail?: () => void;
+  }) {
     if (this.coldRenderQueue.length > 24) {
       pruneQueueInPlace(this.coldRenderQueue);
     }
@@ -520,8 +572,9 @@ class SharedCardShaderEngine {
     if (this.contextLost) return;
     pruneQueueInPlace(this.coldRenderQueue);
     if (this.coldRenderQueue.length === 0) return;
+    const head = this.coldRenderQueue[0];
     if (
-      !this.ensureShadersWarmed(() => {
+      !this.ensureShadersWarmed(head.finishMode, head.themeMode, () => {
         this.scheduleColdDrainNextFrame();
       })
     ) {
@@ -531,8 +584,19 @@ class SharedCardShaderEngine {
     let executed = 0;
     while (this.coldRenderQueue.length > 0) {
       if (this.contextLost) break;
+      const peek = this.coldRenderQueue[0];
+      if (peek.cancelled) {
+        this.coldRenderQueue.shift();
+        continue;
+      }
+      const nextKey = getCardShaderVariantKey(peek.finishMode, peek.themeMode);
+      if (!this.warmedShaderKeys.has(nextKey)) {
+        this.ensureShadersWarmed(peek.finishMode, peek.themeMode, () => {
+          this.scheduleColdDrainNextFrame();
+        });
+        return;
+      }
       const next = this.coldRenderQueue.shift()!;
-      if (next.cancelled) continue;
       next.run();
       executed++;
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
@@ -715,7 +779,13 @@ class SharedCardShaderEngine {
     this.mesh.scale.set(hoverScale, hoverScale, hoverScale);
     this.mesh.position.z = activeLift * 0.08;
 
-    const m = this.frontMat;
+    const finishMode = FINISH_SHADER_INDEX[params.finishId];
+    const themeMode = THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
+    const { key: shaderKey, mat: m } = this.getOrCreateFrontMat(finishMode, themeMode);
+    if (this.frontMat !== m) {
+      this.frontMat = m;
+      this.mesh.material = [m, this.backMat, this.edgeMat];
+    }
     m.uniforms.uMap.value = bundle.map;
     m.uniforms.uMapLeft.value = bundle.left ?? bundle.map;
     m.uniforms.uMapRight.value = bundle.right ?? bundle.map;
@@ -871,7 +941,7 @@ class SharedCardShaderEngine {
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
-    this.shadersWarmed = true;
+    this.warmedShaderKeys.add(shaderKey);
 
     if (this.renderer.getContext().isContextLost()) {
       this.handleContextLost();
@@ -1009,6 +1079,11 @@ class SharedCardShaderEngine {
       }
     };
 
+    const finishMode = FINISH_SHADER_INDEX[params.finishId];
+    const themeMode = THEME_SHADER_INDEX[params.card.customShaderTheme ?? 'default'];
+    const variantKey = getCardShaderVariantKey(finishMode, themeMode);
+    const variantWarmed = this.warmedShaderKeys.has(variantKey);
+
     if (params.card.imageUrl) {
       const isSw = this.isSoftwareGl();
       const quality: CardImageQuality = isSw
@@ -1033,9 +1108,11 @@ class SharedCardShaderEngine {
 
       if (existing && existingKey) {
         touchLru(this.textureCache, existingKey, existing);
-        if (isRestingSnapshot || !this.shadersWarmed) {
+        if (isRestingSnapshot || !variantWarmed) {
           const job = {
             cancelled: false,
+            finishMode,
+            themeMode,
             onFail: () => onError?.(),
             run: () => {
               const ok = this.drawWithBundle(target, existing, params, renderW, renderH);
@@ -1062,7 +1139,7 @@ class SharedCardShaderEngine {
         return () => {};
       }
 
-      if (quality === 'hd' && this.shadersWarmed) {
+      if (quality === 'hd' && variantWarmed) {
         const existingPreview = this.textureCache.get(prevImgKey);
         if (existingPreview) {
           if (this.drawWithBundle(target, existingPreview, params, renderW, renderH)) {
@@ -1119,10 +1196,12 @@ class SharedCardShaderEngine {
           cachedBundle = true;
           this.evictTextureIfNeeded(cacheSlotKey);
         }
-        if (isRestingSnapshot || !this.shadersWarmed || this.coldRenderQueue.length > 0) {
+        if (isRestingSnapshot || !this.warmedShaderKeys.has(variantKey) || this.coldRenderQueue.length > 0) {
           if (activeJob) activeJob.cancelled = true;
           const job = {
             cancelled: false,
+            finishMode,
+            themeMode,
             onFail: () => onError?.(),
             run: () => {
               if (cancelled) return;
@@ -1252,9 +1331,11 @@ class SharedCardShaderEngine {
       Boolean(params.lightsOffActive),
       isHiRes
     );
-    if (isRestingSnapshot || !this.shadersWarmed) {
+    if (isRestingSnapshot || !variantWarmed) {
       const job = {
         cancelled: false,
+        finishMode,
+        themeMode,
         onFail: () => onError?.(),
         run: () => {
           const ok = this.drawWithBundle(target, bundle, params, renderW, renderH);

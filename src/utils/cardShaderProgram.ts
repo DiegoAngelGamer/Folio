@@ -2789,3 +2789,243 @@ void main() {
 }
 `;
 
+interface ParsedHelperFn {
+  name: string;
+  text: string;
+}
+
+interface ParsedFinishBranch {
+  finishMode: number;
+  requiresImperialGold: boolean;
+  body: string;
+}
+
+interface ParsedCardFragmentShader {
+  preamble: string;
+  helpers: ParsedHelperFn[];
+  mainPrefix: string;
+  lenticularPrePass: string;
+  mainBetweenPrePasses: string;
+  ghostPrePass: string;
+  mainMid: string;
+  branches: ParsedFinishBranch[];
+  mainBeforeNihility: string;
+  nihilityPostPass: string;
+  mainSuffix: string;
+}
+
+function findMatchingBrace(source: string, openBraceIdx: number): number {
+  let depth = 0;
+  const len = source.length;
+  for (let i = openBraceIdx; i < len; i++) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      i += 2;
+      while (i < len && source[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      i += 2;
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i++;
+      i++;
+      continue;
+    }
+    if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function parseCardFragmentShader(source: string): ParsedCardFragmentShader | null {
+  const mainFnIdx = source.indexOf('void main() {');
+  if (mainFnIdx < 0) return null;
+
+  const headerSource = source.slice(0, mainFnIdx);
+  const firstFnMatch = /\n(?:void|float|vec[234]|int|bool|mat[234])\s+[a-zA-Z_]\w*\s*\(/.exec(headerSource);
+  if (!firstFnMatch) return null;
+
+  const preamble = headerSource.slice(0, firstFnMatch.index).trimEnd();
+  const helpersSource = headerSource.slice(firstFnMatch.index);
+  const helpers: ParsedHelperFn[] = [];
+  let cursor = 0;
+  const fnHeaderRe = /(?:^|\n)\s*(?:void|float|vec[234]|int|bool|mat[234])\s+([a-zA-Z_]\w*)\s*\(/g;
+  while (cursor < helpersSource.length) {
+    fnHeaderRe.lastIndex = cursor;
+    const m = fnHeaderRe.exec(helpersSource);
+    if (!m) break;
+    const openBrace = helpersSource.indexOf('{', m.index + m[0].length);
+    if (openBrace < 0) break;
+    const closeBrace = findMatchingBrace(helpersSource, openBrace);
+    if (closeBrace < 0) return null;
+    helpers.push({
+      name: m[1],
+      text: helpersSource.slice(m.index, closeBrace + 1).trim(),
+    });
+    cursor = closeBrace + 1;
+  }
+
+  const lentMarker = 'if ((uFinishMode == 20 || uFinishMode == 31) && uHasPhaseMaps > 0.5) {';
+  const lentStart = source.indexOf(lentMarker, mainFnIdx);
+  if (lentStart < 0) return null;
+  const lentOpen = source.indexOf('{', lentStart);
+  const lentClose = findMatchingBrace(source, lentOpen);
+  if (lentClose < 0) return null;
+
+  const ghostMarker = 'if (uFinishMode == 19) {';
+  const ghostStart = source.indexOf(ghostMarker, lentClose + 1);
+  if (ghostStart < 0) return null;
+  const ghostOpen = source.indexOf('{', ghostStart);
+  const ghostClose = findMatchingBrace(source, ghostOpen);
+  if (ghostClose < 0) return null;
+
+  const chainStartMarker = 'if (uFinishMode == 0) {';
+  const chainStart = source.indexOf(chainStartMarker, ghostClose + 1);
+  if (chainStart < 0) return null;
+
+  const branches: ParsedFinishBranch[] = [];
+  let chainCursor = chainStart;
+  let chainEnd = chainStart;
+  while (chainCursor < source.length) {
+    const headerSlice = source.slice(chainCursor, chainCursor + 96);
+    const branchMatch = /^(?:\}\s*)?(?:else\s+)?if\s*\(\s*uFinishMode\s*==\s*(\d+)(\s*&&\s*uThemeMode\s*==\s*12)?\s*\)\s*\{/.exec(
+      headerSlice
+    );
+    if (!branchMatch) break;
+    const openBrace = chainCursor + headerSlice.indexOf('{');
+    const closeBrace = findMatchingBrace(source, openBrace);
+    if (closeBrace < 0) return null;
+    branches.push({
+      finishMode: Number(branchMatch[1]),
+      requiresImperialGold: Boolean(branchMatch[2]),
+      body: source.slice(openBrace + 1, closeBrace),
+    });
+    chainEnd = closeBrace + 1;
+    const afterMatch = /^\s*else\s+if\s*\(\s*uFinishMode\s*==/.exec(source.slice(closeBrace + 1, closeBrace + 64));
+    if (!afterMatch) break;
+    chainCursor = closeBrace;
+  }
+
+  if (branches.length < 25) return null;
+
+  const nihMarker = 'if ((uThemeMode == 8 || uThemeMode == 9) && uFinishMode >= 2';
+  const nihStart = source.indexOf(nihMarker, chainEnd);
+  if (nihStart < 0) return null;
+  const nihOpen = source.indexOf('{', nihStart);
+  const nihClose = findMatchingBrace(source, nihOpen);
+  if (nihClose < 0) return null;
+
+  return {
+    preamble,
+    helpers,
+    mainPrefix: source.slice(mainFnIdx, lentStart),
+    lenticularPrePass: source.slice(lentStart, lentClose + 1),
+    mainBetweenPrePasses: source.slice(lentClose + 1, ghostStart),
+    ghostPrePass: source.slice(ghostStart, ghostClose + 1),
+    mainMid: source.slice(ghostClose + 1, chainStart),
+    branches,
+    mainBeforeNihility: source.slice(chainEnd, nihStart),
+    nihilityPostPass: source.slice(nihStart, nihClose + 1),
+    mainSuffix: source.slice(nihClose + 1),
+  };
+}
+
+let cachedParsedShader: ParsedCardFragmentShader | null | undefined;
+const specializedShaderCache = new Map<string, string>();
+
+function getParsedCardFragmentShader(): ParsedCardFragmentShader | null {
+  if (cachedParsedShader === undefined) {
+    cachedParsedShader = parseCardFragmentShader(CARD_FRAGMENT_SHADER);
+  }
+  return cachedParsedShader;
+}
+
+/**
+ * Computes the minimal shader specialization key for a card finish + theme combination.
+ * Keeping variants small allows ANGLE/D3D11/Metal to compile only the active effect
+ * instead of the entire 32-finish uber-shader (avoiding GPU-process freezes/TDRs).
+ */
+export function getCardShaderVariantKey(finishMode: number, themeMode = 0): string {
+  const fm = Math.max(0, Math.min(31, Math.round(finishMode)));
+  if (fm === 20 && themeMode === 12) return '20:12';
+  const isNihility =
+    (themeMode === 8 || themeMode === 9) &&
+    fm >= 2 &&
+    fm !== 13 &&
+    fm !== 14 &&
+    fm !== 15 &&
+    fm < 21;
+  if (isNihility) return `${fm}:nih`;
+  return `${fm}`;
+}
+
+/**
+ * Returns a pixel-identical fragment shader specialized to a single finish mode
+ * (with only its active pre/post-passes and transitively called helper functions).
+ * Falls back to CARD_FRAGMENT_SHADER if parsing ever fails.
+ */
+export function getCardFragmentShaderForFinish(finishMode: number, themeMode = 0): string {
+  const fm = Math.max(0, Math.min(31, Math.round(finishMode)));
+  const key = getCardShaderVariantKey(fm, themeMode);
+  const cached = specializedShaderCache.get(key);
+  if (cached) return cached;
+
+  const parsed = getParsedCardFragmentShader();
+  if (!parsed) return CARD_FRAGMENT_SHADER;
+
+  const includeLenticularPre = fm === 20 || fm === 31;
+  const includeGhostPre = fm === 19;
+  const isImperialGold = fm === 20 && themeMode === 12;
+  const includeNihility =
+    (themeMode === 8 || themeMode === 9) &&
+    fm >= 2 &&
+    fm !== 13 &&
+    fm !== 14 &&
+    fm !== 15 &&
+    fm < 21;
+
+  const matchedBranch = parsed.branches.find((b) =>
+    fm === 20
+      ? b.finishMode === 20 && b.requiresImperialGold === isImperialGold
+      : b.finishMode === fm
+  );
+
+  const mainSource = [
+    parsed.mainPrefix,
+    includeLenticularPre ? parsed.lenticularPrePass : '',
+    parsed.mainBetweenPrePasses,
+    includeGhostPre ? parsed.ghostPrePass : '',
+    parsed.mainMid,
+    matchedBranch ? `{${matchedBranch.body}}` : '',
+    parsed.mainBeforeNihility,
+    includeNihility ? parsed.nihilityPostPass : '',
+    parsed.mainSuffix,
+  ].join('');
+
+  // Transitively retain only helper functions reachable from mainSource
+  const needed = new Set<string>();
+  const queue: string[] = [mainSource];
+  while (queue.length > 0) {
+    const code = queue.pop()!;
+    for (const h of parsed.helpers) {
+      if (needed.has(h.name)) continue;
+      const callRe = new RegExp(`\\b${h.name}\\s*\\(`);
+      if (callRe.test(code)) {
+        needed.add(h.name);
+        queue.push(h.text);
+      }
+    }
+  }
+
+  const keptHelpers = parsed.helpers
+    .filter((h) => needed.has(h.name))
+    .map((h) => h.text)
+    .join('\n\n');
+
+  const result = `${parsed.preamble}\n\n${keptHelpers ? `${keptHelpers}\n\n` : ''}${mainSource}`;
+  specializedShaderCache.set(key, result);
+  return result;
+}

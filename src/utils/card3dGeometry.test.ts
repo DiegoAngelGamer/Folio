@@ -16,7 +16,11 @@ import {
   computeCardCameraDistance,
   computeStageCameraDistance,
 } from './card3dGeometry.ts';
-import { CARD_FRAGMENT_SHADER } from './cardShaderProgram.ts';
+import {
+  CARD_FRAGMENT_SHADER,
+  getCardFragmentShaderForFinish,
+  getCardShaderVariantKey,
+} from './cardShaderProgram.ts';
 
 describe('card3dGeometry', () => {
   it('computes perspective camera distance so resting card spans 1 / BLEED_FACTOR of canvas', () => {
@@ -109,5 +113,45 @@ describe('card3dGeometry', () => {
     assert.doesNotMatch(mode26Block, /\baspectEdge\b/);
     assert.match(mode26Block, /\bnoise2\s*\(/);
     assert.match(mode26Block, /float\s+woodAspectEdge\s*=/);
+  });
+
+  it('specializes CARD_FRAGMENT_SHADER cleanly per finish mode with huge size reduction and zero cross-branch leakage', () => {
+    for (let fm = 0; fm <= 31; fm++) {
+      const specialized = getCardFragmentShaderForFinish(fm, 0);
+      assert.ok(
+        specialized.length < CARD_FRAGMENT_SHADER.length * 0.25,
+        `finish mode ${fm} should be at least 4x smaller than monolithic shader (got ${specialized.length}/${CARD_FRAGMENT_SHADER.length})`
+      );
+      const opens = (specialized.match(/\{/g) || []).length;
+      const closes = (specialized.match(/\}/g) || []).length;
+      assert.equal(opens, closes, `finish mode ${fm} must have balanced braces`);
+      assert.match(specialized, /void main\(\) \{/);
+      assert.match(specialized, /gl_FragColor\s*=/);
+      assert.match(specialized, /#include <colorspace_fragment>/);
+      assert.match(specialized, /uniform float uHasAlphaMask/);
+      assert.match(specialized, /discard;/);
+      assert.doesNotMatch(
+        specialized,
+        /else if\s*\(\s*uFinishMode\s*==/,
+        `finish mode ${fm} must not retain other else-if finish branches`
+      );
+    }
+
+    assert.equal(getCardShaderVariantKey(20, 12), '20:12');
+    assert.equal(getCardShaderVariantKey(20, 0), '20');
+    assert.equal(getCardShaderVariantKey(19, 8), '19:nih');
+    assert.equal(getCardShaderVariantKey(19, 0), '19');
+
+    const imperial = getCardFragmentShaderForFinish(20, 12);
+    const stdLenticular = getCardFragmentShaderForFinish(20, 0);
+    assert.match(imperial, /uSecretMap/);
+    assert.match(stdLenticular, /uHasPhaseMaps/);
+    assert.match(getCardFragmentShaderForFinish(26, 0), /float\s+woodAspectEdge\s*=/);
+    const vamp = getCardFragmentShaderForFinish(31, 0);
+    assert.match(vamp, /uHasPhaseMaps/);
+    assert.match(vamp, /TERCIOPELO/i);
+    const nih = getCardFragmentShaderForFinish(19, 8);
+    assert.match(nih, /nihilityPrismAngle/);
+    assert.match(nih, /bloodSweep/);
   });
 });
